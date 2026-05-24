@@ -1,0 +1,146 @@
+package org.gorpipe.gornew.planner;
+
+import org.gorpipe.gornew.api.DataType;
+import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.functions.FunctionRegistry;
+import org.gorpipe.gornew.functions.GorFunction;
+import org.gorpipe.gornew.logical.AggSpec;
+import org.gorpipe.gornew.logical.BinaryExpr;
+import org.gorpipe.gornew.logical.BinaryOp;
+import org.gorpipe.gornew.logical.Calc;
+import org.gorpipe.gornew.logical.Column;
+import org.gorpipe.gornew.logical.FunctionCall;
+import org.gorpipe.gornew.logical.GroupWindow;
+import org.gorpipe.gornew.logical.Limit;
+import org.gorpipe.gornew.logical.Literal;
+import org.gorpipe.gornew.logical.LogicalExpr;
+import org.gorpipe.gornew.logical.LogicalPlan;
+import org.gorpipe.gornew.logical.Join;
+import org.gorpipe.gornew.logical.LeftJoin;
+import org.gorpipe.gornew.logical.Merge;
+import org.gorpipe.gornew.logical.Projection;
+import org.gorpipe.gornew.logical.Scan;
+import org.gorpipe.gornew.logical.Selection;
+import org.gorpipe.gornew.logical.Sort;
+import org.gorpipe.gornew.logical.Write;
+import org.gorpipe.gornew.physical.CalcExec;
+import org.gorpipe.gornew.physical.GroupWindowExec;
+import org.gorpipe.gornew.physical.LimitExec;
+import org.gorpipe.gornew.physical.JoinExec;
+import org.gorpipe.gornew.physical.MergeExec;
+import org.gorpipe.gornew.physical.PhysicalExpr;
+import org.gorpipe.gornew.physical.PhysicalPlan;
+import org.gorpipe.gornew.physical.ProjectionExec;
+import org.gorpipe.gornew.physical.ScanExec;
+import org.gorpipe.gornew.physical.SelectionExec;
+import org.gorpipe.gornew.physical.SortExec;
+import org.gorpipe.gornew.physical.WriteExec;
+import org.gorpipe.gornew.physical.expr.AndExpr;
+import org.gorpipe.gornew.physical.expr.ArithExpr;
+import org.gorpipe.gornew.physical.expr.ColumnExpr;
+import org.gorpipe.gornew.physical.expr.CompareExpr;
+import org.gorpipe.gornew.physical.expr.FunctionCallExpr;
+import org.gorpipe.gornew.physical.expr.LiteralExpr;
+import org.gorpipe.gornew.physical.expr.OrExpr;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public final class QueryPlanner {
+
+    public PhysicalPlan plan(LogicalPlan logical) {
+        // Trigger type resolution for validation.
+        logical.schema();
+
+        if (logical instanceof Scan s) {
+            return new ScanExec(s.source(), s.projection(), s.schema());
+        }
+        if (logical instanceof Selection sel) {
+            PhysicalPlan child = plan(sel.input());
+            PhysicalExpr pe = compileExpr(sel.predicate(), sel.input().schema());
+            return new SelectionExec(child, pe);
+        }
+        if (logical instanceof Projection p) {
+            PhysicalPlan child = plan(p.input());
+            Schema in = p.input().schema();
+            int[] idx = new int[p.columns().size()];
+            for (int i = 0; i < idx.length; i++) {
+                idx[i] = in.indexOf(p.columns().get(i));
+            }
+            return new ProjectionExec(child, idx, p.schema());
+        }
+        if (logical instanceof Limit l) {
+            return new LimitExec(plan(l.input()), l.n());
+        }
+        if (logical instanceof Calc c) {
+            PhysicalPlan child = plan(c.input());
+            PhysicalExpr pe = compileExpr(c.expr(), c.input().schema());
+            return new CalcExec(child, pe, c.schema());
+        }
+        if (logical instanceof GroupWindow g) {
+            PhysicalPlan child = plan(g.input());
+            Schema in = g.input().schema();
+            int[] srcIdx = new int[g.aggs().size()];
+            for (int i = 0; i < srcIdx.length; i++) {
+                AggSpec a = g.aggs().get(i);
+                srcIdx[i] = a.sourceCol() == null ? -1 : in.indexOf(a.sourceCol());
+            }
+            return new GroupWindowExec(child, g.mode(), g.binSize(), g.aggs(), srcIdx, g.schema());
+        }
+        if (logical instanceof Merge m) {
+            return new MergeExec(plan(m.left()), plan(m.right()), m.schema());
+        }
+        if (logical instanceof Join j) {
+            PhysicalPlan left = plan(j.left());
+            PhysicalPlan right = plan(j.right());
+            return new JoinExec(left, right, j.schema(), false, j.emptyValue());
+        }
+        if (logical instanceof LeftJoin lj) {
+            PhysicalPlan left = plan(lj.left());
+            PhysicalPlan right = plan(lj.right());
+            return new JoinExec(left, right, lj.schema(), true, lj.emptyValue());
+        }
+        if (logical instanceof Write w) {
+            return new WriteExec(plan(w.input()), w.path());
+        }
+        if (logical instanceof Sort s) {
+            return new SortExec(plan(s.input()), s.schema());
+        }
+        throw new IllegalStateException("Unknown plan node: " + logical);
+    }
+
+    PhysicalExpr compileExpr(LogicalExpr e, Schema input) {
+        if (e instanceof Column c) {
+            int idx = input.indexOf(c.name());
+            return new ColumnExpr(idx, input.field(idx).type());
+        }
+        if (e instanceof Literal l) {
+            return new LiteralExpr(l.value(), l.type());
+        }
+        if (e instanceof BinaryExpr b) {
+            PhysicalExpr left = compileExpr(b.left(), input);
+            PhysicalExpr right = compileExpr(b.right(), input);
+            if (b.op() == BinaryOp.AND) return new AndExpr(left, right);
+            if (b.op() == BinaryOp.OR) return new OrExpr(left, right);
+            if (b.op().isArithmetic()) {
+                DataType type = b.resolveType(input);
+                return new ArithExpr(left, b.op(), right, type);
+            }
+            return new CompareExpr(left, b.op(), right);
+        }
+        if (e instanceof FunctionCall fc) {
+            GorFunction fn = FunctionRegistry.get(fc.name());
+            if (fn == null) throw new IllegalArgumentException("Unknown function: " + fc.name());
+            List<PhysicalExpr> pArgs = new ArrayList<>(fc.args().size());
+            for (LogicalExpr a : fc.args()) pArgs.add(compileExpr(a, input));
+            DataType type = fc.resolveType(input);
+            return new FunctionCallExpr(fn, pArgs, type);
+        }
+        throw new IllegalStateException("Unknown expression: " + e);
+    }
+
+    @SuppressWarnings("unused")
+    private static boolean isNumeric(DataType t) {
+        return t == DataType.INT || t == DataType.LONG || t == DataType.DOUBLE;
+    }
+}
