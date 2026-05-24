@@ -155,7 +155,7 @@ public final class VarJoinExec implements PhysicalPlan {
                     String rChr = rb.column(0).getString(rr);
                     int rEnd = intervalEnd(rb, rr);
                     // Keep if: different chr (not yet reached) OR interval still covers future positions
-                    if (!rChr.equals(lChr) || rEnd > lPos) {
+                    if (rChr.compareTo(lChr) > 0 || (rChr.equals(lChr) && rEnd > lPos)) {
                         if (writeIdx != i) {
                             windowBatches.set(writeIdx, rb);
                             windowRows.set(writeIdx, rr);

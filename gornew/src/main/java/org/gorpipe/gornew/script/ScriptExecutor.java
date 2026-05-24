@@ -72,7 +72,7 @@ public final class ScriptExecutor {
         }
         if (vars == null || vars.isEmpty()) return src;
         for (java.util.Map.Entry<String, String> e : vars.entrySet()) {
-            src = src.replace("#" + e.getKey() + "#", e.getValue());
+            if (e.getValue() != null) src = src.replace("#" + e.getKey() + "#", e.getValue());
         }
         return src;
     }
