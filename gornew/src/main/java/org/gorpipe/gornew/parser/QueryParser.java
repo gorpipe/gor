@@ -16,6 +16,7 @@ import org.gorpipe.gornew.logical.LogicalExpr;
 import org.gorpipe.gornew.logical.LogicalPlan;
 import org.gorpipe.gornew.logical.Join;
 import org.gorpipe.gornew.logical.LeftJoin;
+import org.gorpipe.gornew.logical.AtExtrema;
 import org.gorpipe.gornew.logical.VarJoin;
 import org.gorpipe.gornew.logical.Merge;
 import org.gorpipe.gornew.logical.Projection;
@@ -186,6 +187,8 @@ public final class QueryParser {
             case "join" -> parseJoin(input, args, false);
             case "leftjoin" -> parseJoin(input, args, true);
             case "varjoin" -> parseVarJoin(input, args);
+            case "atmax" -> parseAtExtrema(input, args, true);
+            case "atmin" -> parseAtExtrema(input, args, false);
             case "write" -> new Write(input, args.trim());
             case "sort" -> new Sort(input);
             default -> throw new IllegalArgumentException("Unknown pipe command: " + cmd);
@@ -283,6 +286,13 @@ public final class QueryParser {
         if (path == null) throw new IllegalArgumentException("varjoin requires a path");
         DataSource rightSrc = ctx.open(path);
         return new VarJoin(input, new Scan(path, rightSrc), empty);
+    }
+
+    private LogicalPlan parseAtExtrema(LogicalPlan input, String args, boolean isMax) {
+        String[] parts = args.trim().split("\\s+", 2);
+        if (parts.length < 2) throw new IllegalArgumentException((isMax ? "atmax" : "atmin") + " requires <binSize> <col>");
+        int bin = Integer.parseInt(parts[0]);
+        return new AtExtrema(input, bin, parts[1].trim(), isMax);
     }
 
     private static List<String> parseSelectCols(String args) {

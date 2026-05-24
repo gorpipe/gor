@@ -75,6 +75,10 @@ public final class LogicalPlanRewriter {
             LogicalPlan nr = replace(vj.right(), target, replacement);
             return (nl == vj.left() && nr == vj.right()) ? vj : new VarJoin(nl, nr, vj.emptyValue());
         }
+        if (plan instanceof AtExtrema a) {
+            LogicalPlan ni = replace(a.input(), target, replacement);
+            return ni == a.input() ? a : new AtExtrema(ni, a.binSize(), a.column(), a.isMax());
+        }
         return plan;
     }
 

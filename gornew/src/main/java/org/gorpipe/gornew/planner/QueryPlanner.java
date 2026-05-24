@@ -18,6 +18,7 @@ import org.gorpipe.gornew.logical.LogicalPlan;
 import org.gorpipe.gornew.logical.Join;
 import org.gorpipe.gornew.logical.LeftJoin;
 import org.gorpipe.gornew.logical.Merge;
+import org.gorpipe.gornew.logical.AtExtrema;
 import org.gorpipe.gornew.logical.VarJoin;
 import org.gorpipe.gornew.logical.Projection;
 import org.gorpipe.gornew.logical.Scan;
@@ -29,6 +30,7 @@ import org.gorpipe.gornew.physical.GroupWindowExec;
 import org.gorpipe.gornew.physical.LimitExec;
 import org.gorpipe.gornew.physical.JoinExec;
 import org.gorpipe.gornew.physical.MergeExec;
+import org.gorpipe.gornew.physical.AtExtremaExec;
 import org.gorpipe.gornew.physical.VarJoinExec;
 import org.gorpipe.gornew.physical.PhysicalExpr;
 import org.gorpipe.gornew.physical.PhysicalPlan;
@@ -106,6 +108,12 @@ public final class QueryPlanner {
             PhysicalPlan left = plan(vj.left());
             PhysicalPlan right = plan(vj.right());
             return new VarJoinExec(left, right, vj.schema(), vj.emptyValue());
+        }
+        if (logical instanceof AtExtrema a) {
+            PhysicalPlan ch = plan(a.input());
+            int col = a.input().schema().indexOf(a.column());
+            if (col < 0) throw new IllegalArgumentException("ATMAX/ATMIN: column not found: " + a.column());
+            return new AtExtremaExec(ch, a.binSize(), col, a.isMax(), a.schema());
         }
         if (logical instanceof Write w) {
             return new WriteExec(plan(w.input()), w.path());
