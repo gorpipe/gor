@@ -23,6 +23,7 @@ import org.gorpipe.gornew.logical.Projection;
 import org.gorpipe.gornew.logical.Scan;
 import org.gorpipe.gornew.logical.Selection;
 import org.gorpipe.gornew.logical.Sort;
+import org.gorpipe.gornew.logical.OldCommand;
 import org.gorpipe.gornew.logical.Write;
 import org.gorpipe.gornew.parser.Tokenizer.Token;
 import org.gorpipe.gornew.parser.Tokenizer.Type;
@@ -191,7 +192,7 @@ public final class QueryParser {
             case "atmin" -> parseAtExtrema(input, args, false);
             case "write" -> new Write(input, args.trim());
             case "sort" -> new Sort(input);
-            default -> throw new IllegalArgumentException("Unknown pipe command: " + cmd);
+            default -> new OldCommand(input, cmd, args);
         };
     }
 

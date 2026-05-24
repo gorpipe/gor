@@ -25,10 +25,15 @@ public final class ScriptExecutor {
 
     private final ExecutionContext base;
     private final Optimizer optimizer = Optimizer.defaults();
-    private final QueryPlanner planner = new QueryPlanner();
+    private final QueryPlanner planner;
 
     public ScriptExecutor(ExecutionContext base) {
-        this.base = base;
+        this(base, new QueryPlanner());
+    }
+
+    public ScriptExecutor(ExecutionContext base, QueryPlanner planner) {
+        this.base    = base;
+        this.planner = planner;
     }
 
     public void run(String scriptSource, StdoutSink sink) {

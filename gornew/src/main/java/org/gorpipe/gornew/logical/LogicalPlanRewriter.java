@@ -79,6 +79,10 @@ public final class LogicalPlanRewriter {
             LogicalPlan ni = replace(a.input(), target, replacement);
             return ni == a.input() ? a : new AtExtrema(ni, a.binSize(), a.column(), a.isMax());
         }
+        if (plan instanceof OldCommand oc) {
+            LogicalPlan ni = replace(oc.input(), target, replacement);
+            return ni == oc.input() ? oc : new OldCommand(ni, oc.commandName(), oc.args());
+        }
         return plan;
     }
 

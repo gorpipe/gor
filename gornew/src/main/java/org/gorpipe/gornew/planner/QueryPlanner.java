@@ -24,6 +24,7 @@ import org.gorpipe.gornew.logical.Projection;
 import org.gorpipe.gornew.logical.Scan;
 import org.gorpipe.gornew.logical.Selection;
 import org.gorpipe.gornew.logical.Sort;
+import org.gorpipe.gornew.logical.OldCommand;
 import org.gorpipe.gornew.logical.Write;
 import org.gorpipe.gornew.physical.CalcExec;
 import org.gorpipe.gornew.physical.GroupWindowExec;
@@ -120,6 +121,11 @@ public final class QueryPlanner {
         }
         if (logical instanceof Sort s) {
             return new SortExec(plan(s.input()), s.schema());
+        }
+        if (logical instanceof OldCommand oc) {
+            throw new IllegalStateException(
+                "Command '" + oc.commandName() + "' is not natively implemented. " +
+                "Use BridgedQueryPlanner from gornew-adapters-scala for old-command support.");
         }
         throw new IllegalStateException("Unknown plan node: " + logical);
     }
