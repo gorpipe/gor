@@ -51,7 +51,7 @@ import org.gorpipe.gornew.physical.expr.OrExpr;
 import java.util.ArrayList;
 import java.util.List;
 
-public final class QueryPlanner {
+public class QueryPlanner {
 
     public PhysicalPlan plan(LogicalPlan logical) {
         // Trigger type resolution for validation.
