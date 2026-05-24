@@ -1,0 +1,99 @@
+package org.gorpipe.gornew.cli;
+
+import org.gorpipe.gornew.api.CloseableBatchIterator;
+import org.gorpipe.gornew.execution.QueryIdMdc;
+import org.gorpipe.gornew.execution.SimpleContext;
+import org.gorpipe.gornew.execution.StdoutSink;
+import org.gorpipe.gornew.logical.LogicalPlan;
+import org.gorpipe.gornew.optimizer.Optimizer;
+import org.gorpipe.gornew.parser.QueryParser;
+import org.gorpipe.gornew.physical.PhysicalPlan;
+import org.gorpipe.gornew.planner.QueryPlanner;
+import org.gorpipe.gornew.script.Script;
+import org.gorpipe.gornew.script.ScriptContext;
+import org.gorpipe.gornew.script.ScriptExecutor;
+import org.gorpipe.gornew.script.ScriptParser;
+import org.gorpipe.gornew.script.Statement;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import picocli.CommandLine;
+import picocli.CommandLine.Command;
+import picocli.CommandLine.Option;
+import picocli.CommandLine.Parameters;
+
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Callable;
+
+@Command(name = "gornew", mixinStandardHelpOptions = true, version = "0.1",
+        description = "GORpipe new engine (Grove-style) — executes GOR-pipe queries.")
+public final class GornewCli implements Callable<Integer> {
+
+    private static final Logger LOGGER = LoggerFactory.getLogger(GornewCli.class);
+
+    @Parameters(index = "0", description = "Query string to execute")
+    private String query;
+
+    @Option(names = {"--project", "-p"}, description = "Project root directory (defaults to CWD)")
+    private Path projectRoot;
+
+    @Option(names = {"--parallelism"}, description = "Thread pool size for multi-partition execution")
+    private int parallelism = Runtime.getRuntime().availableProcessors();
+
+    @Option(names = {"--explain"}, description = "Print plan trees instead of executing")
+    private boolean explain;
+
+    @Option(names = "--var", description = "Script variable: name=value")
+    private List<String> vars = new ArrayList<>();
+
+    @Override
+    public Integer call() {
+        String queryId = QueryIdMdc.newQueryId();
+        Path root = projectRoot != null ? projectRoot : Paths.get(".").toAbsolutePath().normalize();
+        try (AutoCloseable ignored = QueryIdMdc.set(queryId);
+             SimpleContext ctx = new SimpleContext(root, parallelism, queryId)) {
+            for (String v : vars) {
+                int eq = v.indexOf('=');
+                if (eq < 0) throw new IllegalArgumentException("--var requires name=value, got: " + v);
+                ctx.setVariable(v.substring(0, eq), v.substring(eq + 1));
+            }
+            LOGGER.info("Query received: {}", query);
+
+            Script script = ScriptParser.parse(query);
+
+            if (explain) {
+                explainScript(script, ctx);
+                return 0;
+            }
+
+            new ScriptExecutor(ctx).run(query, new StdoutSink());
+            LOGGER.info("Query complete.");
+            return 0;
+        } catch (Exception e) {
+            LOGGER.error("Query failed: {}", e.getMessage(), e);
+            System.err.println("gornew: " + e.getMessage());
+            return 1;
+        }
+    }
+
+    private void explainScript(Script script, SimpleContext ctx) {
+        for (Statement s : script.statements()) {
+            System.out.println(s.isCreate() ? "-- CREATE " + s.name() + " --" : "-- MAIN --");
+            LogicalPlan logical = new QueryParser(ctx).parse(s.body());
+            LogicalPlan optimized = Optimizer.defaults().optimize(logical);
+            PhysicalPlan physical = new QueryPlanner().plan(optimized);
+            System.out.print(logical.explainTree());
+            System.out.println("-- optimized --");
+            System.out.print(optimized.explainTree());
+            System.out.println("-- physical --");
+            System.out.print(physical.explainTree());
+        }
+    }
+
+    public static void main(String[] args) {
+        int exit = new CommandLine(new GornewCli()).execute(args);
+        System.exit(exit);
+    }
+}

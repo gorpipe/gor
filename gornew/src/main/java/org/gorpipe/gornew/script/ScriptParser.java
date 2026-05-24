@@ -1,0 +1,144 @@
+package org.gorpipe.gornew.script;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class ScriptParser {
+
+    private static final Pattern CREATE = Pattern.compile(
+            "(?is)^\\s*create\\s+([A-Za-z_][A-Za-z_0-9]*)\\s*=\\s*(.*)$");
+
+    private ScriptParser() {}
+
+    public static Script parse(String source) {
+        // Expand DEF aliases before any other processing.
+        source = expandDefs(source);
+        // Rewrite inline <(...)> subqueries into anonymous CREATE blocks, yielding a list of creates plus a rewritten main.
+        Rewrite rewrite = extractInlineSubqueries(source);
+        List<String> rawStatements = splitStatements(rewrite.mainSource);
+        List<Statement> out = new ArrayList<>();
+
+        for (Statement anon : rewrite.anonymousCreates) {
+            out.add(anon);
+        }
+        for (int i = 0; i < rawStatements.size(); i++) {
+            String stmt = rawStatements.get(i).trim();
+            if (stmt.isEmpty()) continue;
+            Matcher m = CREATE.matcher(stmt);
+            if (m.matches()) {
+                out.add(Statement.create(m.group(1), m.group(2).trim()));
+            } else {
+                out.add(Statement.main(stmt));
+            }
+        }
+        return new Script(out);
+    }
+
+    static String expandDefs(String source) {
+        java.util.regex.Pattern defPat = java.util.regex.Pattern.compile("(?im)^\\s*DEF\\s+(\\S+)\\s*=\\s*(.+?)\\s*;");
+        java.util.Map<String, String> defs = new java.util.LinkedHashMap<>();
+        StringBuilder sb = new StringBuilder(source);
+        for (int pass = 0; pass < 10; pass++) {
+            java.util.regex.Matcher m = defPat.matcher(sb.toString());
+            StringBuilder after = new StringBuilder();
+            int last = 0;
+            boolean found = false;
+            while (m.find()) {
+                found = true;
+                defs.put(m.group(1), m.group(2));
+                after.append(sb, last, m.start());
+                last = m.end();
+            }
+            if (!found) break;
+            after.append(sb.substring(last));
+            sb = after;
+        }
+        String result = sb.toString();
+        for (java.util.Map.Entry<String, String> e : defs.entrySet()) {
+            result = result.replace(e.getKey(), e.getValue());
+        }
+        return result;
+    }
+
+    static List<String> splitStatements(String src) {
+        List<String> parts = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        int depth = 0;
+        int bracket = 0;
+        boolean inStr = false;
+        for (int i = 0; i < src.length(); i++) {
+            char c = src.charAt(i);
+            if (c == '\'') inStr = !inStr;
+            if (!inStr) {
+                if (c == '(') depth++;
+                else if (c == ')') depth--;
+                else if (c == '[') bracket++;
+                else if (c == ']') bracket--;
+                if (c == ';' && depth == 0 && bracket == 0) {
+                    parts.add(cur.toString());
+                    cur.setLength(0);
+                    continue;
+                }
+            }
+            cur.append(c);
+        }
+        if (!cur.isEmpty()) parts.add(cur.toString());
+        return parts;
+    }
+
+    record Rewrite(String mainSource, List<Statement> anonymousCreates) {}
+
+    static Rewrite extractInlineSubqueries(String src) {
+        List<Statement> creates = new ArrayList<>();
+        StringBuilder out = new StringBuilder();
+        int i = 0;
+        int anonCount = 0;
+        while (i < src.length()) {
+            if (i + 1 < src.length() && src.charAt(i) == '<' && src.charAt(i + 1) == '(') {
+                int end = findMatchingParen(src, i + 1);
+                if (end < 0) throw new IllegalArgumentException("Unmatched <( at " + i);
+                int closing = end + 1;
+                if (closing >= src.length() || src.charAt(closing) != '>') {
+                    throw new IllegalArgumentException("<(...) must be closed with )> at " + closing);
+                }
+                String inner = src.substring(i + 2, end);
+                Rewrite nested = extractInlineSubqueries(inner);
+                creates.addAll(nested.anonymousCreates);
+                String name = "__anon" + (anonCount++) + "__";
+                while (containsName(creates, name) || nested.mainSource.contains("[" + name + "]")) {
+                    name = "__anon" + (anonCount++) + "__";
+                }
+                creates.add(Statement.create(name, nested.mainSource.trim()));
+                out.append('[').append(name).append(']');
+                i = closing + 1;
+            } else {
+                out.append(src.charAt(i));
+                i++;
+            }
+        }
+        return new Rewrite(out.toString(), creates);
+    }
+
+    private static int findMatchingParen(String s, int openIdx) {
+        int depth = 0;
+        boolean inStr = false;
+        for (int i = openIdx; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\'') inStr = !inStr;
+            if (inStr) continue;
+            if (c == '(') depth++;
+            else if (c == ')') {
+                depth--;
+                if (depth == 0) return i;
+            }
+        }
+        return -1;
+    }
+
+    private static boolean containsName(List<Statement> list, String name) {
+        for (Statement s : list) if (name.equals(s.name())) return true;
+        return false;
+    }
+}
