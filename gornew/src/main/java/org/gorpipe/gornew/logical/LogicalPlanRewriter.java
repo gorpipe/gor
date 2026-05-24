@@ -70,6 +70,11 @@ public final class LogicalPlanRewriter {
             LogicalPlan nr = replace(lj.right(), target, replacement);
             return (nl == lj.left() && nr == lj.right()) ? lj : new LeftJoin(nl, nr, lj.emptyValue());
         }
+        if (plan instanceof VarJoin vj) {
+            LogicalPlan nl = replace(vj.left(), target, replacement);
+            LogicalPlan nr = replace(vj.right(), target, replacement);
+            return (nl == vj.left() && nr == vj.right()) ? vj : new VarJoin(nl, nr, vj.emptyValue());
+        }
         return plan;
     }
 

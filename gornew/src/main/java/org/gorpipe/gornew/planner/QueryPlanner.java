@@ -18,6 +18,7 @@ import org.gorpipe.gornew.logical.LogicalPlan;
 import org.gorpipe.gornew.logical.Join;
 import org.gorpipe.gornew.logical.LeftJoin;
 import org.gorpipe.gornew.logical.Merge;
+import org.gorpipe.gornew.logical.VarJoin;
 import org.gorpipe.gornew.logical.Projection;
 import org.gorpipe.gornew.logical.Scan;
 import org.gorpipe.gornew.logical.Selection;
@@ -28,6 +29,7 @@ import org.gorpipe.gornew.physical.GroupWindowExec;
 import org.gorpipe.gornew.physical.LimitExec;
 import org.gorpipe.gornew.physical.JoinExec;
 import org.gorpipe.gornew.physical.MergeExec;
+import org.gorpipe.gornew.physical.VarJoinExec;
 import org.gorpipe.gornew.physical.PhysicalExpr;
 import org.gorpipe.gornew.physical.PhysicalPlan;
 import org.gorpipe.gornew.physical.ProjectionExec;
@@ -99,6 +101,11 @@ public final class QueryPlanner {
             PhysicalPlan left = plan(lj.left());
             PhysicalPlan right = plan(lj.right());
             return new JoinExec(left, right, lj.schema(), true, lj.emptyValue());
+        }
+        if (logical instanceof VarJoin vj) {
+            PhysicalPlan left = plan(vj.left());
+            PhysicalPlan right = plan(vj.right());
+            return new VarJoinExec(left, right, vj.schema(), vj.emptyValue());
         }
         if (logical instanceof Write w) {
             return new WriteExec(plan(w.input()), w.path());

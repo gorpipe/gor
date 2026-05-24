@@ -16,6 +16,7 @@ import org.gorpipe.gornew.logical.LogicalExpr;
 import org.gorpipe.gornew.logical.LogicalPlan;
 import org.gorpipe.gornew.logical.Join;
 import org.gorpipe.gornew.logical.LeftJoin;
+import org.gorpipe.gornew.logical.VarJoin;
 import org.gorpipe.gornew.logical.Merge;
 import org.gorpipe.gornew.logical.Projection;
 import org.gorpipe.gornew.logical.Scan;
@@ -184,6 +185,7 @@ public final class QueryParser {
             case "merge" -> parseMerge(input, args);
             case "join" -> parseJoin(input, args, false);
             case "leftjoin" -> parseJoin(input, args, true);
+            case "varjoin" -> parseVarJoin(input, args);
             case "write" -> new Write(input, args.trim());
             case "sort" -> new Sort(input);
             default -> throw new IllegalArgumentException("Unknown pipe command: " + cmd);
@@ -263,6 +265,24 @@ public final class QueryParser {
         DataSource rightSrc = ctx.open(path);
         LogicalPlan right = new Scan(path, rightSrc);
         return leftOuter ? new LeftJoin(input, right, empty) : new Join(input, right, empty);
+    }
+
+    private LogicalPlan parseVarJoin(LogicalPlan input, String args) {
+        List<String> toks = tokenizeArgs(args);
+        String path = null;
+        String empty = "";
+        for (int i = 0; i < toks.size(); i++) {
+            String t = toks.get(i).toLowerCase();
+            if (t.equals("-e")) {
+                if (i + 1 >= toks.size()) throw new IllegalArgumentException("-e requires a value");
+                empty = toks.get(++i);
+            } else {
+                path = toks.get(i);
+            }
+        }
+        if (path == null) throw new IllegalArgumentException("varjoin requires a path");
+        DataSource rightSrc = ctx.open(path);
+        return new VarJoin(input, new Scan(path, rightSrc), empty);
     }
 
     private static List<String> parseSelectCols(String args) {
