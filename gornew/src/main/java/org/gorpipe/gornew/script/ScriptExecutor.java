@@ -54,7 +54,10 @@ public final class ScriptExecutor {
                 sink.drain(physical.schema(), it);
             }
         } finally {
+            Path cacheDirPath = ctx.cacheDir();
             for (Path p : tempFiles) {
+                // Do not delete cache files — only delete ephemeral temp files
+                if (cacheDirPath != null && p.startsWith(cacheDirPath)) continue;
                 try { Files.deleteIfExists(p); } catch (IOException ignored) {}
             }
         }
@@ -75,7 +78,41 @@ public final class ScriptExecutor {
     }
 
     private Path materialize(Statement s, ScriptContext ctx) {
-        LogicalPlan logical = new QueryParser(ctx).parse(s.body());
+        // Apply variable substitution to the body for cache key computation
+        String body = applyVariables(s.body(), ctx);
+
+        Path cacheDir = ctx.cacheDir();
+        if (cacheDir != null) {
+            String hash = sha256(body);
+            Path cacheFile = cacheDir.resolve(hash + ".gor");
+            if (Files.exists(cacheFile)) {
+                // Cache hit: register existing file and return
+                Schema cachedSchema;
+                try (java.io.BufferedReader r = Files.newBufferedReader(cacheFile, StandardCharsets.UTF_8)) {
+                    cachedSchema = org.gorpipe.gornew.sources.NativeSchemaInference.readSchema(r);
+                } catch (IOException e) {
+                    throw new RuntimeException("Failed to read schema from cache file " + cacheFile, e);
+                }
+                ctx.register(s.name(), new TsvFileDataSource(cacheFile, cachedSchema));
+                return cacheFile;
+            }
+            // Cache miss: materialize to cache file
+            try {
+                Files.createDirectories(cacheDir);
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to create cache dir " + cacheDir, e);
+            }
+            LogicalPlan logical = new QueryParser(ctx).parse(body);
+            LogicalPlan optimized = optimizer.optimize(logical);
+            PhysicalPlan physical = PgorExpansion.plan(optimized, planner);
+            Schema schema = physical.schema();
+            writeTsv(cacheFile, schema, physical, ctx);
+            ctx.register(s.name(), new TsvFileDataSource(cacheFile, schema));
+            return cacheFile;
+        }
+
+        // No cache dir: use original tempfile behavior
+        LogicalPlan logical = new QueryParser(ctx).parse(body);
         LogicalPlan optimized = optimizer.optimize(logical);
         PhysicalPlan physical = PgorExpansion.plan(optimized, planner);
         Schema schema = physical.schema();
@@ -89,6 +126,18 @@ public final class ScriptExecutor {
         writeTsv(tmp, schema, physical, ctx);
         ctx.register(s.name(), new TsvFileDataSource(tmp, schema));
         return tmp;
+    }
+
+    private static String sha256(String text) {
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            byte[] hash = md.digest(text.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(64);
+            for (byte b : hash) sb.append(String.format("%02x", b));
+            return sb.toString();
+        } catch (java.security.NoSuchAlgorithmException e) {
+            throw new RuntimeException(e);
+        }
     }
 
     private static void writeTsv(Path tmp, Schema schema, PhysicalPlan plan, ExecutionContext ctx) {

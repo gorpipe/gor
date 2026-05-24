@@ -17,6 +17,12 @@ public final class ScriptContext implements ExecutionContext {
 
     public ExecutionContext base() { return delegate; }
 
+    public java.nio.file.Path cacheDir() {
+        ExecutionContext b = base();
+        if (b instanceof org.gorpipe.gornew.execution.SimpleContext sc) return sc.cacheDir();
+        return null;
+    }
+
     public void register(String name, DataSource source) {
         namedTables.put(name, source);
     }

@@ -48,6 +48,9 @@ public final class GornewCli implements Callable<Integer> {
     @Option(names = "--var", description = "Script variable: name=value")
     private List<String> vars = new ArrayList<>();
 
+    @Option(names = "--cache", description = "Directory for CREATE result cache")
+    private java.nio.file.Path cacheDir = null;
+
     @Override
     public Integer call() {
         String queryId = QueryIdMdc.newQueryId();
@@ -59,6 +62,7 @@ public final class GornewCli implements Callable<Integer> {
                 if (eq < 0) throw new IllegalArgumentException("--var requires name=value, got: " + v);
                 ctx.setVariable(v.substring(0, eq), v.substring(eq + 1));
             }
+            if (cacheDir != null) ctx.setCacheDir(cacheDir);
             LOGGER.info("Query received: {}", query);
 
             Script script = ScriptParser.parse(query);

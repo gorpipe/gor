@@ -21,6 +21,7 @@ public final class SimpleContext implements ExecutionContext {
     private final OldSessionBridge bridge;
     private final ExecutorService executor;
     private final Map<String, String> vars = new HashMap<>();
+    private java.nio.file.Path cacheDir = null;
 
     public SimpleContext(Path projectRoot, int parallelism, String queryId) {
         this.projectRoot = projectRoot;
@@ -68,6 +69,10 @@ public final class SimpleContext implements ExecutionContext {
     public void setVariable(String name, String value) { vars.put(name, value); }
 
     public Map<String, String> variables() { return Collections.unmodifiableMap(vars); }
+
+    public void setCacheDir(java.nio.file.Path dir) { this.cacheDir = dir; }
+
+    public java.nio.file.Path cacheDir() { return cacheDir; }
 
     @Override
     public void close() {

@@ -14,11 +14,34 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
 public class ScriptExecutorTest {
+
+    /**
+     * Creates a StdoutSink backed by a ByteArrayOutputStream. After the run, call
+     * {@code extractDataRows()} on the captured output to get non-header lines.
+     */
+    private static StdoutSink capturingSink(ByteArrayOutputStream buf) {
+        PrintStream ps = new PrintStream(buf);
+        return new StdoutSink(ps);
+    }
+
+    /** Parse output captured by a capturingSink into data rows (skipping the header line). */
+    private static List<String> dataRows(ByteArrayOutputStream buf) {
+        String out = buf.toString(StandardCharsets.UTF_8).trim();
+        if (out.isEmpty()) return List.of();
+        String[] lines = out.split("\n");
+        List<String> rows = new ArrayList<>();
+        for (int i = 1; i < lines.length; i++) { // skip header at index 0
+            rows.add(lines[i].trim());
+        }
+        return rows;
+    }
 
     private ExecutionContext ctx(DataSource source) {
         return new ExecutionContext() {
@@ -82,5 +105,48 @@ public class ScriptExecutorTest {
         }
         String out = buf.toString(StandardCharsets.UTF_8);
         assertTrue("expected Hello in output, got: " + out, out.contains("Hello"));
+    }
+
+    @Test
+    public void createResultIsCachedOnSecondRun() throws Exception {
+        Path tmp = Files.createTempFile("gortest", ".gor");
+        Files.writeString(tmp, "#Chrom\tPos\tVal\nchr1\t100\tX\n");
+        tmp.toFile().deleteOnExit();
+
+        Path cacheDir = Files.createTempDirectory("gortest-cache");
+        cacheDir.toFile().deleteOnExit();
+
+        String script = "create foo = gor " + tmp + " | top 1; gor [foo]";
+
+        // First run: materializes to cache
+        ByteArrayOutputStream buf1 = new ByteArrayOutputStream();
+        SimpleContext ctx =
+            new SimpleContext(Paths.get(".").toAbsolutePath().normalize(), 1, "cachetest");
+        ctx.setCacheDir(cacheDir);
+        try (ctx) {
+            new ScriptExecutor(ctx).run(script, capturingSink(buf1));
+        }
+        List<String> rows1 = dataRows(buf1);
+        assertEquals(1, rows1.size());
+
+        // Count cache .gor files
+        long cacheCount1 = Files.list(cacheDir)
+            .filter(p -> p.toString().endsWith(".gor")).count();
+        assertEquals(1, cacheCount1);
+
+        // Second run: hits cache (same count, same output)
+        ByteArrayOutputStream buf2 = new ByteArrayOutputStream();
+        SimpleContext ctx2 =
+            new SimpleContext(Paths.get(".").toAbsolutePath().normalize(), 1, "cachetest2");
+        ctx2.setCacheDir(cacheDir);
+        try (ctx2) {
+            new ScriptExecutor(ctx2).run(script, capturingSink(buf2));
+        }
+        List<String> rows2 = dataRows(buf2);
+        assertEquals(rows1, rows2);
+
+        long cacheCount2 = Files.list(cacheDir)
+            .filter(p -> p.toString().endsWith(".gor")).count();
+        assertEquals(1, cacheCount2); // still exactly 1
     }
 }
