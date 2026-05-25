@@ -2,6 +2,7 @@ package org.gorpipe.gornew.parser;
 
 import org.gorpipe.gornew.api.DataSource;
 import org.gorpipe.gornew.api.ExecutionContext;
+import org.gorpipe.gornew.sources.NorFileDataSource;
 import org.gorpipe.gornew.logical.AggFn;
 import org.gorpipe.gornew.logical.AggSpec;
 import org.gorpipe.gornew.logical.BinaryExpr;
@@ -58,6 +59,7 @@ public final class QueryParser {
         if (lower.startsWith("pgor ") || lower.equals("pgor")) cmd = "pgor";
         else if (lower.startsWith("partgor ") || lower.equals("partgor")) cmd = "partgor";
         else if (lower.startsWith("gor ") || lower.equals("gor")) cmd = "gor";
+        else if (lower.startsWith("nor ") || lower.equals("nor")) cmd = "nor";
         else throw new IllegalArgumentException("Query must start with 'gor <path>', got: " + s);
 
         String rest = s.substring(cmd.length()).trim();
@@ -73,6 +75,8 @@ public final class QueryParser {
             src = new org.gorpipe.gornew.adapters.GordDictionaryDataSource(java.nio.file.Paths.get(rest));
         } else if ((cmd.equals("pgor") || cmd.equals("partgor")) && !rest.startsWith("[")) {
             src = new org.gorpipe.gornew.adapters.PartitionedGenomicDataSource(rest);
+        } else if (cmd.equals("nor")) {
+            src = new NorFileDataSource(ctx.open(rest));
         } else {
             src = ctx.open(rest);
         }
