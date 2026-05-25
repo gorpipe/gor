@@ -1,0 +1,132 @@
+package org.gorpipe.gornew.adapters;
+
+import org.gorpipe.gor.driver.PluggableGorDriver;
+import org.gorpipe.gor.driver.meta.SourceReference;
+import org.gorpipe.gor.model.GenomicIterator;
+import org.gorpipe.gornew.api.DataSource;
+import org.gorpipe.gornew.api.Partition;
+import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.sources.GorzFileDataSource;
+import org.gorpipe.gornew.sources.StandardChromosomes;
+
+import java.io.IOException;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * DataSource that exposes one Partition per chromosome. Each partition opens a fresh
+ * GenomicIterator, seeks to (chr, 0), and reads rows until the chromosome changes.
+ *
+ * When the path is a local .gorz file with a companion .gorz.gori index, delegates to the native
+ * GorzFileDataSource which uses BGZF virtual-file-pointer seeks instead of PluggableGorDriver.
+ */
+public final class PartitionedGenomicDataSource implements DataSource {
+    private final String path;
+    private final List<String> chromosomes;
+    private final Schema schema;
+    private final GorzFileDataSource nativeGorz;
+
+    public PartitionedGenomicDataSource(String path) {
+        this(path, StandardChromosomes.HUMAN);
+    }
+
+    public PartitionedGenomicDataSource(String path, List<String> chromosomes) {
+        this.path = path;
+        this.chromosomes = List.copyOf(chromosomes);
+        GorzFileDataSource native_ = tryNativeGorz(path);
+        if (native_ != null) {
+            this.nativeGorz = native_;
+            this.schema = native_.schema();
+        } else {
+            this.nativeGorz = null;
+            this.schema = probeSchema(path);
+        }
+    }
+
+    /**
+     * Returns a GorzFileDataSource for the path if it is a local .gorz file with a companion .gori
+     * index. Returns null otherwise.
+     */
+    private static GorzFileDataSource tryNativeGorz(String path) {
+        if (path.contains("://")) return null;
+        java.nio.file.Path p = java.nio.file.Paths.get(path);
+        if (!path.toLowerCase().endsWith(".gorz")) return null;
+        if (!java.nio.file.Files.isRegularFile(p)) return null;
+        java.nio.file.Path gori = p.resolveSibling(p.getFileName() + ".gori");
+        if (!java.nio.file.Files.exists(gori)) return null;
+        // Verify BGZF magic bytes (gzip with FEXTRA flag set, subfield ID BC)
+        try (java.io.InputStream in = java.nio.file.Files.newInputStream(p)) {
+            byte[] magic = in.readNBytes(4);
+            if (magic.length < 4) return null;
+            if (!((magic[0] & 0xff) == 0x1f && (magic[1] & 0xff) == 0x8b
+                    && (magic[2] & 0xff) == 0x08 && (magic[3] & 0xff) == 0x04)) return null;
+        } catch (java.io.IOException e) {
+            return null;
+        }
+        return new GorzFileDataSource(p);
+    }
+
+    private static Schema probeSchema(String path) {
+        try (GenomicIterator it = PluggableGorDriver.instance().createIterator(new SourceReference(path))) {
+            if (it == null) throw new IllegalArgumentException("No driver for source: " + path);
+            OldGenomicIteratorDataSource probe = new OldGenomicIteratorDataSource(path, it);
+            return probe.schema();
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to probe " + path, e);
+        }
+    }
+
+    @Override
+    public Schema schema() {
+        return schema;
+    }
+
+    @Override
+    public List<Partition> partitions() {
+        if (nativeGorz != null) {
+            return nativeGorz.partitions();
+        }
+        List<Partition> out = new ArrayList<>(chromosomes.size());
+        for (String chr : chromosomes) out.add(new ChromPartition(chr));
+        return out;
+    }
+
+    private final class ChromPartition implements Partition {
+        private final String chr;
+
+        ChromPartition(String chr) {
+            this.chr = chr;
+        }
+
+        @Override
+        public Schema schema() {
+            return schema;
+        }
+
+        @Override
+        public org.gorpipe.gornew.api.CloseableBatchIterator scan(List<String> projection) {
+            GenomicIterator raw;
+            try {
+                raw = PluggableGorDriver.instance().createIterator(new SourceReference(path));
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to open " + path + " for partition " + chr, e);
+            }
+            if (raw == null) throw new RuntimeException("No driver for " + path);
+            if (!raw.seek(chr, 0)) {
+                raw.close();
+                return empty();
+            }
+            GenomicIterator bounded = new ChromBoundedIterator(raw, chr);
+            OldGenomicIteratorDataSource ds = new OldGenomicIteratorDataSource(path + "#" + chr, bounded);
+            return ds.partitions().get(0).scan(projection);
+        }
+
+        private org.gorpipe.gornew.api.CloseableBatchIterator empty() {
+            return new org.gorpipe.gornew.api.CloseableBatchIterator() {
+                public boolean hasNext() { return false; }
+                public org.gorpipe.gornew.api.RecordBatch next() { throw new java.util.NoSuchElementException(); }
+                public void close() {}
+            };
+        }
+    }
+}
