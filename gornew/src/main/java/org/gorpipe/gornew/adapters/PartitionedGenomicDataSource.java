@@ -10,6 +10,10 @@ import org.gorpipe.gornew.sources.GorzFileDataSource;
 import org.gorpipe.gornew.sources.StandardChromosomes;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -49,18 +53,18 @@ public final class PartitionedGenomicDataSource implements DataSource {
      */
     private static GorzFileDataSource tryNativeGorz(String path) {
         if (path.contains("://")) return null;
-        java.nio.file.Path p = java.nio.file.Paths.get(path);
+        Path p = Paths.get(path);
         if (!path.toLowerCase().endsWith(".gorz")) return null;
-        if (!java.nio.file.Files.isRegularFile(p)) return null;
-        java.nio.file.Path gori = p.resolveSibling(p.getFileName() + ".gori");
-        if (!java.nio.file.Files.exists(gori)) return null;
+        if (!Files.isRegularFile(p)) return null;
+        Path gori = p.resolveSibling(p.getFileName() + ".gori");
+        if (!Files.exists(gori)) return null;
         // Verify BGZF magic bytes (gzip with FEXTRA flag set, subfield ID BC)
-        try (java.io.InputStream in = java.nio.file.Files.newInputStream(p)) {
+        try (InputStream in = Files.newInputStream(p)) {
             byte[] magic = in.readNBytes(4);
             if (magic.length < 4) return null;
             if (!((magic[0] & 0xff) == 0x1f && (magic[1] & 0xff) == 0x8b
                     && (magic[2] & 0xff) == 0x08 && (magic[3] & 0xff) == 0x04)) return null;
-        } catch (java.io.IOException e) {
+        } catch (IOException e) {
             return null;
         }
         return new GorzFileDataSource(p);

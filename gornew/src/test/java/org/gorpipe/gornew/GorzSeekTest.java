@@ -1,6 +1,5 @@
 package org.gorpipe.gornew;
 
-import htsjdk.samtools.util.BlockCompressedInputStream;
 import htsjdk.samtools.util.BlockCompressedOutputStream;
 import org.gorpipe.gornew.api.CloseableBatchIterator;
 import org.gorpipe.gornew.api.Partition;
@@ -40,8 +39,8 @@ public class GorzSeekTest {
         Path gorz = Files.createTempFile("seek-", ".gorz");
         Path gori = gorz.resolveSibling(gorz.getFileName() + ".gori");
         try {
-            long chr2Vfp = writeGorzAndReturnChr2Vfp(gorz);
-            writeGori(gori, chr2Vfp);
+            long[] vfps = writeGorzAndReturnVfps(gorz);
+            writeGori(gori, vfps[0], vfps[1]);
 
             GorzFileDataSource src = new GorzFileDataSource(gorz);
             List<Partition> parts = src.partitions();
@@ -57,8 +56,8 @@ public class GorzSeekTest {
         Path gorz = Files.createTempFile("seek-", ".gorz");
         Path gori = gorz.resolveSibling(gorz.getFileName() + ".gori");
         try {
-            long chr2Vfp = writeGorzAndReturnChr2Vfp(gorz);
-            writeGori(gori, chr2Vfp);
+            long[] vfps = writeGorzAndReturnVfps(gorz);
+            writeGori(gori, vfps[0], vfps[1]);
 
             GorzFileDataSource src = new GorzFileDataSource(gorz);
             List<Partition> parts = src.partitions();
@@ -73,14 +72,47 @@ public class GorzSeekTest {
         }
     }
 
+    /** Regression test for C1: when chr1 VFP == 0, the header must be skipped. */
+    @Test
+    public void seekPartitionWithVfpZeroSkipsHeader() throws Exception {
+        Path gorz = Files.createTempFile("seek-vfp0-", ".gorz");
+        Path gori = gorz.resolveSibling(gorz.getFileName() + ".gori");
+        try {
+            long[] vfps = writeGorzAndReturnVfps(gorz);
+            // Force chr1 VFP to 0 to reproduce the header-skip bug.
+            writeGori(gori, 0L, vfps[1]);
+
+            GorzFileDataSource src = new GorzFileDataSource(gorz);
+            List<Partition> parts = src.partitions();
+            assertEquals(2, parts.size());
+
+            // chr1 partition must yield exactly 2 data rows, not 0.
+            List<String> chr1Rows = drainPartition(parts.get(0));
+            assertEquals(2, chr1Rows.size());
+            assertTrue(chr1Rows.get(0).startsWith("chr1\t"));
+            assertTrue(chr1Rows.get(1).startsWith("chr1\t"));
+        } finally {
+            Files.deleteIfExists(gorz);
+            Files.deleteIfExists(gori);
+        }
+    }
+
     // --- helpers ---
 
-    /** Writes chr1 rows, records VFP before writing chr2 rows, returns chr2 VFP. */
-    private static long writeGorzAndReturnChr2Vfp(Path path) throws Exception {
+    /**
+     * Writes a two-chromosome .gorz file and returns {@code [chr1Vfp, chr2Vfp]}.
+     * chr1Vfp is the VFP immediately after the header line; chr2Vfp is the VFP
+     * immediately after the last chr1 row.
+     */
+    private static long[] writeGorzAndReturnVfps(Path path) throws Exception {
+        long chr1Vfp;
         long chr2Vfp;
         try (BlockCompressedOutputStream out = new BlockCompressedOutputStream(path.toFile())) {
             Writer w = new OutputStreamWriter(out, StandardCharsets.UTF_8);
             w.write("#Chrom\tPos\tRef\n");
+            w.flush();
+            out.flush();
+            chr1Vfp = out.getFilePointer();
             w.write("chr1\t100\tA\n");
             w.write("chr1\t200\tC\n");
             w.flush();
@@ -90,7 +122,7 @@ public class GorzSeekTest {
             w.write("chr2\t150\tG\n");
             w.flush();
         }
-        return chr2Vfp;
+        return new long[]{chr1Vfp, chr2Vfp};
     }
 
     private static void writeBgzf(Path path, List<String> lines) throws Exception {
@@ -101,10 +133,10 @@ public class GorzSeekTest {
         }
     }
 
-    private static void writeGori(Path gori, long chr2Vfp) throws Exception {
+    private static void writeGori(Path gori, long chr1Vfp, long chr2Vfp) throws Exception {
         Files.writeString(gori,
                 "## fileformat=GORIv2\n" +
-                "chr1\t0\t0\n" +
+                "chr1\t0\t" + chr1Vfp + "\n" +
                 "chr2\t0\t" + chr2Vfp + "\n");
     }
 

@@ -108,7 +108,11 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
                 bcis.seek(vfp);
                 BufferedReader reader = new BufferedReader(
                         new InputStreamReader(bcis, StandardCharsets.UTF_8));
-                return new SeekBatchIterator(reader, chr, schema, projection);
+                // When vfp == 0 the stream is positioned at the start of the file which begins
+                // with the header line ("#Chrom\t..."). Skip it so the first data read lands on
+                // an actual data row.
+                boolean skipHeader = (vfp == 0);
+                return new SeekBatchIterator(reader, chr, schema, projection, skipHeader);
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to seek into " + path + " for " + chr, e);
             }
@@ -125,10 +129,17 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         private final String chr;
         private final int[] indexes;
         private final Schema outSchema;
+        private final int splitLen;
+        // Per-column reusable buffers — allocated once in the constructor.
+        private final String[][] strBufs;
+        private final int[][] intBufs;
+        private final double[][] dblBufs;
+        private final boolean[][] boolBufs;
         private String peeked;
         private boolean closed;
 
-        SeekBatchIterator(BufferedReader reader, String chr, Schema schema, List<String> projection) {
+        SeekBatchIterator(BufferedReader reader, String chr, Schema schema,
+                          List<String> projection, boolean skipHeader) {
             this.reader = reader;
             this.chr = chr;
             if (projection.isEmpty()) {
@@ -140,7 +151,31 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
                 for (int i = 0; i < indexes.length; i++) indexes[i] = schema.indexOf(projection.get(i));
                 this.outSchema = schema.project(indexes);
             }
-            // Peek first line
+
+            // Compute splitLen once — indexes never change after construction.
+            int maxCol = 0;
+            for (int idx : indexes) if (idx > maxCol) maxCol = idx;
+            this.splitLen = maxCol + 1;
+
+            // Allocate column buffers once; only allocate strBufs for STRING columns.
+            int ncols = indexes.length;
+            this.strBufs = new String[ncols][];
+            this.intBufs = new int[ncols][];
+            this.dblBufs = new double[ncols][];
+            this.boolBufs = new boolean[ncols][];
+            for (int c = 0; c < ncols; c++) {
+                switch (outSchema.field(c).type()) {
+                    case STRING -> strBufs[c] = new String[BATCH_SIZE];
+                    case INT -> intBufs[c] = new int[BATCH_SIZE];
+                    case LONG, DOUBLE -> dblBufs[c] = new double[BATCH_SIZE];
+                    case BOOLEAN -> boolBufs[c] = new boolean[BATCH_SIZE];
+                }
+            }
+
+            // Skip header line when positioned at byte offset 0 (start of file).
+            if (skipHeader) readLineRaw();
+
+            // Peek first data line.
             this.peeked = peekNextMatchingLine();
         }
 
@@ -169,24 +204,9 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-            int maxCol = 0;
-            for (int idx : indexes) if (idx > maxCol) maxCol = idx;
-            int splitLen = maxCol + 1;
 
-            String[][] strBufs = new String[ncols][BATCH_SIZE];
-            int[][] intBufs = new int[ncols][];
-            double[][] dblBufs = new double[ncols][];
-            boolean[][] boolBufs = new boolean[ncols][];
             NullBitmap[] nulls = new NullBitmap[ncols];
-            for (int c = 0; c < ncols; c++) {
-                nulls[c] = new NullBitmap(BATCH_SIZE);
-                switch (outSchema.field(c).type()) {
-                    case INT -> intBufs[c] = new int[BATCH_SIZE];
-                    case LONG, DOUBLE -> dblBufs[c] = new double[BATCH_SIZE];
-                    case BOOLEAN -> boolBufs[c] = new boolean[BATCH_SIZE];
-                    default -> {} // STRING uses strBufs already allocated
-                }
-            }
+            for (int c = 0; c < ncols; c++) nulls[c] = new NullBitmap(BATCH_SIZE);
 
             int n = 0;
             while (n < BATCH_SIZE && peeked != null) {
