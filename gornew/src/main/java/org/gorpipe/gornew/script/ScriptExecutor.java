@@ -87,13 +87,13 @@ public final class ScriptExecutor {
             Path cacheFile = cacheDir.resolve(hash + ".gor");
             if (Files.exists(cacheFile)) {
                 // Cache hit: register existing file and return
-                Schema cachedSchema;
+                org.gorpipe.gornew.sources.NativeSchemaInference.SchemaResult cacheResult;
                 try (java.io.BufferedReader r = Files.newBufferedReader(cacheFile, StandardCharsets.UTF_8)) {
-                    cachedSchema = org.gorpipe.gornew.sources.NativeSchemaInference.readSchema(r);
+                    cacheResult = org.gorpipe.gornew.sources.NativeSchemaInference.readSchema(r);
                 } catch (IOException e) {
                     throw new RuntimeException("Failed to read schema from cache file " + cacheFile, e);
                 }
-                ctx.register(s.name(), new TsvFileDataSource(cacheFile, cachedSchema));
+                ctx.register(s.name(), new TsvFileDataSource(cacheFile, cacheResult.schema(), cacheResult.headerLines()));
                 return cacheFile;
             }
             // Cache miss: materialize to cache file

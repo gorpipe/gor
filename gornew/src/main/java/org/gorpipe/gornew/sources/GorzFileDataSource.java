@@ -36,16 +36,19 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
 
     private final Path path;
     private final Schema schema;
+    private final int headerLines;
     private final GoriIndex goriIndex; // null if no .gori companion
 
     public GorzFileDataSource(Path path) {
         this.path = path;
-        this.schema = inferSchema(path);
+        NativeSchemaInference.SchemaResult result = inferSchema(path);
+        this.schema = result.schema();
+        this.headerLines = result.headerLines();
         Path goriPath = path.resolveSibling(path.getFileName() + ".gori");
         this.goriIndex = Files.exists(goriPath) ? GoriIndex.load(goriPath) : null;
     }
 
-    private static Schema inferSchema(Path path) {
+    private static NativeSchemaInference.SchemaResult inferSchema(Path path) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(
                 new BlockCompressedInputStream(path.toFile()), StandardCharsets.UTF_8))) {
             return NativeSchemaInference.readSchema(r);
@@ -73,7 +76,7 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         TsvFileDataSource delegate = new TsvFileDataSource(
                 () -> new BufferedReader(new InputStreamReader(
                         new BlockCompressedInputStream(path.toFile()), StandardCharsets.UTF_8)),
-                schema);
+                schema, headerLines);
         return delegate.partitions();
     }
 
