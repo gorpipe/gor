@@ -31,18 +31,8 @@ public final class OldSessionBridge implements AutoCloseable {
         // Prefer native readers for local .gor / .gorz files — bypasses PluggableGorDriver entirely.
         // For .gorz, only use native if the file is true BGZF; old gorpipe's proprietary GORZ format
         // falls through to PluggableGorDriver.
-        if (!resolved.contains("://")) {
-            Path local = Paths.get(resolved);
-            if (Files.exists(local) && Files.isRegularFile(local)) {
-                String lower = resolved.toLowerCase();
-                if (lower.endsWith(".gor") || lower.endsWith(".tsv")) {
-                    return new GorFileDataSource(local);
-                }
-                if (lower.endsWith(".gorz") && isBgzf(local)) {
-                    return new GorzFileDataSource(local);
-                }
-            }
-        }
+        DataSource native_ = tryNativeSource(resolved);
+        if (native_ != null) return native_;
 
         GenomicIterator iterator;
         try {
@@ -54,6 +44,26 @@ public final class OldSessionBridge implements AutoCloseable {
             throw new IllegalStateException("No driver for source: " + path);
         }
         return new OldGenomicIteratorDataSource(resolved, iterator);
+    }
+
+    /**
+     * Returns a native DataSource for local .gor / .tsv / .gorz files, or {@code null}
+     * if the path is a URI or the file is not locally readable by a native reader.
+     * Used by both {@link #openDataSource} and {@link #openDataSourceWithAuth} to avoid
+     * duplicating the native-path detection logic.
+     */
+    private DataSource tryNativeSource(String resolved) {
+        if (resolved.contains("://")) return null;
+        Path local = Paths.get(resolved);
+        if (!Files.exists(local) || !Files.isRegularFile(local)) return null;
+        String lower = resolved.toLowerCase();
+        if (lower.endsWith(".gor") || lower.endsWith(".tsv")) {
+            return new GorFileDataSource(local);
+        }
+        if (lower.endsWith(".gorz") && isBgzf(local)) {
+            return new GorzFileDataSource(local);
+        }
+        return null;
     }
 
     private static boolean isBgzf(Path p) {
@@ -103,20 +113,11 @@ public final class OldSessionBridge implements AutoCloseable {
      * Native local .gor/.tsv/.gorz files bypass the session mechanism entirely.
      */
     public DataSource openDataSourceWithAuth(String path, GorAuth auth) {
-        // Try native paths first (no session needed).
         String resolved = resolvePath(path);
-        if (!resolved.contains("://")) {
-            Path local = Paths.get(resolved);
-            if (Files.exists(local) && Files.isRegularFile(local)) {
-                String lower = resolved.toLowerCase();
-                if (lower.endsWith(".gor") || lower.endsWith(".tsv")) {
-                    return new GorFileDataSource(local);
-                }
-                if (lower.endsWith(".gorz") && isBgzf(local)) {
-                    return new GorzFileDataSource(local);
-                }
-            }
-        }
+        // Native sources don't require session auth — open directly.
+        DataSource native_ = tryNativeSource(resolved);
+        if (native_ != null) return native_;
+
         // Adapter path: set session thread-local before opening, restore afterwards.
         GorSession prev = GorSession.currentSession.get();
         GorSession session = buildSession(resolved, auth);
