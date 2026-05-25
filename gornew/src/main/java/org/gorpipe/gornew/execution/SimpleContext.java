@@ -1,5 +1,6 @@
 package org.gorpipe.gornew.execution;
 
+import org.gorpipe.gor.auth.GorAuth;
 import org.gorpipe.gornew.adapters.OldSessionBridge;
 import org.gorpipe.gornew.api.DataSource;
 import org.gorpipe.gornew.api.ExecutionContext;
@@ -8,6 +9,7 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -22,6 +24,7 @@ public final class SimpleContext implements ExecutionContext {
     private final ExecutorService executor;
     private final Map<String, String> vars = new HashMap<>();
     private java.nio.file.Path cacheDir = null;
+    private GorAuth auth = null;
 
     public SimpleContext(Path projectRoot, int parallelism, String queryId) {
         this.projectRoot = projectRoot;
@@ -58,7 +61,19 @@ public final class SimpleContext implements ExecutionContext {
 
     @Override
     public DataSource open(String path) {
+        if (auth != null) {
+            return bridge.openDataSourceWithAuth(path, auth);
+        }
         return bridge.openDataSource(path);
+    }
+
+    public void setAuth(GorAuth auth) {
+        this.auth = auth;
+    }
+
+    @Override
+    public Optional<GorAuth> auth() {
+        return Optional.ofNullable(auth);
     }
 
     @Override

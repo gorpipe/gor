@@ -1,0 +1,46 @@
+plugins {
+    id 'gor.java-library'
+    id 'gor.java-application'
+}
+
+project(':gornew') {
+    dependencies {
+        implementation project(':base')
+        implementation project(':util')
+        implementation project(':model')
+        implementation project(':auth')
+
+        implementation "info.picocli:picocli:_"
+        implementation "org.slf4j:slf4j-api:_"
+        implementation "com.github.samtools:htsjdk:_"
+
+        runtimeOnly project(':drivers')
+        runtimeOnly "ch.qos.logback:logback-classic:_"
+
+        testImplementation project(':test')
+        testImplementation project(':auth')
+        testImplementation "junit:junit:_"
+    }
+
+    jar {
+        manifest.attributes 'Main-Class': "org.gorpipe.gornew.cli.GornewCli"
+    }
+
+    application {
+        mainClass = 'org.gorpipe.gornew.cli.GornewCli'
+    }
+
+    def scripts = [
+            'gornew': ['override'      : 'startScripts',
+                       'className'     : 'org.gorpipe.gornew.cli.GornewCli',
+                       'defaultJvmOpts': ['-Djava.security.egd=file:/dev/./urandom']]
+    ]
+
+    scripts.each { scriptName, params ->
+        def t = params.containsKey('override') ? tasks.getByName(params.override) : tasks.create(name: scriptName + 'StartScript', type: CreateStartScripts)
+        updateScriptTask("GOR", scriptName, params, t, project)
+    }
+
+    tasks.distZip.enabled = true
+    tasks.distZip.archiveClassifier = "dist"
+}
