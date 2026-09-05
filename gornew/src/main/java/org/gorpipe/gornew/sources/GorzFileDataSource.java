@@ -111,11 +111,11 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
                 bcis.seek(vfp);
                 BufferedReader reader = new BufferedReader(
                         new InputStreamReader(bcis, StandardCharsets.UTF_8));
-                // When vfp == 0 the stream is positioned at the start of the file which begins
-                // with the header line ("#Chrom\t..."). Skip it so the first data read lands on
-                // an actual data row.
-                boolean skipHeader = (vfp == 0);
-                return new SeekBatchIterator(reader, chr, schema, projection, skipHeader);
+                // When vfp == 0 the stream is positioned at the start of the file, ahead of the
+                // header. Skip every header line — a file written with a "##types:" pragma has
+                // two — so the first data read lands on an actual data row.
+                int headersToSkip = (vfp == 0) ? headerLines : 0;
+                return new SeekBatchIterator(reader, chr, schema, projection, headersToSkip);
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to seek into " + path + " for " + chr, e);
             }
@@ -142,7 +142,7 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         private boolean closed;
 
         SeekBatchIterator(BufferedReader reader, String chr, Schema schema,
-                          List<String> projection, boolean skipHeader) {
+                          List<String> projection, int headersToSkip) {
             this.reader = reader;
             this.chr = chr;
             if (projection.isEmpty()) {
@@ -175,8 +175,8 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
                 }
             }
 
-            // Skip header line when positioned at byte offset 0 (start of file).
-            if (skipHeader) readLineRaw();
+            // Skip header lines when positioned at byte offset 0 (start of file).
+            for (int i = 0; i < headersToSkip; i++) readLineRaw();
 
             // Peek first data line.
             this.peeked = peekNextMatchingLine();
@@ -191,7 +191,12 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         }
 
         private String peekNextMatchingLine() {
-            String line = readLineRaw();
+            // Blank lines carry no chromosome; skip them rather than treating one as the
+            // end of this chromosome's run.
+            String line;
+            do {
+                line = readLineRaw();
+            } while (line != null && line.isEmpty());
             if (line == null) return null;
             int tabIdx = line.indexOf('\t');
             String lineChr = tabIdx < 0 ? line : line.substring(0, tabIdx);
@@ -254,12 +259,21 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
             try { reader.close(); } catch (IOException ignored) {}
         }
 
+        /**
+         * Splits a tab-separated line into exactly {@code minCols} fields, padding a ragged row
+         * with empty strings instead of running off the end of the line.
+         */
         private static String[] splitTsv(String line, int minCols) {
             String[] out = new String[minCols];
             int from = 0;
+            int len = line.length();
             for (int c = 0; c < minCols; c++) {
+                if (from > len) {
+                    out[c] = "";
+                    continue;
+                }
                 int to = line.indexOf('\t', from);
-                if (to < 0) to = line.length();
+                if (to < 0) to = len;
                 out[c] = line.substring(from, to);
                 from = to + 1;
             }

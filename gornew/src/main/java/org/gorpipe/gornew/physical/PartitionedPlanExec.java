@@ -25,7 +25,9 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class PartitionedPlanExec implements PhysicalPlan {
     private static final int QUEUE_CAPACITY = 4;
     private static final Object EOF = new Object();
-    private static final Object POISON = new Object();
+
+    /** Terminal queue marker carrying the exception that ended a sub-plan. */
+    private record Failure(Throwable cause) {}
 
     private final List<PhysicalPlan> subPlans;
     private final Schema schema;
@@ -86,6 +88,7 @@ public final class PartitionedPlanExec implements PhysicalPlan {
         }
 
         private void produce(PhysicalPlan p, BlockingQueue<Object> queue, ExecutionContext ctx) {
+            Object terminal = EOF;
             try (CloseableBatchIterator it = p.execute(ctx)) {
                 while (it.hasNext()) {
                     if (closed) return;
@@ -98,11 +101,21 @@ public final class PartitionedPlanExec implements PhysicalPlan {
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 return;
-            } catch (Exception e) {
-                queue.offer(POISON);
-                return;
+            } catch (Throwable e) {
+                terminal = new Failure(e);
             }
-            queue.offer(EOF);
+            // The terminal marker has to reach the consumer, so keep retrying while the queue is
+            // full instead of dropping it — a dropped marker leaves the consumer blocked on take()
+            // against a queue no producer is feeding any more.
+            while (!queue.offer(terminal)) {
+                if (closed) return;
+                try {
+                    Thread.sleep(1);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
         }
 
         @Override
@@ -132,10 +145,8 @@ public final class PartitionedPlanExec implements PhysicalPlan {
                 }
                 if (item == EOF) {
                     cur++;
-                } else if (item == POISON) {
-                    try { futures.get(cur).get(); } catch (Exception e) {
-                        throw new IllegalStateException("Sub-plan " + cur + " failed", e);
-                    }
+                } else if (item instanceof Failure f) {
+                    throw new IllegalStateException("Sub-plan " + cur + " failed", f.cause());
                 } else {
                     pending = (RecordBatch) item;
                 }

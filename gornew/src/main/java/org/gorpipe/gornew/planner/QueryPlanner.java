@@ -133,6 +133,11 @@ public class QueryPlanner {
     PhysicalExpr compileExpr(LogicalExpr e, Schema input) {
         if (e instanceof Column c) {
             int idx = input.indexOf(c.name());
+            if (idx < 0) {
+                throw new IllegalArgumentException("Unknown column '" + c.name()
+                        + "'; available: " + input.fields().stream()
+                        .map(org.gorpipe.gornew.api.Field::name).toList());
+            }
             return new ColumnExpr(idx, input.field(idx).type());
         }
         if (e instanceof Literal l) {

@@ -97,6 +97,52 @@ public class GorzSeekTest {
         }
     }
 
+    /**
+     * A .gorz written by WriteExec carries a "##types:" pragma under the column header, so the
+     * first partition has two header lines to skip, not one. Skipping only one made the pragma
+     * line parse as a data row whose chromosome did not match, dropping the whole chromosome.
+     */
+    @Test
+    public void seekPartitionWithTypesPragmaSkipsBothHeaderLines() throws Exception {
+        Path gorz = Files.createTempFile("seek-types-", ".gorz");
+        Path gori = gorz.resolveSibling(gorz.getFileName() + ".gori");
+        try {
+            long chr1Vfp;
+            long chr2Vfp;
+            try (BlockCompressedOutputStream out = new BlockCompressedOutputStream(gorz.toFile())) {
+                Writer w = new OutputStreamWriter(out, StandardCharsets.UTF_8);
+                w.write("#Chrom\tPos\tRef\n");
+                w.write("##types:S,I,S\n");
+                w.flush();
+                out.flush();
+                chr1Vfp = out.getFilePointer();
+                w.write("chr1\t100\tA\n");
+                w.write("chr1\t200\tC\n");
+                w.flush();
+                out.flush();
+                chr2Vfp = out.getFilePointer();
+                w.write("chr2\t50\tT\n");
+                w.flush();
+            }
+            // chr1 starts at offset 0 so the partition must skip both header lines.
+            writeGori(gori, 0L, chr2Vfp);
+            assertTrue(chr1Vfp > 0);
+
+            List<Partition> parts = new GorzFileDataSource(gorz).partitions();
+            assertEquals(2, parts.size());
+
+            List<String> chr1Rows = drainPartition(parts.get(0));
+            assertEquals(2, chr1Rows.size());
+            assertEquals("chr1\t100\tA", chr1Rows.get(0));
+            assertEquals("chr1\t200\tC", chr1Rows.get(1));
+
+            assertEquals(1, drainPartition(parts.get(1)).size());
+        } finally {
+            Files.deleteIfExists(gorz);
+            Files.deleteIfExists(gori);
+        }
+    }
+
     // --- helpers ---
 
     /**

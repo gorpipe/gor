@@ -108,7 +108,12 @@ public final class TsvFileDataSource implements DataSource {
                     reader.readLine();
                     headersLeft--;
                 }
-                return reader.readLine();
+                // Blank lines carry no fields; skip them rather than emitting all-null rows.
+                String line;
+                do {
+                    line = reader.readLine();
+                } while (line != null && line.isEmpty());
+                return line;
             } catch (Throwable e) {
                 throw new IllegalStateException("Read failed, last line: " + peeked, e);
             }
@@ -177,12 +182,22 @@ public final class TsvFileDataSource implements DataSource {
         }
     }
 
+    /**
+     * Splits a tab-separated line into exactly {@code expected} fields. Lines with fewer tabs than
+     * the header declared are padded with empty strings rather than failing — a ragged row must
+     * read back as nulls, not as a StringIndexOutOfBoundsException mid-scan.
+     */
     private static String[] splitTsv(String line, int expected) {
         String[] out = new String[expected];
         int from = 0;
+        int len = line.length();
         for (int c = 0; c < expected; c++) {
+            if (from > len) {
+                out[c] = "";
+                continue;
+            }
             int to = line.indexOf('\t', from);
-            if (to < 0) to = line.length();
+            if (to < 0) to = len;
             out[c] = line.substring(from, to);
             from = to + 1;
         }

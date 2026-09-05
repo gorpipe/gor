@@ -20,7 +20,9 @@ import java.util.concurrent.atomic.AtomicLong;
 public final class ScanExec implements PhysicalPlan {
     private static final int PARTITION_QUEUE_CAPACITY = 4;
     private static final Object EOF = new Object();
-    private static final Object POISON = new Object();
+
+    /** Terminal queue marker carrying the exception that ended a partition scan. */
+    private record Failure(Throwable cause) {}
 
     private final DataSource source;
     private final List<String> projection;
@@ -74,7 +76,7 @@ public final class ScanExec implements PhysicalPlan {
         private final int partitionCount;
         private int cur = 0;
         private RecordBatch pending;
-        private boolean closed = false;
+        private volatile boolean closed = false;
 
         ParallelDrainIterator(List<Partition> partitions, ExecutorService executor) {
             this.partitionCount = partitions.size();
@@ -91,8 +93,10 @@ public final class ScanExec implements PhysicalPlan {
         }
 
         private void produce(Partition p, BlockingQueue<Object> queue) {
+            Object terminal = EOF;
             try (CloseableBatchIterator it = p.scan(projection)) {
                 while (it.hasNext()) {
+                    if (closed) return;
                     RecordBatch b = it.next();
                     while (!queue.offer(b)) {
                         if (closed) return;
@@ -101,11 +105,22 @@ public final class ScanExec implements PhysicalPlan {
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-            } catch (Exception e) {
-                queue.offer(POISON);
                 return;
+            } catch (Throwable e) {
+                terminal = new Failure(e);
             }
-            queue.offer(EOF);
+            // The terminal marker has to reach the consumer, so keep retrying while the queue is
+            // full instead of dropping it — a dropped marker leaves the consumer blocked on take()
+            // against a queue no producer is feeding any more.
+            while (!queue.offer(terminal)) {
+                if (closed) return;
+                try {
+                    Thread.sleep(1);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
         }
 
         @Override
@@ -135,12 +150,8 @@ public final class ScanExec implements PhysicalPlan {
                 }
                 if (item == EOF) {
                     cur++;
-                } else if (item == POISON) {
-                    try {
-                        futures.get(cur).get();
-                    } catch (Exception e) {
-                        throw new RuntimeException("Partition " + cur + " failed", e);
-                    }
+                } else if (item instanceof Failure f) {
+                    throw new RuntimeException("Partition " + cur + " failed", f.cause());
                 } else {
                     pending = (RecordBatch) item;
                 }
