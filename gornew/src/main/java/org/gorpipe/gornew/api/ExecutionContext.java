@@ -1,9 +1,6 @@
 package org.gorpipe.gornew.api;
 
-import org.gorpipe.gor.auth.GorAuth;
-
 import java.nio.file.Path;
-import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -16,8 +13,13 @@ public interface ExecutionContext extends AutoCloseable {
 
     DataSource open(String path);
 
-    default Optional<GorAuth> auth() {
-        return Optional.empty();
+    /**
+     * Security context handed to adapter-routed storage drivers, empty when none. This is the
+     * string form the drivers actually read (via the session's FileReader), not a GorAuth — a
+     * GorAuth is a server-side factory for auth info and never reaches a SourceReference.
+     */
+    default String securityContext() {
+        return "";
     }
 
     default int defaultBatchSize() {

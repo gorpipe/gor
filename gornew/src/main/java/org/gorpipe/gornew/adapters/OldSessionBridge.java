@@ -1,10 +1,14 @@
 package org.gorpipe.gornew.adapters;
 
-import org.gorpipe.gor.auth.GorAuth;
 import org.gorpipe.gor.driver.PluggableGorDriver;
 import org.gorpipe.gor.driver.meta.SourceReference;
+import org.gorpipe.gor.model.DriverBackedFileReader;
+import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GenomicIterator;
 import org.gorpipe.gor.session.GorSession;
+import org.gorpipe.gor.session.GorSessionCache;
+import org.gorpipe.gor.session.ProjectContext;
+import org.gorpipe.gor.session.SystemContext;
 import org.gorpipe.gornew.api.DataSource;
 import org.gorpipe.gornew.sources.GorFileDataSource;
 import org.gorpipe.gornew.sources.GorzFileDataSource;
@@ -91,11 +95,31 @@ public final class OldSessionBridge implements AutoCloseable {
     }
 
     /**
-     * Builds a minimal GorSession with the given requestId and auth context.
-     * Note: GorSession constructor sets currentSession on the calling thread as a side effect.
+     * Builds a GorSession carrying the given security context.
+     *
+     * Credentials reach the storage drivers through the session's FileReader: a
+     * DriverBackedFileReader stamps its security context onto every SourceReference it builds.
+     * A bare {@code new GorSession(requestId)} has no ProjectContext at all, so it carries no
+     * credentials and NPEs anything that reads getProjectContext() — the session has to be
+     * initialised for the passthrough to mean anything.
+     *
+     * Note: the GorSession constructor sets currentSession on the calling thread as a side effect.
      */
-    public GorSession buildSession(String requestId, GorAuth auth) {
-        return new GorSession(requestId);
+    public GorSession buildSession(String requestId, String securityContext) {
+        GorSession session = new GorSession(requestId);
+        String root = projectRoot.toString();
+        FileReader fileReader = new DriverBackedFileReader(
+                securityContext == null ? "" : securityContext, root);
+        ProjectContext projectContext = new ProjectContext.Builder()
+                .setRoot(root)
+                .setFileReader(fileReader)
+                .build();
+        SystemContext systemContext = new SystemContext.Builder()
+                .setServer(false)
+                .setStartTime(System.currentTimeMillis())
+                .build();
+        session.init(projectContext, systemContext, new GorSessionCache());
+        return session;
     }
 
     /** Sets GorSession.currentSession to the given session on the calling thread. */
@@ -109,19 +133,21 @@ public final class OldSessionBridge implements AutoCloseable {
     }
 
     /**
-     * Opens a DataSource with auth context set in GorSession.currentSession for adapter-routed sources.
-     * Native local .gor/.tsv/.gorz files bypass the session mechanism entirely.
+     * Opens a DataSource with the given security context installed in GorSession.currentSession,
+     * so adapter-routed drivers (S3, Azure, ...) can pick up credentials. Native local
+     * .gor/.tsv/.gorz files need no session and bypass the mechanism entirely.
      */
-    public DataSource openDataSourceWithAuth(String path, GorAuth auth) {
+    public DataSource openDataSourceWithSecurityContext(String path, String securityContext) {
         String resolved = resolvePath(path);
         // Native sources don't require session auth — open directly.
         DataSource native_ = tryNativeSource(resolved);
         if (native_ != null) return native_;
 
-        // Adapter path: set session thread-local before opening, restore afterwards.
+        // Adapter path: install the session thread-local before opening, restore afterwards.
         GorSession prev = GorSession.currentSession.get();
-        GorSession session = buildSession(resolved, auth);
+        GorSession session = buildSession(resolved, securityContext);
         try {
+            setCurrentSession(session);
             return openDataSource(path);
         } finally {
             if (prev != null) {

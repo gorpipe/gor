@@ -1,6 +1,5 @@
 package org.gorpipe.gornew.execution;
 
-import org.gorpipe.gor.auth.GorAuth;
 import org.gorpipe.gornew.adapters.OldSessionBridge;
 import org.gorpipe.gornew.api.DataSource;
 import org.gorpipe.gornew.api.ExecutionContext;
@@ -9,7 +8,6 @@ import java.nio.file.Path;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
-import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ThreadFactory;
@@ -24,7 +22,7 @@ public final class SimpleContext implements ExecutionContext {
     private final ExecutorService executor;
     private final Map<String, String> vars = new HashMap<>();
     private java.nio.file.Path cacheDir = null;
-    private GorAuth auth = null;
+    private String securityContext = "";
 
     public SimpleContext(Path projectRoot, int parallelism, String queryId) {
         this.projectRoot = projectRoot;
@@ -61,19 +59,24 @@ public final class SimpleContext implements ExecutionContext {
 
     @Override
     public DataSource open(String path) {
-        if (auth != null) {
-            return bridge.openDataSourceWithAuth(path, auth);
+        if (!securityContext.isEmpty()) {
+            return bridge.openDataSourceWithSecurityContext(path, securityContext);
         }
         return bridge.openDataSource(path);
     }
 
-    public void setAuth(GorAuth auth) {
-        this.auth = auth;
+    /**
+     * Sets the security context passed to adapter-routed drivers — the same string the old CLI
+     * takes as {@code --securityContext}. This is what actually carries credentials; it is
+     * stamped onto every SourceReference the session's FileReader builds.
+     */
+    public void setSecurityContext(String securityContext) {
+        this.securityContext = securityContext == null ? "" : securityContext;
     }
 
     @Override
-    public Optional<GorAuth> auth() {
-        return Optional.ofNullable(auth);
+    public String securityContext() {
+        return securityContext;
     }
 
     @Override
