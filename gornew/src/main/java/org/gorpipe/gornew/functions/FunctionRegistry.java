@@ -1,0 +1,25 @@
+package org.gorpipe.gornew.functions;
+
+import java.util.HashMap;
+import java.util.Map;
+
+public final class FunctionRegistry {
+    private static final Map<String, GorFunction> FUNCTIONS = new HashMap<>();
+
+    static {
+        register(new UpperFn());
+        register(new LowerFn());
+        register(new LenFn());
+        register(new SubstrFn());
+    }
+
+    private FunctionRegistry() {}
+
+    public static void register(GorFunction fn) {
+        FUNCTIONS.put(fn.name().toLowerCase(), fn);
+    }
+
+    public static GorFunction get(String name) {
+        return FUNCTIONS.get(name.toLowerCase());
+    }
+}

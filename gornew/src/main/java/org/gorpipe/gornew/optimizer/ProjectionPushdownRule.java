@@ -1,0 +1,79 @@
+package org.gorpipe.gornew.optimizer;
+
+import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.logical.AggSpec;
+import org.gorpipe.gornew.logical.BinaryExpr;
+import org.gorpipe.gornew.logical.Column;
+import org.gorpipe.gornew.logical.GroupWindow;
+import org.gorpipe.gornew.logical.Limit;
+import org.gorpipe.gornew.logical.LogicalExpr;
+import org.gorpipe.gornew.logical.LogicalPlan;
+import org.gorpipe.gornew.logical.Projection;
+import org.gorpipe.gornew.logical.Scan;
+import org.gorpipe.gornew.logical.Selection;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
+public final class ProjectionPushdownRule implements OptimizerRule {
+
+    @Override
+    public String name() {
+        return "ProjectionPushdown";
+    }
+
+    @Override
+    public LogicalPlan apply(LogicalPlan plan) {
+        // Compute columns required by the root: for the user-visible plan, all output columns are required.
+        Set<String> required = new LinkedHashSet<>();
+        for (var f : plan.schema().fields()) required.add(f.name());
+        return rewrite(plan, required);
+    }
+
+    private LogicalPlan rewrite(LogicalPlan plan, Set<String> required) {
+        if (plan instanceof Scan s) {
+            Schema full = s.source().schema();
+            List<String> proj = full.fields().stream()
+                    .map(org.gorpipe.gornew.api.Field::name)
+                    .filter(required::contains)
+                    .toList();
+            if (proj.isEmpty()) {
+                proj = List.of(full.fields().get(0).name());
+            }
+            return s.withProjection(proj);
+        }
+        if (plan instanceof Projection p) {
+            Set<String> needed = new LinkedHashSet<>(p.columns());
+            return new Projection(rewrite(p.input(), needed), p.columns());
+        }
+        if (plan instanceof Selection sel) {
+            Set<String> needed = new LinkedHashSet<>(required);
+            collectCols(sel.predicate(), needed);
+            return new Selection(rewrite(sel.input(), needed), sel.predicate());
+        }
+        if (plan instanceof Limit l) {
+            return new Limit(rewrite(l.input(), required), l.n());
+        }
+        if (plan instanceof GroupWindow g) {
+            Schema in = g.input().schema();
+            Set<String> needed = new LinkedHashSet<>();
+            // Windowing requires chrom (col 0) and pos (col 1) — always.
+            needed.add(in.field(0).name());
+            needed.add(in.field(1).name());
+            for (AggSpec a : g.aggs()) {
+                if (a.sourceCol() != null) needed.add(a.sourceCol());
+            }
+            return new GroupWindow(rewrite(g.input(), needed), g.mode(), g.binSize(), g.aggs());
+        }
+        return plan;
+    }
+
+    private static void collectCols(LogicalExpr e, Set<String> into) {
+        if (e instanceof Column c) into.add(c.name());
+        else if (e instanceof BinaryExpr b) {
+            collectCols(b.left(), into);
+            collectCols(b.right(), into);
+        }
+    }
+}

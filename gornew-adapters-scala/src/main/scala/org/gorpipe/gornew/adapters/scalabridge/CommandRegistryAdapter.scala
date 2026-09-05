@@ -1,0 +1,73 @@
+package org.gorpipe.gornew.adapters.scalabridge
+
+import gorsat.Commands.{Analysis, CommandInfo}
+import gorsat.process.{GenericSessionFactory, GorPipeCommands, GorInputSources}
+import org.gorpipe.gor.session.{GorContext, GorSession}
+
+/**
+ * Looks up old gorpipe pipe commands by name and builds ready-to-wrap `Analysis` instances for
+ * `OldAnalysisAdapter`. This unlocks the ~107 old commands that gornew doesn't (yet) re-implement
+ * natively.
+ *
+ * Usage:
+ * {{{
+ *   val ctx     = CommandRegistryAdapter.defaultContext()
+ *   val factory = CommandRegistryAdapter.factory("WHERE", Array("Chrom = 'chr1'"), inputHeader, ctx)
+ *   val plan    = new OldAnalysisAdapter(input, factory, schema)
+ * }}}
+ *
+ * Notes:
+ *  - `ensureRegistered()` is idempotent and lazy. Tests that need the full catalogue can call it
+ *    once in `@BeforeClass` instead of building a context here.
+ *  - The supplied `header` must be tab-separated and start with the column names — old commands
+ *    inspect it during argument validation.
+ *  - For commands that need session-level state (cache, drivers, auth) the supplied `GorContext`
+ *    should be a real one, e.g. from `defaultContext()`.
+ */
+object CommandRegistryAdapter {
+
+  private var registered = false
+
+  def ensureRegistered(): Unit = synchronized {
+    if (!registered) {
+      GorPipeCommands.register()
+      GorInputSources.register()
+      registered = true
+    }
+  }
+
+  /** Looks up an old-engine pipe command by name (case-insensitive). Throws if absent. */
+  def lookup(name: String): CommandInfo = {
+    ensureRegistered()
+    val info = GorPipeCommands.getInfo(name)
+    if (info == null) throw new IllegalArgumentException(s"Unknown gorpipe command: $name")
+    info
+  }
+
+  /** Builds an `Analysis` for the named command with the supplied args and input header. */
+  def buildAnalysis(name: String, args: Array[String], header: String, ctx: GorContext): Analysis = {
+    val info = lookup(name)
+    val argString = args.mkString(" ")
+    val result = info.init(ctx, false, header, argString, args)
+    if (result == null || result.step == null) {
+      throw new IllegalStateException(s"Command $name returned no Analysis")
+    }
+    result.step
+  }
+
+  /** Convenience: returns a thunk suitable for the OldAnalysisAdapter constructor. */
+  def factory(name: String, args: Array[String], header: String, ctx: GorContext): () => Analysis = {
+    () => buildAnalysis(name, args, header, ctx)
+  }
+
+  /**
+   * Builds a default GorSession + GorContext rooted at the current working directory, suitable for
+   * stateless or session-tolerant commands. Callers that need project-rooted lookups should build
+   * their own session via `GenericSessionFactory(root, cacheDir)`.
+   */
+  def defaultContext(root: String = "", cacheDir: String = "/tmp/gornew-cache"): GorContext = {
+    ensureRegistered()
+    val session: GorSession = new GenericSessionFactory(root, cacheDir).create()
+    session.getGorContext
+  }
+}

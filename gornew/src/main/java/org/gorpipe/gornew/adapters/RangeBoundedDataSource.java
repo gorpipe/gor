@@ -1,0 +1,229 @@
+package org.gorpipe.gornew.adapters;
+
+import org.gorpipe.gornew.api.BooleanColumn;
+import org.gorpipe.gornew.api.CloseableBatchIterator;
+import org.gorpipe.gornew.api.ColumnVector;
+import org.gorpipe.gornew.api.DataSource;
+import org.gorpipe.gornew.api.DataType;
+import org.gorpipe.gornew.api.DoubleColumn;
+import org.gorpipe.gornew.api.IntColumn;
+import org.gorpipe.gornew.api.NullBitmap;
+import org.gorpipe.gornew.api.Partition;
+import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.api.StringColumn;
+import org.gorpipe.gornew.api.SupportsRangePushdown;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.NoSuchElementException;
+
+/**
+ * Wraps a DataSource to expose only rows within (chrom, start..stop). Pushes the
+ * range down to the inner source when supported (via SupportsRangePushdown), and
+ * always applies row-level filtering with early termination based on (chrom, pos)
+ * genomic ordering — once a row outside the bound is seen, the partition stops.
+ */
+public final class RangeBoundedDataSource implements DataSource {
+
+    private final DataSource inner;
+    private final String chrom;
+    private final int start;
+    private final int stop;
+    private final int chrIdx;
+    private final int posIdx;
+
+    public RangeBoundedDataSource(DataSource inner, String chrom, int start, int stop) {
+        this.inner = inner;
+        this.chrom = chrom;
+        this.start = start;
+        this.stop = stop;
+        Schema s = inner.schema();
+        if (s.size() < 2) {
+            throw new IllegalArgumentException("-p requires a genomic-ordered source with chrom and pos columns");
+        }
+        this.chrIdx = 0;
+        this.posIdx = 1;
+        if (inner instanceof SupportsRangePushdown rp) {
+            rp.pushRange(chrom, start, stop);
+        }
+    }
+
+    @Override
+    public Schema schema() {
+        return inner.schema();
+    }
+
+    @Override
+    public List<Partition> partitions() {
+        List<Partition> in = inner.partitions();
+        List<Partition> out = new ArrayList<>(in.size());
+        for (Partition p : in) out.add(new BoundedPartition(p));
+        return out;
+    }
+
+    private final class BoundedPartition implements Partition {
+        private final Partition inner;
+
+        BoundedPartition(Partition inner) {
+            this.inner = inner;
+        }
+
+        @Override
+        public Schema schema() {
+            return inner.schema();
+        }
+
+        @Override
+        public CloseableBatchIterator scan(List<String> projection) {
+            int chrPos = projectionLookup(projection, chrIdx);
+            int posPos = projectionLookup(projection, posIdx);
+            return new BoundedIterator(inner.scan(projection), chrPos, posPos);
+        }
+    }
+
+    private int projectionLookup(List<String> projection, int sourceIdx) {
+        if (projection.isEmpty()) return sourceIdx;
+        Schema s = inner.schema();
+        String name = s.field(sourceIdx).name();
+        for (int i = 0; i < projection.size(); i++) {
+            if (projection.get(i).equalsIgnoreCase(name)) return i;
+        }
+        return -1;
+    }
+
+    private final class BoundedIterator implements CloseableBatchIterator {
+        private final CloseableBatchIterator inner;
+        private final int chrCol;
+        private final int posCol;
+        private RecordBatch pending;
+        private boolean done = false;
+        private boolean sawTarget = false;
+
+        BoundedIterator(CloseableBatchIterator inner, int chrCol, int posCol) {
+            this.inner = inner;
+            this.chrCol = chrCol;
+            this.posCol = posCol;
+        }
+
+        @Override
+        public boolean hasNext() {
+            advance();
+            return pending != null;
+        }
+
+        @Override
+        public RecordBatch next() {
+            advance();
+            if (pending == null) throw new NoSuchElementException();
+            RecordBatch r = pending;
+            pending = null;
+            return r;
+        }
+
+        private void advance() {
+            if (done || pending != null) return;
+            while (inner.hasNext()) {
+                RecordBatch b = inner.next();
+                RecordBatch filtered = filter(b);
+                if (filtered != null && filtered.rowCount() > 0) {
+                    pending = filtered;
+                    return;
+                }
+                if (done) return;
+            }
+            done = true;
+        }
+
+        private RecordBatch filter(RecordBatch b) {
+            int n = b.rowCount();
+            if (n == 0) return b;
+            ColumnVector chrCv = chrCol >= 0 ? b.column(chrCol) : null;
+            ColumnVector posCv = posCol >= 0 ? b.column(posCol) : null;
+            boolean[] keep = new boolean[n];
+            int kept = 0;
+            int last = n;
+            for (int r = 0; r < n; r++) {
+                String chr = chrCv == null ? null : chrCv.getString(r);
+                int pos = posCv == null ? 0 : posCv.getInt(r);
+                if (chr != null && !chrom.equals(chr)) {
+                    if (sawTarget) {
+                        // Genomic order: target chromosome is done, stop scanning.
+                        last = r;
+                        done = true;
+                        break;
+                    }
+                    continue;
+                }
+                sawTarget = true;
+                if (pos > stop) {
+                    last = r;
+                    done = true;
+                    break;
+                }
+                if (pos < start) continue;
+                keep[r] = true;
+                kept++;
+            }
+            if (kept == n && last == n) return b;
+            if (kept == 0) return null;
+            return projectKeep(b, keep, kept, last);
+        }
+
+        @Override
+        public void close() {
+            inner.close();
+        }
+    }
+
+    private RecordBatch projectKeep(RecordBatch b, boolean[] keep, int kept, int limit) {
+        Schema s = b.schema();
+        int ncols = s.size();
+        List<ColumnVector> out = new ArrayList<>(ncols);
+        for (int c = 0; c < ncols; c++) {
+            ColumnVector src = b.column(c);
+            DataType t = s.field(c).type();
+            NullBitmap nulls = new NullBitmap(kept);
+            int w = 0;
+            switch (t) {
+                case STRING -> {
+                    String[] arr = new String[kept];
+                    for (int r = 0; r < limit; r++) if (keep[r]) {
+                        if (src.isNull(r)) nulls.setNull(w);
+                        else arr[w] = src.getString(r);
+                        w++;
+                    }
+                    out.add(new StringColumn(arr, nulls));
+                }
+                case INT -> {
+                    int[] arr = new int[kept];
+                    for (int r = 0; r < limit; r++) if (keep[r]) {
+                        if (src.isNull(r)) nulls.setNull(w);
+                        else arr[w] = src.getInt(r);
+                        w++;
+                    }
+                    out.add(new IntColumn(arr, nulls));
+                }
+                case LONG, DOUBLE -> {
+                    double[] arr = new double[kept];
+                    for (int r = 0; r < limit; r++) if (keep[r]) {
+                        if (src.isNull(r)) nulls.setNull(w);
+                        else arr[w] = src.getDouble(r);
+                        w++;
+                    }
+                    out.add(new DoubleColumn(arr, nulls));
+                }
+                case BOOLEAN -> {
+                    boolean[] arr = new boolean[kept];
+                    for (int r = 0; r < limit; r++) if (keep[r]) {
+                        if (src.isNull(r)) nulls.setNull(w);
+                        else arr[w] = src.getBoolean(r);
+                        w++;
+                    }
+                    out.add(new BooleanColumn(arr, nulls));
+                }
+            }
+        }
+        return new RecordBatch(s, out, kept);
+    }
+}

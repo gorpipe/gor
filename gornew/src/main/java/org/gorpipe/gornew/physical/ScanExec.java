@@ -1,0 +1,172 @@
+package org.gorpipe.gornew.physical;
+
+import org.gorpipe.gornew.api.CloseableBatchIterator;
+import org.gorpipe.gornew.api.DataSource;
+import org.gorpipe.gornew.api.ExecutionContext;
+import org.gorpipe.gornew.api.Partition;
+import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.Schema;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.NoSuchElementException;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Future;
+import java.util.concurrent.atomic.AtomicLong;
+
+public final class ScanExec implements PhysicalPlan {
+    private static final int PARTITION_QUEUE_CAPACITY = 4;
+    private static final Object EOF = new Object();
+    private static final Object POISON = new Object();
+
+    private final DataSource source;
+    private final List<String> projection;
+    private final Schema schema;
+    private final AtomicLong rowsOut = new AtomicLong();
+
+    public ScanExec(DataSource source, List<String> projection, Schema schema) {
+        this.source = source;
+        this.projection = List.copyOf(projection);
+        this.schema = schema;
+    }
+
+    @Override
+    public Schema schema() {
+        return schema;
+    }
+
+    @Override
+    public CloseableBatchIterator execute(ExecutionContext ctx) {
+        List<Partition> partitions = source.partitions();
+        if (partitions.size() == 1) {
+            return wrap(partitions.get(0).scan(projection));
+        }
+        return new ParallelDrainIterator(partitions, ctx.executor());
+    }
+
+    private CloseableBatchIterator wrap(CloseableBatchIterator inner) {
+        return new CloseableBatchIterator() {
+            @Override
+            public boolean hasNext() {
+                return inner.hasNext();
+            }
+
+            @Override
+            public RecordBatch next() {
+                RecordBatch b = inner.next();
+                rowsOut.addAndGet(b.rowCount());
+                return b;
+            }
+
+            @Override
+            public void close() {
+                inner.close();
+            }
+        };
+    }
+
+    private final class ParallelDrainIterator implements CloseableBatchIterator {
+        private final List<BlockingQueue<Object>> queues;
+        private final List<Future<?>> futures;
+        private final int partitionCount;
+        private int cur = 0;
+        private RecordBatch pending;
+        private boolean closed = false;
+
+        ParallelDrainIterator(List<Partition> partitions, ExecutorService executor) {
+            this.partitionCount = partitions.size();
+            this.queues = new ArrayList<>(partitionCount);
+            this.futures = new ArrayList<>(partitionCount);
+            for (int i = 0; i < partitionCount; i++) {
+                queues.add(new ArrayBlockingQueue<>(PARTITION_QUEUE_CAPACITY));
+            }
+            for (int i = 0; i < partitionCount; i++) {
+                final int idx = i;
+                final Partition p = partitions.get(i);
+                futures.add(executor.submit(() -> produce(p, queues.get(idx))));
+            }
+        }
+
+        private void produce(Partition p, BlockingQueue<Object> queue) {
+            try (CloseableBatchIterator it = p.scan(projection)) {
+                while (it.hasNext()) {
+                    RecordBatch b = it.next();
+                    while (!queue.offer(b)) {
+                        if (closed) return;
+                        Thread.sleep(1);
+                    }
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                queue.offer(POISON);
+                return;
+            }
+            queue.offer(EOF);
+        }
+
+        @Override
+        public boolean hasNext() {
+            ensurePending();
+            return pending != null;
+        }
+
+        @Override
+        public RecordBatch next() {
+            ensurePending();
+            if (pending == null) throw new NoSuchElementException();
+            RecordBatch b = pending;
+            pending = null;
+            rowsOut.addAndGet(b.rowCount());
+            return b;
+        }
+
+        private void ensurePending() {
+            while (pending == null && cur < partitionCount) {
+                Object item;
+                try {
+                    item = queues.get(cur).take();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new RuntimeException("Interrupted while draining partition " + cur, e);
+                }
+                if (item == EOF) {
+                    cur++;
+                } else if (item == POISON) {
+                    try {
+                        futures.get(cur).get();
+                    } catch (Exception e) {
+                        throw new RuntimeException("Partition " + cur + " failed", e);
+                    }
+                } else {
+                    pending = (RecordBatch) item;
+                }
+            }
+        }
+
+        @Override
+        public void close() {
+            if (closed) return;
+            closed = true;
+            for (Future<?> f : futures) f.cancel(true);
+        }
+    }
+
+    @Override
+    public List<PhysicalPlan> children() {
+        return Collections.emptyList();
+    }
+
+    @Override
+    public long rowsOut() {
+        return rowsOut.get();
+    }
+
+    @Override
+    public String toString() {
+        return "ScanExec(projection=" + projection + ")";
+    }
+}
