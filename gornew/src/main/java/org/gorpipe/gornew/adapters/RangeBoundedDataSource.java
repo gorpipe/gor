@@ -76,10 +76,32 @@ public final class RangeBoundedDataSource implements DataSource {
 
         @Override
         public CloseableBatchIterator scan(List<String> projection) {
-            int chrPos = projectionLookup(projection, chrIdx);
-            int posPos = projectionLookup(projection, posIdx);
-            return new BoundedIterator(inner.scan(projection), chrPos, posPos);
+            // The range filter reads Chrom and Pos, so they have to be in the batch even when the
+            // caller did not ask for them. Append the missing ones, filter, then drop them again.
+            List<String> effective = withChromAndPos(projection);
+            int chrPos = projectionLookup(effective, chrIdx);
+            int posPos = projectionLookup(effective, posIdx);
+            if (chrPos < 0 || posPos < 0) {
+                throw new IllegalStateException("-p needs " + inner.schema().field(chrIdx).name()
+                        + " and " + inner.schema().field(posIdx).name() + " in the scan; got " + effective);
+            }
+            CloseableBatchIterator it = new BoundedIterator(inner.scan(effective), chrPos, posPos);
+            return effective.size() == projection.size() ? it : new TrimmingIterator(it, projection.size());
         }
+    }
+
+    /**
+     * Returns the projection with Chrom and Pos appended if absent. An empty projection already
+     * means "every column", so it is returned unchanged.
+     */
+    private List<String> withChromAndPos(List<String> projection) {
+        if (projection.isEmpty()) return projection;
+        Schema s = inner.schema();
+        List<String> out = new ArrayList<>(projection);
+        for (int sourceIdx : new int[]{chrIdx, posIdx}) {
+            if (projectionLookup(out, sourceIdx) < 0) out.add(s.field(sourceIdx).name());
+        }
+        return out.size() == projection.size() ? projection : out;
     }
 
     private int projectionLookup(List<String> projection, int sourceIdx) {
@@ -90,6 +112,35 @@ public final class RangeBoundedDataSource implements DataSource {
             if (projection.get(i).equalsIgnoreCase(name)) return i;
         }
         return -1;
+    }
+
+    /** Drops the columns appended purely so the range filter could see Chrom and Pos. */
+    private static final class TrimmingIterator implements CloseableBatchIterator {
+        private final CloseableBatchIterator inner;
+        private final int keep;
+
+        TrimmingIterator(CloseableBatchIterator inner, int keep) {
+            this.inner = inner;
+            this.keep = keep;
+        }
+
+        @Override
+        public boolean hasNext() {
+            return inner.hasNext();
+        }
+
+        @Override
+        public RecordBatch next() {
+            RecordBatch b = inner.next();
+            int[] cols = new int[keep];
+            for (int i = 0; i < keep; i++) cols[i] = i;
+            return new RecordBatch(b.schema().project(cols), b.columns().subList(0, keep), b.rowCount());
+        }
+
+        @Override
+        public void close() {
+            inner.close();
+        }
     }
 
     private final class BoundedIterator implements CloseableBatchIterator {
@@ -138,14 +189,14 @@ public final class RangeBoundedDataSource implements DataSource {
         private RecordBatch filter(RecordBatch b) {
             int n = b.rowCount();
             if (n == 0) return b;
-            ColumnVector chrCv = chrCol >= 0 ? b.column(chrCol) : null;
-            ColumnVector posCv = posCol >= 0 ? b.column(posCol) : null;
+            ColumnVector chrCv = b.column(chrCol);
+            ColumnVector posCv = b.column(posCol);
             boolean[] keep = new boolean[n];
             int kept = 0;
             int last = n;
             for (int r = 0; r < n; r++) {
-                String chr = chrCv == null ? null : chrCv.getString(r);
-                int pos = posCv == null ? 0 : posCv.getInt(r);
+                String chr = chrCv.getString(r);
+                int pos = posCv.getInt(r);
                 if (chr != null && !chrom.equals(chr)) {
                     if (sawTarget) {
                         // Genomic order: target chromosome is done, stop scanning.

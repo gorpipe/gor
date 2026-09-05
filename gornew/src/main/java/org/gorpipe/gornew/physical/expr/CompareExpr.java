@@ -22,7 +22,14 @@ public record CompareExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right) im
         int n = batch.rowCount();
         boolean[] out = new boolean[n];
         NullBitmap nulls = new NullBitmap(n);
-        boolean numeric = left.type().isNumeric() && right.type().isNumeric();
+        boolean leftNumeric = left.type().isNumeric();
+        boolean rightNumeric = right.type().isNumeric();
+        boolean numeric = leftNumeric && rightNumeric;
+        // A .gor file with no ##types pragma types every column but Pos as STRING, so a column
+        // holding numbers reaches us as text. When the other operand is a number the user asked
+        // for a numeric comparison, so parse the text side rather than comparing "10" to "5"
+        // lexicographically. Text that is not a number falls back to a string comparison.
+        boolean mixed = !numeric && (leftNumeric || rightNumeric);
 
         for (int i = 0; i < n; i++) {
             if (l.isNull(i) || r.isNull(i)) {
@@ -32,6 +39,12 @@ public record CompareExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right) im
             int cmp;
             if (numeric) {
                 cmp = Double.compare(l.getDouble(i), r.getDouble(i));
+            } else if (mixed) {
+                Double ln = asNumber(l, i, leftNumeric);
+                Double rn = asNumber(r, i, rightNumeric);
+                cmp = (ln != null && rn != null)
+                        ? Double.compare(ln, rn)
+                        : l.getString(i).compareTo(r.getString(i));
             } else {
                 cmp = l.getString(i).compareTo(r.getString(i));
             }
@@ -46,5 +59,17 @@ public record CompareExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right) im
             };
         }
         return new BooleanColumn(out, nulls);
+    }
+
+    /** Numeric value of a cell, or null when it is text that does not parse as a number. */
+    private static Double asNumber(ColumnVector cv, int row, boolean alreadyNumeric) {
+        if (alreadyNumeric) return cv.getDouble(row);
+        String s = cv.getString(row);
+        if (s == null || s.isEmpty()) return null;
+        try {
+            return Double.valueOf(s);
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

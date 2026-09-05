@@ -107,7 +107,54 @@ public final class GordDictionaryDataSource implements DataSource {
 
         @Override
         public org.gorpipe.gornew.api.CloseableBatchIterator scan(List<String> projection) {
-            return openSource(filePath).partitions().get(0).scan(projection);
+            // A dictionary entry is one logical stream, but its source may partition internally —
+            // a local .gorz with a .gori companion yields one partition per chromosome. Read them
+            // all, in order, or the entry silently loses every chromosome but the first.
+            return new ConcatIterator(openSource(filePath).partitions(), projection);
+        }
+    }
+
+    /** Reads a list of partitions end to end as a single iterator. */
+    private static final class ConcatIterator implements org.gorpipe.gornew.api.CloseableBatchIterator {
+        private final List<Partition> parts;
+        private final List<String> projection;
+        private int next;
+        private org.gorpipe.gornew.api.CloseableBatchIterator current;
+        private boolean closed;
+
+        ConcatIterator(List<Partition> parts, List<String> projection) {
+            this.parts = parts;
+            this.projection = projection;
+        }
+
+        @Override
+        public boolean hasNext() {
+            if (closed) return false;
+            while (current == null || !current.hasNext()) {
+                if (current != null) {
+                    current.close();
+                    current = null;
+                }
+                if (next >= parts.size()) return false;
+                current = parts.get(next++).scan(projection);
+            }
+            return true;
+        }
+
+        @Override
+        public org.gorpipe.gornew.api.RecordBatch next() {
+            if (!hasNext()) throw new java.util.NoSuchElementException();
+            return current.next();
+        }
+
+        @Override
+        public void close() {
+            if (closed) return;
+            closed = true;
+            if (current != null) {
+                current.close();
+                current = null;
+            }
         }
     }
 }
