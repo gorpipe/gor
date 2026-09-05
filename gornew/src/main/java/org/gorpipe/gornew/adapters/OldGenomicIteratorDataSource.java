@@ -206,17 +206,35 @@ public final class OldGenomicIteratorDataSource
                 Row row = takeNext();
                 for (int c = 0; c < ncols; c++) {
                     int srcCol = indexes[c];
-                    boolean isChr = srcCol == 0;
-                    boolean isPos = srcCol == 1;
+                    if (srcCol == 0) {
+                        // Chrom comes off the Row directly and is never null.
+                        if (types[c] == DataType.STRING) ((String[]) builders[c])[n] = row.chr;
+                        else nulls[c].setNull(n);
+                        continue;
+                    }
+                    if (srcCol == 1) {
+                        switch (types[c]) {
+                            case STRING -> ((String[]) builders[c])[n] = Integer.toString(row.pos);
+                            case INT -> ((int[]) builders[c])[n] = row.pos;
+                            case LONG, DOUBLE -> ((double[]) builders[c])[n] = row.pos;
+                            case BOOLEAN -> nulls[c].setNull(n);
+                        }
+                        continue;
+                    }
+                    // An empty cell is a null, the same way the native TsvFileDataSource reads it.
+                    // Without this, a declared numeric column with a blank value threw
+                    // NumberFormatException mid-scan and the two readers disagreed.
+                    CharSequence cs = row.colAsString(srcCol);
+                    String text = cs == null ? null : cs.toString();
+                    if (text == null || text.isEmpty()) {
+                        nulls[c].setNull(n);
+                        continue;
+                    }
                     switch (types[c]) {
-                        case STRING -> ((String[]) builders[c])[n] =
-                                isChr ? row.chr : isPos ? Integer.toString(row.pos) : row.colAsString(srcCol).toString();
-                        case INT -> ((int[]) builders[c])[n] =
-                                isPos ? row.pos : row.colAsInt(srcCol);
-                        case LONG, DOUBLE -> ((double[]) builders[c])[n] =
-                                isPos ? row.pos : Double.parseDouble(row.colAsString(srcCol).toString());
-                        case BOOLEAN -> ((boolean[]) builders[c])[n] =
-                                Boolean.parseBoolean(row.colAsString(srcCol).toString());
+                        case STRING -> ((String[]) builders[c])[n] = text;
+                        case INT -> ((int[]) builders[c])[n] = Integer.parseInt(text);
+                        case LONG, DOUBLE -> ((double[]) builders[c])[n] = Double.parseDouble(text);
+                        case BOOLEAN -> ((boolean[]) builders[c])[n] = Boolean.parseBoolean(text);
                     }
                 }
                 n++;

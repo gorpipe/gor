@@ -23,6 +23,9 @@ import java.util.List;
 
 public final class ScriptExecutor {
 
+    /** Materialized CREATE results carry a column header plus a ##types pragma. */
+    private static final int HEADER_LINES = 2;
+
     private final ExecutionContext base;
     private final Optimizer optimizer = Optimizer.defaults();
     private final QueryPlanner planner;
@@ -106,8 +109,28 @@ public final class ScriptExecutor {
             LogicalPlan optimized = optimizer.optimize(logical);
             PhysicalPlan physical = PgorExpansion.plan(optimized, planner);
             Schema schema = physical.schema();
-            writeTsv(cacheFile, schema, physical, ctx);
-            ctx.register(s.name(), new TsvFileDataSource(cacheFile, schema));
+            // Materialize to a sibling temp file and rename into place, so a failure partway
+            // through cannot leave a truncated file that later runs treat as a valid cache hit.
+            Path partial;
+            try {
+                partial = Files.createTempFile(cacheDir, hash + "-", ".partial");
+            } catch (IOException e) {
+                throw new RuntimeException("Failed to create temp cache file in " + cacheDir, e);
+            }
+            try {
+                writeTsv(partial, schema, physical, ctx);
+                try {
+                    Files.move(partial, cacheFile,
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                            java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                } catch (IOException e) {
+                    throw new RuntimeException("Failed to publish cache file " + cacheFile, e);
+                }
+            } catch (RuntimeException e) {
+                try { Files.deleteIfExists(partial); } catch (IOException ignored) {}
+                throw e;
+            }
+            ctx.register(s.name(), new TsvFileDataSource(cacheFile, schema, HEADER_LINES));
             return cacheFile;
         }
 
@@ -124,7 +147,7 @@ public final class ScriptExecutor {
         }
         tmp.toFile().deleteOnExit();
         writeTsv(tmp, schema, physical, ctx);
-        ctx.register(s.name(), new TsvFileDataSource(tmp, schema));
+        ctx.register(s.name(), new TsvFileDataSource(tmp, schema, HEADER_LINES));
         return tmp;
     }
 
@@ -147,6 +170,14 @@ public final class ScriptExecutor {
             for (int i = 0; i < schema.size(); i++) {
                 if (i > 0) w.write('\t');
                 w.write(schema.field(i).name());
+            }
+            w.write('\n');
+            // Declare the types too. Without this a cache hit re-infers everything as STRING and
+            // the same CREATE yields a different schema on its second run than on its first.
+            w.write("##types:");
+            for (int i = 0; i < schema.size(); i++) {
+                if (i > 0) w.write(',');
+                w.write(org.gorpipe.gornew.sources.NativeSchemaInference.typeCode(schema.field(i).type()));
             }
             w.write('\n');
             while (it.hasNext()) {

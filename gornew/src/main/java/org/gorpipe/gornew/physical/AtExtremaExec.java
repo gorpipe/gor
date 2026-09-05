@@ -131,26 +131,7 @@ public final class AtExtremaExec implements PhysicalPlan {
             }
 
             if (outRows.isEmpty()) { exhausted = true; return; }
-            int n = outRows.size();
-            List<ColumnVector> cols = new ArrayList<>(nc);
-            for (int c = 0; c < nc; c++) {
-                DataType t = outSchema.field(c).type();
-                NullBitmap nb = new NullBitmap(n);
-                if (t == DataType.INT) {
-                    int[] vals = new int[n];
-                    for (int r = 0; r < n; r++) {
-                        String s = outRows.get(r)[c];
-                        if (s == null || s.isEmpty()) nb.setNull(r);
-                        else vals[r] = Integer.parseInt(s);
-                    }
-                    cols.add(new IntColumn(vals, nb));
-                } else {
-                    String[] vals = new String[n];
-                    for (int r = 0; r < n; r++) vals[r] = outRows.get(r)[c] != null ? outRows.get(r)[c] : "";
-                    cols.add(new StringColumn(vals, nb));
-                }
-            }
-            pending = new RecordBatch(outSchema, cols, n);
+            pending = RowBatchBuilder.build(outSchema, outRows, outRows.size());
         }
 
         private void flushWindow() {

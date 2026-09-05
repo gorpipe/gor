@@ -139,6 +139,12 @@ public final class VarJoinExec implements PhysicalPlan {
                     String rChr = rightBatch.column(0).getString(rightRow);
                     int cmp = rChr.compareTo(lChr);
                     if (cmp > 0) break; // right chr past left chr
+                    if (cmp < 0) {
+                        // Right chr is behind the left stream, which only moves forward, so this
+                        // row can never match. Skip it instead of buffering the whole chromosome.
+                        advanceRight();
+                        continue;
+                    }
                     int rPos = rightBatch.column(1).getInt(rightRow);
                     if (cmp == 0 && rPos > lPos) break; // right pos past left pos
                     // Add to sliding window
@@ -195,27 +201,7 @@ public final class VarJoinExec implements PhysicalPlan {
             }
 
             if (n == 0) { exhausted = true; return; }
-            // Build output RecordBatch
-            Schema outS = outSchema;
-            List<ColumnVector> cols = new ArrayList<>(outS.size());
-            for (int c = 0; c < outS.size(); c++) {
-                DataType t = outS.field(c).type();
-                NullBitmap nb = new NullBitmap(n);
-                if (t == DataType.INT) {
-                    int[] vals = new int[n];
-                    for (int r = 0; r < n; r++) {
-                        String s = outRows[r][c];
-                        if (s == null || s.isEmpty()) nb.setNull(r);
-                        else vals[r] = Integer.parseInt(s);
-                    }
-                    cols.add(new IntColumn(vals, nb));
-                } else {
-                    String[] vals = new String[n];
-                    for (int r = 0; r < n; r++) vals[r] = outRows[r][c] != null ? outRows[r][c] : "";
-                    cols.add(new StringColumn(vals, nb));
-                }
-            }
-            pending = new RecordBatch(outS, cols, n);
+            pending = RowBatchBuilder.build(outSchema, outRows, n);
         }
     }
 }

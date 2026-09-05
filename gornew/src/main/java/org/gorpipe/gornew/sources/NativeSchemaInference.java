@@ -61,6 +61,20 @@ public final class NativeSchemaInference {
         return new SchemaResult(new Schema(fields, ordered), 1);
     }
 
+    /**
+     * The {@code ##types:} code for a type — the inverse of {@link #parseTypeCode}. Writers use
+     * this so that anything they emit reads back with the schema it was written with.
+     */
+    public static char typeCode(DataType type) {
+        return switch (type) {
+            case INT -> 'I';
+            case LONG -> 'L';
+            case DOUBLE -> 'D';
+            case BOOLEAN -> 'B';
+            default -> 'S';
+        };
+    }
+
     private static DataType parseTypeCode(String code) {
         return switch (code.toUpperCase()) {
             case "I" -> DataType.INT;

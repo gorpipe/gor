@@ -112,13 +112,7 @@ public final class WriteExec implements PhysicalPlan {
     }
 
     private static char typeCode(DataType type) {
-        return switch (type) {
-            case INT -> 'I';
-            case LONG -> 'L';
-            case DOUBLE -> 'D';
-            case BOOLEAN -> 'B';
-            default -> 'S';
-        };
+        return org.gorpipe.gornew.sources.NativeSchemaInference.typeCode(type);
     }
 
     private static void writeBatch(Writer w, RecordBatch b) {

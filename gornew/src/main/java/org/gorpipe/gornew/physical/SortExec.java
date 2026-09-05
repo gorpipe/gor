@@ -90,12 +90,21 @@ public final class SortExec implements PhysicalPlan {
         return new KWayMergeIt(spills, cmp);
     }
 
+    /** Orders on (Chrom, Pos). A null key sorts first rather than throwing. */
     private Comparator<Object[]> sortComparator() {
         return (a, b) -> {
-            int c = ((String) a[0]).compareTo((String) b[0]);
+            int c = compareNullsFirst((String) a[0], (String) b[0]);
             if (c != 0) return c;
-            return Long.compare(((Number) a[1]).longValue(), ((Number) b[1]).longValue());
+            Number pa = (Number) a[1];
+            Number pb = (Number) b[1];
+            if (pa == null || pb == null) return pa == pb ? 0 : (pa == null ? -1 : 1);
+            return Long.compare(pa.longValue(), pb.longValue());
         };
+    }
+
+    private static int compareNullsFirst(String a, String b) {
+        if (a == null || b == null) return a == b ? 0 : (a == null ? -1 : 1);
+        return a.compareTo(b);
     }
 
     private void extractRows(RecordBatch b, List<Object[]> out) {
@@ -122,13 +131,15 @@ public final class SortExec implements PhysicalPlan {
         try {
             Path p = Files.createTempFile("gornew-sort-", ".tsv");
             try (BufferedWriter w = Files.newBufferedWriter(p, StandardCharsets.UTF_8)) {
+                StringBuilder sb = new StringBuilder();
                 for (Object[] row : rows) {
+                    sb.setLength(0);
                     for (int c = 0; c < row.length; c++) {
-                        if (c > 0) w.write('\t');
-                        Object v = row[c];
-                        if (v != null) w.write(v.toString());
+                        if (c > 0) sb.append('\t');
+                        escapeInto(row[c], sb);
                     }
-                    w.write('\n');
+                    sb.append('\n');
+                    w.write(sb.toString());
                 }
             }
             p.toFile().deleteOnExit();
@@ -138,24 +149,71 @@ public final class SortExec implements PhysicalPlan {
         }
     }
 
+    /**
+     * Escapes one spilled value. A spill row is one line of tab-separated fields, so a value
+     * holding a tab, a newline or a backslash has to be encoded or it shifts every column after it
+     * on read-back. Null is written as {@code \N}, which an escaped literal backslash can never
+     * produce, so null stays distinguishable from the empty string.
+     */
+    private static void escapeInto(Object value, StringBuilder sb) {
+        if (value == null) {
+            sb.append("\\N");
+            return;
+        }
+        String s = value.toString();
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            switch (ch) {
+                case '\\' -> sb.append("\\\\");
+                case '\t' -> sb.append("\\t");
+                case '\n' -> sb.append("\\n");
+                case '\r' -> sb.append("\\r");
+                default -> sb.append(ch);
+            }
+        }
+    }
+
+    private static String unescape(String text) {
+        if (text.indexOf('\\') < 0) return text;
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch != '\\' || i + 1 >= text.length()) {
+                sb.append(ch);
+                continue;
+            }
+            char next = text.charAt(++i);
+            switch (next) {
+                case '\\' -> sb.append('\\');
+                case 't' -> sb.append('\t');
+                case 'n' -> sb.append('\n');
+                case 'r' -> sb.append('\r');
+                default -> sb.append('\\').append(next);
+            }
+        }
+        return sb.toString();
+    }
+
     private Object[] parseRow(String line) {
         int ncols = schema.size();
         Object[] row = new Object[ncols];
         int from = 0;
+        int len = line.length();
         for (int c = 0; c < ncols; c++) {
+            if (from > len) continue;
             int to = line.indexOf('\t', from);
-            if (to < 0) to = line.length();
+            if (to < 0) to = len;
             String text = from >= to ? "" : line.substring(from, to);
-            if (!text.isEmpty()) {
-                row[c] = switch (schema.field(c).type()) {
-                    case STRING -> text;
-                    case INT -> Integer.parseInt(text);
-                    case LONG -> Long.parseLong(text);
-                    case DOUBLE -> Double.parseDouble(text);
-                    case BOOLEAN -> Boolean.parseBoolean(text);
-                };
-            }
             from = to + 1;
+            if (text.equals("\\N")) continue; // null
+            text = unescape(text);
+            row[c] = switch (schema.field(c).type()) {
+                case STRING -> text;
+                case INT -> text.isEmpty() ? null : Integer.parseInt(text);
+                case LONG -> text.isEmpty() ? null : Long.parseLong(text);
+                case DOUBLE -> text.isEmpty() ? null : Double.parseDouble(text);
+                case BOOLEAN -> text.isEmpty() ? null : Boolean.parseBoolean(text);
+            };
         }
         return row;
     }
@@ -235,7 +293,13 @@ public final class SortExec implements PhysicalPlan {
 
         KWayMergeIt(List<Path> spills, Comparator<Object[]> cmp) {
             this.spills = spills;
-            this.heap = new PriorityQueue<>((a, b) -> cmp.compare(a.row, b.row));
+            // A PriorityQueue is not stable, so break ties on the spill index. Spills are written
+            // in input order and each is sorted stably, which makes the merge stable overall —
+            // otherwise equal keys came out in a different order than the in-memory path.
+            this.heap = new PriorityQueue<>((a, b) -> {
+                int c = cmp.compare(a.row, b.row);
+                return c != 0 ? c : Integer.compare(a.source, b.source);
+            });
             try {
                 for (int i = 0; i < spills.size(); i++) {
                     BufferedReader r = Files.newBufferedReader(spills.get(i), StandardCharsets.UTF_8);
