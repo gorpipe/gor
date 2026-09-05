@@ -307,7 +307,7 @@ Every behavioural difference between `gornew` and old `gorpipe`, categorised. So
 | Integer division | `/` always returns DOUBLE | Same | Parity (after slice-2 fix) |
 | Unary minus | `-x` supported | Same | Parity |
 | Function registry | Static map: `upper`, `lower`, `len`, `substr` | Much larger function library | Gap — reach the rest via `OldAnalysisAdapter` + `CommandRegistryAdapter` |
-| Type coercion | Strict: `'5' > 3` fails at plan time | Permissive: auto-coerces strings to numeric | Deliberate design choice |
+| Type coercion | A comparison with one numeric operand parses the text side as a number; text that does not parse falls back to a string comparison. String-to-string stays lexicographic. | Permissive: auto-coerces strings to numeric | Parity for the common case (`where Depth > 5` on an untyped column); string-to-string still differs |
 
 ### Null semantics
 
@@ -385,7 +385,7 @@ TSV output matches for non-null data. Pure-null comparison edge cases may differ
 | Column types | Explicit `DataType` enum: STRING, INT, LONG, DOUBLE, BOOLEAN | Strings everywhere at row level; types inferred per-expression |
 | Pos column type | Always INT by convention (adapter applies this automatically) | String-typed but coerced numerically |
 | Schema propagation | Immutable `Schema` records flow through the plan | `RowHeader` mutable, set by `setRowHeader` |
-| Types header in `.gor` | Not yet read; schema inferred from column names only | Read `##types` pragma if present |
+| Types header in `.gor` | Read and written: `NativeSchemaInference` parses `##types`, `WriteExec` and the CREATE cache emit it | Read `##types` pragma if present |
 
 ### Execution model
 
@@ -524,29 +524,64 @@ Explicit type annotations in `.gor` files so written files can be read back with
 
 ---
 
-## Slice 17 — Auth passthrough via GorAuth → GorSession.currentSession
+## Slice 17 — Security-context passthrough into `GorSession.currentSession`
 
-Threads authentication context from `ExecutionContext` to `GorSession.currentSession` so adapter-routed drivers (S3, Azure, etc.) can access auth via the existing thread-local.
+Threads the security context from `ExecutionContext` to `GorSession.currentSession` so adapter-routed drivers (S3, Azure, etc.) pick up credentials through the existing thread-local.
 
-**`ExecutionContext`** — `default Optional<GorAuth> auth()` returning `Optional.empty()`.
+The first cut of this slice passed a `GorAuth` around. That could never work: `GorAuth` is a server-side factory that turns a session key into `GorAuthInfo`, and it never reaches a `SourceReference`. What the drivers read is the security-context string that `DriverBackedFileReader` stamps onto every `SourceReference` it builds — the same string the old CLI takes as `--securityContext`. The code-review pass corrected the slice to carry that instead.
 
-**`SimpleContext`** — `GorAuth auth` field, `setAuth(GorAuth)`, `auth()` override. `open(String path)` routes through `bridge.openDataSourceWithAuth()` when auth is set.
+**`ExecutionContext`** — `default String securityContext()` returning `""`.
+
+**`SimpleContext`** — `securityContext` field with `setSecurityContext(String)`. `open(String path)` routes through `bridge.openDataSourceWithSecurityContext()` when one is set.
 
 **`OldSessionBridge`**
 - `tryNativeSource(String resolved)` — private helper extracting native-path detection (avoids duplication).
-- `buildSession(String requestId, GorAuth auth)` — creates a minimal `GorSession(requestId)`.
+- `buildSession(String requestId, String securityContext)` — builds a `GorSession` and `init`s it with a `ProjectContext` rooted at the project root whose `FileReader` carries the security context, plus a minimal `SystemContext` and a `GorSessionCache`.
 - `setCurrentSession(GorSession)` / `clearCurrentSession()` — thread-local management.
-- `openDataSourceWithAuth(String, GorAuth)` — tries native paths first (no session needed); for adapter-routed paths, sets session before delegating to `openDataSource()` and restores previous session in `finally`.
+- `openDataSourceWithSecurityContext(String, String)` — tries native paths first (no session needed); for adapter-routed paths, installs the session explicitly before delegating to `openDataSource()` and restores the previous session in `finally`.
 
 **Verification**
-- 3 tests in `AuthPassthroughTest`: auth storage, `buildSession` returns non-null with correct requestId, `setCurrentSession`/`clearCurrentSession` round-trip.
+- 5 tests in `AuthPassthroughTest`: security-context storage, `buildSession` initialises the `ProjectContext`, the security context reaches the `FileReader`, `setCurrentSession`/`clearCurrentSession` round-trip, and an outer session survives an open.
+
+---
+
+## Post-review fixes
+
+A full code review of the branch turned up 15 defects. Each was fixed with a regression test written first; the suite went from 97 to 143 gornew tests.
+
+**Readers**
+- `splitTsv` in `TsvFileDataSource` and `GorzFileDataSource` ran off the end of a line with fewer tabs than the header declared, throwing `StringIndexOutOfBoundsException` mid-scan. Ragged rows now pad to empty and read back as null.
+- Blank lines are skipped instead of emitting all-null rows, and no longer cut a `.gorz` seek partition short.
+- `GorzFileDataSource` skipped exactly one header line at VFP 0, ignoring `headerLines`. Since `WriteExec` emits a `##types` pragma, the pragma parsed as a data row, failed the chromosome match, and dropped the entire first chromosome of any `.gorz` the engine had written.
+
+**Parallel drain (`ScanExec`, `PartitionedPlanExec`)**
+- A failing producer queued a bare POISON sentinel and returned normally, so the consumer's `future.get()` returned without throwing and the loop blocked forever on a queue with no producer. The failure now travels in the marker and is rethrown with its cause.
+- The terminal marker was offered once and dropped when the queue was full, hanging the consumer at the end of a partition. It now retries until delivered or closed.
+
+**Optimiser**
+- `ProjectionPushdownRule` matched column names case-sensitively while `Schema.indexOf` does not, so `select chrom,pos` against a `#Chrom Pos` header pruned every column.
+- `collectCols` never descended into function arguments, so `where len(Ref) = 1 | select Chrom,Pos` pruned `Ref` while the predicate still read it.
+
+**Sources and adapters**
+- A `.gord` entry read only `partitions().get(0)`, so `partgor` silently dropped every chromosome but the first of every entry.
+- `RangeBoundedDataSource` fell back to `pos = 0` when the projection pruned Chrom/Pos, dropping every row for a range with a non-zero start. It now appends the columns it needs and trims them off the output.
+- `OldGenomicIteratorDataSource` parsed numeric cells unguarded and never set the null bitmap, so an empty cell threw where the native reader returns null.
+
+**Operators**
+- `VarJoinExec` and `AtExtremaExec` emitted every non-INT column as a `StringColumn` regardless of schema and never marked missing values null. Both now build batches through a shared `RowBatchBuilder`.
+- `VarJoinExec` buffered right rows from chromosomes the left stream had already passed before expiring them, growing the window without bound. They are skipped as they are read.
+- `SortExec` spilled rows as unescaped tab-joined text, so a value holding a tab or newline shifted every later column on read-back and null was indistinguishable from empty; the k-way merge was also unstable where the in-memory path was stable, and the comparator NPE'd on a null key.
+
+**Cache and comparison**
+- The CREATE cache file carried no `##types` pragma, so a cache hit re-inferred every column as STRING while a cache miss used the planned schema — the same CREATE gave a DOUBLE column on one run and a STRING column on the next. It was also written in place, so a crash left a truncated file that later runs treated as a valid hit; it is now written to a temp file and renamed.
+- `CompareExpr` fell back to `String.compareTo` unless both operands were numeric, so `where Depth > 5` on a `.gor` with no `##types` compared `"10"` to `"5"` lexicographically.
 
 ---
 
 ## Final Totals
 
-- **gornew**: 94 unit tests + 3 integration tests — all green.
-- **gornew-adapters-scala**: 3 unit tests — all green.
+- **gornew**: 143 unit tests + 3 integration tests — all green.
+- **gornew-adapters-scala**: 6 unit tests — all green.
 - **Regression parity**: 7/7 sample queries byte-identical to old gorpipe, including the previously-divergent `pgor x | top 2`.
 
 ### Module layout
