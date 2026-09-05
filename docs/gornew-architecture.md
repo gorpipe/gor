@@ -1,0 +1,486 @@
+# gornew Architecture
+
+**Branch:** new-gor  
+**Date:** 2026-05-25
+
+---
+
+## Overview
+
+`gornew` is a Grove-style columnar query engine for GOR (Genomic Ordered Relational) data, built
+as a sibling Gradle module alongside the existing `gorpipe` engine. Three goals:
+
+1. **Drop-in replacement** — existing GOR scripts run unchanged.
+2. **Native columnar execution** — batch-oriented `RecordBatch` pipeline replacing row-at-a-time.
+3. **Extension point** — statistics-based optimizer, vectorized expressions, and range-seek
+   pushdown that old gorpipe cannot support.
+
+For the old gorpipe architecture see `docs/architecture.md`.
+
+---
+
+## Gradle Modules
+
+```
+gornew/                   Pure-Java core engine (Java 17)
+gornew-adapters-scala/    Scala bridge to old gorpipe command registry (Scala 2.13)
+```
+
+`gornew-adapters-scala` depends on `gornew` and on the old engine's `gortools` module.
+`gornew` has no dependency on `gortools` — the bridge is one-way.
+
+---
+
+## Layer Diagram
+
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│  CLI  (GornewCli / picocli)                                          │
+└────────────────────────────┬─────────────────────────────────────────┘
+                             │
+┌────────────────────────────▼─────────────────────────────────────────┐
+│  Script layer  (ScriptParser → ScriptExecutor)                       │
+│    DEF expansion · CREATE materialisation · inline <(...)> subqueries│
+│    #var# substitution · SHA-256 result cache · PgorExpansion         │
+└────────────────────────────┬─────────────────────────────────────────┘
+                             │  one logical plan per statement
+┌────────────────────────────▼─────────────────────────────────────────┐
+│  Parser  (Tokenizer → QueryParser)                                   │
+│    hand-written recursive descent · produces LogicalPlan tree        │
+└────────────────────────────┬─────────────────────────────────────────┘
+                             │
+┌────────────────────────────▼─────────────────────────────────────────┐
+│  Logical Plan  (sealed LogicalPlan hierarchy)                        │
+│    Scan · Selection · Projection · Calc · GroupWindow · Limit        │
+│    Join · LeftJoin · VarJoin · AtExtrema · Merge · Sort · Write      │
+│    OldCommand  (placeholder for non-native commands)                 │
+└────────────────────────────┬─────────────────────────────────────────┘
+                             │
+┌────────────────────────────▼─────────────────────────────────────────┐
+│  Optimizer  (rule-based, LogicalPlan → LogicalPlan)                  │
+│    PredicatePushdownRule · ProjectionPushdownRule                    │
+└────────────────────────────┬─────────────────────────────────────────┘
+                             │
+┌────────────────────────────▼─────────────────────────────────────────┐
+│  Query Planner  (LogicalPlan → PhysicalPlan)                         │
+│    QueryPlanner (Java, native operators only)                        │
+│    BridgedQueryPlanner (Scala — adds OldCommand → OldAnalysisAdapter)│
+└────────────────────────────┬─────────────────────────────────────────┘
+                             │
+┌────────────────────────────▼─────────────────────────────────────────┐
+│  Physical Plan  (PhysicalPlan hierarchy + PhysicalExpr)              │
+│    ScanExec · SelectionExec · ProjectionExec · CalcExec              │
+│    GroupWindowExec · LimitExec · MergeExec · SortExec · WriteExec    │
+│    JoinExec · VarJoinExec · AtExtremaExec                            │
+│    PartitionedPlanExec  (parallel merge over per-chromosome plans)   │
+│    OldAnalysisAdapter   (Scala — wraps old-engine Analysis step)     │
+└────────────────────────────┬─────────────────────────────────────────┘
+                             │  CloseableBatchIterator<RecordBatch>
+┌────────────────────────────▼─────────────────────────────────────────┐
+│  Data Sources                                                        │
+│  Native:   GorFileDataSource · GorzFileDataSource · TsvFileDataSource│
+│            NorFileDataSource · MemoryDataSource                      │
+│  Adapter:  OldGenomicIteratorDataSource (via OldSessionBridge)       │
+│            PartitionedGenomicDataSource · GordDictionaryDataSource   │
+│  Support:  NativeSchemaInference · GoriIndex · StandardChromosomes   │
+└──────────────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## API Layer (`api/`)
+
+Everything else is built on these interfaces and value types. Nothing in `api/` imports any
+other `gornew` package.
+
+| Type | Role |
+|---|---|
+| `DataType` | Enum: STRING, INT, LONG, DOUBLE, BOOLEAN |
+| `Field` | Immutable `(name, DataType)` pair |
+| `Schema` | Ordered list of Fields + `genomicOrdered` flag |
+| `Partition` | Named chromosome slice with optional range |
+| `RecordBatch` | Column-major batch (array of `ColumnVector`) |
+| `ColumnVector` | Abstract; concrete subtypes: `StringColumn`, `IntColumn`, `DoubleColumn`, `BooleanColumn` |
+| `NullBitmap` | Per-column null presence bitmap |
+| `DataSource` | `schema()` + `partitions()` + optional `preferredBatchSize()` |
+| `SeekableDataSource` | `DataSource` + `scan(Partition)` overload that accepts a BGZF virtual file pointer |
+| `ExecutionContext` | `projectRoot()`, `parallelism()`, `queryId()`, `open(path)`, `auth()` |
+| `CloseableBatchIterator` | `Iterator<RecordBatch>` + `AutoCloseable` |
+| Capability markers | `SupportsFilterPushdown`, `SupportsProjectionPushdown`, `SupportsLimitPushdown`, `SupportsRangePushdown` |
+
+Capability markers are plain interfaces on `DataSource` implementations. The optimizer and planner
+use `instanceof` checks — no registration or configuration required.
+
+---
+
+## Data Sources (`sources/` + `adapters/`)
+
+### Native sources (`sources/`)
+
+Read data directly without invoking the old gorpipe engine.
+
+| Class | Format |
+|---|---|
+| `GorFileDataSource` | Plain `.gor` / `.tsv` text; delegates to `TsvFileDataSource` |
+| `GorzFileDataSource` | BGZF-compressed `.gorz`; per-chromosome seek via `.gori` index |
+| `TsvFileDataSource` | Generic tab-delimited reader; supports multi-line headers (`##types`) |
+| `NorFileDataSource` | Decorator over any `DataSource`; forces `schema.genomicOrdered = false` |
+| `MemoryDataSource` | In-memory list of `RecordBatch`; used in tests |
+| `SinglePartitionDataSource` | Wraps one `Partition`; produced by `PgorExpansion` per chromosome |
+| `NativeSchemaInference` | Reads `.gor`/`.tsv` headers; parses `##types` pragma; returns `SchemaResult(schema, headerLines)` |
+| `GoriIndex` | Loads `.gorz.gori` index files; maps chromosome names to BGZF virtual file pointers |
+| `StandardChromosomes` | Canonical ordered GOR chromosome list (chr1–22, X, Y, M, ...) |
+
+### Adapter sources (`adapters/`)
+
+Bridge old gorpipe's `GenomicIterator` API into the new-engine `DataSource`.
+
+| Class | Role |
+|---|---|
+| `OldSessionBridge` | Entry point. `openDataSource(path)` tries native sources first; falls back to `PluggableGorDriver`. `openDataSourceWithAuth(path, auth)` injects `GorAuth` into `GorSession` thread-local before adapter access. |
+| `OldGenomicIteratorDataSource` | Wraps a `GenomicIterator` as a `DataSource`; pulls rows one-at-a-time into `RecordBatch` |
+| `PartitionedGenomicDataSource` | Enumerates per-chromosome partitions for PGOR/PARTGOR; `tryNativeGorz()` short-circuits to native `GorzFileDataSource` for BGZF files with a `.gori` companion |
+| `GordDictionaryDataSource` | Reads `.gord` dictionary files; maps tags/buckets to partitions |
+| `ChromBoundedIterator` | Post-filter wrapper that stops a `GenomicIterator` at a chromosome boundary |
+| `RangeBoundedDataSource` | Wraps a `DataSource` and clips output to a genomic range |
+
+### Source selection decision tree
+
+```
+open(path)
+  ├─ URL (contains "://") ──────────────────────────────────┐
+  ├─ local .gor / .tsv  ──► GorFileDataSource               │
+  ├─ local .gorz + BGZF magic  ──► GorzFileDataSource       │
+  └─ everything else  ─────────────────────────────────────►┤
+                                                             ▼
+                                               PluggableGorDriver
+                                                             │
+                                             OldGenomicIteratorDataSource
+```
+
+BGZF detection reads four magic bytes (`0x1f 0x8b 0x08 0x04`) from the file before committing to
+the native path; proprietary-format `.gorz` files fall through to the old driver.
+
+---
+
+## Logical Plan (`logical/`)
+
+`LogicalPlan` is a `sealed interface`. All nodes are records or immutable classes.
+Every node implements `schema()` (lazily derived from children + operator semantics)
+and `children()`.
+
+### Source node
+
+| Node | Meaning |
+|---|---|
+| `Scan` | Read from a `DataSource`; carries pushed-down projection, predicate, and limit |
+
+### Single-input nodes
+
+| Node | Meaning |
+|---|---|
+| `Selection` | Filter rows by a `LogicalExpr` predicate |
+| `Projection` | Keep named columns |
+| `Calc` | Append a computed column |
+| `Limit` | Stop after N rows |
+| `GroupWindow` | Aggregate within a genomic bin window |
+| `AtExtrema` | Emit row(s) with max/min column value within a window |
+| `Sort` | Global external sort |
+| `Write` | Materialise output to a `.gor` file |
+| `OldCommand` | Placeholder for non-native commands; carries command name + raw arg string |
+
+### Two-input nodes
+
+| Node | Meaning |
+|---|---|
+| `Merge` | Interleave two ordered streams |
+| `Join` | Inner snp-snp or snp-seg join |
+| `LeftJoin` | Left outer join; emits left row with empty right columns on no match |
+| `VarJoin` | Variant interval join; right allele length defines interval width |
+
+### Expression tree (`LogicalExpr`)
+
+`Column` · `Literal` · `BinaryExpr` (op: AND/OR/comparison/arithmetic) · `FunctionCall`
+
+---
+
+## Parser (`parser/`)
+
+Hand-written recursive-descent parser; no grammar file.
+
+```
+QueryParser.parse(query)
+  1. splitOnPipe()          — split on '|' respecting quoted strings
+  2. parseSource()          — first stage: gor / pgor / partgor / nor + path
+  3. parseStep() × N        — remaining stages:
+                              top · where · select · calc · group · merge · sort
+                              write · join · leftjoin · varjoin · atmax · atmin
+                              <unknown>  ──►  OldCommand node
+```
+
+`Tokenizer` handles quoted strings, backtick identifiers, and numeric literals.
+
+Unknown commands produce `OldCommand` rather than failing — resolved later by
+`BridgedQueryPlanner`. This keeps the Java core ignorant of the old engine.
+
+---
+
+## Optimizer (`optimizer/`)
+
+Rule-based; rules applied in order to the full logical tree.
+
+| Rule | Effect |
+|---|---|
+| `PredicatePushdownRule` | Moves `Selection` below `Projection` and into `Scan.pushedFilter` when source implements `SupportsFilterPushdown` |
+| `ProjectionPushdownRule` | Prunes unused columns from `Scan.projection` when source implements `SupportsProjectionPushdown` |
+
+`Optimizer.defaults()` returns both rules. Custom rule lists can be injected for tests or Track C
+rules.
+
+---
+
+## Query Planner (`planner/`)
+
+`QueryPlanner.plan(LogicalPlan)` is a tree-recursive visitor mapping each logical node to its
+physical counterpart. Expressions are compiled by `compileExpr()`.
+
+`OldCommand` nodes throw `IllegalStateException` from `QueryPlanner` — callers needing old-command
+support must use `BridgedQueryPlanner` from `gornew-adapters-scala`.
+
+---
+
+## Physical Plan (`physical/`)
+
+`PhysicalPlan` interface: `schema()` + `execute(ctx) → CloseableBatchIterator` + `children()` + `rowsOut()`.
+
+Operators pull batches lazily from children. Data flows bottom-up through `CloseableBatchIterator`
+calls.
+
+### Operators
+
+| Operator | Notes |
+|---|---|
+| `ScanExec` | Delegates to `DataSource.partitions()` + batch iteration |
+| `SelectionExec` | Row-at-a-time predicate inside batch loop (vectorized eval: Track C Slice 19) |
+| `ProjectionExec` | Column index reordering |
+| `CalcExec` | Appends a computed column to each batch |
+| `LimitExec` | Stops after N rows across batches |
+| `GroupWindowExec` | Accumulates rows in a genomic bin; emits aggregate on bin change |
+| `AtExtremaExec` | Tracks max/min within a window; emits on window change |
+| `MergeExec` | Two-pointer merge of ordered streams |
+| `JoinExec` | Sliding-window merge-join; `leftOuter` flag for JOIN vs LEFTJOIN |
+| `VarJoinExec` | Interval join; right-side window managed by chromosome + position expiry |
+| `SortExec` | Materialises all batches, sorts, re-emits |
+| `WriteExec` | Materialises to `.gor` file; emits `##types` header line |
+| `PartitionedPlanExec` | Runs N sub-plans in parallel via `ExecutorService`; merges ordered output |
+
+### Expression layer (`physical/expr/`)
+
+All implement `PhysicalExpr.eval(RecordBatch) → ColumnVector`.
+
+| Expr | Notes |
+|---|---|
+| `ColumnExpr` | Extracts column from batch by index |
+| `LiteralExpr` | Returns constant scalar wrapped as ColumnVector |
+| `CompareExpr` | `<`, `>`, `=`, `!=`, `<=`, `>=` |
+| `ArithExpr` | `+`, `-`, `*`, `/`, `%` |
+| `AndExpr` / `OrExpr` | Short-circuit boolean |
+| `FunctionCallExpr` | Dispatches to `GorFunction` |
+
+Current implementation: row-at-a-time evaluation inside the batch loop.
+Vectorized batch eval is planned for Track C Slice 19.
+
+---
+
+## Script Layer (`script/`)
+
+Handles multi-statement GOR scripts with CREATE blocks, variable substitution, and subquery
+rewriting.
+
+```
+ScriptParser.parse(source)
+  1. expandDefs()              — substitute DEF name = value aliases (up to 10 passes)
+  2. extractInlineSubqueries() — rewrite <(...)> → anonymous CREATE blocks
+  3. splitStatements()         — split on ';'
+  4. classify each statement   — CREATE name = ...  |  main query
+  → Script(creates: List<Statement>, main: Statement)
+
+ScriptExecutor.run(source, sink)
+  1. applyVariables()          — substitute #name# from ExecutionContext variable map
+  2. ScriptParser.parse()
+  3. for each CREATE:
+       compute SHA-256 of effective query text
+       on cache hit:  open cacheDir/<hash>.gor as TsvFileDataSource
+       on cache miss: execute → write to cacheDir/<hash>.gor
+  4. parse main → LogicalPlan
+  5. Optimizer.optimize()
+  6. PgorExpansion.plan()      — expand PGOR Scan into per-chromosome sub-plans
+  7. PhysicalPlan.execute()
+  8. StdoutSink.drain()
+
+ScriptContext
+  — wraps ExecutionContext; overrides open() to resolve CREATE name aliases
+  — exposes cacheDir path
+```
+
+### PgorExpansion
+
+`PgorExpansion.plan(logical, planner)` detects a `Scan` backed by `PartitionedGenomicDataSource`.
+For each chromosome partition it rewrites that `Scan` node to a `SinglePartitionDataSource`, plans
+it independently, and wraps all sub-plans in `PartitionedPlanExec`. Non-PGOR queries pass
+through unchanged.
+
+---
+
+## Execution Support (`execution/`)
+
+| Class | Role |
+|---|---|
+| `SimpleContext` | Concrete `ExecutionContext`; owns `OldSessionBridge` and `ExecutorService`; holds variable map, cache dir, optional `GorAuth` |
+| `StdoutSink` | Drains a `CloseableBatchIterator` to stdout as tab-delimited text |
+| `QueryIdMdc` | Generates/sets/clears a UUID in SLF4J MDC for log correlation |
+
+`SimpleContext` wires up auth: `open(path)` routes to `bridge.openDataSourceWithAuth()` when
+`auth != null`, otherwise to `bridge.openDataSource()`.
+
+---
+
+## Functions (`functions/`)
+
+`GorFunction` — functional interface: `eval(ColumnVector... args) → ColumnVector`.  
+`FunctionRegistry` — static map; `get(name)` returns function or null.
+
+Built-in: `upper`, `lower`, `len`, `substr`.  
+Old gorpipe `CalcLib` functions are not yet registered (planned Track A gap).
+
+---
+
+## Macros (`macros/`)
+
+`Macro` / `MacroRegistry` — stub infrastructure for future macro expansion (pre-processing
+rewrites of named script patterns). Not yet populated with concrete macros.
+
+---
+
+## DataFrame Builder (`dataframe/`)
+
+`DataFrame` — fluent Java API for building and executing logical plans programmatically without
+writing GOR script text. Used in unit tests and service embeddings.
+
+---
+
+## CLI (`cli/`)
+
+`GornewCli` (picocli `@Command`):
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `<query>` | (required) | Query string to execute |
+| `--project` / `-p` | CWD | Project root directory |
+| `--parallelism` | CPU count | `ExecutorService` thread pool size |
+| `--var name=value` | — | Populate `#name#` variable map (repeatable) |
+| `--cache <dir>` | `$TMPDIR/gornew-cache` | CREATE result cache directory |
+| `--explain` | false | Print plan trees without executing |
+
+---
+
+## Scala Bridge Module (`gornew-adapters-scala/`)
+
+Three files; no additional subpackages.
+
+| Class | Role |
+|---|---|
+| `CommandRegistryAdapter` | Looks up commands by name from old gorpipe `GorPipeCommands` registry; returns `CommandInfo` |
+| `OldAnalysisAdapter` | `PhysicalPlan` implementation; holds a child plan and an `Analysis` factory; bridges `RecordBatch` iteration into `Analysis.process(Row)` calls; re-invokes factory per execution so state is fresh |
+| `BridgedQueryPlanner` | Extends `QueryPlanner`; overrides `plan()` to intercept `OldCommand` nodes; maps them via `CommandRegistryAdapter` → `OldAnalysisAdapter`; delegates all other nodes to `super.plan()` |
+
+`BridgedQueryPlanner` also handles header-only transforms (e.g. RENAME): if `CommandInfo.init()`
+returns a null `Analysis` step, the adapter emits rows unchanged while reflecting the output schema.
+
+The bridge is the only code that knows about old `Analysis` / `GorContext` types. Isolating it in
+a separate Scala module limits the Scala toolchain to that module alone.
+
+---
+
+## Auth Passthrough
+
+```
+ExecutionContext.auth()        Optional<GorAuth>
+SimpleContext.setAuth(auth)    populates the field
+SimpleContext.open(path)       routes to openDataSourceWithAuth when auth != null
+OldSessionBridge
+  .openDataSourceWithAuth()    sets GorSession.currentSession thread-local
+                               tries native sources first (no auth needed)
+                               sets session → opens adapter source → restores session in finally
+```
+
+Native sources (`.gor`, `.gorz`) bypass auth — they read local files directly.
+
+---
+
+## Key Design Decisions
+
+**Sealed `LogicalPlan`**  
+All permitted nodes are listed at the interface. Adding a node requires editing the interface
+declaration — the plan taxonomy is explicit and exhaustive.
+
+**`OldCommand` as a first-class logical node**  
+Unknown parser tokens become `OldCommand` nodes rather than failing. `QueryPlanner` (Java, no
+Scala dep) throws when it sees one; `BridgedQueryPlanner` (Scala) handles them. The Java core
+stays independent of the old engine.
+
+**Capability markers as interfaces**  
+`SupportsFilterPushdown` etc. are plain interfaces. Optimizer rules use `instanceof` checks — no
+registration or annotation processing required.
+
+**Native-first, adapter fallback**  
+`OldSessionBridge` always tries native readers first, covering the fast path for common local
+formats. The adapter path covers the long tail of 40+ formats and URL schemes.
+
+**`##types` round-trip**  
+`WriteExec` emits `##types:S,I,...` after the column-name header. `NativeSchemaInference` reads
+and applies it on the next open. Written files are self-describing; CREATE block cache files
+preserve type information across restarts.
+
+---
+
+## Query Execution: End-to-End Trace
+
+For `gor file.gorz | where Pos > 1000000 | top 10`:
+
+```
+GornewCli.call()
+  └─ SimpleContext (projectRoot, parallelism, queryId)
+  └─ ScriptExecutor.run()
+       └─ applyVariables()           (no-op — no #vars#)
+       └─ ScriptParser.parse()       Script(creates=[], main="gor file.gorz | ...")
+       └─ QueryParser.parse()
+            ├─ parseSource()         → Scan(GorzFileDataSource)
+            ├─ parseStep("where …")  → Selection(Scan, BinaryExpr(ColumnExpr, LiteralExpr))
+            └─ parseStep("top 10")   → Limit(Selection, 10)
+       └─ Optimizer.optimize()
+            ├─ PredicatePushdownRule  → predicate pushed into Scan.pushedFilter
+            └─ ProjectionPushdownRule → unused columns pruned from Scan
+       └─ PgorExpansion.plan()       (no PGOR source — delegates to QueryPlanner.plan())
+            └─ LimitExec
+                 SelectionExec
+                   ScanExec(GorzFileDataSource)
+       └─ PhysicalPlan.execute(ctx)  → CloseableBatchIterator
+       └─ StdoutSink.drain()         → stdout
+```
+
+For a PGOR query `PgorExpansion` clones the plan once per chromosome partition and wraps all
+sub-plans in `PartitionedPlanExec`, which dispatches them to a fixed thread pool and merges
+output in genomic order.
+
+---
+
+## Roadmap and Current Status
+
+Tracked in `docs/gornew-slices.md`. Three tracks:
+
+| Track | Goal | Slices |
+|---|---|---|
+| A — Script & Parser Parity | Existing GOR scripts run unchanged | 9–13 (complete) |
+| B — Native Engine Maturity | Performance and format parity, no old-engine fallback | 14–17 (complete) |
+| C — Beyond Old GOR | Statistics optimizer, vectorized expressions, range pushdown | 18–20 (pending) |
