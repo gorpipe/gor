@@ -11,7 +11,6 @@ import org.gorpipe.gornew.planner.QueryPlanner;
 import org.gorpipe.gornew.support.TestSources;
 import org.junit.Test;
 
-import java.io.BufferedReader;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -20,9 +19,8 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 
-import htsjdk.samtools.util.BlockCompressedInputStream;
-
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 
 public class WriteTest {
 
@@ -54,21 +52,25 @@ public class WriteTest {
         }
     }
 
+    /**
+     * .gorz is written in old-gorpipe GORZ framing so the two engines can exchange compressed
+     * files; it is deliberately no longer BGZF. Read-back compatibility lives in
+     * {@link GorzWriteCompatTest}.
+     */
     @Test
-    public void writeGorzProducesBgzipCompressed() throws IOException {
+    public void writeGorzIsNotBgzip() throws IOException {
         Path out = Files.createTempFile("gornew-write-", ".gorz");
         try {
             var ctx = ctxFor(TestSources.sampleGor(), out.getParent());
             run(ctx, "gor sample.gor | write " + out.toString());
-            try (BlockCompressedInputStream in = new BlockCompressedInputStream(out.toFile());
-                 BufferedReader r = new BufferedReader(new java.io.InputStreamReader(in, StandardCharsets.UTF_8))) {
-                List<String> lines = new ArrayList<>();
-                String line;
-                while ((line = r.readLine()) != null) lines.add(line);
-                assertEquals("#Chrom\tPos\tRef\tAlt", lines.get(0));
-                assertEquals("##types:S,I,S,S", lines.get(1));
-                assertEquals(7, lines.size()); // header + types pragma + 5 data rows
+
+            byte[] head = new byte[4];
+            try (var in = Files.newInputStream(out)) {
+                assertEquals(4, in.read(head));
             }
+            boolean bgzf = (head[0] & 0xff) == 0x1f && (head[1] & 0xff) == 0x8b
+                    && (head[2] & 0xff) == 0x08 && (head[3] & 0xff) == 0x04;
+            assertFalse("expected GORZ framing, not BGZF", bgzf);
         } finally {
             Files.deleteIfExists(out);
         }

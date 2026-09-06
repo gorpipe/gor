@@ -42,4 +42,39 @@ public class OldGenomicIteratorDataSourceIT {
             Files.deleteIfExists(tmp);
         }
     }
+
+    /** A .gorz written by gornew is old-GORZ framed, so gornew reads it back through the adapter. */
+    @Test
+    public void readsGorzWrittenByGornew() throws IOException {
+        Path dir = Files.createTempDirectory("gornew-gorz-it");
+        Path src = dir.resolve("in.gor");
+        Path gorz = dir.resolve("out.gorz");
+        try {
+            Files.writeString(src, "#Chrom\tPos\tRef\nchr1\t100\tA\nchr1\t200\tC\nchr2\t50\tT\n");
+            try (org.gorpipe.gornew.execution.SimpleContext ctx =
+                         new org.gorpipe.gornew.execution.SimpleContext(dir, 1, "gorz-it")) {
+                var logical = new org.gorpipe.gornew.parser.QueryParser(ctx)
+                        .parse("gor " + src + " | write " + gorz);
+                var physical = new org.gorpipe.gornew.planner.QueryPlanner()
+                        .plan(org.gorpipe.gornew.optimizer.Optimizer.defaults().optimize(logical));
+                try (CloseableBatchIterator it = physical.execute(ctx)) {
+                    while (it.hasNext()) it.next();
+                }
+            }
+
+            try (OldSessionBridge bridge = OldSessionBridge.open(dir)) {
+                DataSource back = bridge.openDataSource(gorz.toString());
+                assertEquals(3, back.schema().size());
+                int total = 0;
+                try (CloseableBatchIterator it = back.partitions().get(0).scan(List.of())) {
+                    while (it.hasNext()) total += it.next().rowCount();
+                }
+                assertEquals(3, total);
+            }
+        } finally {
+            Files.deleteIfExists(gorz);
+            Files.deleteIfExists(src);
+            Files.deleteIfExists(dir);
+        }
+    }
 }

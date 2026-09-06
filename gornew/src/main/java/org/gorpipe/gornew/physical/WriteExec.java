@@ -1,6 +1,8 @@
 package org.gorpipe.gornew.physical;
 
 import htsjdk.samtools.util.BlockCompressedOutputStream;
+import org.gorpipe.gor.binsearch.GorIndexType;
+import org.gorpipe.gor.binsearch.GorZipLexOutputStream;
 import org.gorpipe.gornew.api.CloseableBatchIterator;
 import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.DataType;
@@ -40,6 +42,10 @@ public final class WriteExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
+        if (isGorz()) {
+            writeGorz(resolvePath(ctx), ctx);
+            return emptyResult();
+        }
         Writer writer = openWriter(resolvePath(ctx));
         writeHeader(writer, input.schema());
         try (CloseableBatchIterator inner = input.execute(ctx)) {
@@ -55,6 +61,66 @@ public final class WriteExec implements PhysicalPlan {
                 throw new RuntimeException("Failed to close writer for " + path, e);
             }
         }
+        return emptyResult();
+    }
+
+    private boolean isGorz() {
+        return path.toLowerCase().endsWith(".gorz");
+    }
+
+    /**
+     * Writes real GORZ framing through the old engine's own writer, so old gorpipe can read what
+     * gornew produces. gornew used to emit BGZF here, which old gorpipe does not recognise at all.
+     *
+     * A GORZ file carries a single tab-separated header line with no leading '#' and no ##types
+     * pragma: everything after the header is a compressed block keyed on the chrom and pos of its
+     * last row, so a pragma line would be framed as data and its missing key would corrupt the
+     * file. Type information is therefore lost on .gorz output, exactly as in old gorpipe.
+     */
+    private void writeGorz(Path p, ExecutionContext ctx) {
+        try {
+            Path parent = p.getParent();
+            if (parent != null && !Files.isDirectory(parent)) {
+                Files.createDirectories(parent);
+            }
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to open " + path + " for writing", e);
+        }
+
+        List<org.gorpipe.gornew.api.Field> fs = input.schema().fields();
+        StringBuilder header = new StringBuilder();
+        for (int i = 0; i < fs.size(); i++) {
+            if (i > 0) header.append('\t');
+            header.append(fs.get(i).name());
+        }
+
+        // No index by default, matching old gorpipe's WRITE — an index is opt-in there too.
+        try (GorZipLexOutputStream out = new GorZipLexOutputStream(
+                p.toString(), false, false, false, false, GorIndexType.NONE)) {
+            out.setHeader(header.toString());
+            StringBuilder line = new StringBuilder();
+            try (CloseableBatchIterator inner = input.execute(ctx)) {
+                while (inner.hasNext()) {
+                    RecordBatch b = inner.next();
+                    int ncols = b.schema().size();
+                    for (int r = 0; r < b.rowCount(); r++) {
+                        line.setLength(0);
+                        for (int c = 0; c < ncols; c++) {
+                            if (c > 0) line.append('\t');
+                            ColumnVector v = b.column(c);
+                            if (!v.isNull(r)) line.append(v.getString(r));
+                        }
+                        out.write(line.toString());
+                    }
+                    rowsOut.addAndGet(b.rowCount());
+                }
+            }
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to write GORZ to " + path, e);
+        }
+    }
+
+    private static CloseableBatchIterator emptyResult() {
         // WRITE is terminal — emit no rows downstream to match old gorpipe.
         return new CloseableBatchIterator() {
             @Override
@@ -79,12 +145,11 @@ public final class WriteExec implements PhysicalPlan {
             if (parent != null && !Files.isDirectory(parent)) {
                 Files.createDirectories(parent);
             }
-            OutputStream out;
-            if (path.endsWith(".gorz") || path.endsWith(".gz")) {
-                out = new BlockCompressedOutputStream(p.toFile());
-            } else {
-                out = Files.newOutputStream(p);
-            }
+            // .gorz never reaches here — it goes through writeGorz. .gz stays block-gzip, which
+            // any gzip reader accepts.
+            OutputStream out = path.endsWith(".gz")
+                    ? new BlockCompressedOutputStream(p.toFile())
+                    : Files.newOutputStream(p);
             return new BufferedWriter(new OutputStreamWriter(out, StandardCharsets.UTF_8));
         } catch (IOException e) {
             throw new RuntimeException("Failed to open " + path + " for writing", e);
