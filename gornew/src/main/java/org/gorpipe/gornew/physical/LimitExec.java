@@ -6,6 +6,7 @@ import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.ExecutionContext;
 import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.StringColumn;
 import org.gorpipe.gornew.api.IntColumn;
@@ -34,6 +35,7 @@ public final class LimitExec implements PhysicalPlan {
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
         CloseableBatchIterator inner = input.execute(ctx);
+        RowModel model = ctx.rowModel();
         return new CloseableBatchIterator() {
             long remaining = n;
 
@@ -50,7 +52,7 @@ public final class LimitExec implements PhysicalPlan {
                     remaining -= b.rowCount();
                     out = b;
                 } else {
-                    out = truncate(b, (int) remaining);
+                    out = truncate(b, (int) remaining, model);
                     remaining = 0;
                 }
                 rowsOut.addAndGet(out.rowCount());
@@ -64,12 +66,15 @@ public final class LimitExec implements PhysicalPlan {
         };
     }
 
-    private static RecordBatch truncate(RecordBatch batch, int keep) {
+    private static RecordBatch truncate(RecordBatch batch, int keep, RowModel model) {
         List<ColumnVector> out = new ArrayList<>(batch.schema().size());
         for (int c = 0; c < batch.schema().size(); c++) {
             out.add(slice(batch.column(c), keep, batch.schema().field(c).type()));
         }
-        return RecordBatch.of(batch.schema(), out, keep);
+        // slice() copied what it needed, so the input can go.
+        RecordBatch result = model.wrap(batch.schema(), out, keep);
+        batch.close();
+        return result;
     }
 
     private static ColumnVector slice(ColumnVector src, int keep, DataType type) {

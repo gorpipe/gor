@@ -9,6 +9,7 @@ import org.gorpipe.gornew.api.ExecutionContext;
 import org.gorpipe.gornew.api.IntColumn;
 import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.StringColumn;
 import org.gorpipe.gornew.logical.SortCol;
@@ -100,16 +101,19 @@ public final class SortExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
+        RowModel model = ctx.rowModel();
         if (window > 0) {
-            return new WindowedIt(input.execute(ctx), sortComparator());
+            return new WindowedIt(input.execute(ctx), sortComparator(), model);
         }
         List<Object[]> buf = new ArrayList<>();
         List<Path> spills = new ArrayList<>();
         Comparator<Object[]> cmp = sortComparator();
         try (CloseableBatchIterator inner = input.execute(ctx)) {
             while (inner.hasNext()) {
-                RecordBatch b = inner.next();
-                extractRows(b, buf);
+                // extractRows copies the values out, so the input batch is done with.
+                try (RecordBatch b = inner.next()) {
+                    extractRows(b, buf);
+                }
                 if (buf.size() >= spillThreshold) {
                     buf.sort(cmp);
                     spills.add(spillToDisk(buf));
@@ -120,14 +124,14 @@ public final class SortExec implements PhysicalPlan {
 
         if (spills.isEmpty()) {
             buf.sort(cmp);
-            return new BufferedIt(buf);
+            return new BufferedIt(buf, model);
         }
         if (!buf.isEmpty()) {
             buf.sort(cmp);
             spills.add(spillToDisk(buf));
             buf.clear();
         }
-        return new KWayMergeIt(spills, cmp);
+        return new KWayMergeIt(spills, cmp, model);
     }
 
     /**
@@ -306,7 +310,7 @@ public final class SortExec implements PhysicalPlan {
         return row;
     }
 
-    private RecordBatch batchFrom(List<Object[]> rows, int offset, int n) {
+    private RecordBatch batchFrom(List<Object[]> rows, int offset, int n, RowModel model) {
         int ncols = schema.size();
         Object[] builders = new Object[ncols];
         NullBitmap[] nulls = new NullBitmap[ncols];
@@ -343,7 +347,7 @@ public final class SortExec implements PhysicalPlan {
                 case BOOLEAN -> new BooleanColumn((boolean[]) builders[c], nulls[c]);
             });
         }
-        return RecordBatch.of(schema, cols, n);
+        return model.wrap(schema, cols, n);
     }
 
     /**
@@ -364,9 +368,12 @@ public final class SortExec implements PhysicalPlan {
         private long lastReleasedPos = Long.MIN_VALUE;
         private boolean innerDone;
 
-        WindowedIt(CloseableBatchIterator inner, Comparator<Object[]> cmp) {
+        private final RowModel model;
+
+        WindowedIt(CloseableBatchIterator inner, Comparator<Object[]> cmp, RowModel model) {
             this.inner = inner;
             this.cmp = cmp;
+            this.model = model;
         }
 
         @Override
@@ -379,7 +386,7 @@ public final class SortExec implements PhysicalPlan {
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int n = Math.min(OUT_BATCH_SIZE, ready.size() - readyOffset);
-            RecordBatch b = batchFrom(ready, readyOffset, n);
+            RecordBatch b = batchFrom(ready, readyOffset, n, model);
             readyOffset += n;
             rowsOut.addAndGet(n);
             return b;
@@ -395,7 +402,10 @@ public final class SortExec implements PhysicalPlan {
                     break;
                 }
                 List<Object[]> rows = new ArrayList<>();
-                extractRows(inner.next(), rows);
+                // extractRows copies the values out, so the input batch is done with.
+                try (RecordBatch in = inner.next()) {
+                    extractRows(in, rows);
+                }
                 // Admit rows one at a time: the window check and the release cutoff both depend on
                 // how far the stream has advanced, so batching them would let a row slip past the
                 // window unnoticed just because it shared a batch with the row that overtook it.
@@ -466,10 +476,12 @@ public final class SortExec implements PhysicalPlan {
 
     private final class BufferedIt implements CloseableBatchIterator {
         private final List<Object[]> rows;
+        private final RowModel model;
         private int offset;
 
-        BufferedIt(List<Object[]> rows) {
+        BufferedIt(List<Object[]> rows, RowModel model) {
             this.rows = rows;
+            this.model = model;
         }
 
         @Override
@@ -481,7 +493,7 @@ public final class SortExec implements PhysicalPlan {
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int n = Math.min(OUT_BATCH_SIZE, rows.size() - offset);
-            RecordBatch b = batchFrom(rows, offset, n);
+            RecordBatch b = batchFrom(rows, offset, n, model);
             offset += n;
             rowsOut.addAndGet(n);
             return b;
@@ -497,7 +509,10 @@ public final class SortExec implements PhysicalPlan {
         private final PriorityQueue<Cursor> heap;
         private boolean exhausted = false;
 
-        KWayMergeIt(List<Path> spills, Comparator<Object[]> cmp) {
+        private final RowModel model;
+
+        KWayMergeIt(List<Path> spills, Comparator<Object[]> cmp, RowModel model) {
+            this.model = model;
             this.spills = spills;
             // A PriorityQueue is not stable, so break ties on the spill index. Spills are written
             // in input order and each is sorted stably, which makes the merge stable overall —
@@ -534,7 +549,7 @@ public final class SortExec implements PhysicalPlan {
                 if (cur.advance()) heap.add(cur);
             }
             if (heap.isEmpty()) exhausted = pulled.isEmpty() || exhausted;
-            RecordBatch b = batchFrom(pulled, 0, pulled.size());
+            RecordBatch b = batchFrom(pulled, 0, pulled.size(), model);
             rowsOut.addAndGet(b.rowCount());
             return b;
         }

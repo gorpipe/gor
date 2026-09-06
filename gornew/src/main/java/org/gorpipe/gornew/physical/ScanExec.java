@@ -44,9 +44,9 @@ public final class ScanExec implements PhysicalPlan {
     public CloseableBatchIterator execute(ExecutionContext ctx) {
         List<Partition> partitions = source.partitions();
         if (partitions.size() == 1) {
-            return wrap(partitions.get(0).scan(projection));
+            return wrap(partitions.get(0).scan(projection, ctx.rowModel()));
         }
-        return new ParallelDrainIterator(partitions, ctx.executor());
+        return new ParallelDrainIterator(partitions, ctx.executor(), ctx.rowModel());
     }
 
     private CloseableBatchIterator wrap(CloseableBatchIterator inner) {
@@ -78,7 +78,11 @@ public final class ScanExec implements PhysicalPlan {
         private RecordBatch pending;
         private volatile boolean closed = false;
 
-        ParallelDrainIterator(List<Partition> partitions, ExecutorService executor) {
+        private final org.gorpipe.gornew.api.RowModel model;
+
+        ParallelDrainIterator(List<Partition> partitions, ExecutorService executor,
+                              org.gorpipe.gornew.api.RowModel model) {
+            this.model = model;
             this.partitionCount = partitions.size();
             this.queues = new ArrayList<>(partitionCount);
             this.futures = new ArrayList<>(partitionCount);
@@ -94,7 +98,7 @@ public final class ScanExec implements PhysicalPlan {
 
         private void produce(Partition p, BlockingQueue<Object> queue) {
             Object terminal = EOF;
-            try (CloseableBatchIterator it = p.scan(projection)) {
+            try (CloseableBatchIterator it = p.scan(projection, model)) {
                 while (it.hasNext()) {
                     if (closed) return;
                     RecordBatch b = it.next();

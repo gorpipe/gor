@@ -1,0 +1,143 @@
+package org.gorpipe.gornew;
+
+import org.gorpipe.gornew.api.CloseableBatchIterator;
+import org.gorpipe.gornew.api.DataSource;
+import org.gorpipe.gornew.api.ExecutionContext;
+import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
+import org.gorpipe.gornew.optimizer.Optimizer;
+import org.gorpipe.gornew.parser.QueryParser;
+import org.gorpipe.gornew.physical.PhysicalPlan;
+import org.gorpipe.gornew.planner.QueryPlanner;
+import org.gorpipe.gornew.sources.GorFileDataSource;
+import org.gorpipe.gornew.support.TrackingRowModel;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+
+/**
+ * Every batch an operator is handed must be released exactly once.
+ *
+ * The heap model's close() is a no-op, so nothing here fails for lack of memory — this asserts the
+ * ownership contract directly, which is the only way to get it right before Arrow makes a missed
+ * release an actual leak.
+ */
+public class BatchOwnershipTest {
+
+    private Path gor;
+
+    @Before
+    public void setUp() throws Exception {
+        gor = Files.createTempFile("ownership-", ".gor");
+        StringBuilder sb = new StringBuilder("#Chrom\tPos\tCat\tNum\n##types:S,I,S,I\n");
+        // More than one batch worth of rows, so multi-batch paths are exercised too.
+        for (int i = 1; i <= 2500; i++) {
+            sb.append("chr1\t").append(i * 10).append('\t')
+              .append((char) ('a' + (i % 3))).append('\t').append(i % 50).append('\n');
+        }
+        Files.writeString(gor, sb.toString());
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        if (gor != null) Files.deleteIfExists(gor);
+    }
+
+    @Test
+    public void scanReleasesEveryBatch() {
+        assertNoLeak("gor x.gor");
+    }
+
+    @Test
+    public void whereReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | where Num > 10");
+    }
+
+    @Test
+    public void wherePassingEveryRowReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | where Num >= 0");
+    }
+
+    @Test
+    public void selectReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | select Chrom,Pos");
+    }
+
+    @Test
+    public void calcReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | calc Twice Num * 2");
+    }
+
+    @Test
+    public void topReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | top 5");
+    }
+
+    @Test
+    public void topSpanningABatchBoundaryReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | top 1500");
+    }
+
+    @Test
+    public void groupReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | group 1000 -count");
+    }
+
+    @Test
+    public void groupWithAggregatesReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | group 1000 -gc Cat -ic Num -sum -max");
+    }
+
+    @Test
+    public void sortReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | sort genome");
+    }
+
+    @Test
+    public void windowedSortReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | sort 100000");
+    }
+
+    @Test
+    public void pipelineReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | where Num > 5 | calc Twice Num * 2 | select Chrom,Pos,Twice | top 100");
+    }
+
+    // --- helpers ---
+
+    private void assertNoLeak(String query) {
+        TrackingRowModel model = new TrackingRowModel();
+        DataSource source = new GorFileDataSource(gor);
+        ExecutionContext ctx = new ExecutionContext() {
+            public Path projectRoot() { return gor.getParent(); }
+            public int parallelism() { return 1; }
+            public String queryId() { return "ownership"; }
+            public DataSource open(String path) { return source; }
+            @Override public RowModel rowModel() { return model; }
+        };
+
+        var logical = new QueryParser(ctx).parse(query);
+        PhysicalPlan physical = new QueryPlanner().plan(Optimizer.defaults().optimize(logical));
+        try (CloseableBatchIterator it = physical.execute(ctx)) {
+            while (it.hasNext()) {
+                // The terminal consumer owns what it is handed.
+                try (RecordBatch b = it.next()) {
+                    for (int r = 0; r < b.rowCount(); r++) {
+                        b.column(0).getString(r);
+                    }
+                }
+            }
+        }
+
+        List<String> stillOpen = model.openSites();
+        assertEquals("batches left unreleased by '" + query + "', created at " + stillOpen,
+                0, stillOpen.size());
+        assertEquals(model.openedTotal(), model.closedTotal());
+    }
+}

@@ -6,6 +6,7 @@ import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.ExecutionContext;
 import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.StringColumn;
 import org.gorpipe.gornew.api.IntColumn;
@@ -34,6 +35,7 @@ public final class SelectionExec implements PhysicalPlan {
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
         CloseableBatchIterator inner = input.execute(ctx);
+        RowModel model = ctx.rowModel();
         return new CloseableBatchIterator() {
             RecordBatch next;
 
@@ -41,7 +43,7 @@ public final class SelectionExec implements PhysicalPlan {
             public boolean hasNext() {
                 while (next == null && inner.hasNext()) {
                     RecordBatch b = inner.next();
-                    RecordBatch filtered = filter(b);
+                    RecordBatch filtered = filter(b, model);
                     if (filtered.rowCount() > 0) next = filtered;
                 }
                 return next != null;
@@ -63,7 +65,7 @@ public final class SelectionExec implements PhysicalPlan {
         };
     }
 
-    private RecordBatch filter(RecordBatch batch) {
+    private RecordBatch filter(RecordBatch batch, RowModel model) {
         ColumnVector predVec = predicate.evaluate(batch);
         int n = batch.rowCount();
         int[] keep = new int[n];
@@ -73,12 +75,16 @@ public final class SelectionExec implements PhysicalPlan {
                 keep[kept++] = i;
             }
         }
+        // Every row survived: hand the input straight through, ownership included.
         if (kept == n) return batch;
         List<ColumnVector> out = new ArrayList<>(batch.schema().size());
         for (int c = 0; c < batch.schema().size(); c++) {
             out.add(gather(batch.column(c), keep, kept, batch.schema().field(c).type()));
         }
-        return RecordBatch.of(batch.schema(), out, kept);
+        // gather() copied what it needed, so the input can go.
+        RecordBatch result = model.wrap(batch.schema(), out, kept);
+        batch.close();
+        return result;
     }
 
     private static ColumnVector gather(ColumnVector src, int[] idx, int n, DataType type) {

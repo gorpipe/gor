@@ -25,10 +25,25 @@ public interface RowModel {
     BatchBuilder newBuilder(Schema schema, int capacity);
 
     /**
-     * Wraps already-built vectors as a batch of this model. Only valid for vectors this model
-     * produced; used by operators that reshape a batch without touching its data.
+     * Builds a batch from vectors that already exist — an operator reshaping its input, or an
+     * expression result being added as a column.
+     *
+     * A vector this model did not produce may be converted, which can mean copying it. Models that
+     * can share a foreign vector should do so: for the heap model this is free, which keeps
+     * projection and calc as cheap as they were before the model seam existed.
      */
     RecordBatch wrap(Schema schema, List<ColumnVector> columns, int rowCount);
+
+    /**
+     * Builds a batch from vectors that belong to {@code parent}, taking ownership of it: closing
+     * the result closes the parent. This is what projection, calc, selection and limit want — they
+     * reshape without copying, and the input must stay alive exactly as long as the output does.
+     *
+     * A model whose vectors cannot outlive their batch overrides this to copy or retain instead.
+     */
+    default RecordBatch derive(Schema schema, List<ColumnVector> columns, int rowCount, RecordBatch parent) {
+        return DerivedRecordBatch.of(schema, columns, rowCount, parent);
+    }
 
     /** Releases anything the model holds for the query. Idempotent. */
     default void close() {}

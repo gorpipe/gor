@@ -4,6 +4,7 @@ import org.gorpipe.gornew.api.CloseableBatchIterator;
 import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.ExecutionContext;
 import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
 
 import java.util.ArrayList;
@@ -30,6 +31,7 @@ public final class CalcExec implements PhysicalPlan {
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
         CloseableBatchIterator inner = input.execute(ctx);
+        RowModel model = ctx.rowModel();
         return new CloseableBatchIterator() {
             @Override
             public boolean hasNext() {
@@ -44,7 +46,7 @@ public final class CalcExec implements PhysicalPlan {
                 for (int c = 0; c < b.schema().size(); c++) cols.add(b.column(c));
                 cols.add(newCol);
                 rowsOut.addAndGet(b.rowCount());
-                return RecordBatch.of(outSchema, cols, b.rowCount());
+                return model.derive(outSchema, cols, b.rowCount(), b);
             }
 
             @Override

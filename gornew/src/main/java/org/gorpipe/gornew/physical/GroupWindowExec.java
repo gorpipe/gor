@@ -86,7 +86,8 @@ public final class GroupWindowExec implements PhysicalPlan {
 
         try (CloseableBatchIterator inner = input.execute(ctx)) {
             while (inner.hasNext()) {
-                RecordBatch b = inner.next();
+                // Everything needed is accumulated here, so the input batch is done with it.
+                try (RecordBatch b = inner.next()) {
                 ColumnVector chrCol = b.column(0);
                 ColumnVector posCol = b.column(1);
                 for (int r = 0; r < b.rowCount(); r++) {
@@ -106,11 +107,12 @@ public final class GroupWindowExec implements PhysicalPlan {
                     Group g = groups.computeIfAbsent(key, k -> new Group(k, pos));
                     g.accept(b, r);
                 }
+                }
             }
             flush(out, groups, curChr, curBin);
         }
 
-        RecordBatch batch = buildBatch(out);
+        RecordBatch batch = buildBatch(out, ctx.rowModel());
         rowsOut.addAndGet(batch.rowCount());
         return new SingleBatchIterator(batch);
     }
@@ -333,7 +335,7 @@ public final class GroupWindowExec implements PhysicalPlan {
         }
     }
 
-    private RecordBatch buildBatch(List<Object[]> rows) {
+    private RecordBatch buildBatch(List<Object[]> rows, org.gorpipe.gornew.api.RowModel model) {
         int n = rows.size();
         int ncols = outSchema.size();
         List<ColumnVector> cols = new ArrayList<>(ncols);
@@ -393,7 +395,7 @@ public final class GroupWindowExec implements PhysicalPlan {
                 }
             }
         }
-        return RecordBatch.of(outSchema, cols, n);
+        return model.wrap(outSchema, cols, n);
     }
 
     private static long toLong(Object v) {
