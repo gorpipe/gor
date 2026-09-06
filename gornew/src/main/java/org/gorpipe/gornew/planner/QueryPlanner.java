@@ -120,7 +120,8 @@ public class QueryPlanner {
             return new WriteExec(plan(w.input()), w.path());
         }
         if (logical instanceof Sort s) {
-            return new SortExec(plan(s.input()), s.schema());
+            return new SortExec(plan(s.input()), s.schema(), SortExec.defaultSpillThreshold(),
+                    s.window(), s.cols());
         }
         if (logical instanceof OldCommand oc) {
             throw new IllegalStateException(

@@ -24,6 +24,7 @@ import org.gorpipe.gornew.logical.Projection;
 import org.gorpipe.gornew.logical.Scan;
 import org.gorpipe.gornew.logical.Selection;
 import org.gorpipe.gornew.logical.Sort;
+import org.gorpipe.gornew.logical.SortCol;
 import org.gorpipe.gornew.logical.OldCommand;
 import org.gorpipe.gornew.logical.Write;
 import org.gorpipe.gornew.parser.Tokenizer.Token;
@@ -195,7 +196,7 @@ public final class QueryParser {
             case "atmax" -> parseAtExtrema(input, args, true);
             case "atmin" -> parseAtExtrema(input, args, false);
             case "write" -> new Write(input, args.trim());
-            case "sort" -> new Sort(input);
+            case "sort" -> parseSort(input, args);
             default -> new OldCommand(input, cmd, args);
         };
     }
@@ -206,6 +207,53 @@ public final class QueryParser {
         String col = args.substring(0, sp).trim();
         String exprText = args.substring(sp + 1).trim();
         return new Calc(input, col, parseExpr(exprText));
+    }
+
+    /**
+     * {@code sort [<binSize>|CHROM|GENOME] [-c col[:r|:n|:rn][,...]]}, matching old gorpipe. The
+     * bin size is required there; gornew also accepts a bare {@code sort}, which means GENOME.
+     */
+    private LogicalPlan parseSort(LogicalPlan input, String args) {
+        String trimmed = args.trim();
+        if (trimmed.isEmpty()) return new Sort(input);
+
+        String[] parts = trimmed.split("\\s+");
+        BinMode mode = BinMode.GENOME;
+        int window = 0;
+        int i = 0;
+        if (!parts[0].startsWith("-")) {
+            String head = parts[0].toLowerCase();
+            if (head.startsWith("gen")) {
+                mode = BinMode.GENOME;
+            } else if (head.startsWith("chr")) {
+                // Old gorpipe treats CHROM as a 500Mbp window, wide enough for any chromosome.
+                mode = BinMode.CHROM;
+                window = 500_000_000;
+            } else {
+                try {
+                    window = Integer.parseInt(parts[0]);
+                } catch (NumberFormatException e) {
+                    throw new IllegalArgumentException(
+                            "sort expects a bin size, CHROM or GENOME, got '" + parts[0] + "'");
+                }
+                if (window < 1) throw new IllegalArgumentException("sort bin size must be at least 1");
+                mode = BinMode.NUMERIC;
+            }
+            i = 1;
+        }
+
+        List<SortCol> cols = new ArrayList<>();
+        while (i < parts.length) {
+            if (!parts[i].equalsIgnoreCase("-c")) {
+                throw new IllegalArgumentException("Unknown sort option: " + parts[i]);
+            }
+            if (i + 1 >= parts.length) throw new IllegalArgumentException("-c requires a column list");
+            for (String spec : parts[i + 1].split(",")) {
+                if (!spec.isBlank()) cols.add(SortCol.parse(spec));
+            }
+            i += 2;
+        }
+        return new Sort(input, mode, window, cols);
     }
 
     private LogicalPlan parseGroup(LogicalPlan input, String args) {

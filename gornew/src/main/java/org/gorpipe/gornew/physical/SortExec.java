@@ -11,6 +11,7 @@ import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.StringColumn;
+import org.gorpipe.gornew.logical.SortCol;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
@@ -33,6 +34,10 @@ public final class SortExec implements PhysicalPlan {
     private final PhysicalPlan input;
     private final Schema schema;
     private final int spillThreshold;
+    private final int window;
+    private final int[] tieCols;
+    private final boolean[] tieReverse;
+    private final boolean[] tieNumeric;
     private final AtomicLong rowsOut = new AtomicLong();
 
     public SortExec(PhysicalPlan input, Schema schema) {
@@ -40,10 +45,42 @@ public final class SortExec implements PhysicalPlan {
     }
 
     public SortExec(PhysicalPlan input, Schema schema, int spillThreshold) {
+        this(input, schema, spillThreshold, 0, List.of());
+    }
+
+    /**
+     * @param window   sort window in base pairs, or 0 for a whole-genome sort. A windowed sort
+     *                 streams: it holds rows back only until they are more than {@code window}
+     *                 behind the newest position seen, and rejects input misordered by more than
+     *                 that, the way old gorpipe's CheckOrder does.
+     * @param sortCols tie-breakers applied only at equal (chrom, pos)
+     */
+    public SortExec(PhysicalPlan input, Schema schema, int spillThreshold, int window, List<SortCol> sortCols) {
         this.input = input;
         this.schema = schema;
         this.spillThreshold = spillThreshold;
+        this.window = window;
         validateSortKey(schema);
+
+        this.tieCols = new int[sortCols.size()];
+        this.tieReverse = new boolean[sortCols.size()];
+        this.tieNumeric = new boolean[sortCols.size()];
+        for (int i = 0; i < sortCols.size(); i++) {
+            SortCol c = sortCols.get(i);
+            int idx = schema.indexOf(c.name());
+            if (idx < 0) {
+                throw new IllegalArgumentException("Unknown sort column '" + c.name() + "'; available: "
+                        + schema.fields().stream().map(org.gorpipe.gornew.api.Field::name).toList());
+            }
+            tieCols[i] = idx;
+            tieReverse[i] = c.reverse();
+            tieNumeric[i] = c.numeric();
+        }
+    }
+
+    /** Row count at which a whole-genome sort starts spilling to disk. */
+    public static int defaultSpillThreshold() {
+        return DEFAULT_SPILL_THRESHOLD;
     }
 
     private static void validateSortKey(Schema s) {
@@ -63,6 +100,9 @@ public final class SortExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
+        if (window > 0) {
+            return new WindowedIt(input.execute(ctx), sortComparator());
+        }
         List<Object[]> buf = new ArrayList<>();
         List<Path> spills = new ArrayList<>();
         Comparator<Object[]> cmp = sortComparator();
@@ -90,16 +130,64 @@ public final class SortExec implements PhysicalPlan {
         return new KWayMergeIt(spills, cmp);
     }
 
-    /** Orders on (Chrom, Pos). A null key sorts first rather than throwing. */
+    /**
+     * Orders on (Chrom, Pos), then on the {@code -c} tie-breakers, and failing those on the
+     * remaining columns as text — the same key old gorpipe's Row.advancedCompare builds. A null
+     * key sorts first rather than throwing.
+     */
     private Comparator<Object[]> sortComparator() {
         return (a, b) -> {
             int c = compareNullsFirst((String) a[0], (String) b[0]);
             if (c != 0) return c;
             Number pa = (Number) a[1];
             Number pb = (Number) b[1];
-            if (pa == null || pb == null) return pa == pb ? 0 : (pa == null ? -1 : 1);
-            return Long.compare(pa.longValue(), pb.longValue());
+            if (pa == null || pb == null) {
+                if (pa != pb) return pa == null ? -1 : 1;
+            } else {
+                c = Long.compare(pa.longValue(), pb.longValue());
+                if (c != 0) return c;
+            }
+            return compareTies(a, b);
         };
+    }
+
+    private int compareTies(Object[] a, Object[] b) {
+        if (tieCols.length == 0) return compareOtherCols(a, b);
+        for (int i = 0; i < tieCols.length; i++) {
+            int col = tieCols[i];
+            int cmp;
+            if (tieNumeric[i]) {
+                cmp = Double.compare(toDouble(a[col]), toDouble(b[col]));
+            } else {
+                cmp = compareNullsFirst(text(a[col]), text(b[col]));
+            }
+            if (cmp != 0) return tieReverse[i] ? -cmp : cmp;
+        }
+        return 0;
+    }
+
+    /** Default tie-break: everything after Chrom and Pos, joined by tabs, compared as text. */
+    private int compareOtherCols(Object[] a, Object[] b) {
+        for (int c = 2; c < a.length && c < b.length; c++) {
+            int cmp = compareNullsFirst(text(a[c]), text(b[c]));
+            if (cmp != 0) return cmp;
+        }
+        return 0;
+    }
+
+    private static String text(Object v) {
+        return v == null ? "" : v.toString();
+    }
+
+    /** Non-numeric text sorts as 0, matching colAsDouble's behaviour in the old engine. */
+    private static double toDouble(Object v) {
+        if (v == null) return 0;
+        if (v instanceof Number n) return n.doubleValue();
+        try {
+            return Double.parseDouble(v.toString());
+        } catch (NumberFormatException e) {
+            return 0;
+        }
     }
 
     private static int compareNullsFirst(String a, String b) {
@@ -256,6 +344,124 @@ public final class SortExec implements PhysicalPlan {
             });
         }
         return new RecordBatch(schema, cols, n);
+    }
+
+    /**
+     * Streaming windowed sort. Rows are buffered while they could still be overtaken — that is,
+     * while their position is within {@code window} of the newest position seen on the same
+     * chromosome — and released in sorted order once they cannot be. A chromosome change flushes
+     * everything held. A row that arrives already older than what has been released means the
+     * input was misordered by more than the window, which old gorpipe rejects through CheckOrder.
+     */
+    private final class WindowedIt implements CloseableBatchIterator {
+        private final CloseableBatchIterator inner;
+        private final Comparator<Object[]> cmp;
+        private final List<Object[]> buffer = new ArrayList<>();
+        private final List<Object[]> ready = new ArrayList<>();
+        private int readyOffset;
+        private String currentChrom;
+        private long maxPos = Long.MIN_VALUE;
+        private long lastReleasedPos = Long.MIN_VALUE;
+        private boolean innerDone;
+
+        WindowedIt(CloseableBatchIterator inner, Comparator<Object[]> cmp) {
+            this.inner = inner;
+            this.cmp = cmp;
+        }
+
+        @Override
+        public boolean hasNext() {
+            fill();
+            return readyOffset < ready.size();
+        }
+
+        @Override
+        public RecordBatch next() {
+            if (!hasNext()) throw new NoSuchElementException();
+            int n = Math.min(OUT_BATCH_SIZE, ready.size() - readyOffset);
+            RecordBatch b = batchFrom(ready, readyOffset, n);
+            readyOffset += n;
+            rowsOut.addAndGet(n);
+            return b;
+        }
+
+        private void fill() {
+            while (readyOffset >= ready.size() && !innerDone) {
+                ready.clear();
+                readyOffset = 0;
+                if (!inner.hasNext()) {
+                    innerDone = true;
+                    release(buffer.size());
+                    break;
+                }
+                List<Object[]> rows = new ArrayList<>();
+                extractRows(inner.next(), rows);
+                // Admit rows one at a time: the window check and the release cutoff both depend on
+                // how far the stream has advanced, so batching them would let a row slip past the
+                // window unnoticed just because it shared a batch with the row that overtook it.
+                for (Object[] row : rows) {
+                    admit(row);
+                }
+            }
+        }
+
+        private void admit(Object[] row) {
+            String chrom = (String) row[0];
+            if (currentChrom != null && !currentChrom.equals(chrom)) {
+                if (chrom != null && chrom.compareTo(currentChrom) < 0) {
+                    throw new IllegalStateException("SORT: chromosomes are out of order — "
+                            + chrom + " arrived after " + currentChrom);
+                }
+                // New chromosome: nothing buffered can be overtaken any more.
+                release(buffer.size());
+                maxPos = Long.MIN_VALUE;
+                lastReleasedPos = Long.MIN_VALUE;
+            }
+            currentChrom = chrom;
+
+            Number pos = (Number) row[1];
+            long p = pos == null ? Long.MIN_VALUE : pos.longValue();
+            if (lastReleasedPos != Long.MIN_VALUE && p < lastReleasedPos) {
+                throw new IllegalStateException(
+                        "SORT: input is out of order by more than the sort window of " + window
+                                + " — " + chrom + ":" + p + " arrived after " + chrom + ":"
+                                + lastReleasedPos + " was already released");
+            }
+            if (pos != null) maxPos = Math.max(maxPos, p);
+            buffer.add(row);
+            releaseSettled();
+        }
+
+        /** Releases every buffered row that can no longer be overtaken by later input. */
+        private void releaseSettled() {
+            if (buffer.isEmpty() || maxPos == Long.MIN_VALUE) return;
+            long cutoff = maxPos - window;
+            buffer.sort(cmp);
+            int settled = 0;
+            while (settled < buffer.size()) {
+                Number pos = (Number) buffer.get(settled)[1];
+                if (pos != null && pos.longValue() > cutoff) break;
+                settled++;
+            }
+            release(settled);
+        }
+
+        private void release(int count) {
+            if (count <= 0) return;
+            List<Object[]> head = buffer.subList(0, count);
+            head.sort(cmp);
+            for (Object[] row : head) {
+                Number pos = (Number) row[1];
+                if (pos != null) lastReleasedPos = pos.longValue();
+                ready.add(row);
+            }
+            head.clear();
+        }
+
+        @Override
+        public void close() {
+            inner.close();
+        }
     }
 
     private final class BufferedIt implements CloseableBatchIterator {
