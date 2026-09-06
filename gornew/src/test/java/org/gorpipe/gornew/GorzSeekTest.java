@@ -143,6 +143,35 @@ public class GorzSeekTest {
         }
     }
 
+
+    /** The seek path builds through the query's row model and must release what it hands out. */
+    @Test
+    public void seekPartitionsReleaseEveryBatch() throws Exception {
+        Path gorz = Files.createTempFile("seek-own-", ".gorz");
+        Path gori = gorz.resolveSibling(gorz.getFileName() + ".gori");
+        try {
+            long[] vfps = writeGorzAndReturnVfps(gorz);
+            writeGori(gori, vfps[0], vfps[1]);
+
+            org.gorpipe.gornew.support.TrackingRowModel model =
+                    new org.gorpipe.gornew.support.TrackingRowModel();
+            for (Partition p : new GorzFileDataSource(gorz).partitions()) {
+                try (CloseableBatchIterator it = p.scan(List.of(), model)) {
+                    while (it.hasNext()) {
+                        try (RecordBatch b = it.next()) {
+                            assertTrue(b.rowCount() >= 0);
+                        }
+                    }
+                }
+            }
+            assertEquals("batches left unreleased at " + model.openSites(), 0, model.openSites().size());
+            assertTrue("expected the seek path to build through the model", model.openedTotal() > 0);
+        } finally {
+            Files.deleteIfExists(gorz);
+            Files.deleteIfExists(gori);
+        }
+    }
+
     // --- helpers ---
 
     /**

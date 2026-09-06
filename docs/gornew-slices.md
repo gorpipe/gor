@@ -592,9 +592,34 @@ Four commands were brought to old-gorpipe compatibility on request: `gorz`, `sor
 
 ---
 
+## Pluggable row model
+
+The in-memory row representation is a per-query choice, so models can be compared for performance. Three are wanted: the heap column vectors gornew has always used, Apache Arrow, and old gorpipe's row model. Operators are written once; the model decides how batches are built and how their memory is managed.
+
+**The seam**
+
+- `RecordBatch` is an interface and is `AutoCloseable`. Not every model keeps its data on the Java heap — Arrow buffers are off-heap and reference counted — so a batch needs an explicit release.
+- `RowModel` is the factory: `newBuilder` for building a batch value by value, `wrap` for vectors that already exist, `derive` for a batch that shares a parent's vectors and takes ownership of it.
+- `RowModels` is the registry `--row-model` resolves against. Models register when their module is on the classpath, so a build without Arrow offers fewer names rather than failing to start.
+- `ExecutionContext.rowModel()` carries the choice; `Partition.scan(projection, model)` carries it into the sources.
+
+**Ownership**
+
+`CloseableBatchIterator.next()` transfers ownership to its caller. An operator either copies what it needs and closes the input, or returns a batch that closes the input as part of its own `close()` — that is what `derive` is for, and it is what stops an operator freeing buffers its own output still points at. `close()` is idempotent, and closing a batch invalidates every `ColumnVector` taken from it.
+
+Under the heap model `close()` does nothing, so a missed release is invisible until Arrow, where it is a leak. `TrackingRowModel` and `BatchOwnershipTest` make the contract testable now: run a query, then assert no batch is still open. That detector found ten real leaks that reading the code had not — GROUP and both SORT paths, the MERGE and JOIN cursors, ATMAX's row cursor, WRITE on both output paths, and VARJOIN's window.
+
+VARJOIN's window is the one that changed shape rather than just gaining a `close()`. It held `(batch, row)` pairs, which pins a whole batch for as long as any one of its rows is still in the window. It now holds rows extracted at buffer time, so the window costs what its rows cost rather than what their batches cost.
+
+**Status**
+
+The seam and the heap model are done, with every source and operator routed through the model and releasing what it is handed. The Arrow and old-row models, and the benchmark harness that runs one query across all three, are not built yet.
+
+---
+
 ## Final Totals
 
-- **gornew**: 197 unit tests + 4 integration tests — all green.
+- **gornew**: 218 unit tests + 4 integration tests — all green.
 - **gornew-adapters-scala**: 6 unit tests — all green.
 - **Regression parity**: 7/7 sample queries byte-identical to old gorpipe, including the previously-divergent `pgor x | top 2`.
 
