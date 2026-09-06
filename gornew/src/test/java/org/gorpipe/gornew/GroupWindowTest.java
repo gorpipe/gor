@@ -81,14 +81,14 @@ public class GroupWindowTest {
         assertEquals("chr1", c1[0]);
         assertEquals("0", c1[1]);
         assertEquals("1000000000", c1[2]);
-        assertEquals("600.0", c1[3]);
-        assertEquals("100.0", c1[4]);
-        assertEquals("300.0", c1[5]);
+        assertEquals("600", c1[3]);
+        assertEquals("100", c1[4]);
+        assertEquals("300", c1[5]);
         String[] c2 = rows.get(1).split("\t");
         assertEquals("chr2", c2[0]);
-        assertEquals("200.0", c2[3]);
-        assertEquals("50.0", c2[4]);
-        assertEquals("150.0", c2[5]);
+        assertEquals("200", c2[3]);
+        assertEquals("50", c2[4]);
+        assertEquals("150", c2[5]);
     }
 
     @Test
@@ -100,9 +100,9 @@ public class GroupWindowTest {
         assertEquals("chrA", c[0]);
         assertEquals("0", c[1]);
         assertEquals("1000000000", c[2]);
-        assertEquals("800.0", c[3]);
-        assertEquals("50.0", c[4]);
-        assertEquals("300.0", c[5]);
+        assertEquals("800", c[3]);
+        assertEquals("50", c[4]);
+        assertEquals("300", c[5]);
     }
 
     @Test
@@ -115,9 +115,9 @@ public class GroupWindowTest {
         assertEquals("0", c1[1]);
         assertEquals("1000", c1[2]);
         assertEquals("3", c1[3]);
-        assertEquals("600.0", c1[4]);
-        assertEquals("100.0", c1[5]);
-        assertEquals("300.0", c1[6]);
+        assertEquals("600", c1[4]);
+        assertEquals("100", c1[5]);
+        assertEquals("300", c1[6]);
     }
 
     private static List<String> run(ExecutionContext ctx, String query) {

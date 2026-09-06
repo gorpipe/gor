@@ -76,7 +76,10 @@ public final class ProjectionPushdownRule implements OptimizerRule {
             for (AggSpec a : g.aggs()) {
                 if (a.sourceCol() != null) needed.add(a.sourceCol());
             }
-            return new GroupWindow(rewrite(g.input(), needed), g.mode(), g.binSize(), g.aggs());
+            // The -gc columns are read to build the group key, so they cannot be pruned either.
+            needed.addAll(g.groupCols());
+            return new GroupWindow(rewrite(g.input(), needed), g.mode(), g.binSize(), g.aggs(),
+                    g.groupCols(), g.setLen(), g.sep());
         }
         return plan;
     }

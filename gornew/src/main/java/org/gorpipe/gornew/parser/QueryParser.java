@@ -1,6 +1,8 @@
 package org.gorpipe.gornew.parser;
 
 import org.gorpipe.gornew.api.DataSource;
+import org.gorpipe.gornew.api.DataType;
+import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.ExecutionContext;
 import org.gorpipe.gornew.sources.NorFileDataSource;
 import org.gorpipe.gornew.logical.AggFn;
@@ -10,6 +12,7 @@ import org.gorpipe.gornew.logical.BinaryOp;
 import org.gorpipe.gornew.logical.BinMode;
 import org.gorpipe.gornew.logical.Calc;
 import org.gorpipe.gornew.logical.Column;
+import org.gorpipe.gornew.logical.ColumnSpecs;
 import org.gorpipe.gornew.logical.GroupWindow;
 import org.gorpipe.gornew.logical.Limit;
 import org.gorpipe.gornew.logical.Literal;
@@ -31,7 +34,9 @@ import org.gorpipe.gornew.parser.Tokenizer.Token;
 import org.gorpipe.gornew.parser.Tokenizer.Type;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
 @SuppressWarnings("ClassEscapesDefinedScope")
 public final class QueryParser {
@@ -256,14 +261,22 @@ public final class QueryParser {
         return new Sort(input, mode, window, cols);
     }
 
+    /**
+     * {@code group <binSize|CHROM|GEN> [-gc c] [-ic c] [-fc c] [-sc c] [-ac c] [flags]}, matching
+     * old gorpipe. Aggregates are bare flags there — {@code -count -cdist -min -med -max -dis -set
+     * -lis -avg -std -sum} — and the columns they apply to come from the column-list options.
+     *
+     * gornew's own older spelling, {@code -sum <col>}, still works: a value directly after an
+     * aggregate flag is taken as its column when no column-list option was given.
+     */
     private LogicalPlan parseGroup(LogicalPlan input, String args) {
-        String[] parts = args.trim().split("\\s+");
-        if (parts.length == 0 || parts[0].isEmpty()) {
+        List<String> parts = tokenizeArgs(args.trim());
+        if (parts.isEmpty()) {
             throw new IllegalArgumentException("group requires a bin size");
         }
         BinMode mode;
         int binSize;
-        String head = parts[0].toLowerCase();
+        String head = parts.get(0).toLowerCase();
         if (head.startsWith("chr")) {
             mode = BinMode.CHROM;
             binSize = 0;
@@ -272,28 +285,136 @@ public final class QueryParser {
             binSize = 0;
         } else {
             mode = BinMode.NUMERIC;
-            binSize = Integer.parseInt(parts[0]);
+            binSize = Integer.parseInt(parts.get(0));
         }
-        List<AggSpec> aggs = new ArrayList<>();
+
+        Schema in = input.schema();
+        Set<AggFn> flags = new LinkedHashSet<>();
+        List<String> gcCols = new ArrayList<>();
+        List<String> icCols = new ArrayList<>();
+        List<String> fcCols = new ArrayList<>();
+        List<String> acCols = new ArrayList<>();
+        List<AggSpec> legacy = new ArrayList<>();
+        int setLen = 10000;
+        String sep = ",";
+        boolean useCount = false;
+        boolean useCdist = false;
+
         int i = 1;
-        while (i < parts.length) {
-            String flag = parts[i].toLowerCase();
-            if (flag.equals("-count")) {
-                aggs.add(AggSpec.count());
-                i++;
-                continue;
+        while (i < parts.size()) {
+            String flag = parts.get(i).toLowerCase();
+            String next = i + 1 < parts.size() ? parts.get(i + 1) : null;
+            boolean nextIsValue = next != null && !next.startsWith("-");
+            switch (flag) {
+                case "-gc", "-ic", "-fc", "-sc", "-ac" -> {
+                    if (next == null) throw new IllegalArgumentException(flag + " requires a column list");
+                    List<String> resolved = ColumnSpecs.resolve(next, in);
+                    switch (flag) {
+                        case "-gc" -> gcCols.addAll(resolved);
+                        case "-ic" -> icCols.addAll(resolved);
+                        case "-fc" -> fcCols.addAll(resolved);
+                        // -sc is old gorpipe's alias for -ac.
+                        default -> acCols.addAll(resolved);
+                    }
+                    i += 2;
+                }
+                case "-len" -> {
+                    if (next == null) throw new IllegalArgumentException("-len requires a value");
+                    setLen = Integer.parseInt(next);
+                    i += 2;
+                }
+                case "-s" -> {
+                    if (next == null) throw new IllegalArgumentException("-s requires a separator");
+                    sep = stripQuotes(next);
+                    i += 2;
+                }
+                case "-count" -> { useCount = true; i++; }
+                case "-cdist" -> { useCdist = true; i++; }
+                case "-ordered", "-notruncate", "-h" -> i++;
+                case "-steps" -> {
+                    if (next == null) throw new IllegalArgumentException("-steps requires a value");
+                    // Sliding windows are not implemented; only the default of one step is valid.
+                    if (!next.equals("1")) {
+                        throw new IllegalArgumentException("group -steps is not supported by gornew yet");
+                    }
+                    i += 2;
+                }
+                default -> {
+                    AggFn fn = aggFlag(flag);
+                    if (fn == null) throw new IllegalArgumentException("Unknown group flag: " + parts.get(i));
+                    if (nextIsValue) {
+                        // gornew's legacy "-sum <col>" spelling: the column kind comes from the
+                        // schema rather than from an -ic/-fc option.
+                        String col = ColumnSpecs.resolve(next, in).get(0);
+                        AggSpec.ColKind kind = in.field(in.indexOf(col)).type() == DataType.INT
+                                ? AggSpec.ColKind.INT
+                                : AggSpec.ColKind.FLOAT;
+                        legacy.add(AggSpec.of(fn, col, kind));
+                        i += 2;
+                    } else {
+                        flags.add(fn);
+                        i++;
+                    }
+                }
             }
-            AggFn fn = switch (flag) {
-                case "-sum" -> AggFn.SUM;
-                case "-min" -> AggFn.MIN;
-                case "-max" -> AggFn.MAX;
-                default -> throw new IllegalArgumentException("Unknown group flag: " + parts[i]);
-            };
-            if (i + 1 >= parts.length) throw new IllegalArgumentException(flag + " requires a column");
-            aggs.add(AggSpec.of(fn, parts[i + 1]));
-            i += 2;
         }
-        return new GroupWindow(input, mode, binSize, aggs);
+
+        for (String g : gcCols) {
+            if (icCols.contains(g) || fcCols.contains(g) || acCols.contains(g)) {
+                throw new IllegalArgumentException("Grouping column " + g + " is selected for aggregation.");
+            }
+        }
+        // Old gorpipe's precedence: a column named more than once counts as the narrowest kind.
+        acCols.removeIf(c -> icCols.contains(c) || fcCols.contains(c));
+        icCols.removeIf(fcCols::contains);
+
+        List<AggSpec> aggs = new ArrayList<>();
+        if (useCount) aggs.add(AggSpec.count());
+        if (useCdist) aggs.add(AggSpec.cdist());
+        if (!flags.isEmpty() && icCols.isEmpty() && fcCols.isEmpty() && acCols.isEmpty()) {
+            throw new IllegalArgumentException("No columns selected for aggregation. Use -gc, -sc, "
+                    + "-ic, or -fc to specify which columns should be aggregated.");
+        }
+        // Aggregates are emitted per column in schema order, then per function in old's fixed order.
+        for (int c = 0; c < in.size(); c++) {
+            String name = in.field(c).name();
+            AggSpec.ColKind kind;
+            if (icCols.contains(name)) kind = AggSpec.ColKind.INT;
+            else if (fcCols.contains(name)) kind = AggSpec.ColKind.FLOAT;
+            else if (acCols.contains(name)) kind = AggSpec.ColKind.ANY;
+            else continue;
+            for (AggFn fn : AggFn.EMIT_ORDER) {
+                if (!flags.contains(fn)) continue;
+                if (fn.numericOnly() && kind == AggSpec.ColKind.ANY) continue;
+                aggs.add(AggSpec.of(fn, name, kind));
+            }
+        }
+        aggs.addAll(legacy);
+
+        return new GroupWindow(input, mode, binSize, aggs, gcCols, setLen, sep);
+    }
+
+    private static AggFn aggFlag(String flag) {
+        return switch (flag) {
+            case "-min" -> AggFn.MIN;
+            case "-med" -> AggFn.MED;
+            case "-max" -> AggFn.MAX;
+            case "-set" -> AggFn.SET;
+            case "-lis" -> AggFn.LIS;
+            case "-dis" -> AggFn.DIS;
+            case "-avg" -> AggFn.AVG;
+            case "-std" -> AggFn.STD;
+            case "-sum" -> AggFn.SUM;
+            default -> null;
+        };
+    }
+
+    private static String stripQuotes(String s) {
+        if (s.length() >= 2 && (s.charAt(0) == '\'' || s.charAt(0) == '"')
+                && s.charAt(s.length() - 1) == s.charAt(0)) {
+            return s.substring(1, s.length() - 1);
+        }
+        return s;
     }
 
     private LogicalPlan parseMerge(LogicalPlan input, String args) {

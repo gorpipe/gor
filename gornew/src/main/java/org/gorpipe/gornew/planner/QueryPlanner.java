@@ -90,7 +90,15 @@ public class QueryPlanner {
                 AggSpec a = g.aggs().get(i);
                 srcIdx[i] = a.sourceCol() == null ? -1 : in.indexOf(a.sourceCol());
             }
-            return new GroupWindowExec(child, g.mode(), g.binSize(), g.aggs(), srcIdx, g.schema());
+            int[] gcIdx = new int[g.groupCols().size()];
+            for (int i = 0; i < gcIdx.length; i++) {
+                gcIdx[i] = in.indexOf(g.groupCols().get(i));
+                if (gcIdx[i] < 0) {
+                    throw new IllegalArgumentException("Unknown grouping column '" + g.groupCols().get(i) + "'");
+                }
+            }
+            return new GroupWindowExec(child, g.mode(), g.binSize(), g.aggs(), srcIdx, g.schema(),
+                    gcIdx, g.isBinned(), g.setLen(), g.sep());
         }
         if (logical instanceof Merge m) {
             return new MergeExec(plan(m.left()), plan(m.right()), m.schema());
