@@ -77,8 +77,11 @@ public final class QueryParser {
         DataSource src;
         boolean isLocalGord = !rest.contains("://") && rest.toLowerCase().endsWith(".gord")
                 && java.nio.file.Files.exists(java.nio.file.Paths.get(rest));
-        if (cmd.equals("partgor") && isLocalGord) {
-            src = new org.gorpipe.gornew.adapters.GordDictionaryDataSource(java.nio.file.Paths.get(rest));
+        if (isLocalGord && (cmd.equals("partgor") || !opts.tags().isEmpty())) {
+            // A tag filter needs the dictionary read natively; without one, plain "gor x.gord"
+            // keeps going through the adapter, which merges the entries in genomic order.
+            src = new org.gorpipe.gornew.adapters.GordDictionaryDataSource(
+                    java.nio.file.Paths.get(rest), opts.tags());
         } else if ((cmd.equals("pgor") || cmd.equals("partgor")) && !rest.startsWith("[")) {
             src = new org.gorpipe.gornew.adapters.PartitionedGenomicDataSource(rest);
         } else if (cmd.equals("nor")) {
@@ -96,11 +99,12 @@ public final class QueryParser {
         return plan;
     }
 
-    private record SourceOptions(String path, GenomicRange range) {}
+    private record SourceOptions(String path, GenomicRange range, Set<String> tags) {}
 
     static SourceOptions extractSourceOptions(String rest) {
         List<String> tokens = tokenizeArgs(rest);
         GenomicRange range = null;
+        Set<String> tags = new LinkedHashSet<>();
         StringBuilder pathBuilder = new StringBuilder();
         for (int i = 0; i < tokens.size(); i++) {
             String tok = tokens.get(i);
@@ -110,6 +114,15 @@ public final class QueryParser {
                 }
                 range = parseRange(tokens.get(i + 1));
                 i++;
+            } else if (tok.equals("-f")) {
+                // Dictionary tag filter, as in old gorpipe.
+                if (i + 1 >= tokens.size()) {
+                    throw new IllegalArgumentException("-f requires a comma-separated tag list");
+                }
+                for (String t : tokens.get(i + 1).split(",")) {
+                    if (!t.isBlank()) tags.add(t.trim());
+                }
+                i++;
             } else {
                 if (pathBuilder.length() > 0) pathBuilder.append(' ');
                 pathBuilder.append(tok);
@@ -117,7 +130,7 @@ public final class QueryParser {
         }
         String path = pathBuilder.toString().trim();
         if (path.isEmpty()) throw new IllegalArgumentException("Missing path");
-        return new SourceOptions(path, range);
+        return new SourceOptions(path, range, tags);
     }
 
     private static List<String> tokenizeArgs(String s) {

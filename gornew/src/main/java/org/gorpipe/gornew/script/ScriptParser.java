@@ -13,8 +13,16 @@ public final class ScriptParser {
     private ScriptParser() {}
 
     public static Script parse(String source) {
+        return parse(source, java.nio.file.Paths.get("."));
+    }
+
+    public static Script parse(String source, java.nio.file.Path projectRoot) {
         // Expand DEF aliases before any other processing.
         source = expandDefs(source);
+        // PARTGOR expands into one CREATE per tag partition. This has to run before inline
+        // subqueries become anonymous CREATEs, because the nested query text must still be
+        // intact for #{tags} substitution.
+        source = PartGorExpansion.expand(source, projectRoot);
         // Rewrite inline <(...)> subqueries into anonymous CREATE blocks, yielding a list of creates plus a rewritten main.
         Rewrite rewrite = extractInlineSubqueries(source);
         List<String> rawStatements = splitStatements(rewrite.mainSource);

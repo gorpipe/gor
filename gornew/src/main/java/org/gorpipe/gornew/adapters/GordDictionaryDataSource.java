@@ -33,9 +33,32 @@ public final class GordDictionaryDataSource implements DataSource {
     private final Path baseDir;
 
     public GordDictionaryDataSource(Path gordFile) {
+        this(gordFile, java.util.Set.of());
+    }
+
+    /**
+     * @param tagFilter when non-empty, only dictionary entries carrying one of these tags are
+     *                  read — old gorpipe's {@code -f} option
+     */
+    public GordDictionaryDataSource(Path gordFile, java.util.Set<String> tagFilter) {
         this.baseDir = gordFile.getParent() == null ? Paths.get(".") : gordFile.getParent();
-        this.filePaths = readDictionary(gordFile);
-        if (filePaths.isEmpty()) throw new IllegalArgumentException("Empty .gord dictionary: " + gordFile);
+        if (tagFilter.isEmpty()) {
+            this.filePaths = readDictionary(gordFile);
+        } else {
+            org.gorpipe.gornew.sources.GordDictionary dict =
+                    org.gorpipe.gornew.sources.GordDictionary.load(gordFile);
+            List<String> selected = new ArrayList<>();
+            for (String file : dict.filesForTags(tagFilter)) {
+                Path resolved = Paths.get(file).isAbsolute() ? Paths.get(file) : baseDir.resolve(file);
+                selected.add(resolved.toString());
+            }
+            this.filePaths = selected;
+        }
+        if (filePaths.isEmpty()) {
+            throw new IllegalArgumentException(tagFilter.isEmpty()
+                    ? "Empty .gord dictionary: " + gordFile
+                    : "No dictionary entries match tags " + tagFilter + " in " + gordFile);
+        }
         this.schema = probeSchema(filePaths.get(0));
     }
 

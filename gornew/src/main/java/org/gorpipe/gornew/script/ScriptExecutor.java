@@ -41,7 +41,7 @@ public final class ScriptExecutor {
 
     public void run(String scriptSource, StdoutSink sink) {
         scriptSource = applyVariables(scriptSource, base);
-        Script script = ScriptParser.parse(scriptSource);
+        Script script = ScriptParser.parse(scriptSource, base.projectRoot());
         ScriptContext ctx = new ScriptContext(base);
         List<Path> tempFiles = new ArrayList<>();
         try {
