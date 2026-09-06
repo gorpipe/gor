@@ -54,6 +54,8 @@ public final class AtExtremaExec implements PhysicalPlan {
         }
 
         private void loadNextBatch() {
+            // Rows are copied into String[] as they are read, so the batch just finished is done.
+            if (curBatch != null) curBatch.close();
             curBatch = src.hasNext() ? src.next() : null;
             curRow = 0;
         }
@@ -74,7 +76,13 @@ public final class AtExtremaExec implements PhysicalPlan {
             RecordBatch b = pending; pending = null; return b;
         }
 
-        @Override public void close() { src.close(); }
+        @Override public void close() {
+            if (curBatch != null) {
+                curBatch.close();
+                curBatch = null;
+            }
+            src.close();
+        }
 
         private void buildIfNeeded() {
             if (pending != null || exhausted) return;

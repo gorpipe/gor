@@ -41,6 +41,9 @@ public final class VarJoinExec implements PhysicalPlan {
         return pos + altCol.getString(row).length();
     }
 
+    /** A right row lifted out of its batch: the join key, its interval end, and its data columns. */
+    private record RightRow(String chr, int pos, int end, String[] data) {}
+
     private final class VarJoinIt implements CloseableBatchIterator {
         private final CloseableBatchIterator leftIt;
         private final CloseableBatchIterator rightIt;
@@ -50,9 +53,10 @@ public final class VarJoinExec implements PhysicalPlan {
         private int rightRow;
         private boolean rightConsumed = false;
 
-        // Sliding window: list of right rows as (batchRef, rowIndex) pairs.
-        private final List<RecordBatch> windowBatches = new ArrayList<>();
-        private final List<Integer> windowRows = new ArrayList<>();
+        // Sliding window of right rows, extracted at buffer time. Holding (batch, row) pairs
+        // instead would pin whole batches for as long as any one of their rows is in the window,
+        // which under a model with off-heap buffers means holding those buffers too.
+        private final List<RightRow> window = new ArrayList<>();
 
         // For current left row: extracted data + matching right data
         private String[] currentLeft = null;
@@ -79,28 +83,55 @@ public final class VarJoinExec implements PhysicalPlan {
             if (rightConsumed) return false;
             if (rightBatch != null && rightRow < rightBatch.rowCount()) return true;
             // Try to load next batch
-            if (rightIt.hasNext()) { rightBatch = rightIt.next(); rightRow = 0; return rightRow < rightBatch.rowCount(); }
+            if (rightBatch != null) rightBatch.close();
+            if (rightIt.hasNext()) {
+                rightBatch = rightIt.next();
+                rightRow = 0;
+                return rightRow < rightBatch.rowCount();
+            }
+            rightBatch = null;
             rightConsumed = true;
             return false;
+        }
+
+        /** Copies the right row under the cursor out of its batch. */
+        private RightRow extractRight(int rExtra) {
+            String chr = rightBatch.column(0).getString(rightRow);
+            int pos = rightBatch.column(1).getInt(rightRow);
+            int end = intervalEnd(rightBatch, rightRow);
+            String[] data = new String[rExtra];
+            for (int c = 0; c < rExtra; c++) {
+                ColumnVector v = rightBatch.column(c + 2);
+                data[c] = v.isNull(rightRow) ? "" : v.getString(rightRow);
+            }
+            return new RightRow(chr, pos, end, data);
         }
 
         private void advanceLeft() {
             if (leftBatch != null && leftRow + 1 < leftBatch.rowCount()) {
                 leftRow++;
-            } else if (leftIt.hasNext()) {
-                leftBatch = leftIt.next(); leftRow = 0;
             } else {
-                leftBatch = null;
+                // currentLeft holds a copy of the row, so the batch just finished is done.
+                if (leftBatch != null) leftBatch.close();
+                if (leftIt.hasNext()) {
+                    leftBatch = leftIt.next(); leftRow = 0;
+                } else {
+                    leftBatch = null;
+                }
             }
         }
 
         private void advanceRight() {
             if (rightBatch != null && rightRow + 1 < rightBatch.rowCount()) {
                 rightRow++;
-            } else if (rightIt.hasNext()) {
-                rightBatch = rightIt.next(); rightRow = 0;
             } else {
-                rightBatch = null; rightConsumed = true;
+                // The window holds extracted rows, so the batch just finished is done.
+                if (rightBatch != null) rightBatch.close();
+                if (rightIt.hasNext()) {
+                    rightBatch = rightIt.next(); rightRow = 0;
+                } else {
+                    rightBatch = null; rightConsumed = true;
+                }
             }
         }
 
@@ -113,7 +144,12 @@ public final class VarJoinExec implements PhysicalPlan {
             RecordBatch b = pending; pending = null; return b;
         }
 
-        @Override public void close() { leftIt.close(); rightIt.close(); }
+        @Override public void close() {
+            if (leftBatch != null) { leftBatch.close(); leftBatch = null; }
+            if (rightBatch != null) { rightBatch.close(); rightBatch = null; }
+            leftIt.close();
+            rightIt.close();
+        }
 
         private void buildIfNeeded() {
             if (pending != null || exhausted) return;
@@ -150,48 +186,29 @@ public final class VarJoinExec implements PhysicalPlan {
                         continue;
                     }
                     int rPos = rightBatch.column(1).getInt(rightRow);
-                    if (cmp == 0 && rPos > lPos) break; // right pos past left pos
-                    // Add to sliding window
-                    windowBatches.add(rightBatch);
-                    windowRows.add(rightRow);
+                    if (rPos > lPos) break; // right pos past left pos
+                    window.add(extractRight(rExtra));
                     advanceRight();
                 }
 
-                // Expire window entries whose interval has ended (corrected version)
+                // Expire window entries whose interval has ended.
                 int writeIdx = 0;
-                for (int i = 0; i < windowBatches.size(); i++) {
-                    RecordBatch rb = windowBatches.get(i);
-                    int rr = windowRows.get(i);
-                    String rChr = rb.column(0).getString(rr);
-                    int rEnd = intervalEnd(rb, rr);
+                for (int i = 0; i < window.size(); i++) {
+                    RightRow rr = window.get(i);
                     // Keep if: different chr (not yet reached) OR interval still covers future positions
-                    if (rChr.compareTo(lChr) > 0 || (rChr.equals(lChr) && rEnd > lPos)) {
-                        if (writeIdx != i) {
-                            windowBatches.set(writeIdx, rb);
-                            windowRows.set(writeIdx, rr);
-                        }
+                    if (rr.chr.compareTo(lChr) > 0 || (rr.chr.equals(lChr) && rr.end > lPos)) {
+                        if (writeIdx != i) window.set(writeIdx, rr);
                         writeIdx++;
                     }
                 }
-                while (windowBatches.size() > writeIdx) windowBatches.remove(windowBatches.size() - 1);
-                while (windowRows.size() > writeIdx) windowRows.remove(windowRows.size() - 1);
+                while (window.size() > writeIdx) window.remove(window.size() - 1);
 
                 // Collect matching right rows: right.chr == left.chr AND rPos <= lPos AND rEnd > lPos
                 matches.clear();
-                for (int i = 0; i < windowBatches.size(); i++) {
-                    RecordBatch rb = windowBatches.get(i);
-                    int rr = windowRows.get(i);
-                    String rChr = rb.column(0).getString(rr);
-                    if (!rChr.equals(lChr)) continue;
-                    int rPos = rb.column(1).getInt(rr);
-                    int rEnd = intervalEnd(rb, rr);
-                    if (rPos <= lPos && rEnd > lPos) {
-                        String[] rd = new String[rExtra];
-                        for (int c = 0; c < rExtra; c++) {
-                            ColumnVector v = rb.column(c + 2);
-                            rd[c] = v.isNull(rr) ? "" : v.getString(rr);
-                        }
-                        matches.add(rd);
+                for (RightRow rr : window) {
+                    if (!rr.chr.equals(lChr)) continue;
+                    if (rr.pos <= lPos && rr.end > lPos) {
+                        matches.add(rr.data);
                     }
                 }
 

@@ -50,9 +50,10 @@ public final class WriteExec implements PhysicalPlan {
         writeHeader(writer, input.schema());
         try (CloseableBatchIterator inner = input.execute(ctx)) {
             while (inner.hasNext()) {
-                RecordBatch b = inner.next();
-                writeBatch(writer, b);
-                rowsOut.addAndGet(b.rowCount());
+                try (RecordBatch b = inner.next()) {
+                    writeBatch(writer, b);
+                    rowsOut.addAndGet(b.rowCount());
+                }
             }
         } finally {
             try {
@@ -101,18 +102,19 @@ public final class WriteExec implements PhysicalPlan {
             StringBuilder line = new StringBuilder();
             try (CloseableBatchIterator inner = input.execute(ctx)) {
                 while (inner.hasNext()) {
-                    RecordBatch b = inner.next();
-                    int ncols = b.schema().size();
-                    for (int r = 0; r < b.rowCount(); r++) {
-                        line.setLength(0);
-                        for (int c = 0; c < ncols; c++) {
-                            if (c > 0) line.append('\t');
-                            ColumnVector v = b.column(c);
-                            if (!v.isNull(r)) line.append(v.getString(r));
+                    try (RecordBatch b = inner.next()) {
+                        int ncols = b.schema().size();
+                        for (int r = 0; r < b.rowCount(); r++) {
+                            line.setLength(0);
+                            for (int c = 0; c < ncols; c++) {
+                                if (c > 0) line.append('\t');
+                                ColumnVector v = b.column(c);
+                                if (!v.isNull(r)) line.append(v.getString(r));
+                            }
+                            out.write(line.toString());
                         }
-                        out.write(line.toString());
+                        rowsOut.addAndGet(b.rowCount());
                     }
-                    rowsOut.addAndGet(b.rowCount());
                 }
             }
         } catch (IOException e) {

@@ -109,6 +109,41 @@ public class BatchOwnershipTest {
         assertNoLeak("gor x.gor | where Num > 5 | calc Twice Num * 2 | select Chrom,Pos,Twice | top 100");
     }
 
+    @Test
+    public void mergeReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | merge " + gor);
+    }
+
+    @Test
+    public void joinReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | join " + gor);
+    }
+
+    @Test
+    public void varjoinReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | varjoin " + gor);
+    }
+
+    @Test
+    public void atmaxReleasesEveryBatch() {
+        assertNoLeak("gor x.gor | atmax 1000 Num");
+    }
+
+    @Test
+    public void multiplePartitionsReleaseEveryBatch() {
+        assertNoLeak("pgor " + gor);
+    }
+
+    @Test
+    public void writeReleasesEveryBatch() throws Exception {
+        Path out = Files.createTempFile("ownership-out-", ".gor");
+        try {
+            assertNoLeak("gor x.gor | write " + out);
+        } finally {
+            Files.deleteIfExists(out);
+        }
+    }
+
     // --- helpers ---
 
     private void assertNoLeak(String query) {

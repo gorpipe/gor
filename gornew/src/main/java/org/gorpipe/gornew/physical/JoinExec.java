@@ -42,7 +42,7 @@ public final class JoinExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
-        return new JoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx));
+        return new JoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx), ctx.rowModel());
     }
 
     @Override
@@ -67,7 +67,11 @@ public final class JoinExec implements PhysicalPlan {
         private RecordBatch pending = null;
         private boolean exhausted = false;
 
-        JoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt) {
+        private final org.gorpipe.gornew.api.RowModel model;
+
+        JoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt,
+               org.gorpipe.gornew.api.RowModel model) {
+            this.model = model;
             this.left = new Cursor(leftIt);
             this.right = new Cursor(rightIt);
         }
@@ -175,7 +179,7 @@ public final class JoinExec implements PhysicalPlan {
             }
 
             if (n == 0) { exhausted = true; return; }
-            pending = buildBatch(outRows, n, leftCols, extraRight);
+            pending = buildBatch(outRows, n, leftCols, extraRight, model);
         }
 
         private String[] extractLeft() {
@@ -211,7 +215,8 @@ public final class JoinExec implements PhysicalPlan {
             return Integer.compare(a.pos(), b.pos());
         }
 
-        private RecordBatch buildBatch(String[][] rows, int n, int leftCols, int extraRight) {
+        private RecordBatch buildBatch(String[][] rows, int n, int leftCols, int extraRight,
+                                       org.gorpipe.gornew.api.RowModel model) {
             Schema outS = outSchema;
             List<ColumnVector> cols = new ArrayList<>(outS.size());
             for (int c = 0; c < outS.size(); c++) {
@@ -252,7 +257,7 @@ public final class JoinExec implements PhysicalPlan {
                     }
                 }
             }
-            return RecordBatch.of(outS, cols, n);
+            return model.wrap(outS, cols, n);
         }
     }
 
@@ -273,13 +278,25 @@ public final class JoinExec implements PhysicalPlan {
 
         void advance() {
             if (batch != null) row++;
-            while ((batch == null || row >= batch.rowCount()) && it.hasNext()) {
+            while (batch == null || row >= batch.rowCount()) {
+                release();
+                if (!it.hasNext()) return;
                 batch = it.next();
                 row = 0;
             }
-            if (batch != null && row >= batch.rowCount()) batch = null;
         }
 
-        void close() { it.close(); }
+        /** Rows are copied into String[] before the cursor moves on, so the batch can go. */
+        private void release() {
+            if (batch != null) {
+                batch.close();
+                batch = null;
+            }
+        }
+
+        void close() {
+            release();
+            it.close();
+        }
     }
 }

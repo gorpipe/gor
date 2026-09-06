@@ -9,6 +9,7 @@ import org.gorpipe.gornew.api.ExecutionContext;
 import org.gorpipe.gornew.api.IntColumn;
 import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.StringColumn;
 
@@ -42,7 +43,7 @@ public final class MergeExec implements PhysicalPlan {
     public CloseableBatchIterator execute(ExecutionContext ctx) {
         CloseableBatchIterator left = leftPlan.execute(ctx);
         CloseableBatchIterator right = rightPlan.execute(ctx);
-        return ordered ? new OrderedMergeIt(left, right) : new ConcatIt(left, right);
+        return ordered ? new OrderedMergeIt(left, right, ctx.rowModel()) : new ConcatIt(left, right);
     }
 
     @Override
@@ -102,7 +103,10 @@ public final class MergeExec implements PhysicalPlan {
         private RecordBatch pending;
         private boolean closed = false;
 
-        OrderedMergeIt(CloseableBatchIterator left, CloseableBatchIterator right) {
+        private final RowModel model;
+
+        OrderedMergeIt(CloseableBatchIterator left, CloseableBatchIterator right, RowModel model) {
+            this.model = model;
             this.leftCur = new Cursor(left);
             this.rightCur = new Cursor(right);
         }
@@ -142,7 +146,7 @@ public final class MergeExec implements PhysicalPlan {
                 n++;
             }
             if (n == 0) return;
-            pending = bs.build(n);
+            pending = bs.build(n, model);
         }
 
         private int compareByKey(Cursor a, Cursor b) {
@@ -177,14 +181,23 @@ public final class MergeExec implements PhysicalPlan {
 
         void advance() {
             if (batch != null) row++;
-            while ((batch == null || row >= batch.rowCount()) && it.hasNext()) {
+            while (batch == null || row >= batch.rowCount()) {
+                release();
+                if (!it.hasNext()) return;
                 batch = it.next();
                 row = 0;
             }
-            if (batch != null && row >= batch.rowCount()) batch = null;
+        }
+
+        private void release() {
+            if (batch != null) {
+                batch.close();
+                batch = null;
+            }
         }
 
         void close() {
+            release();
             it.close();
         }
     }
@@ -227,7 +240,7 @@ public final class MergeExec implements PhysicalPlan {
             }
         }
 
-        RecordBatch build(int n) {
+        RecordBatch build(int n, RowModel model) {
             List<ColumnVector> out = new ArrayList<>(schema.size());
             for (int c = 0; c < schema.size(); c++) {
                 DataType t = schema.field(c).type();
@@ -239,7 +252,7 @@ public final class MergeExec implements PhysicalPlan {
                     case BOOLEAN -> new BooleanColumn(trimB((boolean[]) cols[c], n), nb);
                 });
             }
-            return RecordBatch.of(schema, out, n);
+            return model.wrap(schema, out, n);
         }
 
         private static NullBitmap truncate(NullBitmap src, int n) {
