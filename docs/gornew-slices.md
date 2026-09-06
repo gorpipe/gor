@@ -337,16 +337,16 @@ TSV output matches for non-null data. Pure-null comparison edge cases may differ
 | `select <cols>` | Arbitrary columns (may drop Chrom/Pos) | Requires Chrom/Pos at start of output |
 | `calc <col> <expr>` | Typed arithmetic + functions | Wider expression surface via CalcLib |
 | `group <bin>` | Emits `Chrom, bpStart, bpStop` by default | Same default |
-| `group <bin> -sum <col>` | Gornew syntax: `-sum <col>` repeatable | Old syntax: `-sc <col1,col2>` comma-separated |
+| `group <bin>` options | Full old surface: `-gc -ic -fc -sc/-ac -len -s` and the `-count -cdist -min -med -max -dis -set -lis -avg -std -sum` flags. gornew's `-sum <col>` spelling still works | Same. `-steps` (sliding windows) is rejected rather than ignored |
 | `group <bin> -count` | Emits `allCount` column when flag given | Same |
 | `merge <path>` | Binary merge on `(Chrom, Pos)` when both ordered; concat otherwise | N-way merge with dictionary-style tagging |
-| `sort` (no args) | **Global** external merge sort with spill | Not supported — old `sort` always takes a bin-size |
-| `sort <bin>` | Not supported in gornew | **Window-local** sort (assumes mostly-ordered input; errors on true misorder) |
+| `sort` (no args) | **Global** external merge sort with spill | Not supported — gornew extension |
+| `sort <bin\|CHROM\|GENOME>` | Window-local sort; GENOME uses the global spill sort. `-c col[:r\|:n\|:rn]` tie-breaks at equal positions | Same. gornew rejects less: a late row still ahead of everything emitted is sorted in rather than erroring |
 | `write <path>` | Terminal: no rows emitted downstream | Same |
 | `write <path.gor>` | TSV with `#` header | Parity |
 | `pgor <path>` | Per-chromosome partitioning; all downstream ops apply per-partition (as of follow-up #43) | Same |
-| `partgor <path>` on `.gord` | Partitions by dictionary entry (one file per partition) | Partitions by tag bucket within the dictionary |
-| `partgor <path>` on non-dict | Falls back to PGOR (per-chromosome) | Errors out (requires dictionary) |
+| `partgor` on `.gord` | Macro over a nested `#{tags}` query, partitioned by tag bucket, with `-parts`/`-partsize`/`-partscale` and `-f` | Same. Partition boundaries differ (gornew balances by tag count) but the rows are identical; `-ff` and `-gordfolder` unsupported |
+| `partgor` without `-dict` | Rejected | Rejected |
 
 **Unimplemented old commands** — `join`, `leftjoin`, `atmax`, `replace`, `rename`, `distinct`, `varjoin`, `cmd`, ... ~107 total. All reachable programmatically via `CommandRegistryAdapter` + `OldAnalysisAdapter` (follow-up #44). None yet surfaced in the gornew parser/CLI.
 
@@ -371,12 +371,12 @@ TSV output matches for non-null data. Pure-null comparison edge cases may differ
 | `.tsv` | Routed to `GorFileDataSource` | Some handlers support it, others not |
 | `.gorz` with BGZF magic (`1f 8b 08 04`) | Native `GorzFileDataSource` via HTSJDK `BlockCompressedInputStream` | Not recognised — old `.gorz` is proprietary |
 | `.gorz` with proprietary GORZ framing | Falls through to `PluggableGorDriver` (old engine handles it) | Native support |
-| `.gorz` write output | True BGZF (HTSJDK) | Proprietary GORZ (custom deflate per block) |
+| `.gorz` write output | GORZ, via the old engine's own `GorZipLexOutputStream` | Same format — the two engines can now exchange `.gorz` |
 | `.gorz.gori` index | `GoriIndex` parses the index; seek integration is scaffolded but not wired into the reader yet (follow-up #46) | Fully wired via `GorIndexedFileIterator` |
 | `.parquet` / `.bam` / `.cram` / `.vcf` | Via adapter (old `SourceProvider`) | Native support |
 | Files without `#` header | Accepted — first line treated as header | Some handlers require `#` prefix |
 
-**Consequence**: gornew-written `.gorz` files are **not** readable by old gorpipe, and old-gorpipe-written `.gorz` files go through the adapter (not the native path) in gornew. Both engines can read plain `.gor` files written by the other.
+**Consequence**: both engines can now read each other's `.gorz` and plain `.gor` files. gornew writes GORZ framing through the old engine's writer; old-gorpipe-written `.gorz` still goes through the adapter rather than gornew's native BGZF reader, which now only serves BGZF files from other tools. Types are not carried on `.gorz` output in either engine — the format has no `##types` line.
 
 ### Types and schema
 
@@ -461,7 +461,7 @@ As of the last regression sweep, **7/7 representative queries** across slices 1�
 Queries that are expected to diverge and should not be parity-tested:
 
 - `gor x | where Pos % 200 = 0` — use `mod(Pos, 200)` for old gorpipe.
-- Anything using old-only syntax (`-sc`, `DEF`, `#var#`, `sort <bin>`).
+- Anything using old-only syntax that gornew still lacks (`-steps`, `-ff`).
 - `.gorz` written by one engine and read by the other (format mismatch).
 - `<(inline)>` subqueries — gornew accepts, old rejects at parse time.
 
@@ -578,9 +578,23 @@ A full code review of the branch turned up 15 defects. Each was fixed with a reg
 
 ---
 
+## Old-gorpipe compatibility work
+
+Four commands were brought to old-gorpipe compatibility on request: `gorz`, `sort`, `group` and `partgor`.
+
+**`.gorz`** — gornew wrote BGZF via HTSJDK, which old gorpipe does not recognise, so neither engine could read the other's compressed output. The format already had a Java implementation in `model`, so `WriteExec` now writes through `GorZipLexOutputStream` rather than reimplementing the framing. A GORZ file carries one tab-separated header line with no leading `#` and no `##types` pragma — everything after the header is a block keyed on the chrom and pos of its last row, so a pragma would be framed as data and corrupt the file. `.gz` stays block-gzip; the native BGZF reader stays for BGZF files from other tools.
+
+**`sort`** — now takes `sort <binSize|CHROM|GENOME> [-c cols]`. `SortExec` gained a streaming windowed mode; GENOME keeps the external merge sort. The sort key matches `Row.advancedCompare`: (chrom, pos), then the `-c` columns as tie-breakers at equal positions, then the remaining columns as text. Out-of-order chromosomes and rows arriving below a released position are rejected. The rejection boundary is more forgiving than old's bin-based one — gornew accepts everything old accepts and rejects less.
+
+**`group`** — full old flag surface: `-gc -ic -fc -sc/-ac -len -s` plus `-count -cdist -min -med -max -dis -set -lis -avg -std -sum`. Output column order matches old exactly. `GroupWindowExec` now groups by (bin, `-gc` values). `api.LongColumn` was added so integer aggregates render as `25` rather than `25.0`. `-steps` is rejected rather than silently ignored.
+
+**`partgor`** — now a macro rather than a source: `GordDictionary` parses the dictionary, `TagPartitioner` groups tags by bucket for `-parts`/`-partsize`/`-partscale`, and `PartGorExpansion` rewrites the statement into a CREATE per partition plus a merge. Sources accept `-f` to filter a dictionary by tag. Partition boundaries differ from old gorpipe's sizing heuristic, which changes parallelism but not the rows. `-ff` and `-gordfolder` are unsupported.
+
+---
+
 ## Final Totals
 
-- **gornew**: 143 unit tests + 3 integration tests — all green.
+- **gornew**: 197 unit tests + 4 integration tests — all green.
 - **gornew-adapters-scala**: 6 unit tests — all green.
 - **Regression parity**: 7/7 sample queries byte-identical to old gorpipe, including the previously-divergent `pgor x | top 2`.
 
