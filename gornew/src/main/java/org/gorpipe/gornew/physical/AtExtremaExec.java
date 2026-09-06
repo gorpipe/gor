@@ -29,11 +29,12 @@ public final class AtExtremaExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
-        return new AtIt(child.execute(ctx));
+        return new AtIt(child.execute(ctx), ctx.rowModel());
     }
 
     private final class AtIt implements CloseableBatchIterator {
         private final CloseableBatchIterator src;
+        private final org.gorpipe.gornew.api.RowModel model;
         private final List<String[]> windowBuf = new ArrayList<>();
         private String windowChr = null;
         private int windowBin   = -1;
@@ -46,8 +47,9 @@ public final class AtExtremaExec implements PhysicalPlan {
         private RecordBatch curBatch = null;
         private int curRow = 0;
 
-        AtIt(CloseableBatchIterator src) {
+        AtIt(CloseableBatchIterator src, org.gorpipe.gornew.api.RowModel model) {
             this.src = src;
+            this.model = model;
             loadNextBatch();
         }
 
@@ -131,7 +133,7 @@ public final class AtExtremaExec implements PhysicalPlan {
             }
 
             if (outRows.isEmpty()) { exhausted = true; return; }
-            pending = RowBatchBuilder.build(outSchema, outRows, outRows.size());
+            pending = RowBatchBuilder.build(model, outSchema, outRows, outRows.size());
         }
 
         private void flushWindow() {

@@ -27,7 +27,7 @@ public final class VarJoinExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
-        return new VarJoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx));
+        return new VarJoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx), ctx.rowModel());
     }
 
     private int rightDataCols() { return rightPlan.schema().size() - 2; }
@@ -62,9 +62,13 @@ public final class VarJoinExec implements PhysicalPlan {
         private RecordBatch pending = null;
         private boolean exhausted = false;
 
-        VarJoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt) {
+        private final org.gorpipe.gornew.api.RowModel model;
+
+        VarJoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt,
+                  org.gorpipe.gornew.api.RowModel model) {
             this.leftIt = leftIt;
             this.rightIt = rightIt;
+            this.model = model;
             // Prime the left and right cursors
             if (leftIt.hasNext()) { leftBatch = leftIt.next(); leftRow = 0; }
             if (rightIt.hasNext()) { rightBatch = rightIt.next(); rightRow = 0; }
@@ -201,7 +205,7 @@ public final class VarJoinExec implements PhysicalPlan {
             }
 
             if (n == 0) { exhausted = true; return; }
-            pending = RowBatchBuilder.build(outSchema, outRows, n);
+            pending = RowBatchBuilder.build(model, outSchema, outRows, n);
         }
     }
 }

@@ -1,17 +1,12 @@
 package org.gorpipe.gornew.sources;
 
-import org.gorpipe.gornew.api.BooleanColumn;
 import org.gorpipe.gornew.api.CloseableBatchIterator;
-import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.DataSource;
-import org.gorpipe.gornew.api.DataType;
-import org.gorpipe.gornew.api.DoubleColumn;
-import org.gorpipe.gornew.api.IntColumn;
-import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.Partition;
 import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
+import org.gorpipe.gornew.api.RowModels;
 import org.gorpipe.gornew.api.Schema;
-import org.gorpipe.gornew.api.StringColumn;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -19,7 +14,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.Callable;
@@ -64,6 +58,11 @@ public final class TsvFileDataSource implements DataSource {
 
             @Override
             public CloseableBatchIterator scan(List<String> projection) {
+                return scan(projection, RowModels.defaultModel());
+            }
+
+            @Override
+            public CloseableBatchIterator scan(List<String> projection, RowModel model) {
                 int[] indexes;
                 Schema outSchema;
                 if (projection.isEmpty()) {
@@ -76,7 +75,7 @@ public final class TsvFileDataSource implements DataSource {
                     outSchema = schema.project(indexes);
                 }
                 try {
-                    return new It(streamFactory.call(), indexes, outSchema, headerLines);
+                    return new It(streamFactory.call(), indexes, outSchema, headerLines, model);
                 } catch (IOException e) {
                     throw new UncheckedIOException("Failed to open TSV source", e);
                 } catch (Exception e) {
@@ -90,15 +89,17 @@ public final class TsvFileDataSource implements DataSource {
         private final BufferedReader reader;
         private final int[] indexes;
         private final Schema outSchema;
+        private final RowModel model;
         private String peeked;
         private boolean closed;
         private int headersLeft;
 
-        It(BufferedReader r, int[] indexes, Schema outSchema, int headerLines) {
+        It(BufferedReader r, int[] indexes, Schema outSchema, int headerLines, RowModel model) {
             this.reader = r;
             this.indexes = indexes;
             this.outSchema = outSchema;
             this.headersLeft = headerLines;
+            this.model = model;
         }
 
         private String readLine() {
@@ -130,48 +131,19 @@ public final class TsvFileDataSource implements DataSource {
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-            Object[] builders = new Object[ncols];
-            NullBitmap[] nulls = new NullBitmap[ncols];
-            for (int c = 0; c < ncols; c++) {
-                nulls[c] = new NullBitmap(BATCH_SIZE);
-                builders[c] = switch (outSchema.field(c).type()) {
-                    case STRING -> new String[BATCH_SIZE];
-                    case INT -> new int[BATCH_SIZE];
-                    case LONG, DOUBLE -> new double[BATCH_SIZE];
-                    case BOOLEAN -> new boolean[BATCH_SIZE];
-                };
-            }
-            int n = 0;
-            while (n < BATCH_SIZE && peeked != null) {
-                String line = peeked;
-                peeked = readLine();
-                String[] vals = splitTsv(line, schema.size());
-                for (int c = 0; c < ncols; c++) {
-                    String text = vals[indexes[c]];
-                    if (text.isEmpty()) {
-                        nulls[c].setNull(n);
-                        continue;
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, BATCH_SIZE)) {
+                int n = 0;
+                while (n < BATCH_SIZE && peeked != null) {
+                    String line = peeked;
+                    peeked = readLine();
+                    String[] vals = splitTsv(line, schema.size());
+                    for (int c = 0; c < ncols; c++) {
+                        builder.setFromText(c, n, vals[indexes[c]]);
                     }
-                    switch (outSchema.field(c).type()) {
-                        case STRING -> ((String[]) builders[c])[n] = text;
-                        case INT -> ((int[]) builders[c])[n] = Integer.parseInt(text);
-                        case LONG, DOUBLE -> ((double[]) builders[c])[n] = Double.parseDouble(text);
-                        case BOOLEAN -> ((boolean[]) builders[c])[n] = Boolean.parseBoolean(text);
-                    }
+                    n++;
                 }
-                n++;
+                return builder.build(n);
             }
-            List<ColumnVector> cols = new ArrayList<>(ncols);
-            for (int c = 0; c < ncols; c++) {
-                NullBitmap nb = n == BATCH_SIZE ? nulls[c] : truncate(nulls[c], n);
-                cols.add(switch (outSchema.field(c).type()) {
-                    case STRING -> new StringColumn(trimS((String[]) builders[c], n), nb);
-                    case INT -> new IntColumn(trimI((int[]) builders[c], n), nb);
-                    case LONG, DOUBLE -> new DoubleColumn(trimD((double[]) builders[c], n), nb);
-                    case BOOLEAN -> new BooleanColumn(trimB((boolean[]) builders[c], n), nb);
-                });
-            }
-            return RecordBatch.of(outSchema, cols, n);
         }
 
         @Override
@@ -203,15 +175,4 @@ public final class TsvFileDataSource implements DataSource {
         }
         return out;
     }
-
-    private static NullBitmap truncate(NullBitmap src, int n) {
-        NullBitmap o = new NullBitmap(n);
-        for (int i = 0; i < n; i++) if (src.isNull(i)) o.setNull(i);
-        return o;
-    }
-
-    private static String[] trimS(String[] a, int n) { if (n == a.length) return a; String[] o = new String[n]; System.arraycopy(a, 0, o, 0, n); return o; }
-    private static int[] trimI(int[] a, int n) { if (n == a.length) return a; int[] o = new int[n]; System.arraycopy(a, 0, o, 0, n); return o; }
-    private static double[] trimD(double[] a, int n) { if (n == a.length) return a; double[] o = new double[n]; System.arraycopy(a, 0, o, 0, n); return o; }
-    private static boolean[] trimB(boolean[] a, int n) { if (n == a.length) return a; boolean[] o = new boolean[n]; System.arraycopy(a, 0, o, 0, n); return o; }
 }

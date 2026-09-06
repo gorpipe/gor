@@ -92,10 +92,28 @@ public final class HeapRowModel implements RowModel {
             }
             switch (schema.field(col).type()) {
                 case STRING -> setString(col, row, text);
-                case INT -> setInt(col, row, Integer.parseInt(text));
-                case LONG -> setLong(col, row, Long.parseLong(text));
+                case INT -> setInt(col, row, (int) parseIntegral(text));
+                case LONG -> setLong(col, row, parseIntegral(text));
                 case DOUBLE -> setDouble(col, row, Double.parseDouble(text));
                 case BOOLEAN -> setBoolean(col, row, Boolean.parseBoolean(text));
+            }
+        }
+
+        /**
+         * Parses an integer column's text. Integral columns can be handed a decimal rendering —
+         * a LONG value that travelled through a DoubleColumn arrives as "42.0" — so that form is
+         * accepted, while text with a real fractional part is still an error.
+         */
+        private static long parseIntegral(String text) {
+            try {
+                return Long.parseLong(text);
+            } catch (NumberFormatException notAnInteger) {
+                double d = Double.parseDouble(text);
+                if (d != Math.rint(d) || Double.isInfinite(d)) {
+                    throw new NumberFormatException(
+                            "Not an integer value for an integral column: " + text);
+                }
+                return (long) d;
             }
         }
 
