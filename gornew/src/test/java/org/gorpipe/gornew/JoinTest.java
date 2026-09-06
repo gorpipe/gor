@@ -49,7 +49,7 @@ public class JoinTest {
         cvs.add(new StringColumn(chroms));
         cvs.add(new IntColumn(poses));
         for (int c = 0; c < nc - 2; c++) cvs.add(new StringColumn(extraCols[c]));
-        return new MemoryDataSource(s, List.of(new RecordBatch(s, cvs, nr)));
+        return new MemoryDataSource(s, List.of(RecordBatch.of(s, cvs, nr)));
     }
 
     static List<String> run(ExecutionContext ctx, String query) {

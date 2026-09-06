@@ -252,7 +252,7 @@ public final class JoinExec implements PhysicalPlan {
                     }
                 }
             }
-            return new RecordBatch(outS, cols, n);
+            return RecordBatch.of(outS, cols, n);
         }
     }
 

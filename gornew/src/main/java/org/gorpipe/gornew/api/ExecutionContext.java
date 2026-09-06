@@ -26,6 +26,14 @@ public interface ExecutionContext extends AutoCloseable {
         return 1024;
     }
 
+    /**
+     * The in-memory row model this query runs under. Operators build their output through it, so
+     * the same plan can execute over heap column vectors, Arrow, or the old engine's row model.
+     */
+    default RowModel rowModel() {
+        return RowModels.defaultModel();
+    }
+
     default ExecutorService executor() {
         return Executors.newSingleThreadExecutor();
     }

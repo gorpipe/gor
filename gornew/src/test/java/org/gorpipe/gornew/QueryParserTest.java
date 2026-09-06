@@ -234,10 +234,10 @@ public class QueryParserTest {
         Schema schema = Schema.ordered(List.of(
                 new Field("Chrom", DataType.STRING),
                 new Field("Pos", DataType.INT)));
-        RecordBatch chr1 = new RecordBatch(schema, List.of(
+        RecordBatch chr1 = RecordBatch.of(schema, List.of(
                 (ColumnVector) new StringColumn(new String[]{"chr1", "chr1", "chr1"}),
                 new IntColumn(new int[]{100, 200, 300})), 3);
-        RecordBatch chr2 = new RecordBatch(schema, List.of(
+        RecordBatch chr2 = RecordBatch.of(schema, List.of(
                 (ColumnVector) new StringColumn(new String[]{"chr2", "chr2"}),
                 new IntColumn(new int[]{50, 150})), 2);
         List<RecordBatch> all = List.of(chr1, chr2);

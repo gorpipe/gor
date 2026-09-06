@@ -134,7 +134,7 @@ public final class RangeBoundedDataSource implements DataSource {
             RecordBatch b = inner.next();
             int[] cols = new int[keep];
             for (int i = 0; i < keep; i++) cols[i] = i;
-            return new RecordBatch(b.schema().project(cols), b.columns().subList(0, keep), b.rowCount());
+            return RecordBatch.of(b.schema().project(cols), b.columns().subList(0, keep), b.rowCount());
         }
 
         @Override
@@ -275,6 +275,6 @@ public final class RangeBoundedDataSource implements DataSource {
                 }
             }
         }
-        return new RecordBatch(s, out, kept);
+        return RecordBatch.of(s, out, kept);
     }
 }

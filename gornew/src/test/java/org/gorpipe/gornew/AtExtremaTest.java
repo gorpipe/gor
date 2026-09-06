@@ -22,7 +22,7 @@ public class AtExtremaTest {
             new Field("Chrom", DataType.STRING),
             new Field("Pos", DataType.INT),
             new Field("Score", DataType.INT)));
-        MemoryDataSource src = new MemoryDataSource(s, List.of(new RecordBatch(s,
+        MemoryDataSource src = new MemoryDataSource(s, List.of(RecordBatch.of(s,
             List.of(new StringColumn(new String[]{"chr1","chr1","chr1","chr1"}),
                     new IntColumn(new int[]{100, 200, 1100, 1200}),
                     new IntColumn(new int[]{5, 9, 3, 7})),

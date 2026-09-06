@@ -53,7 +53,7 @@ public class BridgedQueryPlannerTest {
             poses[r]  = Integer.parseInt(rows[r][1]);
             vals[r]   = rows[r][2];
         }
-        RecordBatch batch = new RecordBatch(SCHEMA,
+        RecordBatch batch = RecordBatch.of(SCHEMA,
                 List.of((ColumnVector) new StringColumn(chroms),
                         new IntColumn(poses),
                         new StringColumn(vals)),

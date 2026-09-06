@@ -33,7 +33,7 @@ public class MergeTest {
                 new Field("Src", DataType.STRING)));
         String[] srcs = new String[chrs.length];
         java.util.Arrays.fill(srcs, name);
-        RecordBatch b = new RecordBatch(schema,
+        RecordBatch b = RecordBatch.of(schema,
                 List.of((ColumnVector) new StringColumn(chrs), new IntColumn(poses), new StringColumn(srcs)),
                 chrs.length);
         return new MemoryDataSource(schema, List.of(b));

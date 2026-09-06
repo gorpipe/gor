@@ -63,7 +63,7 @@ public final class MemoryDataSource implements DataSource {
                         if (idxFinal == null) return b;
                         List<ColumnVector> cols = new ArrayList<>(idxFinal.length);
                         for (int c : idxFinal) cols.add(b.column(c));
-                        return new RecordBatch(outFinal, cols, b.rowCount());
+                        return RecordBatch.of(outFinal, cols, b.rowCount());
                     }
 
                     @Override

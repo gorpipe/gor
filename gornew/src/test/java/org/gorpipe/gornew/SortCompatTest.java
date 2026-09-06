@@ -197,7 +197,7 @@ public class SortCompatTest {
                 new Field("Pos", DataType.INT),
                 new Field("A", DataType.STRING),
                 new Field("B", DataType.STRING)), false);
-        RecordBatch b = new RecordBatch(schema,
+        RecordBatch b = RecordBatch.of(schema,
                 List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1", "chr1"}),
                         new IntColumn(new int[]{100, 100, 100}),
                         new StringColumn(new String[]{"x", "x", "w"}),
@@ -210,7 +210,7 @@ public class SortCompatTest {
     // --- helpers ---
 
     private static MemoryDataSource src(String[] chrom, int[] pos, String[] val) {
-        RecordBatch b = new RecordBatch(SCHEMA,
+        RecordBatch b = RecordBatch.of(SCHEMA,
                 List.of((ColumnVector) new StringColumn(chrom), new IntColumn(pos), new StringColumn(val)),
                 chrom.length);
         return new MemoryDataSource(SCHEMA, List.of(b));

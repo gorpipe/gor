@@ -43,7 +43,7 @@ public class CommandRegistryAdapterTest {
         String[] chr = {"chr1", "chr1", "chr2", "chr2"};
         int[] pos = {100, 200, 50, 300};
         String[] val = {"a", "b", "c", "d"};
-        RecordBatch batch = new RecordBatch(schema,
+        RecordBatch batch = RecordBatch.of(schema,
                 List.of((ColumnVector) new StringColumn(chr), new IntColumn(pos), new StringColumn(val)),
                 4);
         DataSource src = new MemoryDataSource(schema, List.of(batch));

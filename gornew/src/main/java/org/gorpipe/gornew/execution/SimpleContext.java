@@ -23,6 +23,7 @@ public final class SimpleContext implements ExecutionContext {
     private final Map<String, String> vars = new HashMap<>();
     private java.nio.file.Path cacheDir = null;
     private String securityContext = "";
+    private org.gorpipe.gornew.api.RowModel rowModel = org.gorpipe.gornew.api.RowModels.defaultModel();
 
     public SimpleContext(Path projectRoot, int parallelism, String queryId) {
         this.projectRoot = projectRoot;
@@ -87,6 +88,14 @@ public final class SimpleContext implements ExecutionContext {
     public void setVariable(String name, String value) { vars.put(name, value); }
 
     public Map<String, String> variables() { return Collections.unmodifiableMap(vars); }
+
+    /** Selects the row model for this query, as {@code --row-model} does on the CLI. */
+    public void setRowModel(org.gorpipe.gornew.api.RowModel rowModel) {
+        this.rowModel = rowModel;
+    }
+
+    @Override
+    public org.gorpipe.gornew.api.RowModel rowModel() { return rowModel; }
 
     public void setCacheDir(java.nio.file.Path dir) { this.cacheDir = dir; }
 

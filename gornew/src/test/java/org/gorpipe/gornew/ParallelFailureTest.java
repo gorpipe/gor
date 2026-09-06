@@ -162,7 +162,7 @@ public class ParallelFailureTest {
     }
 
     private static RecordBatch batch(String chr, int pos) {
-        return new RecordBatch(SCHEMA,
+        return RecordBatch.of(SCHEMA,
                 List.of((ColumnVector) new StringColumn(new String[]{chr}), new IntColumn(new int[]{pos})),
                 1);
     }

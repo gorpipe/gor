@@ -78,7 +78,7 @@ public final class SelectionExec implements PhysicalPlan {
         for (int c = 0; c < batch.schema().size(); c++) {
             out.add(gather(batch.column(c), keep, kept, batch.schema().field(c).type()));
         }
-        return new RecordBatch(batch.schema(), out, kept);
+        return RecordBatch.of(batch.schema(), out, kept);
     }
 
     private static ColumnVector gather(ColumnVector src, int[] idx, int n, DataType type) {

@@ -171,7 +171,7 @@ public final class TsvFileDataSource implements DataSource {
                     case BOOLEAN -> new BooleanColumn(trimB((boolean[]) builders[c], n), nb);
                 });
             }
-            return new RecordBatch(outSchema, cols, n);
+            return RecordBatch.of(outSchema, cols, n);
         }
 
         @Override

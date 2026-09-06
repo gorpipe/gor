@@ -48,7 +48,7 @@ public class VarJoinOutputTypesTest {
             new Field("Count", DataType.LONG)));
 
     private static MemoryDataSource leftSrc() {
-        return new MemoryDataSource(LEFT, List.of(new RecordBatch(LEFT,
+        return new MemoryDataSource(LEFT, List.of(RecordBatch.of(LEFT,
                 List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1"}),
                         new IntColumn(new int[]{100, 200}),
                         new StringColumn(new String[]{"A", "B"})),
@@ -60,7 +60,7 @@ public class VarJoinOutputTypesTest {
         scoreNulls.setNull(1); // second right row has no Score
         NullBitmap countNulls = new NullBitmap(2);
         countNulls.setNull(1);
-        return new MemoryDataSource(RIGHT, List.of(new RecordBatch(RIGHT,
+        return new MemoryDataSource(RIGHT, List.of(RecordBatch.of(RIGHT,
                 List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1"}),
                         new IntColumn(new int[]{100, 200}),
                         new DoubleColumn(new double[]{1.5, 0.0}, scoreNulls),
@@ -107,7 +107,7 @@ public class VarJoinOutputTypesTest {
                 new Field("Pos", DataType.INT),
                 new Field("Val", DataType.STRING)));
         // Left starts on chr2; every chr1 right row is behind it.
-        MemoryDataSource leftS = new MemoryDataSource(left, List.of(new RecordBatch(left,
+        MemoryDataSource leftS = new MemoryDataSource(left, List.of(RecordBatch.of(left,
                 List.of((ColumnVector) new StringColumn(new String[]{"chr2", "chr2"}),
                         new IntColumn(new int[]{100, 300}),
                         new StringColumn(new String[]{"A", "B"})),
@@ -122,7 +122,7 @@ public class VarJoinOutputTypesTest {
         int[] rPos = {10, 20, 30, 100, 300};
         String[] rRef = {"A", "A", "A", "T", "G"};
         String[] rAlt = {"A", "A", "A", "T", "G"};
-        MemoryDataSource rightS = new MemoryDataSource(right, List.of(new RecordBatch(right,
+        MemoryDataSource rightS = new MemoryDataSource(right, List.of(RecordBatch.of(right,
                 List.of((ColumnVector) new StringColumn(rChrom), new IntColumn(rPos),
                         new StringColumn(rRef), new StringColumn(rAlt)),
                 5)));

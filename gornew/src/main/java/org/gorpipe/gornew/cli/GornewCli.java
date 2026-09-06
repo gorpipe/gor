@@ -51,6 +51,10 @@ public final class GornewCli implements Callable<Integer> {
     @Option(names = "--cache", description = "Directory for CREATE result cache")
     private java.nio.file.Path cacheDir = null;
 
+    @Option(names = "--row-model",
+            description = "In-memory row model to execute under: heap (default), arrow, oldrow")
+    private String rowModel = null;
+
     @Override
     public Integer call() {
         String queryId = QueryIdMdc.newQueryId();
@@ -63,7 +67,10 @@ public final class GornewCli implements Callable<Integer> {
                 ctx.setVariable(v.substring(0, eq), v.substring(eq + 1));
             }
             if (cacheDir != null) ctx.setCacheDir(cacheDir);
-            LOGGER.info("Query received: {}", query);
+            if (rowModel != null) {
+                ctx.setRowModel(org.gorpipe.gornew.api.RowModels.require(rowModel));
+            }
+            LOGGER.info("Query received: {} (row model {})", query, ctx.rowModel().name());
 
             Script script = ScriptParser.parse(query);
 

@@ -44,7 +44,7 @@ public final class CalcExec implements PhysicalPlan {
                 for (int c = 0; c < b.schema().size(); c++) cols.add(b.column(c));
                 cols.add(newCol);
                 rowsOut.addAndGet(b.rowCount());
-                return new RecordBatch(outSchema, cols, b.rowCount());
+                return RecordBatch.of(outSchema, cols, b.rowCount());
             }
 
             @Override

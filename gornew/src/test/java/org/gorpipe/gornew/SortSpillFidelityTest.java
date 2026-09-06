@@ -109,7 +109,7 @@ public class SortSpillFidelityTest {
         NullBitmap posNulls = new NullBitmap(3);
         posNulls.setNull(1); // middle row has no Pos
 
-        RecordBatch b = new RecordBatch(SCHEMA,
+        RecordBatch b = RecordBatch.of(SCHEMA,
                 List.of((ColumnVector) new StringColumn(chrs), new IntColumn(poses, posNulls),
                         new StringColumn(vals)),
                 3);
@@ -126,7 +126,7 @@ public class SortSpillFidelityTest {
         String[] chrs = {"chr1", "chr1", "chr1"};
         int[] poses = {100, 100, 100};
         String[] vals = {"a", "b", "c"};
-        RecordBatch b = new RecordBatch(SCHEMA,
+        RecordBatch b = RecordBatch.of(SCHEMA,
                 List.of((ColumnVector) new StringColumn(chrs), new IntColumn(poses), new StringColumn(vals)),
                 3);
         // Threshold above the row count keeps everything in memory.
@@ -153,7 +153,7 @@ public class SortSpillFidelityTest {
 
     private List<RecordBatch> sortSpilledBatches(String[] chrs, int[] poses, String[] vals, NullBitmap valNulls) {
         StringColumn valCol = valNulls == null ? new StringColumn(vals) : new StringColumn(vals, valNulls);
-        RecordBatch b = new RecordBatch(SCHEMA,
+        RecordBatch b = RecordBatch.of(SCHEMA,
                 List.of((ColumnVector) new StringColumn(chrs), new IntColumn(poses), valCol),
                 chrs.length);
         // A threshold of 2 forces several spill files for these inputs.

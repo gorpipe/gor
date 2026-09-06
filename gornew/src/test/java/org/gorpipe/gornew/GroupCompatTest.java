@@ -49,7 +49,7 @@ public class GroupCompatTest {
         String[] cat = {"b", "a", "b", "a", "c"};
         int[] num = {5, 3, 9, 1, 7};
         double[] val = {1.5, 2.5, 3.5, 4.5, 5.5};
-        RecordBatch b = new RecordBatch(SCHEMA,
+        RecordBatch b = RecordBatch.of(SCHEMA,
                 List.of((ColumnVector) new StringColumn(chrom), new IntColumn(pos),
                         new StringColumn(cat), new IntColumn(num),
                         new org.gorpipe.gornew.api.DoubleColumn(val)),

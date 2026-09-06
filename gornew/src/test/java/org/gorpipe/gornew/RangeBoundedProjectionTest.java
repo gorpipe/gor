@@ -35,7 +35,7 @@ public class RangeBoundedProjectionTest {
         String[] chrom = {"chr1", "chr1", "chr1", "chr1", "chr2"};
         int[] pos = {50, 100, 150, 250, 100};
         String[] alt = {"A", "C", "G", "T", "A"};
-        RecordBatch batch = new RecordBatch(SCHEMA,
+        RecordBatch batch = RecordBatch.of(SCHEMA,
                 List.of((ColumnVector) new StringColumn(chrom), new IntColumn(pos), new StringColumn(alt)),
                 chrom.length);
         return new MemoryDataSource(SCHEMA, List.of(batch));

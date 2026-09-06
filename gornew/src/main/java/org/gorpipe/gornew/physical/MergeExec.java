@@ -239,7 +239,7 @@ public final class MergeExec implements PhysicalPlan {
                     case BOOLEAN -> new BooleanColumn(trimB((boolean[]) cols[c], n), nb);
                 });
             }
-            return new RecordBatch(schema, out, n);
+            return RecordBatch.of(schema, out, n);
         }
 
         private static NullBitmap truncate(NullBitmap src, int n) {

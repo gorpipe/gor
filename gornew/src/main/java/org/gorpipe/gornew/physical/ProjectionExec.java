@@ -42,7 +42,7 @@ public final class ProjectionExec implements PhysicalPlan {
                 List<ColumnVector> cols = new ArrayList<>(indexes.length);
                 for (int idx : indexes) cols.add(b.column(idx));
                 rowsOut.addAndGet(b.rowCount());
-                return new RecordBatch(outSchema, cols, b.rowCount());
+                return RecordBatch.of(outSchema, cols, b.rowCount());
             }
 
             @Override

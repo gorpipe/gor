@@ -37,7 +37,7 @@ public class OldAnalysisAdapterTest {
         String[] chr = {"chr1", "chr1", "chr2"};
         int[] pos = {100, 200, 50};
         String[] val = {"a", "b", "c"};
-        RecordBatch batch = new RecordBatch(schema,
+        RecordBatch batch = RecordBatch.of(schema,
                 List.of((ColumnVector) new StringColumn(chr), new IntColumn(pos), new StringColumn(val)),
                 3);
         DataSource src = new MemoryDataSource(schema, List.of(batch));
@@ -73,7 +73,7 @@ public class OldAnalysisAdapterTest {
                 new Field("Pos", DataType.INT)));
         String[] chr = {"chr1", "chr1", "chr2", "chr2"};
         int[] pos = {100, 200, 50, 300};
-        RecordBatch batch = new RecordBatch(schema,
+        RecordBatch batch = RecordBatch.of(schema,
                 List.of((ColumnVector) new StringColumn(chr), new IntColumn(pos)),
                 4);
         DataSource src = new MemoryDataSource(schema, List.of(batch));

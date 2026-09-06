@@ -82,6 +82,6 @@ final class RowBatchBuilder {
                 }
             }
         }
-        return new RecordBatch(schema, cols, n);
+        return RecordBatch.of(schema, cols, n);
     }
 }

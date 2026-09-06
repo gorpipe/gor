@@ -69,7 +69,7 @@ public final class LimitExec implements PhysicalPlan {
         for (int c = 0; c < batch.schema().size(); c++) {
             out.add(slice(batch.column(c), keep, batch.schema().field(c).type()));
         }
-        return new RecordBatch(batch.schema(), out, keep);
+        return RecordBatch.of(batch.schema(), out, keep);
     }
 
     private static ColumnVector slice(ColumnVector src, int keep, DataType type) {

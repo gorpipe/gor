@@ -250,7 +250,7 @@ public final class OldGenomicIteratorDataSource
                     case BOOLEAN -> new BooleanColumn(copyBools((boolean[]) builders[c], n), nb);
                 });
             }
-            return new RecordBatch(outSchema, cols, n);
+            return RecordBatch.of(outSchema, cols, n);
         }
 
         @Override

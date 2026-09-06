@@ -20,7 +20,7 @@ public class VarJoinTest {
             new Field("Chrom", DataType.STRING),
             new Field("Pos", DataType.INT),
             new Field("Val", DataType.STRING)));
-        return new MemoryDataSource(s, List.of(new RecordBatch(s,
+        return new MemoryDataSource(s, List.of(RecordBatch.of(s,
             List.of(new StringColumn(new String[]{"chr1", "chr1", "chr1"}),
                     new IntColumn(new int[]{100, 102, 200}),
                     new StringColumn(new String[]{"A", "B", "C"})),
@@ -34,7 +34,7 @@ public class VarJoinTest {
             new Field("Pos", DataType.INT),
             new Field("Ref", DataType.STRING),
             new Field("Alt", DataType.STRING)));
-        return new MemoryDataSource(s, List.of(new RecordBatch(s,
+        return new MemoryDataSource(s, List.of(RecordBatch.of(s,
             List.of(new StringColumn(new String[]{"chr1", "chr1"}),
                     new IntColumn(new int[]{100, 200}),
                     new StringColumn(new String[]{"T", "G"}),

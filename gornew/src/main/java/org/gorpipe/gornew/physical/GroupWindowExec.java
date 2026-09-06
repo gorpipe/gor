@@ -393,7 +393,7 @@ public final class GroupWindowExec implements PhysicalPlan {
                 }
             }
         }
-        return new RecordBatch(outSchema, cols, n);
+        return RecordBatch.of(outSchema, cols, n);
     }
 
     private static long toLong(Object v) {

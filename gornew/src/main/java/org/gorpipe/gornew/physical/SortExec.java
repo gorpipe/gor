@@ -343,7 +343,7 @@ public final class SortExec implements PhysicalPlan {
                 case BOOLEAN -> new BooleanColumn((boolean[]) builders[c], nulls[c]);
             });
         }
-        return new RecordBatch(schema, cols, n);
+        return RecordBatch.of(schema, cols, n);
     }
 
     /**

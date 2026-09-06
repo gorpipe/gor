@@ -249,7 +249,7 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
                     case BOOLEAN -> new BooleanColumn(trimB(boolBufs[c], count), nb);
                 });
             }
-            return new RecordBatch(outSchema, cols, count);
+            return RecordBatch.of(outSchema, cols, count);
         }
 
         @Override

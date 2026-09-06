@@ -209,7 +209,7 @@ final class OldAnalysisAdapter(
       })
       c += 1
     }
-    new RecordBatch(schema, cols, n)
+    RecordBatch.of(schema, cols, n)
   }
 }
 

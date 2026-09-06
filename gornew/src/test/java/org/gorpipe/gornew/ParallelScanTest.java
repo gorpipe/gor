@@ -76,7 +76,7 @@ public class ParallelScanTest {
                     public boolean hasNext() { return !yielded; }
                     public RecordBatch next() {
                         yielded = true;
-                        return new RecordBatch(schema,
+                        return RecordBatch.of(schema,
                                 List.of((ColumnVector) new StringColumn(new String[]{chr}),
                                         new IntColumn(new int[]{pos})),
                                 1);

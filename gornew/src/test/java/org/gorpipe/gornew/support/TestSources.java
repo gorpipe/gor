@@ -28,7 +28,7 @@ public final class TestSources {
         int[] pos = {100, 200, 300, 50, 150};
         String[] ref = {"A", "C", "G", "T", "A"};
         String[] alt = {"G", "T", "A", "C", "G"};
-        RecordBatch batch = new RecordBatch(
+        RecordBatch batch = RecordBatch.of(
                 schema,
                 List.of(
                         (ColumnVector) new StringColumn(chrom),
@@ -41,7 +41,7 @@ public final class TestSources {
 
     public static MemoryDataSource ofInts(String colName, int[] values) {
         Schema schema = Schema.of(List.of(new Field(colName, DataType.INT)));
-        RecordBatch batch = new RecordBatch(schema, List.of((ColumnVector) new IntColumn(values)), values.length);
+        RecordBatch batch = RecordBatch.of(schema, List.of((ColumnVector) new IntColumn(values)), values.length);
         return new MemoryDataSource(schema, List.of(batch));
     }
 

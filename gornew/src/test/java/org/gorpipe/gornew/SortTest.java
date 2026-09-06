@@ -40,7 +40,7 @@ public class SortTest {
         String[] chrs = {"chr2", "chr1", "chr2", "chr1", "chr1"};
         int[] poses = {50, 300, 100, 100, 200};
         String[] vals = {"a", "b", "c", "d", "e"};
-        RecordBatch b = new RecordBatch(schema,
+        RecordBatch b = RecordBatch.of(schema,
                 List.of((ColumnVector) new StringColumn(chrs), new IntColumn(poses), new StringColumn(vals)),
                 5);
         return new MemoryDataSource(schema, List.of(b));
