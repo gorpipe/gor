@@ -144,6 +144,18 @@ public class BatchOwnershipTest {
         }
     }
 
+    @Test
+    public void rangeFilterReleasesEveryBatch() {
+        assertNoLeak("gor x.gor -p chr1:1000-9000");
+    }
+
+    @Test
+    public void rangeFilterUnderProjectionReleasesEveryBatch() {
+        // The range needs Chrom and Pos even though the output drops them, so the scan is
+        // widened and the extra columns trimmed off again — both sides must still balance.
+        assertNoLeak("gor x.gor -p chr1:1000-9000 | select Cat");
+    }
+
     // --- helpers ---
 
     private void assertNoLeak(String query) {

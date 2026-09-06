@@ -10,6 +10,8 @@ import org.gorpipe.gornew.api.IntColumn;
 import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.Partition;
 import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
+import org.gorpipe.gornew.api.RowModels;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.SeekableDataSource;
 import org.gorpipe.gornew.api.StringColumn;
@@ -72,7 +74,8 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
             }
             return parts;
         }
-        // No .gori: single sequential partition via TsvFileDataSource delegate.
+        // No .gori: single sequential partition via TsvFileDataSource delegate, which honours
+        // whatever model the scan is asked for.
         TsvFileDataSource delegate = new TsvFileDataSource(
                 () -> new BufferedReader(new InputStreamReader(
                         new BlockCompressedInputStream(path.toFile()), StandardCharsets.UTF_8)),
@@ -106,6 +109,11 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
 
         @Override
         public CloseableBatchIterator scan(List<String> projection) {
+            return scan(projection, RowModels.defaultModel());
+        }
+
+        @Override
+        public CloseableBatchIterator scan(List<String> projection, RowModel model) {
             try {
                 BlockCompressedInputStream bcis = new BlockCompressedInputStream(path.toFile());
                 bcis.seek(vfp);
@@ -115,7 +123,7 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
                 // header. Skip every header line — a file written with a "##types:" pragma has
                 // two — so the first data read lands on an actual data row.
                 int headersToSkip = (vfp == 0) ? headerLines : 0;
-                return new SeekBatchIterator(reader, chr, schema, projection, headersToSkip);
+                return new SeekBatchIterator(reader, chr, schema, projection, headersToSkip, model);
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to seek into " + path + " for " + chr, e);
             }
@@ -141,8 +149,11 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         private String peeked;
         private boolean closed;
 
+        private final RowModel model;
+
         SeekBatchIterator(BufferedReader reader, String chr, Schema schema,
-                          List<String> projection, int headersToSkip) {
+                          List<String> projection, int headersToSkip, RowModel model) {
+            this.model = model;
             this.reader = reader;
             this.chr = chr;
             if (projection.isEmpty()) {

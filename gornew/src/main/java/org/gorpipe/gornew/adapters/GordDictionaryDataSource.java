@@ -129,11 +129,21 @@ public final class GordDictionaryDataSource implements DataSource {
         }
 
         @Override
+        public org.gorpipe.gornew.api.CloseableBatchIterator scan(List<String> projection,
+                                                                  org.gorpipe.gornew.api.RowModel model) {
+            // A dictionary entry is one logical stream, but its source may partition internally —
+            // a local .gorz with a .gori companion yields one partition per chromosome. Read them
+            // all, in order, or the entry silently loses every chromosome but the first.
+            return new ConcatIterator(openSource(filePath).partitions(), projection, model);
+        }
+
+        @Override
         public org.gorpipe.gornew.api.CloseableBatchIterator scan(List<String> projection) {
             // A dictionary entry is one logical stream, but its source may partition internally —
             // a local .gorz with a .gori companion yields one partition per chromosome. Read them
             // all, in order, or the entry silently loses every chromosome but the first.
-            return new ConcatIterator(openSource(filePath).partitions(), projection);
+            return new ConcatIterator(openSource(filePath).partitions(), projection,
+                    org.gorpipe.gornew.api.RowModels.defaultModel());
         }
     }
 
@@ -145,9 +155,13 @@ public final class GordDictionaryDataSource implements DataSource {
         private org.gorpipe.gornew.api.CloseableBatchIterator current;
         private boolean closed;
 
-        ConcatIterator(List<Partition> parts, List<String> projection) {
+        private final org.gorpipe.gornew.api.RowModel model;
+
+        ConcatIterator(List<Partition> parts, List<String> projection,
+                       org.gorpipe.gornew.api.RowModel model) {
             this.parts = parts;
             this.projection = projection;
+            this.model = model;
         }
 
         @Override
@@ -159,7 +173,7 @@ public final class GordDictionaryDataSource implements DataSource {
                     current = null;
                 }
                 if (next >= parts.size()) return false;
-                current = parts.get(next++).scan(projection);
+                current = parts.get(next++).scan(projection, model);
             }
             return true;
         }

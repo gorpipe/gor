@@ -76,6 +76,12 @@ public final class RangeBoundedDataSource implements DataSource {
 
         @Override
         public CloseableBatchIterator scan(List<String> projection) {
+            return scan(projection, org.gorpipe.gornew.api.RowModels.defaultModel());
+        }
+
+        @Override
+        public CloseableBatchIterator scan(List<String> projection,
+                                           org.gorpipe.gornew.api.RowModel model) {
             // The range filter reads Chrom and Pos, so they have to be in the batch even when the
             // caller did not ask for them. Append the missing ones, filter, then drop them again.
             List<String> effective = withChromAndPos(projection);
@@ -85,8 +91,8 @@ public final class RangeBoundedDataSource implements DataSource {
                 throw new IllegalStateException("-p needs " + inner.schema().field(chrIdx).name()
                         + " and " + inner.schema().field(posIdx).name() + " in the scan; got " + effective);
             }
-            CloseableBatchIterator it = new BoundedIterator(inner.scan(effective), chrPos, posPos);
-            return effective.size() == projection.size() ? it : new TrimmingIterator(it, projection.size());
+            CloseableBatchIterator it = new BoundedIterator(inner.scan(effective, model), chrPos, posPos, model);
+            return effective.size() == projection.size() ? it : new TrimmingIterator(it, projection.size(), model);
         }
     }
 
@@ -119,9 +125,13 @@ public final class RangeBoundedDataSource implements DataSource {
         private final CloseableBatchIterator inner;
         private final int keep;
 
-        TrimmingIterator(CloseableBatchIterator inner, int keep) {
+        private final org.gorpipe.gornew.api.RowModel model;
+
+        TrimmingIterator(CloseableBatchIterator inner, int keep,
+                         org.gorpipe.gornew.api.RowModel model) {
             this.inner = inner;
             this.keep = keep;
+            this.model = model;
         }
 
         @Override
@@ -134,7 +144,8 @@ public final class RangeBoundedDataSource implements DataSource {
             RecordBatch b = inner.next();
             int[] cols = new int[keep];
             for (int i = 0; i < keep; i++) cols[i] = i;
-            return RecordBatch.of(b.schema().project(cols), b.columns().subList(0, keep), b.rowCount());
+            // Shares the input's vectors, so it keeps the input alive and releases it on close.
+            return model.derive(b.schema().project(cols), b.columns().subList(0, keep), b.rowCount(), b);
         }
 
         @Override
@@ -151,10 +162,14 @@ public final class RangeBoundedDataSource implements DataSource {
         private boolean done = false;
         private boolean sawTarget = false;
 
-        BoundedIterator(CloseableBatchIterator inner, int chrCol, int posCol) {
+        private final org.gorpipe.gornew.api.RowModel model;
+
+        BoundedIterator(CloseableBatchIterator inner, int chrCol, int posCol,
+                        org.gorpipe.gornew.api.RowModel model) {
             this.inner = inner;
             this.chrCol = chrCol;
             this.posCol = posCol;
+            this.model = model;
         }
 
         @Override
@@ -177,6 +192,7 @@ public final class RangeBoundedDataSource implements DataSource {
             while (inner.hasNext()) {
                 RecordBatch b = inner.next();
                 RecordBatch filtered = filter(b);
+                if (filtered != b) b.close();
                 if (filtered != null && filtered.rowCount() > 0) {
                     pending = filtered;
                     return;
@@ -218,7 +234,7 @@ public final class RangeBoundedDataSource implements DataSource {
             }
             if (kept == n && last == n) return b;
             if (kept == 0) return null;
-            return projectKeep(b, keep, kept, last);
+            return projectKeep(b, keep, kept, last, model);
         }
 
         @Override
@@ -227,7 +243,8 @@ public final class RangeBoundedDataSource implements DataSource {
         }
     }
 
-    private RecordBatch projectKeep(RecordBatch b, boolean[] keep, int kept, int limit) {
+    private RecordBatch projectKeep(RecordBatch b, boolean[] keep, int kept, int limit,
+                                    org.gorpipe.gornew.api.RowModel model) {
         Schema s = b.schema();
         int ncols = s.size();
         List<ColumnVector> out = new ArrayList<>(ncols);
@@ -275,6 +292,6 @@ public final class RangeBoundedDataSource implements DataSource {
                 }
             }
         }
-        return RecordBatch.of(s, out, kept);
+        return model.wrap(s, out, kept);
     }
 }

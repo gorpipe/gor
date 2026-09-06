@@ -109,6 +109,12 @@ public final class PartitionedGenomicDataSource implements DataSource {
 
         @Override
         public org.gorpipe.gornew.api.CloseableBatchIterator scan(List<String> projection) {
+            return scan(projection, org.gorpipe.gornew.api.RowModels.defaultModel());
+        }
+
+        @Override
+        public org.gorpipe.gornew.api.CloseableBatchIterator scan(
+                List<String> projection, org.gorpipe.gornew.api.RowModel model) {
             GenomicIterator raw;
             try {
                 raw = PluggableGorDriver.instance().createIterator(new SourceReference(path));
@@ -122,7 +128,7 @@ public final class PartitionedGenomicDataSource implements DataSource {
             }
             GenomicIterator bounded = new ChromBoundedIterator(raw, chr);
             OldGenomicIteratorDataSource ds = new OldGenomicIteratorDataSource(path + "#" + chr, bounded);
-            return ds.partitions().get(0).scan(projection);
+            return ds.partitions().get(0).scan(projection, model);
         }
 
         private org.gorpipe.gornew.api.CloseableBatchIterator empty() {

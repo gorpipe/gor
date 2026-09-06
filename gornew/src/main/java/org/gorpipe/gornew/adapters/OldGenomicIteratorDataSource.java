@@ -118,6 +118,12 @@ public final class OldGenomicIteratorDataSource
 
         @Override
         public CloseableBatchIterator scan(List<String> projection) {
+            return scan(projection, org.gorpipe.gornew.api.RowModels.defaultModel());
+        }
+
+        @Override
+        public CloseableBatchIterator scan(List<String> projection,
+                                           org.gorpipe.gornew.api.RowModel model) {
             if (consumed) {
                 throw new IllegalStateException("DataSource already consumed: " + path);
             }
@@ -138,7 +144,7 @@ public final class OldGenomicIteratorDataSource
                 }
                 outSchema = schema.project(indexes);
             }
-            return new BatchIt(indexes, outSchema, DEFAULT_BATCH_SIZE);
+            return new BatchIt(indexes, outSchema, DEFAULT_BATCH_SIZE, model);
         }
     }
 
@@ -150,10 +156,14 @@ public final class OldGenomicIteratorDataSource
         private boolean exhausted = false;
         private Row peeked;
 
-        BatchIt(int[] indexes, Schema outSchema, int batchSize) {
+        private final org.gorpipe.gornew.api.RowModel model;
+
+        BatchIt(int[] indexes, Schema outSchema, int batchSize,
+                org.gorpipe.gornew.api.RowModel model) {
             this.indexes = indexes;
             this.outSchema = outSchema;
             this.batchSize = batchSize;
+            this.model = model;
         }
 
         private boolean fetchNext() {
@@ -250,7 +260,7 @@ public final class OldGenomicIteratorDataSource
                     case BOOLEAN -> new BooleanColumn(copyBools((boolean[]) builders[c], n), nb);
                 });
             }
-            return RecordBatch.of(outSchema, cols, n);
+            return model.wrap(outSchema, cols, n);
         }
 
         @Override

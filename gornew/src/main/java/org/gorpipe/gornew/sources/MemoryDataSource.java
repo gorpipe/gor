@@ -5,6 +5,8 @@ import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.DataSource;
 import org.gorpipe.gornew.api.Partition;
 import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
+import org.gorpipe.gornew.api.RowModels;
 import org.gorpipe.gornew.api.Schema;
 
 import java.util.ArrayList;
@@ -35,6 +37,11 @@ public final class MemoryDataSource implements DataSource {
 
             @Override
             public CloseableBatchIterator scan(List<String> projection) {
+                return scan(projection, RowModels.defaultModel());
+            }
+
+            @Override
+            public CloseableBatchIterator scan(List<String> projection, RowModel model) {
                 int[] indexes;
                 Schema outSchema;
                 if (projection.isEmpty()) {
@@ -63,7 +70,7 @@ public final class MemoryDataSource implements DataSource {
                         if (idxFinal == null) return b;
                         List<ColumnVector> cols = new ArrayList<>(idxFinal.length);
                         for (int c : idxFinal) cols.add(b.column(c));
-                        return RecordBatch.of(outFinal, cols, b.rowCount());
+                        return model.wrap(outFinal, cols, b.rowCount());
                     }
 
                     @Override
