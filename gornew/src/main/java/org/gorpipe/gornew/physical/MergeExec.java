@@ -148,9 +148,8 @@ public final class MergeExec implements PhysicalPlan {
         }
 
         private int compareByKey(Cursor a, Cursor b) {
-            String ac = a.batch.column(0).getString(a.row);
-            String bc = b.batch.column(0).getString(b.row);
-            int cmp = ac.compareTo(bc);
+            // Compared in place: chromosome ordering runs on every row of both inputs.
+            int cmp = a.batch.column(0).compareString(a.row, b.batch.column(0), b.row);
             if (cmp != 0) return cmp;
             return Integer.compare(a.batch.column(1).getInt(a.row), b.batch.column(1).getInt(b.row));
         }

@@ -38,6 +38,11 @@ public final class GornewBenchCli implements Callable<Integer> {
     @Option(names = "--warmup", description = "Unmeasured runs per model before measuring (default 2)")
     private int warmup = 2;
 
+    @Option(names = "--render",
+            description = "Drain through the text sink instead of checksumming cells, so the "
+                    + "cost of rendering output is included")
+    private boolean render = false;
+
     @Override
     public Integer call() {
         Path root = projectRoot != null ? projectRoot : Paths.get(".").toAbsolutePath().normalize();
@@ -53,7 +58,7 @@ public final class GornewBenchCli implements Callable<Integer> {
             return 2;
         }
 
-        var bench = new RowModelBenchmark(root, warmup, iterations);
+        var bench = new RowModelBenchmark(root, warmup, iterations, render);
         try {
             var results = bench.run(query, chosen);
             System.out.print(RowModelBenchmark.format(query, results));

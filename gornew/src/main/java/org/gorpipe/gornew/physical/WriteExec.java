@@ -109,7 +109,7 @@ public final class WriteExec implements PhysicalPlan {
                             for (int c = 0; c < ncols; c++) {
                                 if (c > 0) line.append('\t');
                                 ColumnVector v = b.column(c);
-                                if (!v.isNull(r)) line.append(v.getString(r));
+                                if (!v.isNull(r)) v.appendTo(line, r);
                             }
                             out.write(line.toString());
                         }
@@ -185,13 +185,17 @@ public final class WriteExec implements PhysicalPlan {
     private static void writeBatch(Writer w, RecordBatch b) {
         try {
             int ncols = b.schema().size();
+            // Values are appended into one reused row builder rather than each becoming a String.
+            StringBuilder line = new StringBuilder();
             for (int r = 0; r < b.rowCount(); r++) {
+                line.setLength(0);
                 for (int c = 0; c < ncols; c++) {
-                    if (c > 0) w.write('\t');
+                    if (c > 0) line.append('\t');
                     ColumnVector v = b.column(c);
-                    if (!v.isNull(r)) w.write(v.getString(r));
+                    if (!v.isNull(r)) v.appendTo(line, r);
                 }
-                w.write('\n');
+                line.append('\n');
+                w.append(line);
             }
         } catch (IOException e) {
             throw new RuntimeException("Write failed", e);

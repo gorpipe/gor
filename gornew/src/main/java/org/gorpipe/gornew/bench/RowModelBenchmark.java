@@ -50,11 +50,22 @@ public final class RowModelBenchmark {
     private final java.nio.file.Path projectRoot;
     private final int warmup;
     private final int iterations;
+    private final boolean render;
 
     public RowModelBenchmark(java.nio.file.Path projectRoot, int warmup, int iterations) {
+        this(projectRoot, warmup, iterations, false);
+    }
+
+    /**
+     * @param render drain through the real text sink instead of checksumming cells. Most queries
+     *               end in TSV output, and rendering is where a model that stores bytes has to
+     *               turn them back into characters — so it belongs in the comparison.
+     */
+    public RowModelBenchmark(java.nio.file.Path projectRoot, int warmup, int iterations, boolean render) {
         this.projectRoot = projectRoot;
         this.warmup = warmup;
         this.iterations = iterations;
+        this.render = render;
     }
 
     /** Benchmarks {@code query} under each named model, in order. */
@@ -109,6 +120,16 @@ public final class RowModelBenchmark {
 
             long rows = 0;
             long hash = 1;
+            if (render) {
+                // The sink counts rows itself; the checksum is not meaningful in this mode, so it
+                // is fixed and the agreement check falls back to the row count.
+                try (CloseableBatchIterator it = physical.execute(ctx)) {
+                    rows = new org.gorpipe.gornew.execution.StdoutSink(discardingStream())
+                            .drainCounting(physical.schema(), it);
+                }
+                long peakRendered = model instanceof ArrowRowModel a ? a.peakAllocatedBytes() : 0;
+                return new Run(rows, 0, peakRendered);
+            }
             try (CloseableBatchIterator it = physical.execute(ctx)) {
                 while (it.hasNext()) {
                     try (RecordBatch b = it.next()) {
@@ -162,6 +183,11 @@ public final class RowModelBenchmark {
 
     /** Bytes this thread has allocated, or -1 where the JVM does not expose the counter. */
     @SuppressWarnings("deprecation") // Thread.threadId() replaces getId() only from Java 19.
+    /** Swallows output so rendering is measured without paying for a terminal or a file. */
+    private static java.io.PrintStream discardingStream() {
+        return new java.io.PrintStream(java.io.OutputStream.nullOutputStream(), false);
+    }
+
     private static long threadAllocatedBytes() {
         var bean = ManagementFactory.getThreadMXBean();
         if (bean instanceof com.sun.management.ThreadMXBean sun
