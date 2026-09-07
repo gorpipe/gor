@@ -611,15 +611,29 @@ Under the heap model `close()` does nothing, so a missed release is invisible un
 
 VARJOIN's window is the one that changed shape rather than just gaining a `close()`. It held `(batch, row)` pairs, which pins a whole batch for as long as any one of its rows is still in the window. It now holds rows extracted at buffer time, so the window costs what its rows cost rather than what their batches cost.
 
+**The Arrow model**
+
+`org.gorpipe.gornew.arrow.ArrowRowModel` builds batches straight into Arrow vectors — `VarCharVector`, `IntVector`, `BigIntVector`, `Float8Vector`, `BitVector` — with `ArrowColumns` reading them in place through the `ColumnVector` interface.
+
+Every buffer comes from the model's own `RootAllocator`, created per query and closed with the `ExecutionContext`. `RowModels` therefore registers a factory rather than a singleton, so each query gets its own allocator. Arrow refuses to close an allocator while anything it handed out is outstanding, which makes it a second, independent leak check: a missed release fails the query instead of leaking quietly.
+
+`wrap()` means "these vectors are mine now" — Arrow vectors are adopted, anything else is copied in. `derive()` borrows the columns already in Arrow (they belong to the parent, which the derived batch releases on close) and converts only the foreign ones, so an expression result added as a column costs one column copy rather than a whole batch. A batch never mixes Arrow columns with heap ones.
+
+Arrow reaches into `java.nio` for its off-heap buffers, so both the test tasks and the `gornew` start script pass `--add-opens=java.base/java.nio=ALL-UNNAMED`. Without it `--row-model arrow` cannot initialise.
+
+`ArrowRowModelTest` runs each of eleven queries under both models and requires identical output plus zero allocated bytes afterwards. The same comparison through the built CLI is byte-identical.
+
+Arrow's allocator immediately found a leak the heap-side detector had missed: `SelectionExec` dropped a batch whose every row failed the predicate without releasing it. `BatchOwnershipTest` had no case where a filter emptied a batch, so nothing had caught it — a reminder that the tracking model only proves what the queries exercise.
+
 **Status**
 
-The seam and the heap model are done, with every source and operator routed through the model and releasing what it is handed. The Arrow and old-row models, and the benchmark harness that runs one query across all three, are not built yet.
+The seam, the heap model and the Arrow model are done, with every source and operator routed and releasing what it is handed. The old-row model, and the benchmark harness that runs one query across all three, are not built yet.
 
 ---
 
 ## Final Totals
 
-- **gornew**: 218 unit tests + 4 integration tests — all green.
+- **gornew**: 233 unit tests + 4 integration tests — all green.
 - **gornew-adapters-scala**: 6 unit tests — all green.
 - **Regression parity**: 7/7 sample queries byte-identical to old gorpipe, including the previously-divergent `pgor x | top 2`.
 

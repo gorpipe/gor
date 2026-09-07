@@ -1,0 +1,114 @@
+package org.gorpipe.gornew.arrow;
+
+import org.apache.arrow.vector.BigIntVector;
+import org.apache.arrow.vector.BitVector;
+import org.apache.arrow.vector.FieldVector;
+import org.apache.arrow.vector.Float8Vector;
+import org.apache.arrow.vector.IntVector;
+import org.apache.arrow.vector.VarCharVector;
+import org.gorpipe.gornew.api.ColumnVector;
+import org.gorpipe.gornew.api.DataType;
+
+import java.nio.charset.StandardCharsets;
+
+/**
+ * {@link ColumnVector} views over Arrow vectors.
+ *
+ * These read the Arrow buffers in place; none of them owns its vector, so none of them closes it —
+ * the batch holding the vector does that. A view is only valid while its batch is open.
+ */
+final class ArrowColumns {
+
+    private ArrowColumns() {}
+
+    static ColumnVector of(DataType type, FieldVector vector) {
+        return switch (type) {
+            case STRING -> new Str((VarCharVector) vector);
+            case INT -> new Int((IntVector) vector);
+            case LONG -> new Long((BigIntVector) vector);
+            case DOUBLE -> new Dbl((Float8Vector) vector);
+            case BOOLEAN -> new Bool((BitVector) vector);
+        };
+    }
+
+    private static final class Str implements ColumnVector {
+        private final VarCharVector v;
+
+        Str(VarCharVector v) { this.v = v; }
+
+        @Override public DataType type() { return DataType.STRING; }
+        @Override public int size() { return v.getValueCount(); }
+        @Override public boolean isNull(int i) { return v.isNull(i); }
+
+        @Override
+        public String getString(int i) {
+            byte[] bytes = v.get(i);
+            return bytes == null ? null : new String(bytes, StandardCharsets.UTF_8);
+        }
+
+        @Override public int getInt(int i) { return Integer.parseInt(getString(i)); }
+        @Override public long getLong(int i) { return java.lang.Long.parseLong(getString(i)); }
+        @Override public double getDouble(int i) { return java.lang.Double.parseDouble(getString(i)); }
+        @Override public boolean getBoolean(int i) { return java.lang.Boolean.parseBoolean(getString(i)); }
+    }
+
+    private static final class Int implements ColumnVector {
+        private final IntVector v;
+
+        Int(IntVector v) { this.v = v; }
+
+        @Override public DataType type() { return DataType.INT; }
+        @Override public int size() { return v.getValueCount(); }
+        @Override public boolean isNull(int i) { return v.isNull(i); }
+        @Override public String getString(int i) { return Integer.toString(v.get(i)); }
+        @Override public int getInt(int i) { return v.get(i); }
+        @Override public long getLong(int i) { return v.get(i); }
+        @Override public double getDouble(int i) { return v.get(i); }
+        @Override public boolean getBoolean(int i) { return v.get(i) != 0; }
+    }
+
+    private static final class Long implements ColumnVector {
+        private final BigIntVector v;
+
+        Long(BigIntVector v) { this.v = v; }
+
+        @Override public DataType type() { return DataType.LONG; }
+        @Override public int size() { return v.getValueCount(); }
+        @Override public boolean isNull(int i) { return v.isNull(i); }
+        @Override public String getString(int i) { return java.lang.Long.toString(v.get(i)); }
+        @Override public int getInt(int i) { return (int) v.get(i); }
+        @Override public long getLong(int i) { return v.get(i); }
+        @Override public double getDouble(int i) { return v.get(i); }
+        @Override public boolean getBoolean(int i) { return v.get(i) != 0; }
+    }
+
+    private static final class Dbl implements ColumnVector {
+        private final Float8Vector v;
+
+        Dbl(Float8Vector v) { this.v = v; }
+
+        @Override public DataType type() { return DataType.DOUBLE; }
+        @Override public int size() { return v.getValueCount(); }
+        @Override public boolean isNull(int i) { return v.isNull(i); }
+        @Override public String getString(int i) { return java.lang.Double.toString(v.get(i)); }
+        @Override public int getInt(int i) { return (int) v.get(i); }
+        @Override public long getLong(int i) { return (long) v.get(i); }
+        @Override public double getDouble(int i) { return v.get(i); }
+        @Override public boolean getBoolean(int i) { return v.get(i) != 0; }
+    }
+
+    private static final class Bool implements ColumnVector {
+        private final BitVector v;
+
+        Bool(BitVector v) { this.v = v; }
+
+        @Override public DataType type() { return DataType.BOOLEAN; }
+        @Override public int size() { return v.getValueCount(); }
+        @Override public boolean isNull(int i) { return v.isNull(i); }
+        @Override public String getString(int i) { return java.lang.Boolean.toString(v.get(i) != 0); }
+        @Override public int getInt(int i) { return v.get(i); }
+        @Override public long getLong(int i) { return v.get(i); }
+        @Override public double getDouble(int i) { return v.get(i); }
+        @Override public boolean getBoolean(int i) { return v.get(i) != 0; }
+    }
+}

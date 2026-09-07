@@ -44,7 +44,13 @@ public final class SelectionExec implements PhysicalPlan {
                 while (next == null && inner.hasNext()) {
                     RecordBatch b = inner.next();
                     RecordBatch filtered = filter(b, model);
-                    if (filtered.rowCount() > 0) next = filtered;
+                    if (filtered.rowCount() > 0) {
+                        next = filtered;
+                    } else {
+                        // Nothing survived the predicate. The batch still has to be released —
+                        // it is a fresh allocation whenever any row was dropped.
+                        filtered.close();
+                    }
                 }
                 return next != null;
             }

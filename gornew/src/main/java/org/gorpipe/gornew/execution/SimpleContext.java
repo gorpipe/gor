@@ -109,6 +109,9 @@ public final class SimpleContext implements ExecutionContext {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
+        // A model with per-query resources (Arrow's allocator) is released here. Arrow refuses to
+        // close while any batch is still open, so a leak fails the query rather than going unseen.
+        rowModel.close();
         bridge.close();
     }
 }

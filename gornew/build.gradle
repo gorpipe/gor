@@ -14,6 +14,12 @@ project(':gornew') {
         implementation "org.slf4j:slf4j-api:_"
         implementation "com.github.samtools:htsjdk:_"
 
+        // Arrow is one of the row models --row-model can select, so it ships in the jar.
+        // Pinned explicitly: refreshVersions has no entry for it.
+        implementation "org.apache.arrow:arrow-vector:18.1.0"
+        implementation "org.apache.arrow:arrow-memory-core:18.1.0"
+        runtimeOnly "org.apache.arrow:arrow-memory-unsafe:18.1.0"
+
         runtimeOnly project(':drivers')
         runtimeOnly "ch.qos.logback:logback-classic:_"
 
@@ -26,6 +32,13 @@ project(':gornew') {
         manifest.attributes 'Main-Class': "org.gorpipe.gornew.cli.GornewCli"
     }
 
+    // Arrow reaches into java.nio to manage its off-heap buffers.
+    def arrowJvmArgs = ['--add-opens=java.base/java.nio=ALL-UNNAMED']
+
+    tasks.withType(Test).configureEach {
+        jvmArgs arrowJvmArgs
+    }
+
     application {
         mainClass = 'org.gorpipe.gornew.cli.GornewCli'
     }
@@ -33,7 +46,10 @@ project(':gornew') {
     def scripts = [
             'gornew': ['override'      : 'startScripts',
                        'className'     : 'org.gorpipe.gornew.cli.GornewCli',
-                       'defaultJvmOpts': ['-Djava.security.egd=file:/dev/./urandom']]
+                       // Arrow reaches into java.nio to manage its off-heap buffers; without
+                       // this, --row-model arrow cannot initialise.
+                       'defaultJvmOpts': ['-Djava.security.egd=file:/dev/./urandom',
+                                          '--add-opens=java.base/java.nio=ALL-UNNAMED']]
     ]
 
     scripts.each { scriptName, params ->

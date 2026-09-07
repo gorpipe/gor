@@ -156,6 +156,12 @@ public class BatchOwnershipTest {
         assertNoLeak("gor x.gor -p chr1:1000-9000 | select Cat");
     }
 
+    @Test
+    public void whereDroppingEveryRowReleasesEveryBatch() {
+        // A batch filtered down to nothing is still an allocation and still has to be released.
+        assertNoLeak("gor x.gor | where Num > 1000000");
+    }
+
     // --- helpers ---
 
     private void assertNoLeak(String query) {
