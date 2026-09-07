@@ -41,9 +41,6 @@ public final class VarJoinExec implements PhysicalPlan {
         return pos + altCol.getString(row).length();
     }
 
-    /** A right row lifted out of its batch: the join key, its interval end, and its data columns. */
-    private record RightRow(String chr, int pos, int end, String[] data) {}
-
     private final class VarJoinIt implements CloseableBatchIterator {
         private final CloseableBatchIterator leftIt;
         private final CloseableBatchIterator rightIt;
@@ -53,15 +50,24 @@ public final class VarJoinExec implements PhysicalPlan {
         private int rightRow;
         private boolean rightConsumed = false;
 
-        // Sliding window of right rows, extracted at buffer time. Holding (batch, row) pairs
-        // instead would pin whole batches for as long as any one of their rows is in the window,
-        // which under a model with off-heap buffers means holding those buffers too.
-        private final List<RightRow> window = new ArrayList<>();
+        // Sliding window of right rows, copied out of their batches at buffer time. Holding
+        // (batch, row) pairs instead would pin whole batches for as long as any one of their rows
+        // is in the window, which under a model with off-heap buffers pins those buffers too.
+        //
+        // The rows live in a column buffer and the window is a list of indexes into it, so nothing
+        // is turned into text on the way in or parsed back on the way out.
+        private RowBuffer window = new RowBuffer(rightPlan.schema(), 1024);
+        private int[] liveRow = new int[64];
+        private int[] liveEnd = new int[64];
+        private int liveCount;
 
-        // For current left row: extracted data + matching right data
-        private String[] currentLeft = null;
-        private final List<String[]> matches = new ArrayList<>();
-        private int matchIdx = 0;
+        // The current left row, copied so the left batch can be released, and the window rows it
+        // matches.
+        private final RowBuffer leftHold = new RowBuffer(leftPlan.schema(), 1);
+        private boolean haveLeft;
+        private int[] matches = new int[64];
+        private int matchCount;
+        private int matchIdx;
 
         private RecordBatch pending = null;
         private boolean exhausted = false;
@@ -92,19 +98,6 @@ public final class VarJoinExec implements PhysicalPlan {
             rightBatch = null;
             rightConsumed = true;
             return false;
-        }
-
-        /** Copies the right row under the cursor out of its batch. */
-        private RightRow extractRight(int rExtra) {
-            String chr = rightBatch.column(0).getString(rightRow);
-            int pos = rightBatch.column(1).getInt(rightRow);
-            int end = intervalEnd(rightBatch, rightRow);
-            String[] data = new String[rExtra];
-            for (int c = 0; c < rExtra; c++) {
-                ColumnVector v = rightBatch.column(c + 2);
-                data[c] = v.isNull(rightRow) ? "" : v.getString(rightRow);
-            }
-            return new RightRow(chr, pos, end, data);
         }
 
         private void advanceLeft() {
@@ -155,74 +148,123 @@ public final class VarJoinExec implements PhysicalPlan {
             if (pending != null || exhausted) return;
             int lCols = leftPlan.schema().size();
             int rExtra = rightDataCols();
-            String[][] outRows = new String[OUT_BATCH_SIZE][lCols + rExtra];
-            int n = 0;
 
-            while (n < OUT_BATCH_SIZE) {
-                // Emit pending matches for current left row
-                if (currentLeft != null && matchIdx < matches.size()) {
-                    System.arraycopy(currentLeft, 0, outRows[n], 0, lCols);
-                    System.arraycopy(matches.get(matchIdx), 0, outRows[n], lCols, rExtra);
-                    matchIdx++;
-                    n++;
-                    continue;
-                }
-                currentLeft = null;
-
-                if (!hasLeft()) { exhausted = true; break; }
-
-                String lChr = leftBatch.column(0).getString(leftRow);
-                int lPos = leftBatch.column(1).getInt(leftRow);
-
-                // Advance right: buffer right rows where right.chr <= left.chr AND right.pos <= left.pos
-                while (hasRight()) {
-                    String rChr = rightBatch.column(0).getString(rightRow);
-                    int cmp = rChr.compareTo(lChr);
-                    if (cmp > 0) break; // right chr past left chr
-                    if (cmp < 0) {
-                        // Right chr is behind the left stream, which only moves forward, so this
-                        // row can never match. Skip it instead of buffering the whole chromosome.
-                        advanceRight();
+            // Rows are written straight into the query's model. Buffering them as text and letting
+            // the model parse them back turned every number into a String and then back again.
+            try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
+                         model.newBuilder(outSchema, OUT_BATCH_SIZE)) {
+                int n = 0;
+                while (n < OUT_BATCH_SIZE) {
+                    // Emit pending matches for the current left row.
+                    if (haveLeft && matchIdx < matchCount) {
+                        for (int c = 0; c < lCols; c++) {
+                            leftHold.writeCell(builder, c, 0, c, n);
+                        }
+                        int wr = matches[matchIdx++];
+                        for (int k = 0; k < rExtra; k++) {
+                            window.writeCell(builder, k + 2, wr, lCols + k, n);
+                        }
+                        n++;
                         continue;
                     }
-                    int rPos = rightBatch.column(1).getInt(rightRow);
-                    if (rPos > lPos) break; // right pos past left pos
-                    window.add(extractRight(rExtra));
-                    advanceRight();
-                }
+                    haveLeft = false;
 
-                // Expire window entries whose interval has ended.
-                int writeIdx = 0;
-                for (int i = 0; i < window.size(); i++) {
-                    RightRow rr = window.get(i);
-                    // Keep if: different chr (not yet reached) OR interval still covers future positions
-                    if (rr.chr.compareTo(lChr) > 0 || (rr.chr.equals(lChr) && rr.end > lPos)) {
-                        if (writeIdx != i) window.set(writeIdx, rr);
-                        writeIdx++;
+                    if (!hasLeft()) { exhausted = true; break; }
+
+                    String lChr = leftBatch.column(0).getString(leftRow);
+                    int lPos = leftBatch.column(1).getInt(leftRow);
+
+                    // Buffer right rows where right.chr <= left.chr AND right.pos <= left.pos.
+                    while (hasRight()) {
+                        String rChr = rightBatch.column(0).getString(rightRow);
+                        int cmp = rChr.compareTo(lChr);
+                        if (cmp > 0) break; // right chr past left chr
+                        if (cmp < 0) {
+                            // Right chr is behind the left stream, which only moves forward, so
+                            // this row can never match. Skip it rather than buffer a chromosome.
+                            advanceRight();
+                            continue;
+                        }
+                        int rPos = rightBatch.column(1).getInt(rightRow);
+                        if (rPos > lPos) break; // right pos past left pos
+                        addToWindow(intervalEnd(rightBatch, rightRow));
+                        advanceRight();
                     }
-                }
-                while (window.size() > writeIdx) window.remove(window.size() - 1);
 
-                // Collect matching right rows: right.chr == left.chr AND rPos <= lPos AND rEnd > lPos
-                matches.clear();
-                for (RightRow rr : window) {
-                    if (!rr.chr.equals(lChr)) continue;
-                    if (rr.pos <= lPos && rr.end > lPos) {
-                        matches.add(rr.data);
-                    }
+                    expireWindow(lChr, lPos);
+                    collectMatches(lChr, lPos);
+
+                    // One copy of the left row, so its batch can be released while its matches
+                    // are still being emitted.
+                    leftHold.clear();
+                    leftHold.addRow(leftBatch, leftRow);
+                    haveLeft = true;
+                    matchIdx = 0;
+                    advanceLeft();
                 }
 
-                currentLeft = new String[lCols];
-                for (int c = 0; c < lCols; c++) {
-                    ColumnVector v = leftBatch.column(c);
-                    currentLeft[c] = v.isNull(leftRow) ? "" : v.getString(leftRow);
-                }
-                matchIdx = 0;
-                advanceLeft();
+                if (n == 0) { exhausted = true; return; }
+                pending = builder.build(n);
             }
-
-            if (n == 0) { exhausted = true; return; }
-            pending = RowBatchBuilder.build(model, outSchema, outRows, n);
         }
+
+        /** Copies the right row under the cursor into the window, with its interval end. */
+        private void addToWindow(int end) {
+            int row = window.addRow(rightBatch, rightRow);
+            if (liveCount == liveRow.length) {
+                liveRow = java.util.Arrays.copyOf(liveRow, liveCount * 2);
+                liveEnd = java.util.Arrays.copyOf(liveEnd, liveCount * 2);
+            }
+            liveRow[liveCount] = row;
+            liveEnd[liveCount] = end;
+            liveCount++;
+        }
+
+        /** Drops window entries whose interval has ended, compacting the index list. */
+        private void expireWindow(String lChr, int lPos) {
+            int write = 0;
+            for (int i = 0; i < liveCount; i++) {
+                int row = liveRow[i];
+                String rChr = window.getString(0, row);
+                // Keep if the chromosome is not yet reached, or the interval still covers ahead.
+                if (rChr.compareTo(lChr) > 0 || (rChr.equals(lChr) && liveEnd[i] > lPos)) {
+                    liveRow[write] = row;
+                    liveEnd[write] = liveEnd[i];
+                    write++;
+                }
+            }
+            liveCount = write;
+            compactWindowIfSparse();
+        }
+
+        /**
+         * Rebuilds the window buffer when most of its rows have expired.
+         *
+         * Expiring only drops indexes, so without this the buffer would grow for the length of the
+         * stream even though the window itself stays small.
+         */
+        private void compactWindowIfSparse() {
+            if (window.size() < 4096 || window.size() < liveCount * 4L) return;
+            RowBuffer compacted = new RowBuffer(rightPlan.schema(), Math.max(1024, liveCount * 2));
+            for (int i = 0; i < liveCount; i++) {
+                liveRow[i] = compacted.copyRowFrom(window, liveRow[i]);
+            }
+            window = compacted;
+        }
+
+        private void collectMatches(String lChr, int lPos) {
+            matchCount = 0;
+            for (int i = 0; i < liveCount; i++) {
+                int row = liveRow[i];
+                if (!window.getString(0, row).equals(lChr)) continue;
+                if (window.getInt(1, row) <= lPos && liveEnd[i] > lPos) {
+                    if (matchCount == matches.length) {
+                        matches = java.util.Arrays.copyOf(matches, matchCount * 2);
+                    }
+                    matches[matchCount++] = row;
+                }
+            }
+        }
+
     }
 }

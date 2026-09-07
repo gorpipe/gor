@@ -35,12 +35,17 @@ public final class AtExtremaExec implements PhysicalPlan {
     private final class AtIt implements CloseableBatchIterator {
         private final CloseableBatchIterator src;
         private final org.gorpipe.gornew.api.RowModel model;
-        private final List<String[]> windowBuf = new ArrayList<>();
+        // The rows tied for the extreme in the current bin, and the rows ready to emit. Both are
+        // column buffers: holding them as text rendered every value and parsed it back when the
+        // output batch was built.
+        private final RowBuffer windowBuf;
+        private final RowBuffer outQueue;
+        private int outQueueRead;
         private String windowChr = null;
         private int windowBin   = -1;
-        private String extremeVal = null;
-
-        private final Queue<String[]> outQueue = new ArrayDeque<>();
+        private boolean haveExtreme;
+        private double extremeNum;
+        private String extremeText;
         private RecordBatch pending = null;
         private boolean exhausted = false;
 
@@ -50,6 +55,8 @@ public final class AtExtremaExec implements PhysicalPlan {
         AtIt(CloseableBatchIterator src, org.gorpipe.gornew.api.RowModel model) {
             this.src = src;
             this.model = model;
+            this.windowBuf = new RowBuffer(outSchema, 64);
+            this.outQueue = new RowBuffer(outSchema, OUT_BATCH_SIZE);
             loadNextBatch();
         }
 
@@ -86,78 +93,139 @@ public final class AtExtremaExec implements PhysicalPlan {
 
         private void buildIfNeeded() {
             if (pending != null || exhausted) return;
-            int nc = outSchema.size();
-            List<String[]> outRows = new ArrayList<>(OUT_BATCH_SIZE);
 
-            while (outRows.size() < OUT_BATCH_SIZE) {
-                // Drain outQueue first
-                while (!outQueue.isEmpty() && outRows.size() < OUT_BATCH_SIZE) {
-                    outRows.add(outQueue.poll());
-                }
-                if (outRows.size() >= OUT_BATCH_SIZE) break;
+            // Rows are written straight into the query's model rather than buffered as text.
+            try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
+                         model.newBuilder(outSchema, OUT_BATCH_SIZE)) {
+                int n = 0;
+                while (n < OUT_BATCH_SIZE) {
+                    n = drainQueue(builder, n);
+                    if (n >= OUT_BATCH_SIZE) break;
 
-                if (!hasRow()) {
-                    flushWindow();
-                    while (!outQueue.isEmpty() && outRows.size() < OUT_BATCH_SIZE) {
-                        outRows.add(outQueue.poll());
+                    if (!hasRow()) {
+                        flushWindow();
+                        n = drainQueue(builder, n);
+                        exhausted = true;
+                        break;
                     }
-                    exhausted = true;
-                    break;
-                }
 
-                String chr = curBatch.column(0).getString(curRow);
-                int pos = curBatch.column(1).getInt(curRow);
-                int bin = binSize > 0 ? pos / binSize : 0;
+                    String chr = curBatch.column(0).getString(curRow);
+                    int pos = curBatch.column(1).getInt(curRow);
+                    int bin = binSize > 0 ? pos / binSize : 0;
 
-                if (windowChr != null && (!chr.equals(windowChr) || bin != windowBin)) {
-                    flushWindow();
-                }
+                    if (windowChr != null && (!chr.equals(windowChr) || bin != windowBin)) {
+                        flushWindow();
+                    }
 
-                String[] row = new String[nc];
-                for (int c = 0; c < nc; c++) {
-                    ColumnVector v = curBatch.column(c);
-                    row[c] = v.isNull(curRow) ? "" : v.getString(curRow);
-                }
-                String val = row[targetCol];
-                if (windowChr == null) {
-                    windowChr = chr;
-                    windowBin = bin;
-                    extremeVal = val;
-                    windowBuf.clear();
-                    windowBuf.add(row);
-                } else {
-                    int cmp = compareValues(val, extremeVal);
-                    boolean better = isMax ? cmp > 0 : cmp < 0;
-                    boolean equal  = cmp == 0;
-                    if (better) {
+                    if (windowChr == null) {
+                        windowChr = chr;
+                        windowBin = bin;
+                        takeExtreme();
                         windowBuf.clear();
-                        windowBuf.add(row);
-                        extremeVal = val;
-                    } else if (equal) {
-                        windowBuf.add(row);
+                        windowBuf.addRow(curBatch, curRow);
+                    } else {
+                        int cmp = compareToExtreme();
+                        boolean better = isMax ? cmp > 0 : cmp < 0;
+                        if (better) {
+                            windowBuf.clear();
+                            windowBuf.addRow(curBatch, curRow);
+                            takeExtreme();
+                        } else if (cmp == 0) {
+                            windowBuf.addRow(curBatch, curRow);
+                        }
                     }
+                    advance();
                 }
-                advance();
-            }
 
-            if (outRows.isEmpty()) { exhausted = true; return; }
-            pending = RowBatchBuilder.build(model, outSchema, outRows, outRows.size());
+                if (n == 0) { exhausted = true; return; }
+                pending = builder.build(n);
+            }
+        }
+
+        /** Writes as many queued rows as will fit, returning the new row count. */
+        private int drainQueue(org.gorpipe.gornew.api.RowModel.BatchBuilder builder, int n) {
+            while (outQueueRead < outQueue.size() && n < OUT_BATCH_SIZE) {
+                outQueue.writeRow(builder, outQueueRead++, n);
+                n++;
+            }
+            if (outQueueRead == outQueue.size() && outQueue.size() > 0) {
+                outQueue.clear();
+                outQueueRead = 0;
+            }
+            return n;
+        }
+
+        /**
+         * Records the target value of the row under the cursor as the bin's extreme.
+         *
+         * A value is treated as numeric when its text would parse as a double, which is what the
+         * text comparison this replaced did. For a numeric column that is every non-null cell, so
+         * the common case never touches a String.
+         */
+        private void takeExtreme() {
+            ColumnVector v = curBatch.column(targetCol);
+            DataType type = curBatch.schema().field(targetCol).type();
+            if (!v.isNull(curRow) && type != DataType.STRING && type != DataType.BOOLEAN) {
+                haveExtreme = true;
+                extremeNum = v.getDouble(curRow);
+                extremeText = null;
+                return;
+            }
+            extremeText = v.isNull(curRow) ? "" : v.getString(curRow);
+            try {
+                extremeNum = Double.parseDouble(extremeText);
+                haveExtreme = true;
+            } catch (NumberFormatException e) {
+                haveExtreme = false;
+            }
+        }
+
+        /** Orders the row under the cursor against the bin's extreme. */
+        private int compareToExtreme() {
+            ColumnVector v = curBatch.column(targetCol);
+            DataType type = curBatch.schema().field(targetCol).type();
+            boolean isNum;
+            double num = 0;
+            String text = null;
+            if (!v.isNull(curRow) && type != DataType.STRING && type != DataType.BOOLEAN) {
+                isNum = true;
+                num = v.getDouble(curRow);
+            } else {
+                text = v.isNull(curRow) ? "" : v.getString(curRow);
+                try {
+                    num = Double.parseDouble(text);
+                    isNum = true;
+                } catch (NumberFormatException e) {
+                    isNum = false;
+                }
+            }
+            // Both numeric: compare as numbers. Otherwise fall back to text, as the old
+            // compareValues did when either side failed to parse.
+            if (isNum && haveExtreme) return Double.compare(num, extremeNum);
+            String mine = text != null ? text : renderDouble(num);
+            String theirs = extremeText != null ? extremeText : renderDouble(extremeNum);
+            return mine.compareTo(theirs);
+        }
+
+        private String renderDouble(double d) {
+            DataType type = curBatch.schema().field(targetCol).type();
+            return switch (type) {
+                case INT -> Integer.toString((int) d);
+                case LONG -> Long.toString((long) d);
+                default -> Double.toString(d);
+            };
         }
 
         private void flushWindow() {
-            outQueue.addAll(windowBuf);
+            for (int r = 0; r < windowBuf.size(); r++) {
+                outQueue.copyRowFrom(windowBuf, r);
+            }
             windowBuf.clear();
-            windowChr  = null;
-            windowBin  = -1;
-            extremeVal = null;
+            windowChr = null;
+            windowBin = -1;
+            haveExtreme = false;
+            extremeText = null;
         }
 
-        private int compareValues(String a, String b) {
-            try {
-                return Double.compare(Double.parseDouble(a), Double.parseDouble(b));
-            } catch (NumberFormatException e) {
-                return a.compareTo(b);
-            }
-        }
     }
 }

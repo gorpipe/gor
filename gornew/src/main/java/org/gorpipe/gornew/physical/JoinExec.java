@@ -59,10 +59,13 @@ public final class JoinExec implements PhysicalPlan {
         private final Cursor left;
         private final Cursor right;
         // right rows at current matching key; each is String[rightDataCols]
-        private final List<String[]> rightBuf = new ArrayList<>();
-        // left row currently being cross-producted with rightBuf
+        // Right rows sharing the current key, and the left row being crossed with them. Both are
+        // column buffers: holding them as text meant every number was rendered and then parsed
+        // back when the output batch was built.
+        private final RowBuffer rightBuf = new RowBuffer(rightPlan.schema(), 64);
+        private final RowBuffer leftHold = new RowBuffer(leftPlan.schema(), 1);
         private String leftKey = null;   // "chr\tpos" of the left row in the cross-product
-        private String[] leftRow = null; // full left row as String[leftCols]
+        private boolean haveLeft = false;
         private int rightBufIdx = 0;
         private RecordBatch pending = null;
         private boolean exhausted = false;
@@ -101,33 +104,38 @@ public final class JoinExec implements PhysicalPlan {
             int leftCols = leftPlan.schema().size();
             int extraRight = rightDataCols();
             // pre-allocate row buffers
-            String[][] outRows = new String[OUT_BATCH_SIZE][leftCols + extraRight];
+            // Rows are written straight into the query's model rather than buffered as text.
+            try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
+                         model.newBuilder(outSchema, OUT_BATCH_SIZE)) {
             int n = 0;
 
             while (n < OUT_BATCH_SIZE) {
                 // If we're in the middle of a cross-product, emit next pair
-                if (leftRow != null && rightBufIdx < rightBuf.size()) {
-                    System.arraycopy(leftRow, 0, outRows[n], 0, leftCols);
-                    System.arraycopy(rightBuf.get(rightBufIdx), 0,
-                                     outRows[n], leftCols, extraRight);
+                if (haveLeft && rightBufIdx < rightBuf.size()) {
+                    for (int c = 0; c < leftCols; c++) {
+                        leftHold.writeCell(builder, c, 0, c, n);
+                    }
+                    for (int k = 0; k < extraRight; k++) {
+                        rightBuf.writeCell(builder, k + 2, rightBufIdx, leftCols + k, n);
+                    }
                     rightBufIdx++;
                     n++;
                     continue;
                 }
 
                 // Cross-product for this left row is done; advance left
-                if (leftRow != null) {
-                    leftRow = null;
+                if (haveLeft) {
+                    haveLeft = false;
                     left.advance();
                 }
 
                 if (!left.hasRow()) { exhausted = true; break; }
 
                 // Reuse buffered right rows if next left row is at the same (chr, pos)
-                if (!rightBuf.isEmpty() && leftKey != null) {
+                if (rightBuf.size() > 0 && leftKey != null) {
                     String newKey = left.chr() + "\t" + left.pos();
                     if (newKey.equals(leftKey)) {
-                        leftRow = extractLeft();
+                        holdLeft();
                         rightBufIdx = 0;
                         continue;
                     } else {
@@ -137,10 +145,7 @@ public final class JoinExec implements PhysicalPlan {
 
                 if (!right.hasRow()) {
                     if (leftOuter) {
-                        // emit left with empty right
-                        String[] lr = extractLeft();
-                        System.arraycopy(lr, 0, outRows[n], 0, leftCols);
-                        fillEmpty(outRows[n], leftCols, extraRight);
+                        emitLeftOuter(builder, n, leftCols, extraRight);
                         n++;
                         left.advance();
                     } else {
@@ -156,19 +161,17 @@ public final class JoinExec implements PhysicalPlan {
                     int rightPos = right.pos();
                     rightBuf.clear();
                     while (right.hasRow() && right.chr().equals(rightChr) && right.pos() == rightPos) {
-                        rightBuf.add(extractRightData());
+                        rightBuf.addRow(right.batch, right.row);
                         right.advance();
                     }
                     leftKey = left.chr() + "\t" + left.pos();
-                    leftRow = extractLeft();
+                    holdLeft();
                     rightBufIdx = 0;
                     // don't advance left yet — will advance after cross-product done
                 } else if (cmp < 0) {
                     // left key < right key
                     if (leftOuter) {
-                        String[] lr = extractLeft();
-                        System.arraycopy(lr, 0, outRows[n], 0, leftCols);
-                        fillEmpty(outRows[n], leftCols, extraRight);
+                        emitLeftOuter(builder, n, leftCols, extraRight);
                         n++;
                     }
                     left.advance();
@@ -179,34 +182,8 @@ public final class JoinExec implements PhysicalPlan {
             }
 
             if (n == 0) { exhausted = true; return; }
-            pending = buildBatch(outRows, n, leftCols, extraRight, model);
-        }
-
-        private String[] extractLeft() {
-            String[] row = new String[leftPlan.schema().size()];
-            RecordBatch b = left.batch;
-            int r = left.row;
-            for (int c = 0; c < row.length; c++) {
-                ColumnVector v = b.column(c);
-                row[c] = v.isNull(r) ? "" : v.getString(r);
+            pending = builder.build(n);
             }
-            return row;
-        }
-
-        private String[] extractRightData() {
-            int extras = rightDataCols();
-            String[] row = new String[extras];
-            RecordBatch b = right.batch;
-            int r = right.row;
-            for (int c = 0; c < extras; c++) {
-                ColumnVector v = b.column(c + 2); // skip Chrom, Pos
-                row[c] = v.isNull(r) ? "" : v.getString(r);
-            }
-            return row;
-        }
-
-        private void fillEmpty(String[] row, int from, int count) {
-            for (int i = from; i < from + count; i++) row[i] = emptyValue;
         }
 
         private int compareKey(Cursor a, Cursor b) {
@@ -215,22 +192,29 @@ public final class JoinExec implements PhysicalPlan {
             return Integer.compare(a.pos(), b.pos());
         }
 
+        /** Copies the left cursor's row so its batch can be released mid cross-product. */
+        private void holdLeft() {
+            leftHold.clear();
+            leftHold.addRow(left.batch, left.row);
+            haveLeft = true;
+        }
+
         /**
-         * Builds the joined batch straight into the query's model. Rows are still buffered as text
-         * here, so the model parses them once; assembling heap arrays first would add a second
-         * full copy of the batch for a model that is not heap-backed.
+         * Writes a left row with the right side filled by {@code -e}, for LEFTJOIN.
+         *
+         * The fill goes through setFromText because {@code -e} is a text value the model has to
+         * interpret per column type — that is what the previous text-buffered path did, and
+         * substituting a null here would change what a non-empty {@code -e} produces.
          */
-        private RecordBatch buildBatch(String[][] rows, int n, int leftCols, int extraRight,
-                                       org.gorpipe.gornew.api.RowModel model) {
-            int ncols = outSchema.size();
-            try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
-                         model.newBuilder(outSchema, n)) {
-                for (int c = 0; c < ncols; c++) {
-                    for (int r = 0; r < n; r++) {
-                        builder.setFromText(c, r, rows[r][c]);
-                    }
-                }
-                return builder.build(n);
+        private void emitLeftOuter(org.gorpipe.gornew.api.RowModel.BatchBuilder builder,
+                                   int dstRow, int leftCols, int extraRight) {
+            Schema leftSchema = leftPlan.schema();
+            for (int c = 0; c < leftCols; c++) {
+                BatchCopy.copyCell(builder, c, dstRow, left.batch.column(c), left.row,
+                        leftSchema.field(c).type());
+            }
+            for (int k = 0; k < extraRight; k++) {
+                builder.setFromText(leftCols + k, dstRow, emptyValue);
             }
         }
     }

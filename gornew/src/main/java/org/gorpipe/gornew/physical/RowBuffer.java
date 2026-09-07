@@ -116,6 +116,66 @@ final class RowBuffer {
         return size++;
     }
 
+    /** Appends one row of {@code batch}, returning the index it landed at. */
+    int addRow(RecordBatch batch, int row) {
+        int dst = addRow();
+        for (int c = 0; c < types.length; c++) {
+            ColumnVector v = batch.column(c);
+            if (v.isNull(row)) {
+                setNull(c, dst);
+                continue;
+            }
+            switch (types[c]) {
+                case STRING -> setString(c, dst, v.getString(row));
+                case INT -> setInt(c, dst, v.getInt(row));
+                case LONG -> setLong(c, dst, v.getLong(row));
+                case DOUBLE -> setDouble(c, dst, v.getDouble(row));
+                case BOOLEAN -> setBoolean(c, dst, v.getBoolean(row));
+            }
+        }
+        return dst;
+    }
+
+    /** Copies one row from another buffer of the same shape, returning the index it landed at. */
+    int copyRowFrom(RowBuffer src, int srcRow) {
+        int dst = addRow();
+        copyRowInto(src, srcRow, this, dst);
+        return dst;
+    }
+
+    /** Overwrites {@code dstRow} of {@code dst} with {@code srcRow} of {@code src}. */
+    static void copyRowInto(RowBuffer src, int srcRow, RowBuffer dst, int dstRow) {
+        for (int c = 0; c < src.types.length; c++) {
+            if (src.isNull(c, srcRow)) {
+                dst.setNull(c, dstRow);
+                continue;
+            }
+            dst.clearNull(c, dstRow);
+            switch (src.types[c]) {
+                case STRING -> dst.setString(c, dstRow, src.getString(c, srcRow));
+                case INT -> dst.setInt(c, dstRow, src.getInt(c, srcRow));
+                case LONG -> dst.setLong(c, dstRow, src.getLong(c, srcRow));
+                case DOUBLE -> dst.setDouble(c, dstRow, src.getDouble(c, srcRow));
+                case BOOLEAN -> dst.setBoolean(c, dstRow, src.getBoolean(c, srcRow));
+            }
+        }
+    }
+
+    /** Writes one cell into {@code dstCol}/{@code dstRow} of a builder. */
+    void writeCell(RowModel.BatchBuilder builder, int col, int row, int dstCol, int dstRow) {
+        if (isNull(col, row)) {
+            builder.setNull(dstCol, dstRow);
+            return;
+        }
+        switch (types[col]) {
+            case STRING -> builder.setString(dstCol, dstRow, getString(col, row));
+            case INT -> builder.setInt(dstCol, dstRow, getInt(col, row));
+            case LONG -> builder.setLong(dstCol, dstRow, getLong(col, row));
+            case DOUBLE -> builder.setDouble(dstCol, dstRow, getDouble(col, row));
+            case BOOLEAN -> builder.setBoolean(dstCol, dstRow, getBoolean(col, row));
+        }
+    }
+
     // --- cell access ---
 
     boolean isNull(int col, int row) {
