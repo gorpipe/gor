@@ -105,17 +105,18 @@ public final class SortExec implements PhysicalPlan {
         if (window > 0) {
             return new WindowedIt(input.execute(ctx), sortComparator(), model);
         }
-        List<Object[]> buf = new ArrayList<>();
+        // Rows go into column arrays that grow by doubling, and sorting permutes an int[] of row
+        // indexes. Buffering rows as Object[] instead costs an array per row and a box per numeric
+        // cell before anything is even compared.
+        RowBuffer buf = new RowBuffer(schema, Math.min(spillThreshold, 1 << 16));
         List<Path> spills = new ArrayList<>();
-        Comparator<Object[]> cmp = sortComparator();
         try (CloseableBatchIterator inner = input.execute(ctx)) {
             while (inner.hasNext()) {
-                // extractRows copies the values out, so the input batch is done with.
+                // The values are copied into the buffer, so the input batch is done with.
                 try (RecordBatch b = inner.next()) {
-                    extractRows(b, buf);
+                    buf.addAll(b);
                 }
                 if (buf.size() >= spillThreshold) {
-                    buf.sort(cmp);
                     spills.add(spillToDisk(buf));
                     buf.clear();
                 }
@@ -123,21 +124,22 @@ public final class SortExec implements PhysicalPlan {
         }
 
         if (spills.isEmpty()) {
-            buf.sort(cmp);
-            return new BufferedIt(buf, model);
+            return new BufferedIt(buf, sortedOrder(buf), model);
         }
-        if (!buf.isEmpty()) {
-            buf.sort(cmp);
+        if (buf.size() > 0) {
             spills.add(spillToDisk(buf));
             buf.clear();
         }
-        return new KWayMergeIt(spills, cmp, model);
+        return new KWayMergeIt(spills, model);
     }
 
     /**
-     * Orders on (Chrom, Pos), then on the {@code -c} tie-breakers, and failing those on the
-     * remaining columns as text — the same key old gorpipe's Row.advancedCompare builds. A null
-     * key sorts first rather than throwing.
+     * The same ordering over rows held as objects, for the windowed path.
+     *
+     * A windowed sort holds only as many rows as the window spans, so the array-per-row cost the
+     * column buffer exists to remove is bounded there and converting it would buy nothing but
+     * compaction bookkeeping. The two comparators must agree, which
+     * {@code SortCompatTest.windowedAndGlobalSortAgree} checks on real data.
      */
     private Comparator<Object[]> sortComparator() {
         return (a, b) -> {
@@ -151,32 +153,22 @@ public final class SortExec implements PhysicalPlan {
                 c = Long.compare(pa.longValue(), pb.longValue());
                 if (c != 0) return c;
             }
-            return compareTies(a, b);
-        };
-    }
-
-    private int compareTies(Object[] a, Object[] b) {
-        if (tieCols.length == 0) return compareOtherCols(a, b);
-        for (int i = 0; i < tieCols.length; i++) {
-            int col = tieCols[i];
-            int cmp;
-            if (tieNumeric[i]) {
-                cmp = Double.compare(toDouble(a[col]), toDouble(b[col]));
-            } else {
-                cmp = compareNullsFirst(text(a[col]), text(b[col]));
+            if (tieCols.length == 0) {
+                for (int i = 2; i < a.length && i < b.length; i++) {
+                    int cmp = compareNullsFirst(text(a[i]), text(b[i]));
+                    if (cmp != 0) return cmp;
+                }
+                return 0;
             }
-            if (cmp != 0) return tieReverse[i] ? -cmp : cmp;
-        }
-        return 0;
-    }
-
-    /** Default tie-break: everything after Chrom and Pos, joined by tabs, compared as text. */
-    private int compareOtherCols(Object[] a, Object[] b) {
-        for (int c = 2; c < a.length && c < b.length; c++) {
-            int cmp = compareNullsFirst(text(a[c]), text(b[c]));
-            if (cmp != 0) return cmp;
-        }
-        return 0;
+            for (int i = 0; i < tieCols.length; i++) {
+                int col = tieCols[i];
+                int cmp = tieNumeric[i]
+                        ? Double.compare(toDouble(a[col]), toDouble(b[col]))
+                        : compareNullsFirst(text(a[col]), text(b[col]));
+                if (cmp != 0) return tieReverse[i] ? -cmp : cmp;
+            }
+            return 0;
+        };
     }
 
     private static String text(Object v) {
@@ -192,6 +184,68 @@ public final class SortExec implements PhysicalPlan {
         } catch (NumberFormatException e) {
             return 0;
         }
+    }
+
+    /** The row indexes of {@code buf} in sorted order. */
+    private int[] sortedOrder(RowBuffer buf) {
+        int n = buf.size();
+        int[] order = new int[n];
+        for (int i = 0; i < n; i++) order[i] = i;
+        IndexSort.sort(order, n, (a, b) -> compareRows(buf, a, buf, b));
+        return order;
+    }
+
+    /**
+     * Orders on (Chrom, Pos), then on the {@code -c} tie-breakers, and failing those on the
+     * remaining columns as text — the same key old gorpipe's Row.advancedCompare builds. A null
+     * chromosome or position sorts first rather than throwing.
+     *
+     * Takes two buffers so the same ordering serves both the in-memory sort, where they are the
+     * same buffer, and the spill merge, where each input has its own.
+     */
+    private int compareRows(RowBuffer a, int ra, RowBuffer b, int rb) {
+        boolean aNull = a.isNull(0, ra);
+        boolean bNull = b.isNull(0, rb);
+        if (aNull || bNull) {
+            if (aNull != bNull) return aNull ? -1 : 1;
+        } else {
+            int c = compareNullsFirst(a.getString(0, ra), b.getString(0, rb));
+            if (c != 0) return c;
+        }
+
+        boolean aPosNull = a.isNull(1, ra);
+        boolean bPosNull = b.isNull(1, rb);
+        if (aPosNull || bPosNull) {
+            if (aPosNull != bPosNull) return aPosNull ? -1 : 1;
+        } else {
+            int c = Long.compare(a.positionOf(ra), b.positionOf(rb));
+            if (c != 0) return c;
+        }
+        return compareTies(a, ra, b, rb);
+    }
+
+    private int compareTies(RowBuffer a, int ra, RowBuffer b, int rb) {
+        if (tieCols.length == 0) return compareOtherCols(a, ra, b, rb);
+        for (int i = 0; i < tieCols.length; i++) {
+            int col = tieCols[i];
+            int cmp;
+            if (tieNumeric[i]) {
+                cmp = Double.compare(a.doubleOf(col, ra), b.doubleOf(col, rb));
+            } else {
+                cmp = compareNullsFirst(a.textOf(col, ra), b.textOf(col, rb));
+            }
+            if (cmp != 0) return tieReverse[i] ? -cmp : cmp;
+        }
+        return 0;
+    }
+
+    /** Default tie-break: everything after Chrom and Pos, compared as text. */
+    private int compareOtherCols(RowBuffer a, int ra, RowBuffer b, int rb) {
+        for (int c = 2; c < schema.size(); c++) {
+            int cmp = compareNullsFirst(a.textOf(c, ra), b.textOf(c, rb));
+            if (cmp != 0) return cmp;
+        }
+        return 0;
     }
 
     private static int compareNullsFirst(String a, String b) {
@@ -219,19 +273,23 @@ public final class SortExec implements PhysicalPlan {
         }
     }
 
-    private Path spillToDisk(List<Object[]> rows) {
+    /** Sorts the buffer and writes it out, one escaped line per row. */
+    private Path spillToDisk(RowBuffer buf) {
+        int[] order = sortedOrder(buf);
         try {
             Path p = Files.createTempFile("gornew-sort-", ".tsv");
             try (BufferedWriter w = Files.newBufferedWriter(p, StandardCharsets.UTF_8)) {
                 StringBuilder sb = new StringBuilder();
-                for (Object[] row : rows) {
+                int ncols = schema.size();
+                for (int i = 0; i < order.length; i++) {
+                    int row = order[i];
                     sb.setLength(0);
-                    for (int c = 0; c < row.length; c++) {
+                    for (int c = 0; c < ncols; c++) {
                         if (c > 0) sb.append('\t');
-                        escapeInto(row[c], sb);
+                        escapeInto(buf, c, row, sb);
                     }
                     sb.append('\n');
-                    w.write(sb.toString());
+                    w.append(sb);
                 }
             }
             p.toFile().deleteOnExit();
@@ -247,12 +305,12 @@ public final class SortExec implements PhysicalPlan {
      * on read-back. Null is written as {@code \N}, which an escaped literal backslash can never
      * produce, so null stays distinguishable from the empty string.
      */
-    private static void escapeInto(Object value, StringBuilder sb) {
-        if (value == null) {
+    private static void escapeInto(RowBuffer buf, int col, int row, StringBuilder sb) {
+        if (buf.isNull(col, row)) {
             sb.append("\\N");
             return;
         }
-        String s = value.toString();
+        String s = buf.textOf(col, row);
         for (int i = 0; i < s.length(); i++) {
             char ch = s.charAt(i);
             switch (ch) {
@@ -263,6 +321,18 @@ public final class SortExec implements PhysicalPlan {
                 default -> sb.append(ch);
             }
         }
+    }
+
+    /** True when the field is the two-character null marker. */
+    private static boolean isNullMarker(String line, int from, int to) {
+        return to - from == 2 && line.charAt(from) == '\\' && line.charAt(from + 1) == 'N';
+    }
+
+    private static boolean hasBackslash(String line, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (line.charAt(i) == '\\') return true;
+        }
+        return false;
     }
 
     private static String unescape(String text) {
@@ -286,28 +356,51 @@ public final class SortExec implements PhysicalPlan {
         return sb.toString();
     }
 
-    private Object[] parseRow(String line) {
+    /** Reads one spilled line into {@code row} of {@code buf}, undoing the escaping. */
+    private void parseInto(RowBuffer buf, int row, String line) {
         int ncols = schema.size();
-        Object[] row = new Object[ncols];
         int from = 0;
         int len = line.length();
         for (int c = 0; c < ncols; c++) {
-            if (from > len) continue;
+            buf.clearNull(c, row);
+            if (from > len) {
+                buf.setNull(c, row);
+                continue;
+            }
             int to = line.indexOf('\t', from);
             if (to < 0) to = len;
-            String text = from >= to ? "" : line.substring(from, to);
+            int start = from;
             from = to + 1;
-            if (text.equals("\\N")) continue; // null
-            text = unescape(text);
-            row[c] = switch (schema.field(c).type()) {
-                case STRING -> text;
-                case INT -> text.isEmpty() ? null : Integer.parseInt(text);
-                case LONG -> text.isEmpty() ? null : Long.parseLong(text);
-                case DOUBLE -> text.isEmpty() ? null : Double.parseDouble(text);
-                case BOOLEAN -> text.isEmpty() ? null : Boolean.parseBoolean(text);
-            };
+
+            if (start >= to) {
+                // Empty field: null for a number, the empty string for text.
+                if (schema.field(c).type() == DataType.STRING) buf.setString(c, row, "");
+                else buf.setNull(c, row);
+                continue;
+            }
+            if (isNullMarker(line, start, to)) {
+                buf.setNull(c, row);
+                continue;
+            }
+
+            // Most fields carry no escape, so they can be parsed where they lie. Only a field
+            // that actually contains a backslash has to be materialized and unescaped.
+            boolean escaped = hasBackslash(line, start, to);
+            switch (schema.field(c).type()) {
+                case STRING -> buf.setString(c, row,
+                        escaped ? unescape(line.substring(start, to)) : line.substring(start, to));
+                case INT -> buf.setInt(c, row, escaped
+                        ? Integer.parseInt(unescape(line.substring(start, to)))
+                        : Integer.parseInt(line, start, to, 10));
+                case LONG -> buf.setLong(c, row, escaped
+                        ? Long.parseLong(unescape(line.substring(start, to)))
+                        : Long.parseLong(line, start, to, 10));
+                case DOUBLE -> buf.setDouble(c, row, Double.parseDouble(
+                        escaped ? unescape(line.substring(start, to)) : line.substring(start, to)));
+                case BOOLEAN -> buf.setBoolean(c, row,
+                        Boolean.parseBoolean(line.substring(start, to)));
+            }
         }
-        return row;
     }
 
     /**
@@ -445,29 +538,37 @@ public final class SortExec implements PhysicalPlan {
         }
     }
 
+    /** Emits the buffered rows in sorted order, walking the permutation rather than moving rows. */
     private final class BufferedIt implements CloseableBatchIterator {
-        private final List<Object[]> rows;
+        private final RowBuffer buf;
+        private final int[] order;
         private final RowModel model;
         private int offset;
 
-        BufferedIt(List<Object[]> rows, RowModel model) {
-            this.rows = rows;
+        BufferedIt(RowBuffer buf, int[] order, RowModel model) {
+            this.buf = buf;
+            this.order = order;
             this.model = model;
         }
 
         @Override
         public boolean hasNext() {
-            return offset < rows.size();
+            return offset < order.length;
         }
 
         @Override
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
-            int n = Math.min(OUT_BATCH_SIZE, rows.size() - offset);
-            RecordBatch b = batchFrom(rows, offset, n, model);
-            offset += n;
-            rowsOut.addAndGet(n);
-            return b;
+            int n = Math.min(OUT_BATCH_SIZE, order.length - offset);
+            try (RowModel.BatchBuilder builder = model.newBuilder(schema, n)) {
+                for (int i = 0; i < n; i++) {
+                    buf.writeRow(builder, order[offset + i], i);
+                }
+                RecordBatch b = builder.build(n);
+                offset += n;
+                rowsOut.addAndGet(n);
+                return b;
+            }
         }
 
         @Override
@@ -482,14 +583,14 @@ public final class SortExec implements PhysicalPlan {
 
         private final RowModel model;
 
-        KWayMergeIt(List<Path> spills, Comparator<Object[]> cmp, RowModel model) {
+        KWayMergeIt(List<Path> spills, RowModel model) {
             this.model = model;
             this.spills = spills;
             // A PriorityQueue is not stable, so break ties on the spill index. Spills are written
             // in input order and each is sorted stably, which makes the merge stable overall —
             // otherwise equal keys came out in a different order than the in-memory path.
             this.heap = new PriorityQueue<>((a, b) -> {
-                int c = cmp.compare(a.row, b.row);
+                int c = compareRows(a.buf, 0, b.buf, 0);
                 return c != 0 ? c : Integer.compare(a.source, b.source);
             });
             try {
@@ -513,16 +614,21 @@ public final class SortExec implements PhysicalPlan {
         @Override
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
-            List<Object[]> pulled = new ArrayList<>(OUT_BATCH_SIZE);
-            while (!heap.isEmpty() && pulled.size() < OUT_BATCH_SIZE) {
-                Cursor cur = heap.poll();
-                pulled.add(cur.row);
-                if (cur.advance()) heap.add(cur);
+            // Each polled row is written straight into the builder. Collecting them first would
+            // put every row back into an object, which is what this path exists to avoid.
+            try (RowModel.BatchBuilder builder = model.newBuilder(schema, OUT_BATCH_SIZE)) {
+                int n = 0;
+                while (!heap.isEmpty() && n < OUT_BATCH_SIZE) {
+                    Cursor cur = heap.poll();
+                    cur.buf.writeRow(builder, 0, n);
+                    n++;
+                    if (cur.advance()) heap.add(cur);
+                }
+                if (heap.isEmpty() && n == 0) exhausted = true;
+                RecordBatch b = builder.build(n);
+                rowsOut.addAndGet(n);
+                return b;
             }
-            if (heap.isEmpty()) exhausted = pulled.isEmpty() || exhausted;
-            RecordBatch b = batchFrom(pulled, 0, pulled.size(), model);
-            rowsOut.addAndGet(b.rowCount());
-            return b;
         }
 
         @Override
@@ -539,24 +645,26 @@ public final class SortExec implements PhysicalPlan {
             }
         }
 
+        /**
+         * One spill file's read head. It holds a single-row buffer that is overwritten in place on
+         * every advance, so the merge allocates per spill file rather than per row.
+         */
         private final class Cursor {
             final int source;
             final BufferedReader reader;
-            Object[] row;
+            final RowBuffer buf = new RowBuffer(schema, 1);
 
             Cursor(int source, BufferedReader reader) {
                 this.source = source;
                 this.reader = reader;
+                buf.addRow();
             }
 
             boolean advance() {
                 try {
                     String line = reader.readLine();
-                    if (line == null) {
-                        row = null;
-                        return false;
-                    }
-                    row = parseRow(line);
+                    if (line == null) return false;
+                    parseInto(buf, 0, line);
                     return true;
                 } catch (IOException e) {
                     throw new RuntimeException("Failed to read spill source " + source, e);

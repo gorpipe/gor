@@ -207,6 +207,44 @@ public class SortCompatTest {
         assertEquals(List.of("chr1\t100\tw\t9", "chr1\t100\tx\t1", "chr1\t100\tx\t2"), rows);
     }
 
+    /**
+     * The global and windowed paths keep rows in different shapes — column arrays with an index
+     * permutation, and row objects — so they carry separate comparators. They must agree.
+     */
+    @Test
+    public void windowedAndGlobalSortAgree() {
+        Schema schema = new Schema(List.of(
+                new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT),
+                new Field("A", DataType.STRING),
+                new Field("B", DataType.INT)), false);
+        int n = 4000;
+        String[] chrom = new String[n];
+        int[] pos = new int[n];
+        String[] a = new String[n];
+        int[] b = new int[n];
+        java.util.Random rnd = new java.util.Random(5);
+        for (int i = 0; i < n; i++) {
+            // Contiguous chromosomes, positions locally shuffled, and heavy duplication so ties
+            // and the tie-break rules are exercised on both paths.
+            chrom[i] = i < n / 2 ? "chr1" : "chr2";
+            pos[i] = ((i % (n / 2)) / 4) * 10;
+            a[i] = String.valueOf((char) ('a' + rnd.nextInt(3)));
+            b[i] = rnd.nextInt(4);
+        }
+        RecordBatch batch = RecordBatch.of(schema,
+                List.of((ColumnVector) new StringColumn(chrom), new IntColumn(pos),
+                        new StringColumn(a), new IntColumn(b)),
+                n);
+        MemoryDataSource src = new MemoryDataSource(schema, List.of(batch));
+
+        assertEquals(run(src, "gor x | sort genome"), run(src, "gor x | sort 1000000"));
+        assertEquals(run(src, "gor x | sort genome -c A,B:n"),
+                run(src, "gor x | sort 1000000 -c A,B:n"));
+        assertEquals(run(src, "gor x | sort genome -c B:rn"),
+                run(src, "gor x | sort 1000000 -c B:rn"));
+    }
+
     // --- helpers ---
 
     private static MemoryDataSource src(String[] chrom, int[] pos, String[] val) {
