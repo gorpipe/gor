@@ -52,6 +52,11 @@ public final class ArrowRowModel implements RowModel {
         return allocator.getAllocatedMemory();
     }
 
+    /** High-water mark of off-heap bytes held by this model, for benchmarking. */
+    public long peakAllocatedBytes() {
+        return allocator.getPeakMemoryAllocation();
+    }
+
     @Override
     public BatchBuilder newBuilder(Schema schema, int capacity) {
         return new ArrowBuilder(schema, capacity);

@@ -44,6 +44,10 @@ project(':gornew') {
     }
 
     def scripts = [
+            'gornewbench': ['className'     : 'org.gorpipe.gornew.bench.GornewBenchCli',
+                            'defaultJvmOpts': ['-Djava.security.egd=file:/dev/./urandom',
+                                                '--add-opens=java.base/java.nio=ALL-UNNAMED']],
+
             'gornew': ['override'      : 'startScripts',
                        'className'     : 'org.gorpipe.gornew.cli.GornewCli',
                        // Arrow reaches into java.nio to manage its off-heap buffers; without
