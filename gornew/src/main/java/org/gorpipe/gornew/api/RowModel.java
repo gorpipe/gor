@@ -76,6 +76,19 @@ public interface RowModel {
          */
         void setFromText(int col, int row, String text);
 
+        /**
+         * Same, for a field that is a range of a longer line — which is what a TSV reader has.
+         *
+         * Taking the range rather than a String means a field can be parsed where it lies: an
+         * integer column never materializes a String at all, and a field the projection does not
+         * want is never touched. An empty range is a null.
+         *
+         * The default materializes the range, so a model only overrides this where it pays off.
+         */
+        default void setFromText(int col, int row, CharSequence line, int from, int to) {
+            setFromText(col, row, from >= to ? "" : line.subSequence(from, to).toString());
+        }
+
         /** Finishes the batch with {@code rowCount} rows and transfers ownership to the caller. */
         RecordBatch build(int rowCount);
 

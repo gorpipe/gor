@@ -141,6 +141,9 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         private final int[] indexes;
         private final Schema outSchema;
         private final int splitLen;
+        // Reused across rows: field bounds rather than a String per field.
+        private final int[] starts;
+        private final int[] ends;
         private String peeked;
         private boolean closed;
 
@@ -165,6 +168,8 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
             int maxCol = 0;
             for (int idx : indexes) if (idx > maxCol) maxCol = idx;
             this.splitLen = maxCol + 1;
+            this.starts = new int[splitLen];
+            this.ends = new int[splitLen];
 
             // Skip header lines when positioned at byte offset 0 (start of file).
             for (int i = 0; i < headersToSkip; i++) readLineRaw();
@@ -206,10 +211,14 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
             try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, BATCH_SIZE)) {
                 int n = 0;
                 while (n < BATCH_SIZE && peeked != null) {
-                    String[] vals = splitTsv(peeked, splitLen);
+                    String line = peeked;
+                    int fields = TsvFileDataSource.splitOffsets(line, splitLen, starts, ends);
                     for (int c = 0; c < ncols; c++) {
-                        int idx = indexes[c];
-                        builder.setFromText(c, n, idx < vals.length ? vals[idx] : null);
+                        int f = indexes[c];
+                        // Past the end of a ragged row: the column reads as null.
+                        int from = f < fields ? starts[f] : 0;
+                        int to = f < fields ? ends[f] : 0;
+                        builder.setFromText(c, n, line, from, to);
                     }
                     n++;
                     peeked = peekNextMatchingLine();
@@ -225,26 +234,6 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
             try { reader.close(); } catch (IOException ignored) {}
         }
 
-        /**
-         * Splits a tab-separated line into exactly {@code minCols} fields, padding a ragged row
-         * with empty strings instead of running off the end of the line.
-         */
-        private static String[] splitTsv(String line, int minCols) {
-            String[] out = new String[minCols];
-            int from = 0;
-            int len = line.length();
-            for (int c = 0; c < minCols; c++) {
-                if (from > len) {
-                    out[c] = "";
-                    continue;
-                }
-                int to = line.indexOf('\t', from);
-                if (to < 0) to = len;
-                out[c] = line.substring(from, to);
-                from = to + 1;
-            }
-            return out;
-        }
 
     }
 }

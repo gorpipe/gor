@@ -171,6 +171,7 @@ public final class ArrowRowModel implements RowModel {
     private final class ArrowBuilder implements BatchBuilder {
         private final Schema schema;
         private final List<FieldVector> vectors;
+        private byte[] ascii;
         private boolean built;
 
         ArrowBuilder(Schema schema, int capacity) {
@@ -235,6 +236,52 @@ public final class ArrowRowModel implements RowModel {
             }
         }
 
+        /**
+         * Sets a value from a range of a longer line.
+         *
+         * Nothing here needs a String. Integers parse where the field lies, and a string field of
+         * plain ASCII — which is what genomic columns are — is written to the vector byte for
+         * byte. Only a field with characters outside ASCII falls back to materializing it so the
+         * UTF-8 encoder can handle it.
+         */
+        @Override
+        public void setFromText(int col, int row, CharSequence line, int from, int to) {
+            if (from >= to) {
+                setNull(col, row);
+                return;
+            }
+            switch (schema.field(col).type()) {
+                case INT -> setInt(col, row, (int) parseIntegral(line, from, to));
+                case LONG -> setLong(col, row, parseIntegral(line, from, to));
+                case BOOLEAN -> setBoolean(col, row, isTrue(line, from, to));
+                case DOUBLE -> setDouble(col, row,
+                        Double.parseDouble(line.subSequence(from, to).toString()));
+                case STRING -> setAscii(col, row, line, from, to);
+            }
+        }
+
+        private void setAscii(int col, int row, CharSequence line, int from, int to) {
+            int len = to - from;
+            byte[] buf = asciiBuffer(len);
+            for (int i = 0; i < len; i++) {
+                char ch = line.charAt(from + i);
+                if (ch > 0x7f) {
+                    // Not ASCII: let the UTF-8 encoder deal with it.
+                    setString(col, row, line.subSequence(from, to).toString());
+                    return;
+                }
+                buf[i] = (byte) ch;
+            }
+            ((VarCharVector) vectors.get(col)).setSafe(row, buf, 0, len);
+        }
+
+        private byte[] asciiBuffer(int len) {
+            if (ascii == null || ascii.length < len) {
+                ascii = new byte[Math.max(64, Integer.highestOneBit(len) << 1)];
+            }
+            return ascii;
+        }
+
         @Override
         public RecordBatch build(int rowCount) {
             List<ColumnVector> views = new ArrayList<>(vectors.size());
@@ -252,6 +299,24 @@ public final class ArrowRowModel implements RowModel {
             // build() handed the buffers to the batch; only an abandoned builder frees them here.
             if (built) return;
             for (FieldVector v : vectors) v.close();
+        }
+    }
+
+    /** True when the range spells "true", case-insensitively. */
+    private static boolean isTrue(CharSequence line, int from, int to) {
+        if (to - from != 4) return false;
+        return (line.charAt(from) | 0x20) == 't'
+                && (line.charAt(from + 1) | 0x20) == 'r'
+                && (line.charAt(from + 2) | 0x20) == 'u'
+                && (line.charAt(from + 3) | 0x20) == 'e';
+    }
+
+    /** Range-parsing counterpart of {@link #parseIntegral(String)}. */
+    private static long parseIntegral(CharSequence line, int from, int to) {
+        try {
+            return Long.parseLong(line, from, to, 10);
+        } catch (NumberFormatException notAnInteger) {
+            return parseIntegral(line.subSequence(from, to).toString());
         }
     }
 

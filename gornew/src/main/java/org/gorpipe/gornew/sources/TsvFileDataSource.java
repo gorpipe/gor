@@ -90,6 +90,9 @@ public final class TsvFileDataSource implements DataSource {
         private final int[] indexes;
         private final Schema outSchema;
         private final RowModel model;
+        // Reused across rows: field bounds rather than a String per field.
+        private final int[] starts;
+        private final int[] ends;
         private String peeked;
         private boolean closed;
         private int headersLeft;
@@ -100,6 +103,8 @@ public final class TsvFileDataSource implements DataSource {
             this.outSchema = outSchema;
             this.headersLeft = headerLines;
             this.model = model;
+            this.starts = new int[schema.size()];
+            this.ends = new int[schema.size()];
         }
 
         private String readLine() {
@@ -136,9 +141,13 @@ public final class TsvFileDataSource implements DataSource {
                 while (n < BATCH_SIZE && peeked != null) {
                     String line = peeked;
                     peeked = readLine();
-                    String[] vals = splitTsv(line, schema.size());
+                    int fields = splitOffsets(line, schema.size(), starts, ends);
                     for (int c = 0; c < ncols; c++) {
-                        builder.setFromText(c, n, vals[indexes[c]]);
+                        int f = indexes[c];
+                        // Past the end of a ragged row: the column reads as null.
+                        int from = f < fields ? starts[f] : 0;
+                        int to = f < fields ? ends[f] : 0;
+                        builder.setFromText(c, n, line, from, to);
                     }
                     n++;
                 }
@@ -155,24 +164,25 @@ public final class TsvFileDataSource implements DataSource {
     }
 
     /**
-     * Splits a tab-separated line into exactly {@code expected} fields. Lines with fewer tabs than
-     * the header declared are padded with empty strings rather than failing — a ragged row must
-     * read back as nulls, not as a StringIndexOutOfBoundsException mid-scan.
+     * Records where each of the first {@code expected} fields of a tab-separated line begins and
+     * ends, and returns how many it found.
+     *
+     * Bounds rather than substrings: a field the projection does not read is never materialized,
+     * and an integer field is parsed where it lies. A ragged row simply yields fewer fields, which
+     * the caller reads as nulls — it must not throw mid-scan.
      */
-    private static String[] splitTsv(String line, int expected) {
-        String[] out = new String[expected];
+    static int splitOffsets(String line, int expected, int[] starts, int[] ends) {
         int from = 0;
         int len = line.length();
-        for (int c = 0; c < expected; c++) {
-            if (from > len) {
-                out[c] = "";
-                continue;
-            }
+        int c = 0;
+        while (c < expected && from <= len) {
             int to = line.indexOf('\t', from);
             if (to < 0) to = len;
-            out[c] = line.substring(from, to);
+            starts[c] = from;
+            ends[c] = to;
             from = to + 1;
+            c++;
         }
-        return out;
+        return c;
     }
 }
