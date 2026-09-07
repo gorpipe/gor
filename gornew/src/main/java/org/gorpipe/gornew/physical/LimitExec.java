@@ -2,18 +2,11 @@ package org.gorpipe.gornew.physical;
 
 import org.gorpipe.gornew.api.CloseableBatchIterator;
 import org.gorpipe.gornew.api.ColumnVector;
-import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.ExecutionContext;
-import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
-import org.gorpipe.gornew.api.StringColumn;
-import org.gorpipe.gornew.api.IntColumn;
-import org.gorpipe.gornew.api.DoubleColumn;
-import org.gorpipe.gornew.api.BooleanColumn;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 
@@ -66,54 +59,15 @@ public final class LimitExec implements PhysicalPlan {
         };
     }
 
+    /**
+     * Shortens a batch without copying anything: the same vectors, a smaller row count.
+     *
+     * Consumers iterate {@code rowCount()} and never read {@code ColumnVector.size()}, so the
+     * extra values past the limit are simply never visited. Ownership of the input passes to the
+     * returned batch.
+     */
     private static RecordBatch truncate(RecordBatch batch, int keep, RowModel model) {
-        List<ColumnVector> out = new ArrayList<>(batch.schema().size());
-        for (int c = 0; c < batch.schema().size(); c++) {
-            out.add(slice(batch.column(c), keep, batch.schema().field(c).type()));
-        }
-        // slice() copied what it needed, so the input can go.
-        RecordBatch result = model.wrap(batch.schema(), out, keep);
-        batch.close();
-        return result;
-    }
-
-    private static ColumnVector slice(ColumnVector src, int keep, DataType type) {
-        NullBitmap nulls = new NullBitmap(keep);
-        switch (type) {
-            case STRING -> {
-                String[] arr = new String[keep];
-                for (int i = 0; i < keep; i++) {
-                    if (src.isNull(i)) nulls.setNull(i);
-                    else arr[i] = src.getString(i);
-                }
-                return new StringColumn(arr, nulls);
-            }
-            case INT -> {
-                int[] arr = new int[keep];
-                for (int i = 0; i < keep; i++) {
-                    if (src.isNull(i)) nulls.setNull(i);
-                    else arr[i] = src.getInt(i);
-                }
-                return new IntColumn(arr, nulls);
-            }
-            case LONG, DOUBLE -> {
-                double[] arr = new double[keep];
-                for (int i = 0; i < keep; i++) {
-                    if (src.isNull(i)) nulls.setNull(i);
-                    else arr[i] = src.getDouble(i);
-                }
-                return new DoubleColumn(arr, nulls);
-            }
-            case BOOLEAN -> {
-                boolean[] arr = new boolean[keep];
-                for (int i = 0; i < keep; i++) {
-                    if (src.isNull(i)) nulls.setNull(i);
-                    else arr[i] = src.getBoolean(i);
-                }
-                return new BooleanColumn(arr, nulls);
-            }
-        }
-        throw new IllegalStateException();
+        return model.derive(batch.schema(), batch.columns(), keep, batch);
     }
 
     @Override

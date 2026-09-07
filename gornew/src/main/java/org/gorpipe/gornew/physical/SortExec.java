@@ -310,53 +310,24 @@ public final class SortExec implements PhysicalPlan {
         return row;
     }
 
+    /**
+     * Builds a batch from buffered rows straight into the query's model. Assembling heap column
+     * arrays first and wrapping them would copy the whole batch a second time under a model that
+     * is not heap-backed.
+     */
     private RecordBatch batchFrom(List<Object[]> rows, int offset, int n, RowModel model) {
         int ncols = schema.size();
-        Object[] builders = new Object[ncols];
-        NullBitmap[] nulls = new NullBitmap[ncols];
-        for (int c = 0; c < ncols; c++) {
-            nulls[c] = new NullBitmap(n);
-            builders[c] = switch (schema.field(c).type()) {
-                case STRING -> new String[n];
-                case INT -> new int[n];
-                case LONG, DOUBLE -> new double[n];
-                case BOOLEAN -> new boolean[n];
-            };
-        }
-        for (int i = 0; i < n; i++) {
-            Object[] row = rows.get(offset + i);
+        try (RowModel.BatchBuilder builder = model.newBuilder(schema, n)) {
             for (int c = 0; c < ncols; c++) {
-                if (row[c] == null) {
-                    nulls[c].setNull(i);
-                    continue;
-                }
-                switch (schema.field(c).type()) {
-                    case STRING -> ((String[]) builders[c])[i] = (String) row[c];
-                    case INT -> ((int[]) builders[c])[i] = (Integer) row[c];
-                    case LONG, DOUBLE -> ((double[]) builders[c])[i] = ((Number) row[c]).doubleValue();
-                    case BOOLEAN -> ((boolean[]) builders[c])[i] = (Boolean) row[c];
+                DataType type = schema.field(c).type();
+                for (int i = 0; i < n; i++) {
+                    BatchCopy.setValue(builder, c, i, rows.get(offset + i)[c], type);
                 }
             }
+            return builder.build(n);
         }
-        List<ColumnVector> cols = new ArrayList<>(ncols);
-        for (int c = 0; c < ncols; c++) {
-            cols.add(switch (schema.field(c).type()) {
-                case STRING -> new StringColumn((String[]) builders[c], nulls[c]);
-                case INT -> new IntColumn((int[]) builders[c], nulls[c]);
-                case LONG, DOUBLE -> new DoubleColumn((double[]) builders[c], nulls[c]);
-                case BOOLEAN -> new BooleanColumn((boolean[]) builders[c], nulls[c]);
-            });
-        }
-        return model.wrap(schema, cols, n);
     }
 
-    /**
-     * Streaming windowed sort. Rows are buffered while they could still be overtaken — that is,
-     * while their position is within {@code window} of the newest position seen on the same
-     * chromosome — and released in sorted order once they cannot be. A chromosome change flushes
-     * everything held. A row that arrives already older than what has been released means the
-     * input was misordered by more than the window, which old gorpipe rejects through CheckOrder.
-     */
     private final class WindowedIt implements CloseableBatchIterator {
         private final CloseableBatchIterator inner;
         private final Comparator<Object[]> cmp;

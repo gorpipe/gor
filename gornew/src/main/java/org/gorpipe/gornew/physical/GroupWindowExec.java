@@ -335,67 +335,22 @@ public final class GroupWindowExec implements PhysicalPlan {
         }
     }
 
+    /**
+     * Builds the result straight into the query's model rather than into heap arrays that would
+     * then have to be copied again for a model that is not heap-backed.
+     */
     private RecordBatch buildBatch(List<Object[]> rows, org.gorpipe.gornew.api.RowModel model) {
         int n = rows.size();
         int ncols = outSchema.size();
-        List<ColumnVector> cols = new ArrayList<>(ncols);
-        for (int c = 0; c < ncols; c++) {
-            DataType t = outSchema.field(c).type();
-            NullBitmap nulls = new NullBitmap(n);
-            switch (t) {
-                case STRING -> {
-                    String[] arr = new String[n];
-                    for (int i = 0; i < n; i++) {
-                        Object v = rows.get(i)[c];
-                        if (v == null) {
-                            nulls.setNull(i);
-                            arr[i] = "";
-                        } else {
-                            arr[i] = v.toString();
-                        }
-                    }
-                    cols.add(new StringColumn(arr, nulls));
-                }
-                case INT -> {
-                    int[] arr = new int[n];
-                    for (int i = 0; i < n; i++) {
-                        Object v = rows.get(i)[c];
-                        if (v == null) nulls.setNull(i);
-                        else arr[i] = (int) toLong(v);
-                    }
-                    cols.add(new IntColumn(arr, nulls));
-                }
-                case LONG -> {
-                    // Integral text, not "25.0" — old gorpipe writes sums over -ic columns as longs.
-                    long[] arr = new long[n];
-                    for (int i = 0; i < n; i++) {
-                        Object v = rows.get(i)[c];
-                        if (v == null) nulls.setNull(i);
-                        else arr[i] = ((Number) v).longValue();
-                    }
-                    cols.add(new org.gorpipe.gornew.api.LongColumn(arr, nulls));
-                }
-                case DOUBLE -> {
-                    double[] arr = new double[n];
-                    for (int i = 0; i < n; i++) {
-                        Object v = rows.get(i)[c];
-                        if (v == null) nulls.setNull(i);
-                        else arr[i] = ((Number) v).doubleValue();
-                    }
-                    cols.add(new DoubleColumn(arr, nulls));
-                }
-                case BOOLEAN -> {
-                    boolean[] arr = new boolean[n];
-                    for (int i = 0; i < n; i++) {
-                        Object v = rows.get(i)[c];
-                        if (v == null) nulls.setNull(i);
-                        else arr[i] = Boolean.parseBoolean(v.toString());
-                    }
-                    cols.add(new org.gorpipe.gornew.api.BooleanColumn(arr, nulls));
+        try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder = model.newBuilder(outSchema, n)) {
+            for (int c = 0; c < ncols; c++) {
+                DataType type = outSchema.field(c).type();
+                for (int i = 0; i < n; i++) {
+                    BatchCopy.setValue(builder, c, i, rows.get(i)[c], type);
                 }
             }
+            return builder.build(n);
         }
-        return model.wrap(outSchema, cols, n);
     }
 
     private static long toLong(Object v) {

@@ -141,11 +141,6 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         private final int[] indexes;
         private final Schema outSchema;
         private final int splitLen;
-        // Per-column reusable buffers — allocated once in the constructor.
-        private final String[][] strBufs;
-        private final int[][] intBufs;
-        private final double[][] dblBufs;
-        private final boolean[][] boolBufs;
         private String peeked;
         private boolean closed;
 
@@ -170,21 +165,6 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
             int maxCol = 0;
             for (int idx : indexes) if (idx > maxCol) maxCol = idx;
             this.splitLen = maxCol + 1;
-
-            // Allocate column buffers once; only allocate strBufs for STRING columns.
-            int ncols = indexes.length;
-            this.strBufs = new String[ncols][];
-            this.intBufs = new int[ncols][];
-            this.dblBufs = new double[ncols][];
-            this.boolBufs = new boolean[ncols][];
-            for (int c = 0; c < ncols; c++) {
-                switch (outSchema.field(c).type()) {
-                    case STRING -> strBufs[c] = new String[BATCH_SIZE];
-                    case INT -> intBufs[c] = new int[BATCH_SIZE];
-                    case LONG, DOUBLE -> dblBufs[c] = new double[BATCH_SIZE];
-                    case BOOLEAN -> boolBufs[c] = new boolean[BATCH_SIZE];
-                }
-            }
 
             // Skip header lines when positioned at byte offset 0 (start of file).
             for (int i = 0; i < headersToSkip; i++) readLineRaw();
@@ -223,44 +203,19 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-
-            NullBitmap[] nulls = new NullBitmap[ncols];
-            for (int c = 0; c < ncols; c++) nulls[c] = new NullBitmap(BATCH_SIZE);
-
-            int n = 0;
-            while (n < BATCH_SIZE && peeked != null) {
-                String line = peeked;
-                String[] vals = splitTsv(line, splitLen);
-                for (int c = 0; c < ncols; c++) {
-                    int idx = indexes[c];
-                    String text = idx < vals.length ? vals[idx] : null;
-                    if (text == null || text.isEmpty()) {
-                        nulls[c].setNull(n);
-                    } else {
-                        switch (outSchema.field(c).type()) {
-                            case STRING -> strBufs[c][n] = text;
-                            case INT -> intBufs[c][n] = Integer.parseInt(text);
-                            case LONG, DOUBLE -> dblBufs[c][n] = Double.parseDouble(text);
-                            case BOOLEAN -> boolBufs[c][n] = Boolean.parseBoolean(text);
-                        }
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, BATCH_SIZE)) {
+                int n = 0;
+                while (n < BATCH_SIZE && peeked != null) {
+                    String[] vals = splitTsv(peeked, splitLen);
+                    for (int c = 0; c < ncols; c++) {
+                        int idx = indexes[c];
+                        builder.setFromText(c, n, idx < vals.length ? vals[idx] : null);
                     }
+                    n++;
+                    peeked = peekNextMatchingLine();
                 }
-                n++;
-                peeked = peekNextMatchingLine();
+                return builder.build(n);
             }
-
-            final int count = n;
-            List<ColumnVector> cols = new ArrayList<>(ncols);
-            for (int c = 0; c < ncols; c++) {
-                NullBitmap nb = truncate(nulls[c], count);
-                cols.add(switch (outSchema.field(c).type()) {
-                    case STRING -> new StringColumn(trimS(strBufs[c], count), nb);
-                    case INT -> new IntColumn(trimI(intBufs[c], count), nb);
-                    case LONG, DOUBLE -> new DoubleColumn(trimD(dblBufs[c], count), nb);
-                    case BOOLEAN -> new BooleanColumn(trimB(boolBufs[c], count), nb);
-                });
-            }
-            return model.wrap(outSchema, cols, count);
         }
 
         @Override
@@ -291,16 +246,5 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
             return out;
         }
 
-        private static NullBitmap truncate(NullBitmap src, int n) {
-            if (n == 0) return new NullBitmap(0);
-            NullBitmap o = new NullBitmap(n);
-            for (int i = 0; i < n; i++) if (src.isNull(i)) o.setNull(i);
-            return o;
-        }
-
-        private static String[] trimS(String[] a, int n) { String[] o = new String[n]; System.arraycopy(a, 0, o, 0, n); return o; }
-        private static int[] trimI(int[] a, int n) { if (a == null) return new int[n]; int[] o = new int[n]; System.arraycopy(a, 0, o, 0, n); return o; }
-        private static double[] trimD(double[] a, int n) { if (a == null) return new double[n]; double[] o = new double[n]; System.arraycopy(a, 0, o, 0, n); return o; }
-        private static boolean[] trimB(boolean[] a, int n) { if (a == null) return new boolean[n]; boolean[] o = new boolean[n]; System.arraycopy(a, 0, o, 0, n); return o; }
     }
 }

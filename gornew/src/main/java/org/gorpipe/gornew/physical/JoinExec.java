@@ -215,49 +215,23 @@ public final class JoinExec implements PhysicalPlan {
             return Integer.compare(a.pos(), b.pos());
         }
 
+        /**
+         * Builds the joined batch straight into the query's model. Rows are still buffered as text
+         * here, so the model parses them once; assembling heap arrays first would add a second
+         * full copy of the batch for a model that is not heap-backed.
+         */
         private RecordBatch buildBatch(String[][] rows, int n, int leftCols, int extraRight,
                                        org.gorpipe.gornew.api.RowModel model) {
-            Schema outS = outSchema;
-            List<ColumnVector> cols = new ArrayList<>(outS.size());
-            for (int c = 0; c < outS.size(); c++) {
-                DataType t = outS.field(c).type();
-                NullBitmap nb = new NullBitmap(n);
-                switch (t) {
-                    case INT -> {
-                        int[] vals = new int[n];
-                        for (int r = 0; r < n; r++) {
-                            String s = rows[r][c];
-                            if (s == null || s.isEmpty()) nb.setNull(r);
-                            else vals[r] = Integer.parseInt(s);
-                        }
-                        cols.add(new IntColumn(vals, nb));
-                    }
-                    case DOUBLE, LONG -> {
-                        double[] vals = new double[n];
-                        for (int r = 0; r < n; r++) {
-                            String s = rows[r][c];
-                            if (s == null || s.isEmpty()) nb.setNull(r);
-                            else vals[r] = Double.parseDouble(s);
-                        }
-                        cols.add(new DoubleColumn(vals, nb));
-                    }
-                    case BOOLEAN -> {
-                        boolean[] vals = new boolean[n];
-                        for (int r = 0; r < n; r++) {
-                            String s = rows[r][c];
-                            if (s == null || s.isEmpty()) nb.setNull(r);
-                            else vals[r] = Boolean.parseBoolean(s);
-                        }
-                        cols.add(new BooleanColumn(vals, nb));
-                    }
-                    default -> {
-                        String[] vals = new String[n];
-                        for (int r = 0; r < n; r++) vals[r] = rows[r][c] != null ? rows[r][c] : "";
-                        cols.add(new StringColumn(vals, nb));
+            int ncols = outSchema.size();
+            try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
+                         model.newBuilder(outSchema, n)) {
+                for (int c = 0; c < ncols; c++) {
+                    for (int r = 0; r < n; r++) {
+                        builder.setFromText(c, r, rows[r][c]);
                     }
                 }
+                return builder.build(n);
             }
-            return model.wrap(outS, cols, n);
         }
     }
 

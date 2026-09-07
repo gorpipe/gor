@@ -4,14 +4,9 @@ import org.gorpipe.gornew.api.CloseableBatchIterator;
 import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.ExecutionContext;
-import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
-import org.gorpipe.gornew.api.StringColumn;
-import org.gorpipe.gornew.api.IntColumn;
-import org.gorpipe.gornew.api.DoubleColumn;
-import org.gorpipe.gornew.api.BooleanColumn;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -83,57 +78,58 @@ public final class SelectionExec implements PhysicalPlan {
         }
         // Every row survived: hand the input straight through, ownership included.
         if (kept == n) return batch;
-        List<ColumnVector> out = new ArrayList<>(batch.schema().size());
-        for (int c = 0; c < batch.schema().size(); c++) {
-            out.add(gather(batch.column(c), keep, kept, batch.schema().field(c).type()));
+
+        // Gather the surviving rows straight into the query's model. Building heap arrays first
+        // and wrapping them costs a second full copy under a model that is not heap-backed.
+        Schema schema = batch.schema();
+        int ncols = schema.size();
+        RecordBatch result;
+        try (RowModel.BatchBuilder builder = model.newBuilder(schema, kept)) {
+            for (int c = 0; c < ncols; c++) {
+                ColumnVector src = batch.column(c);
+                switch (schema.field(c).type()) {
+                    case STRING -> {
+                        for (int i = 0; i < kept; i++) {
+                            int r = keep[i];
+                            if (src.isNull(r)) builder.setNull(c, i);
+                            else builder.setString(c, i, src.getString(r));
+                        }
+                    }
+                    case INT -> {
+                        for (int i = 0; i < kept; i++) {
+                            int r = keep[i];
+                            if (src.isNull(r)) builder.setNull(c, i);
+                            else builder.setInt(c, i, src.getInt(r));
+                        }
+                    }
+                    case LONG -> {
+                        for (int i = 0; i < kept; i++) {
+                            int r = keep[i];
+                            if (src.isNull(r)) builder.setNull(c, i);
+                            else builder.setLong(c, i, src.getLong(r));
+                        }
+                    }
+                    case DOUBLE -> {
+                        for (int i = 0; i < kept; i++) {
+                            int r = keep[i];
+                            if (src.isNull(r)) builder.setNull(c, i);
+                            else builder.setDouble(c, i, src.getDouble(r));
+                        }
+                    }
+                    case BOOLEAN -> {
+                        for (int i = 0; i < kept; i++) {
+                            int r = keep[i];
+                            if (src.isNull(r)) builder.setNull(c, i);
+                            else builder.setBoolean(c, i, src.getBoolean(r));
+                        }
+                    }
+                }
+            }
+            result = builder.build(kept);
         }
-        // gather() copied what it needed, so the input can go.
-        RecordBatch result = model.wrap(batch.schema(), out, kept);
+        // The surviving values are copied, so the input can go.
         batch.close();
         return result;
-    }
-
-    private static ColumnVector gather(ColumnVector src, int[] idx, int n, DataType type) {
-        NullBitmap nulls = new NullBitmap(n);
-        switch (type) {
-            case STRING -> {
-                String[] arr = new String[n];
-                for (int i = 0; i < n; i++) {
-                    int s = idx[i];
-                    if (src.isNull(s)) nulls.setNull(i);
-                    else arr[i] = src.getString(s);
-                }
-                return new StringColumn(arr, nulls);
-            }
-            case INT -> {
-                int[] arr = new int[n];
-                for (int i = 0; i < n; i++) {
-                    int s = idx[i];
-                    if (src.isNull(s)) nulls.setNull(i);
-                    else arr[i] = src.getInt(s);
-                }
-                return new IntColumn(arr, nulls);
-            }
-            case LONG, DOUBLE -> {
-                double[] arr = new double[n];
-                for (int i = 0; i < n; i++) {
-                    int s = idx[i];
-                    if (src.isNull(s)) nulls.setNull(i);
-                    else arr[i] = src.getDouble(s);
-                }
-                return new DoubleColumn(arr, nulls);
-            }
-            case BOOLEAN -> {
-                boolean[] arr = new boolean[n];
-                for (int i = 0; i < n; i++) {
-                    int s = idx[i];
-                    if (src.isNull(s)) nulls.setNull(i);
-                    else arr[i] = src.getBoolean(s);
-                }
-                return new BooleanColumn(arr, nulls);
-            }
-        }
-        throw new IllegalStateException();
     }
 
     @Override

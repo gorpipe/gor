@@ -1,17 +1,12 @@
 package org.gorpipe.gornew.physical;
 
-import org.gorpipe.gornew.api.BooleanColumn;
 import org.gorpipe.gornew.api.CloseableBatchIterator;
 import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.DataType;
-import org.gorpipe.gornew.api.DoubleColumn;
 import org.gorpipe.gornew.api.ExecutionContext;
-import org.gorpipe.gornew.api.IntColumn;
-import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
-import org.gorpipe.gornew.api.StringColumn;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -131,22 +126,25 @@ public final class MergeExec implements PhysicalPlan {
             if (pending != null || closed) return;
             if (!leftCur.hasRow() && !rightCur.hasRow()) return;
 
-            Builders bs = new Builders(outSchema, OUT_BATCH_SIZE);
-            int n = 0;
-            while (n < OUT_BATCH_SIZE && (leftCur.hasRow() || rightCur.hasRow())) {
-                Cursor chosen;
-                if (!leftCur.hasRow()) chosen = rightCur;
-                else if (!rightCur.hasRow()) chosen = leftCur;
-                else {
-                    int cmp = compareByKey(leftCur, rightCur);
-                    chosen = cmp <= 0 ? leftCur : rightCur;
+            // Rows go straight into the query's model; assembling heap arrays first would cost a
+            // second full copy of the batch under a model that is not heap-backed.
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, OUT_BATCH_SIZE)) {
+                int n = 0;
+                while (n < OUT_BATCH_SIZE && (leftCur.hasRow() || rightCur.hasRow())) {
+                    Cursor chosen;
+                    if (!leftCur.hasRow()) chosen = rightCur;
+                    else if (!rightCur.hasRow()) chosen = leftCur;
+                    else {
+                        int cmp = compareByKey(leftCur, rightCur);
+                        chosen = cmp <= 0 ? leftCur : rightCur;
+                    }
+                    BatchCopy.copyRow(builder, outSchema, chosen.batch, chosen.row, n);
+                    chosen.advance();
+                    n++;
                 }
-                bs.copyRow(chosen.batch, chosen.row, n);
-                chosen.advance();
-                n++;
+                if (n == 0) return;
+                pending = builder.build(n);
             }
-            if (n == 0) return;
-            pending = bs.build(n, model);
         }
 
         private int compareByKey(Cursor a, Cursor b) {
@@ -200,70 +198,5 @@ public final class MergeExec implements PhysicalPlan {
             release();
             it.close();
         }
-    }
-
-    private static final class Builders {
-        final Schema schema;
-        final int cap;
-        final Object[] cols;
-        final NullBitmap[] nulls;
-
-        Builders(Schema schema, int cap) {
-            this.schema = schema;
-            this.cap = cap;
-            this.cols = new Object[schema.size()];
-            this.nulls = new NullBitmap[schema.size()];
-            for (int c = 0; c < schema.size(); c++) {
-                nulls[c] = new NullBitmap(cap);
-                cols[c] = switch (schema.field(c).type()) {
-                    case STRING -> new String[cap];
-                    case INT -> new int[cap];
-                    case LONG, DOUBLE -> new double[cap];
-                    case BOOLEAN -> new boolean[cap];
-                };
-            }
-        }
-
-        void copyRow(RecordBatch src, int srcRow, int dstRow) {
-            for (int c = 0; c < schema.size(); c++) {
-                ColumnVector v = src.column(c);
-                if (v.isNull(srcRow)) {
-                    nulls[c].setNull(dstRow);
-                    continue;
-                }
-                switch (schema.field(c).type()) {
-                    case STRING -> ((String[]) cols[c])[dstRow] = v.getString(srcRow);
-                    case INT -> ((int[]) cols[c])[dstRow] = v.getInt(srcRow);
-                    case LONG, DOUBLE -> ((double[]) cols[c])[dstRow] = v.getDouble(srcRow);
-                    case BOOLEAN -> ((boolean[]) cols[c])[dstRow] = v.getBoolean(srcRow);
-                }
-            }
-        }
-
-        RecordBatch build(int n, RowModel model) {
-            List<ColumnVector> out = new ArrayList<>(schema.size());
-            for (int c = 0; c < schema.size(); c++) {
-                DataType t = schema.field(c).type();
-                NullBitmap nb = n == cap ? nulls[c] : truncate(nulls[c], n);
-                out.add(switch (t) {
-                    case STRING -> new StringColumn(trimS((String[]) cols[c], n), nb);
-                    case INT -> new IntColumn(trimI((int[]) cols[c], n), nb);
-                    case LONG, DOUBLE -> new DoubleColumn(trimD((double[]) cols[c], n), nb);
-                    case BOOLEAN -> new BooleanColumn(trimB((boolean[]) cols[c], n), nb);
-                });
-            }
-            return model.wrap(schema, out, n);
-        }
-
-        private static NullBitmap truncate(NullBitmap src, int n) {
-            NullBitmap out = new NullBitmap(n);
-            for (int i = 0; i < n; i++) if (src.isNull(i)) out.setNull(i);
-            return out;
-        }
-
-        private static String[] trimS(String[] a, int n) { if (n == a.length) return a; String[] o = new String[n]; System.arraycopy(a, 0, o, 0, n); return o; }
-        private static int[] trimI(int[] a, int n) { if (n == a.length) return a; int[] o = new int[n]; System.arraycopy(a, 0, o, 0, n); return o; }
-        private static double[] trimD(double[] a, int n) { if (n == a.length) return a; double[] o = new double[n]; System.arraycopy(a, 0, o, 0, n); return o; }
-        private static boolean[] trimB(boolean[] a, int n) { if (n == a.length) return a; boolean[] o = new boolean[n]; System.arraycopy(a, 0, o, 0, n); return o; }
     }
 }
