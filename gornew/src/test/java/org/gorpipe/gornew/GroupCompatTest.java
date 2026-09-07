@@ -221,6 +221,79 @@ public class GroupCompatTest {
         assertEquals(List.of("chr1\t0\t1000\t25"), run("gor x | group 1000 -sum Num"));
     }
 
+    // --- -cdist counts distinct rows, verified against old gorpipe ---
+
+    /**
+     * Old gorpipe's -cdist collects each row's full text and counts the distinct ones, so it is
+     * distinct rows within the group, not distinct group keys. Checked against the old engine:
+     * for this data it reports allCount 3 / distCount 2 for group a.
+     */
+    @Test
+    public void cdistCountsDistinctRowsWithinTheGroup() {
+        List<String> rows = run(dupSrc(), "gor x | group 1000 -gc Cat -count -cdist");
+        assertEquals(2, rows.size());
+        assertTrue("expected group a to report 3 rows and 2 distinct, got " + rows,
+                rows.contains("chr1\t0\t1000\ta\t3\t2"));
+        assertTrue(rows.contains("chr1\t0\t1000\tb\t1\t1"));
+    }
+
+    @Test
+    public void cdistWithoutGroupingColumnsCountsDistinctRowsInTheBin() {
+        List<String> rows = run(dupSrc(), "gor x | group 1000 -count -cdist");
+        assertEquals(List.of("chr1\t0\t1000\t4\t3"), rows);
+    }
+
+    @Test
+    public void cdistSeesEveryColumnEvenWhenNothingElseNeedsThem() {
+        // The pushdown must not prune columns away: dropping Num would make the two rows that
+        // differ only in Num look identical and undercount.
+        List<String> rows = run(dupSrc(), "gor x | group 1000 -cdist");
+        assertEquals(List.of("chr1\t0\t1000\t3"), rows);
+    }
+
+    /** Four rows, two of which are identical in every column. */
+    private static DataSource dupSrc() {
+        Schema schema = Schema.ordered(List.of(
+                new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT),
+                new Field("Cat", DataType.STRING),
+                new Field("Num", DataType.INT)));
+        RecordBatch b = RecordBatch.of(schema,
+                List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1", "chr1", "chr1"}),
+                        new IntColumn(new int[]{100, 100, 300, 400}),
+                        new StringColumn(new String[]{"a", "a", "a", "b"}),
+                        new IntColumn(new int[]{5, 5, 7, 1})),
+                4);
+        return new MemoryDataSource(schema, List.of(b));
+    }
+
+    private static List<String> run(DataSource source, String query) {
+        ExecutionContext ctx = new ExecutionContext() {
+            public Path projectRoot() { return Paths.get("."); }
+            public int parallelism() { return 1; }
+            public String queryId() { return "group-cdist"; }
+            public DataSource open(String path) { return source; }
+        };
+        var logical = new QueryParser(ctx).parse(query);
+        PhysicalPlan physical = new QueryPlanner().plan(Optimizer.defaults().optimize(logical));
+        List<String> out = new ArrayList<>();
+        try (CloseableBatchIterator it = physical.execute(ctx)) {
+            while (it.hasNext()) {
+                try (RecordBatch b = it.next()) {
+                    for (int r = 0; r < b.rowCount(); r++) {
+                        StringBuilder sb = new StringBuilder();
+                        for (int c = 0; c < b.schema().size(); c++) {
+                            if (c > 0) sb.append('\t');
+                            if (!b.column(c).isNull(r)) sb.append(b.column(c).getString(r));
+                        }
+                        out.add(sb.toString());
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     // --- helpers ---
 
     private static List<String> header(String query) {

@@ -1,6 +1,7 @@
 package org.gorpipe.gornew.optimizer;
 
 import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.logical.AggFn;
 import org.gorpipe.gornew.logical.AggSpec;
 import org.gorpipe.gornew.logical.BinaryExpr;
 import org.gorpipe.gornew.logical.Column;
@@ -78,6 +79,13 @@ public final class ProjectionPushdownRule implements OptimizerRule {
             }
             // The -gc columns are read to build the group key, so they cannot be pruned either.
             needed.addAll(g.groupCols());
+            // -cdist counts distinct whole rows, so pruning any column would merge rows that
+            // differ only in what was pruned and undercount them.
+            for (AggSpec a : g.aggs()) {
+                if (a.fn() == AggFn.CDIST) {
+                    for (var f : in.fields()) needed.add(f.name());
+                }
+            }
             return new GroupWindow(rewrite(g.input(), needed), g.mode(), g.binSize(), g.aggs(),
                     g.groupCols(), g.setLen(), g.sep());
         }

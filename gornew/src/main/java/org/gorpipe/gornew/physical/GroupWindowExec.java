@@ -82,7 +82,12 @@ public final class GroupWindowExec implements PhysicalPlan {
 
         String curChr = null;
         int curBin = -1;
-        Map<List<String>, Group> groups = new LinkedHashMap<>();
+        Map<GroupKey, Group> groups = new LinkedHashMap<>();
+        GroupKey probe = new GroupKey(groupColIdx.length);
+        // -cdist counts distinct rows, which means rendering each row; nothing else needs that, so
+        // it is only done when asked for.
+        boolean needRowText = aggs.stream().anyMatch(a -> a.fn() == AggFn.CDIST);
+        StringBuilder rowText = needRowText ? new StringBuilder() : null;
 
         try (CloseableBatchIterator inner = input.execute(ctx)) {
             while (inner.hasNext()) {
@@ -103,9 +108,14 @@ public final class GroupWindowExec implements PhysicalPlan {
                         curChr = groupChr;
                         curBin = bin;
                     }
-                    List<String> key = keyOf(b, r);
-                    Group g = groups.computeIfAbsent(key, k -> new Group(k, pos));
-                    g.accept(b, r);
+                    loadKey(probe, b, r);
+                    Group g = groups.get(probe);
+                    if (g == null) {
+                        GroupKey stored = probe.copy();
+                        g = new Group(stored, pos);
+                        groups.put(stored, g);
+                    }
+                    g.accept(b, r, rowText);
                 }
                 }
             }
@@ -117,17 +127,57 @@ public final class GroupWindowExec implements PhysicalPlan {
         return new SingleBatchIterator(batch);
     }
 
-    private List<String> keyOf(RecordBatch b, int r) {
-        if (groupColIdx.length == 0) return List.of();
-        List<String> key = new ArrayList<>(groupColIdx.length);
-        for (int idx : groupColIdx) {
-            ColumnVector v = b.column(idx);
-            key.add(v.isNull(r) ? "" : v.getString(r));
+    /**
+     * Loads the current row's grouping values into the reusable probe key.
+     *
+     * The probe is only used to look the group up; a fresh key is stored just once per group, on
+     * the miss. Building a list per row cost an allocation for every row of the input.
+     */
+    private void loadKey(GroupKey probe, RecordBatch b, int r) {
+        for (int i = 0; i < groupColIdx.length; i++) {
+            ColumnVector v = b.column(groupColIdx[i]);
+            probe.values[i] = v.isNull(r) ? "" : v.getString(r);
         }
-        return key;
+        probe.rehash();
     }
 
-    private void flush(List<Object[]> out, Map<List<String>, Group> groups, String chr, int bin) {
+    /**
+     * A group's identity: its grouping-column values.
+     *
+     * Mutable so one instance can probe the map for every row without allocating; the copy stored
+     * as a map key is never mutated afterwards.
+     */
+    private static final class GroupKey {
+        final String[] values;
+        private int hash;
+
+        GroupKey(int n) {
+            this.values = new String[n];
+        }
+
+        void rehash() {
+            hash = java.util.Arrays.hashCode(values);
+        }
+
+        GroupKey copy() {
+            GroupKey k = new GroupKey(values.length);
+            System.arraycopy(values, 0, k.values, 0, values.length);
+            k.hash = hash;
+            return k;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            return o instanceof GroupKey k && java.util.Arrays.equals(values, k.values);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
+    }
+
+    private void flush(List<Object[]> out, Map<GroupKey, Group> groups, String chr, int bin) {
         if (chr == null) return;
         for (Group g : groups.values()) {
             out.add(g.emit(chr, bin));
@@ -144,7 +194,7 @@ public final class GroupWindowExec implements PhysicalPlan {
 
     /** Per-group accumulators. Only the state the requested aggregates need is kept. */
     private final class Group {
-        private final List<String> key;
+        private final GroupKey key;
         private final int firstPos;
         private long count;
         private final long[] ns;
@@ -157,13 +207,19 @@ public final class GroupWindowExec implements PhysicalPlan {
         private final List<Double>[] fList;
         private final List<String>[] aList;
         private final StringBuilder[] lisBuf;
-        private final Set<String> distinctKeys = new LinkedHashSet<>();
+        /** Full row texts seen in this group, for -cdist. Null when -cdist was not requested. */
+        private final Set<String> distinctRows;
 
         @SuppressWarnings("unchecked")
-        Group(List<String> key, int firstPos) {
+        Group(GroupKey key, int firstPos) {
             this.key = key;
             this.firstPos = firstPos;
             int n = aggs.size();
+            boolean cdist = false;
+            for (AggSpec a : aggs) {
+                if (a.fn() == AggFn.CDIST) cdist = true;
+            }
+            this.distinctRows = cdist ? new java.util.HashSet<>() : null;
             this.ns = new long[n];
             this.sums = new double[n];
             this.sqSums = new double[n];
@@ -188,9 +244,19 @@ public final class GroupWindowExec implements PhysicalPlan {
             return spec.fn() == AggFn.MED || spec.fn() == AggFn.SET || spec.fn() == AggFn.DIS;
         }
 
-        void accept(RecordBatch b, int r) {
+        void accept(RecordBatch b, int r, StringBuilder rowText) {
             count++;
-            if (!key.isEmpty()) distinctKeys.add(String.join("\t", key));
+            if (distinctRows != null) {
+                // Old gorpipe counts distinct rows, so the whole row is what identifies one.
+                rowText.setLength(0);
+                int ncols = b.schema().size();
+                for (int c = 0; c < ncols; c++) {
+                    if (c > 0) rowText.append('\t');
+                    ColumnVector v = b.column(c);
+                    if (!v.isNull(r)) v.appendTo(rowText, r);
+                }
+                distinctRows.add(rowText.toString());
+            }
             for (int a = 0; a < aggs.size(); a++) {
                 AggSpec spec = aggs.get(a);
                 if (spec.sourceCol() == null) continue;
@@ -241,7 +307,7 @@ public final class GroupWindowExec implements PhysicalPlan {
             } else {
                 row[c++] = firstPos;
             }
-            for (String k : key) row[c++] = k;
+            for (String k : key.values) row[c++] = k;
             for (int a = 0; a < aggs.size(); a++) {
                 row[c++] = value(a);
             }
@@ -254,7 +320,7 @@ public final class GroupWindowExec implements PhysicalPlan {
                 case COUNT:
                     return count;
                 case CDIST:
-                    return (long) distinctKeys.size();
+                    return (long) distinctRows.size();
                 default:
                     break;
             }
