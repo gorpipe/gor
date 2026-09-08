@@ -33,10 +33,26 @@ public record ArithExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right, Data
         double[] out = new double[n];
         for (int i = 0; i < n; i++) {
             if (l.isNull(i) || r.isNull(i)) { nulls.setNull(i); continue; }
-            double a = l.getDouble(i), b = r.getDouble(i);
+            double a = asDouble(l, i), b = asDouble(r, i);
             out[i] = applyDouble(a, b);
         }
         return new DoubleColumn(out, nulls);
+    }
+
+    /**
+     * The cell as a number.
+     *
+     * A text column reaches arithmetic when its source carried no types, and its cells parse on
+     * read. One that does not parse would otherwise surface as a bare NumberFormatException from
+     * inside the parser, naming neither the value nor what was being attempted.
+     */
+    private static double asDouble(ColumnVector column, int row) {
+        try {
+            return column.getDouble(row);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("Cannot use '" + column.getString(row)
+                    + "' as a number in arithmetic", e);
+        }
     }
 
     private int applyInt(int a, int b) {
