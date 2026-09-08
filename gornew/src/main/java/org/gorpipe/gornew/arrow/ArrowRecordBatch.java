@@ -15,7 +15,7 @@ import java.util.List;
  * parent that owns the rest. A batch may own some of its vectors and borrow others — that is what
  * happens when an operator adds a computed column to columns it is passing through.
  */
-final class ArrowRecordBatch implements RecordBatch {
+public final class ArrowRecordBatch implements RecordBatch {
 
     private final Schema schema;
     private final List<ColumnVector> columns;

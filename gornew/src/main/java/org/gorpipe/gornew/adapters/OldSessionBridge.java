@@ -51,7 +51,7 @@ public final class OldSessionBridge implements AutoCloseable {
     }
 
     /**
-     * Returns a native DataSource for local .gor / .tsv / .gorz files, or {@code null}
+     * Returns a native DataSource for local .gor / .tsv / .gorz / .arrow files, or {@code null}
      * if the path is a URI or the file is not locally readable by a native reader.
      * Used by both {@link #openDataSource} and {@link #openDataSourceWithAuth} to avoid
      * duplicating the native-path detection logic.
@@ -66,6 +66,10 @@ public final class OldSessionBridge implements AutoCloseable {
         }
         if (lower.endsWith(".gorz") && isBgzf(local)) {
             return new GorzFileDataSource(local);
+        }
+        if (lower.endsWith(".arrow")
+                && org.gorpipe.gornew.arrow.ArrowFileDataSource.isArrowFile(local)) {
+            return new org.gorpipe.gornew.arrow.ArrowFileDataSource(local);
         }
         return null;
     }

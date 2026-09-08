@@ -46,6 +46,10 @@ public final class WriteExec implements PhysicalPlan {
             writeGorz(resolvePath(ctx), ctx);
             return emptyResult();
         }
+        if (isArrow()) {
+            writeArrow(resolvePath(ctx), ctx);
+            return emptyResult();
+        }
         Writer writer = openWriter(resolvePath(ctx));
         writeHeader(writer, input.schema());
         try (CloseableBatchIterator inner = input.execute(ctx)) {
@@ -67,6 +71,36 @@ public final class WriteExec implements PhysicalPlan {
 
     private boolean isGorz() {
         return path.toLowerCase().endsWith(".gorz");
+    }
+
+    private boolean isArrow() {
+        return path.toLowerCase().endsWith(".arrow");
+    }
+
+    /**
+     * Writes an Arrow IPC file, which unlike every other output format keeps the column types the
+     * query produced — so a pipeline can materialize an intermediate result and read it back
+     * without re-inferring or re-parsing anything.
+     */
+    private void writeArrow(Path p, ExecutionContext ctx) {
+        try {
+            Path parent = p.getParent();
+            if (parent != null && !Files.isDirectory(parent)) {
+                Files.createDirectories(parent);
+            }
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to open " + path + " for writing", e);
+        }
+        try (org.gorpipe.gornew.arrow.ArrowFileSink sink =
+                     new org.gorpipe.gornew.arrow.ArrowFileSink(p, input.schema());
+             CloseableBatchIterator inner = input.execute(ctx)) {
+            while (inner.hasNext()) {
+                try (RecordBatch b = inner.next()) {
+                    sink.write(b);
+                    rowsOut.addAndGet(b.rowCount());
+                }
+            }
+        }
     }
 
     /**

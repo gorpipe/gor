@@ -104,6 +104,26 @@ public final class ArrowRowModel implements RowModel {
         return new ArrowRecordBatch(schema, views, rowCount, owned, parent);
     }
 
+    /** The allocator every buffer of this query comes from. */
+    public BufferAllocator allocator() {
+        return allocator;
+    }
+
+    /**
+     * Takes ownership of vectors that already hold this batch's data.
+     *
+     * This is the zero-copy entry point: an Arrow file's own vectors, transferred into this
+     * query's allocator, become a batch without their values being touched. Closing the batch
+     * closes the vectors.
+     */
+    public RecordBatch adopt(Schema schema, List<FieldVector> vectors, int rowCount) {
+        List<ColumnVector> views = new ArrayList<>(vectors.size());
+        for (int c = 0; c < vectors.size(); c++) {
+            views.add(ArrowColumns.of(schema.field(c).type(), vectors.get(c)));
+        }
+        return new ArrowRecordBatch(schema, views, rowCount, vectors, null);
+    }
+
     @Override
     public void close() {
         // Throws if any batch is still open, which is exactly the signal wanted.

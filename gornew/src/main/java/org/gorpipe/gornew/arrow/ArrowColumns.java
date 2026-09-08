@@ -19,11 +19,11 @@ import java.nio.charset.StandardCharsets;
  * These read the Arrow buffers in place; none of them owns its vector, so none of them closes it —
  * the batch holding the vector does that. A view is only valid while its batch is open.
  */
-final class ArrowColumns {
+public final class ArrowColumns {
 
     private ArrowColumns() {}
 
-    static ColumnVector of(DataType type, FieldVector vector) {
+    public static ColumnVector of(DataType type, FieldVector vector) {
         return switch (type) {
             case STRING -> new Str((VarCharVector) vector);
             case INT -> new Int((IntVector) vector);
