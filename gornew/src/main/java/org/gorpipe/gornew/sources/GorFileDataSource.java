@@ -23,8 +23,8 @@ public final class GorFileDataSource implements DataSource {
     public GorFileDataSource(Path path) {
         NativeSchemaInference.SchemaResult result = inferSchema(path);
         this.schema = result.schema();
-        this.delegate = new TsvFileDataSource(() -> Files.newBufferedReader(path, StandardCharsets.UTF_8),
-                schema, result.headerLines());
+        // The Path form reads bytes rather than going through a decoding BufferedReader.
+        this.delegate = new TsvFileDataSource(path, schema, result.headerLines());
     }
 
     private static NativeSchemaInference.SchemaResult inferSchema(Path path) {

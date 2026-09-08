@@ -1,5 +1,6 @@
 package org.gorpipe.gornew.arrow;
 
+import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.memory.BufferAllocator;
 import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.BigIntVector;
@@ -140,6 +141,10 @@ public final class ArrowFileDataSource implements DataSource {
         /** Whether a batch is loaded and unconsumed; null until hasNext looks. */
         private Boolean loaded;
 
+        /** Reused when copying text out to a model that is not Arrow-backed. */
+        private final org.gorpipe.gornew.api.CharWindow window = new org.gorpipe.gornew.api.CharWindow();
+        private char[] chars = new char[64];
+
         BatchIterator(Path path, int[] cols, Schema fileSchema, RowModel model) {
             this.cols = cols;
             this.outSchema = fileSchema.project(cols);
@@ -243,13 +248,39 @@ public final class ArrowFileDataSource implements DataSource {
             return arrow.adopt(outSchema, owned, rows);
         }
 
+        /**
+         * Copies one string cell out of the Arrow buffer without a String in between.
+         *
+         * {@code VarCharVector.get} hands back a fresh byte[] per value, and turning that into a
+         * String only to have the row model copy the characters out again pays twice for the same
+         * bytes. The characters go into a reused window instead, which the builder bulk-copies.
+         * Only a value outside ASCII needs the UTF-8 decoder, and then a String is unavoidable.
+         */
+        private void setText(RowModel.BatchBuilder builder, int dstCol, int row, VarCharVector v) {
+            int start = v.getStartOffset(row);
+            int end = v.getEndOffset(row);
+            int len = end - start;
+            ArrowBuf data = v.getDataBuffer();
+            if (chars.length < len) chars = new char[Integer.highestOneBit(Math.max(64, len)) * 2];
+            for (int i = 0; i < len; i++) {
+                byte b = data.getByte(start + i);
+                if (b < 0) {
+                    builder.setString(dstCol, row, new String(v.get(row), StandardCharsets.UTF_8));
+                    return;
+                }
+                chars[i] = (char) b;
+            }
+            window.set(chars, len);
+            builder.setFromText(dstCol, row, window, 0, len);
+        }
+
         private void copyColumn(RowModel.BatchBuilder builder, int dstCol, FieldVector v, int rows) {
             switch (types[dstCol]) {
                 case STRING -> {
                     VarCharVector s = (VarCharVector) v;
                     for (int r = 0; r < rows; r++) {
                         if (s.isNull(r)) builder.setNull(dstCol, r);
-                        else builder.setString(dstCol, r, new String(s.get(r), StandardCharsets.UTF_8));
+                        else setText(builder, dstCol, r, s);
                     }
                 }
                 case INT -> {

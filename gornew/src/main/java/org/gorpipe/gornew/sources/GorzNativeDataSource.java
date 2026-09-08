@@ -183,7 +183,7 @@ public final class GorzNativeDataSource implements DataSource {
     private static final class BlockIterator implements CloseableBatchIterator {
 
         private final InputStream in;
-        private final ByteLines lines;
+        private final BlockText.ByteLines lines;
         private final int sourceColumns;
         private final int[] indexes;
         private final Schema outSchema;
@@ -193,7 +193,9 @@ public final class GorzNativeDataSource implements DataSource {
         /** Decompressed block text, and its decoded form. Both grow and are reused. */
         private byte[] plain = new byte[64 * 1024];
         private char[] chars = new char[64 * 1024];
-        private final CharArray text = new CharArray();
+        private final org.gorpipe.gornew.api.CharWindow text = new org.gorpipe.gornew.api.CharWindow();
+        private final int[] decodedLength = new int[1];
+        private final BlockText.Utf8Decoder decoder = new BlockText.Utf8Decoder();
         private int charCount;
         private int cursor;
 
@@ -215,7 +217,7 @@ public final class GorzNativeDataSource implements DataSource {
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to open " + path, e);
             }
-            this.lines = new ByteLines(in);
+            this.lines = new BlockText.ByteLines(in, 1 << 16);
             // The header line is consumed by the schema read; skip past it here.
             if (lines.next() < 0) exhausted = true;
         }
@@ -241,7 +243,7 @@ public final class GorzNativeDataSource implements DataSource {
                     cursor = to + 1;
                     if (to == from) continue; // blank line between blocks carries no fields
                     text.set(chars, from, to);
-                    int fields = splitOffsets(text, sourceColumns, starts, ends);
+                    int fields = BlockText.splitOffsets(text, sourceColumns, starts, ends);
                     for (int c = 0; c < ncols; c++) {
                         int f = indexes[c];
                         // Past the end of a ragged row: the column reads as null.
@@ -281,7 +283,8 @@ public final class GorzNativeDataSource implements DataSource {
                 typeKnown = true;
             }
             int plainLen = unzip(buf, payload, off + len - payload);
-            charCount = decode(plain, plainLen);
+            chars = decoder.decode(plain, 0, plainLen, chars, decodedLength);
+            charCount = decodedLength[0];
             cursor = 0;
             return true;
         }
@@ -322,30 +325,6 @@ public final class GorzNativeDataSource implements DataSource {
             }
         }
 
-        /**
-         * Decodes a decompressed block into characters, once per block.
-         *
-         * Genomic text is ASCII, so the common case widens bytes directly. A block with anything
-         * else goes through the UTF-8 decoder, which is the only way to get the character offsets
-         * the field splitting works in.
-         */
-        private int decode(byte[] src, int len) {
-            if (chars.length < len) chars = new char[Integer.highestOneBit(len) * 2];
-            int i = 0;
-            for (; i < len; i++) {
-                byte b = src[i];
-                if (b < 0) break;
-                chars[i] = (char) b;
-            }
-            if (i == len) return len;
-            String decoded = new String(src, 0, len, StandardCharsets.UTF_8);
-            if (chars.length < decoded.length()) {
-                chars = new char[Integer.highestOneBit(decoded.length()) * 2];
-            }
-            decoded.getChars(0, decoded.length(), chars, 0);
-            return decoded.length();
-        }
-
         @Override
         public void close() {
             if (closed) return;
@@ -358,126 +337,4 @@ public final class GorzNativeDataSource implements DataSource {
         }
     }
 
-    /**
-     * Hands out newline-terminated lines as slices of its own buffer.
-     *
-     * A block line is tens of kilobytes of payload, so reading it a byte at a time is measurable
-     * and copying it out again is wasted: the caller gets offsets into the buffer, and the
-     * decompressor is allowed to rewrite that region in place.
-     */
-    private static final class ByteLines {
-
-        private final InputStream in;
-        private byte[] buf = new byte[1 << 16];
-        private int pos;
-        private int limit;
-        private int lineStart;
-        private boolean eof;
-
-        ByteLines(InputStream in) {
-            this.in = in;
-        }
-
-        byte[] buffer() {
-            return buf;
-        }
-
-        int offset() {
-            return lineStart;
-        }
-
-        /** The length of the next line, or -1 at end of input. */
-        int next() {
-            while (true) {
-                for (int i = pos; i < limit; i++) {
-                    if (buf[i] == '\n') {
-                        lineStart = pos;
-                        int len = i - pos;
-                        pos = i + 1;
-                        return len;
-                    }
-                }
-                if (eof) {
-                    if (pos >= limit) return -1;
-                    lineStart = pos;
-                    int len = limit - pos;
-                    pos = limit;
-                    return len;
-                }
-                fill();
-            }
-        }
-
-        private void fill() {
-            if (pos > 0) {
-                System.arraycopy(buf, pos, buf, 0, limit - pos);
-                limit -= pos;
-                pos = 0;
-            }
-            if (limit == buf.length) {
-                buf = Arrays.copyOf(buf, buf.length * 2);
-            }
-            try {
-                int read = in.read(buf, limit, buf.length - limit);
-                if (read < 0) eof = true;
-                else limit += read;
-            } catch (IOException e) {
-                throw new UncheckedIOException("Failed to read GORZ block", e);
-            }
-        }
-    }
-
-    /** A reusable window onto a char array, so a row can be parsed without being materialized. */
-    private static final class CharArray implements CharSequence {
-
-        private char[] array = new char[0];
-        private int from;
-        private int to;
-
-        void set(char[] array, int from, int to) {
-            this.array = array;
-            this.from = from;
-            this.to = to;
-        }
-
-        @Override
-        public int length() {
-            return to - from;
-        }
-
-        @Override
-        public char charAt(int index) {
-            return array[from + index];
-        }
-
-        @Override
-        public CharSequence subSequence(int start, int end) {
-            return new String(array, from + start, end - start);
-        }
-
-        @Override
-        public String toString() {
-            return new String(array, from, to - from);
-        }
-    }
-
-    /**
-     * Records where each of the first {@code expected} fields begins and ends, the same contract as
-     * {@link TsvFileDataSource}'s but over a {@link CharSequence}, since a block's rows are a
-     * window onto a decoded buffer rather than Strings.
-     */
-    static int splitOffsets(CharSequence line, int expected, int[] starts, int[] ends) {
-        int len = line.length();
-        int from = 0;
-        int c = 0;
-        while (c < expected && from <= len) {
-            int to = from;
-            while (to < len && line.charAt(to) != '\t') to++;
-            starts[c] = from;
-            ends[c] = to;
-            from = to + 1;
-            c++;
-        }
-        return c;
-    }
 }

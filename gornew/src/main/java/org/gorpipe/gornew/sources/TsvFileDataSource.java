@@ -10,6 +10,7 @@ import org.gorpipe.gornew.api.Schema;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -18,19 +19,36 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.Callable;
 
+/**
+ * Reader for tab-separated text.
+ *
+ * A file is read as bytes: {@code Files.newBufferedReader} runs every byte through a UTF-8 decoder
+ * and hands back a String per line, so a scan paid a decode and an allocation per row before any
+ * field was looked at. {@link BlockText} decodes a whole buffer in one pass instead — widening
+ * directly when it is ASCII, which genomic text is — and rows are parsed as windows onto it.
+ *
+ * The {@code Callable<BufferedReader>} form remains for the callers whose bytes are not a plain
+ * file: the BGZF .gorz delegate hands over a decompressing reader.
+ */
 public final class TsvFileDataSource implements DataSource {
     private static final int BATCH_SIZE = 1024;
+    private static final int READ_BUFFER = 1 << 16;
 
+    /** Set when the source is a plain file, which is read as bytes. */
+    private final Path file;
     private final Callable<BufferedReader> streamFactory;
     private final Schema schema;
     private final int headerLines;
 
     public TsvFileDataSource(Path file, Schema schema) {
-        this(() -> Files.newBufferedReader(file, StandardCharsets.UTF_8), schema, 1);
+        this(file, schema, 1);
     }
 
     public TsvFileDataSource(Path file, Schema schema, int headerLines) {
-        this(() -> Files.newBufferedReader(file, StandardCharsets.UTF_8), schema, headerLines);
+        this.file = file;
+        this.streamFactory = null;
+        this.schema = schema;
+        this.headerLines = headerLines;
     }
 
     public TsvFileDataSource(Callable<BufferedReader> streamFactory, Schema schema) {
@@ -38,6 +56,7 @@ public final class TsvFileDataSource implements DataSource {
     }
 
     public TsvFileDataSource(Callable<BufferedReader> streamFactory, Schema schema, int headerLines) {
+        this.file = null;
         this.streamFactory = streamFactory;
         this.schema = schema;
         this.headerLines = headerLines;
@@ -74,6 +93,9 @@ public final class TsvFileDataSource implements DataSource {
                     for (int i = 0; i < indexes.length; i++) indexes[i] = schema.indexOf(projection.get(i));
                     outSchema = schema.project(indexes);
                 }
+                if (file != null) {
+                    return new ByteIt(file, indexes, outSchema, headerLines, model);
+                }
                 try {
                     return new It(streamFactory.call(), indexes, outSchema, headerLines, model);
                 } catch (IOException e) {
@@ -83,6 +105,93 @@ public final class TsvFileDataSource implements DataSource {
                 }
             }
         });
+    }
+
+    /** Reads a plain file as bytes, decoding a buffer at a time. */
+    private final class ByteIt implements CloseableBatchIterator {
+        private final InputStream in;
+        private final BlockText.ByteLines lines;
+        private final int[] indexes;
+        private final Schema outSchema;
+        private final RowModel model;
+        private final int[] starts;
+        private final int[] ends;
+        private final org.gorpipe.gornew.api.CharWindow text = new org.gorpipe.gornew.api.CharWindow();
+        private final int[] decodedLength = new int[1];
+        private final BlockText.Utf8Decoder decoder = new BlockText.Utf8Decoder();
+        private char[] chars = new char[256];
+        private int peekedLength = -2; // -2 nothing peeked, -1 end of input
+        private boolean closed;
+
+        ByteIt(Path path, int[] indexes, Schema outSchema, int headerLines, RowModel model) {
+            this.indexes = indexes;
+            this.outSchema = outSchema;
+            this.model = model;
+            this.starts = new int[schema.size()];
+            this.ends = new int[schema.size()];
+            try {
+                this.in = Files.newInputStream(path);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Failed to open " + path, e);
+            }
+            this.lines = new BlockText.ByteLines(in, READ_BUFFER);
+            // Header lines were consumed externally for schema inference.
+            for (int i = 0; i < headerLines; i++) {
+                if (lines.next() < 0) break;
+            }
+        }
+
+        /** Reads the next non-empty line into {@link #text}; false at end of input. */
+        private boolean advance() {
+            int len;
+            do {
+                len = lines.next();
+            } while (len == 0);
+            if (len < 0) return false;
+            chars = decoder.decode(lines.buffer(), lines.offset(), len, chars, decodedLength);
+            text.set(chars, 0, decodedLength[0]);
+            return true;
+        }
+
+        @Override
+        public boolean hasNext() {
+            if (closed) return false;
+            if (peekedLength == -2) peekedLength = advance() ? 1 : -1;
+            return peekedLength > 0;
+        }
+
+        @Override
+        public RecordBatch next() {
+            if (!hasNext()) throw new NoSuchElementException();
+            int ncols = indexes.length;
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, BATCH_SIZE)) {
+                int n = 0;
+                while (n < BATCH_SIZE && hasNext()) {
+                    peekedLength = -2; // consume the peeked line
+                    int fields = BlockText.splitOffsets(text, schema.size(), starts, ends);
+                    for (int c = 0; c < ncols; c++) {
+                        int f = indexes[c];
+                        // Past the end of a ragged row: the column reads as null.
+                        int from = f < fields ? starts[f] : 0;
+                        int to = f < fields ? ends[f] : 0;
+                        builder.setFromText(c, n, text, from, to);
+                    }
+                    n++;
+                }
+                return builder.build(n);
+            }
+        }
+
+        @Override
+        public void close() {
+            if (closed) return;
+            closed = true;
+            try {
+                in.close();
+            } catch (IOException ignored) {
+                // Nothing useful to do while unwinding a scan.
+            }
+        }
     }
 
     private final class It implements CloseableBatchIterator {
