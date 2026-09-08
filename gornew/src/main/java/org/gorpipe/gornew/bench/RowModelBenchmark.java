@@ -18,7 +18,6 @@ import org.gorpipe.gornew.script.ScriptExecutor;
 
 import java.io.OutputStream;
 import java.io.PrintStream;
-import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -31,12 +30,16 @@ import java.util.List;
  * each produces and fails loudly if they differ. A benchmark that silently compares different
  * answers is worse than no benchmark.
  *
- * <h2>Allocation</h2>
- * Heap allocation is summed over the calling thread and the query's executor threads, so a query
- * that spreads work over the pool is accounted for in full and PGOR can be measured. The JVM-wide
- * cumulative counter would be simpler, but {@code getTotalThreadAllocatedBytes} only exists from
- * JDK 21 and this project targets 17 — so the pool threads are read individually, while they are
- * still alive, before the context that owns them is closed.
+ * <h2>Cost</h2>
+ * Every iteration is measured for wall time, heap allocated and CPU time, the last two with
+ * {@link ResourceMeter}, which samples every thread while the query runs. That covers the executor
+ * pool, so a query spread over threads — PGOR — is accounted for in full. CPU next to wall time is
+ * what shows whether a parallel query is actually using its threads or just waiting.
+ *
+ * The reported allocation is the <em>minimum</em> across iterations, not the mean. The meter cannot
+ * tell the query's threads from a background thread another case left running, and contamination
+ * only ever adds, so the smallest observation is the closest to the query's own cost. The spread is
+ * reported next to it, so contamination is visible rather than silently averaged in.
  *
  * <h2>Timing</h2>
  * Every iteration's time is kept and the spread is reported alongside the median, because on some
@@ -45,28 +48,65 @@ import java.util.List;
  */
 public final class RowModelBenchmark {
 
-    /** What one model did with one query. */
+    /** What one model did with one query, per iteration. */
     public record Result(String model, long rows, long outputHash,
-                         List<Long> nanos, long heapBytesPerRun, long arrowPeakBytes) {
+                         List<Long> nanos, List<Long> heapBytes, List<Long> cpuNanos,
+                         long arrowPeakBytes) {
 
         public long medianNanos() {
-            List<Long> sorted = new ArrayList<>(nanos);
-            sorted.sort(Comparator.naturalOrder());
-            return sorted.get(sorted.size() / 2);
+            return median(nanos);
         }
 
         public long minNanos() {
-            return nanos.stream().mapToLong(Long::longValue).min().orElse(0);
+            return min(nanos);
         }
 
         public long maxNanos() {
-            return nanos.stream().mapToLong(Long::longValue).max().orElse(0);
+            return max(nanos);
         }
 
         /** How far the slowest run was above the fastest, as a percentage. */
         public double spreadPercent() {
             long min = minNanos();
             return min == 0 ? 0 : (maxNanos() - min) * 100.0 / min;
+        }
+
+        /**
+         * Heap allocated by one run: the minimum observed, because an unrelated thread active
+         * during a measurement can only inflate it.
+         */
+        public long heapBytesPerRun() {
+            return known(heapBytes) ? min(heapBytes) : -1;
+        }
+
+        /** How much the allocation figures varied, which is how contamination shows itself. */
+        public double heapSpreadPercent() {
+            if (!known(heapBytes)) return 0;
+            long min = min(heapBytes);
+            return min == 0 ? 0 : (max(heapBytes) - min) * 100.0 / min;
+        }
+
+        /** CPU time one run burned across all its threads; the median. */
+        public long cpuNanosPerRun() {
+            return known(cpuNanos) ? median(cpuNanos) : -1;
+        }
+
+        private static boolean known(List<Long> values) {
+            return !values.isEmpty() && values.stream().noneMatch(v -> v < 0);
+        }
+
+        private static long median(List<Long> values) {
+            List<Long> sorted = new ArrayList<>(values);
+            sorted.sort(Comparator.naturalOrder());
+            return sorted.get(sorted.size() / 2);
+        }
+
+        private static long min(List<Long> values) {
+            return values.stream().mapToLong(Long::longValue).min().orElse(0);
+        }
+
+        private static long max(List<Long> values) {
+            return values.stream().mapToLong(Long::longValue).max().orElse(0);
         }
     }
 
@@ -115,31 +155,30 @@ public final class RowModelBenchmark {
         }
 
         List<Long> nanos = new ArrayList<>(iterations);
+        List<Long> heap = new ArrayList<>(iterations);
+        List<Long> cpu = new ArrayList<>(iterations);
         long rows = 0;
         long hash = 0;
         long arrowPeak = 0;
-        long heapTotal = 0;
-        boolean heapKnown = true;
 
         for (int i = 0; i < iterations; i++) {
             long start = System.nanoTime();
             Run r = execute(query, modelName);
             nanos.add(System.nanoTime() - start);
+            heap.add(r.heapBytes);
+            cpu.add(r.cpuNanos);
             rows = r.rows;
             hash = r.hash;
             arrowPeak = Math.max(arrowPeak, r.arrowPeak);
-            if (r.heapBytes < 0) heapKnown = false;
-            else heapTotal += r.heapBytes;
         }
 
-        return new Result(modelName, rows, hash, nanos,
-                heapKnown ? heapTotal / iterations : -1, arrowPeak);
+        return new Result(modelName, rows, hash, nanos, heap, cpu, arrowPeak);
     }
 
-    private record Run(long rows, long hash, long arrowPeak, long heapBytes) {}
+    private record Run(long rows, long hash, long arrowPeak, long heapBytes, long cpuNanos) {}
 
     private Run execute(String query, String modelName) {
-        long mainBefore = threadAllocatedBytes(Thread.currentThread().getId());
+        ResourceMeter meter = ResourceMeter.start();
         try (SimpleContext ctx = new SimpleContext(projectRoot, parallelism, QUERY_ID)) {
             RowModel model = RowModels.require(modelName);
             ctx.setRowModel(model);
@@ -149,18 +188,13 @@ public final class RowModelBenchmark {
                     : executePlan(query, ctx);
             long hash = isScript(query) ? 0 : lastHash;
             long peak = model instanceof ArrowRowModel a ? a.peakAllocatedBytes() : 0;
-
-            // Read the pool threads before the context closes and they exit. Each iteration gets a
-            // fresh context, so their counters start at zero and their totals are this run's.
-            long mainAfter = threadAllocatedBytes(Thread.currentThread().getId());
-            long heap = (mainBefore < 0 || mainAfter < 0)
-                    ? -1
-                    : (mainAfter - mainBefore) + poolAllocatedBytes();
-            return new Run(rows, hash, peak, heap);
+            ResourceMeter.Usage usage = meter.usage();
+            return new Run(rows, hash, peak, usage.heapBytes(), usage.cpuNanos());
+        } finally {
+            meter.close();
         }
     }
 
-    /** Query id, which also names the executor threads this harness has to find. */
     private static final String QUERY_ID = "bench";
 
     /**
@@ -247,40 +281,6 @@ public final class RowModelBenchmark {
         return new PrintStream(OutputStream.nullOutputStream(), false);
     }
 
-    @SuppressWarnings("deprecation") // Thread.threadId() replaces getId() only from Java 19.
-    private static long threadAllocatedBytes(long threadId) {
-        var bean = ManagementFactory.getThreadMXBean();
-        if (bean instanceof com.sun.management.ThreadMXBean sun
-                && sun.isThreadAllocatedMemorySupported()) {
-            long v = sun.getThreadAllocatedBytes(threadId);
-            return v < 0 ? -1 : v;
-        }
-        return -1;
-    }
-
-    /**
-     * Bytes allocated by the query's executor threads, found by the name SimpleContext gives them.
-     *
-     * Matching on a thread name is not pretty, but the alternative on JDK 17 is to leave pool
-     * allocation out of the numbers entirely — which is what pinned earlier runs to parallelism 1.
-     */
-    private static long poolAllocatedBytes() {
-        var bean = ManagementFactory.getThreadMXBean();
-        if (!(bean instanceof com.sun.management.ThreadMXBean sun)
-                || !sun.isThreadAllocatedMemorySupported()) {
-            return 0;
-        }
-        String prefix = "gornew-" + QUERY_ID + "-";
-        long total = 0;
-        for (var entry : Thread.getAllStackTraces().keySet()) {
-            if (entry.getName().startsWith(prefix)) {
-                long v = sun.getThreadAllocatedBytes(entry.getId());
-                if (v > 0) total += v;
-            }
-        }
-        return total;
-    }
-
     /** Renders results as a fixed-width table. */
     public static String format(String query, List<Result> results) {
         StringBuilder sb = new StringBuilder();
@@ -288,16 +288,19 @@ public final class RowModelBenchmark {
         if (!results.isEmpty()) {
             sb.append("rows:  ").append(results.get(0).rows()).append('\n');
         }
-        sb.append(String.format("%-10s %6s %11s %11s %8s %13s %13s%n",
-                "model", "iters", "median ms", "min ms", "spread", "heap MB/run", "arrow peak MB"));
+        sb.append(String.format("%-10s %6s %11s %11s %8s %10s %11s %8s %13s%n",
+                "model", "iters", "median ms", "min ms", "spread",
+                "cpu ms", "heap MB/run", "heap +/-", "arrow peak MB"));
         for (Result r : results) {
-            sb.append(String.format("%-10s %6d %11.2f %11.2f %7.0f%% %13s %13s%n",
+            sb.append(String.format("%-10s %6d %11.2f %11.2f %7.0f%% %10s %11s %7.0f%% %13s%n",
                     r.model(),
                     r.nanos().size(),
                     r.medianNanos() / 1e6,
                     r.minNanos() / 1e6,
                     r.spreadPercent(),
+                    r.cpuNanosPerRun() < 0 ? "n/a" : String.format("%.1f", r.cpuNanosPerRun() / 1e6),
                     r.heapBytesPerRun() < 0 ? "n/a" : String.format("%.1f", r.heapBytesPerRun() / 1048576.0),
+                    r.heapSpreadPercent(),
                     r.arrowPeakBytes() == 0 ? "-" : String.format("%.1f", r.arrowPeakBytes() / 1048576.0)));
         }
         return sb.toString();

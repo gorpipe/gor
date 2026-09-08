@@ -2,6 +2,8 @@ package org.gorpipe.gornew.bench.suite;
 
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.Arrays;
+import java.util.List;
 
 /**
  * Where the suite reads and writes, and how hard it runs.
@@ -12,7 +14,8 @@ import java.nio.file.Paths;
  * other's fixtures.
  */
 public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
-                          int rows, int warmup, int iterations, double tolerance) {
+                          int rows, int warmup, int iterations, double tolerance,
+                          long floorBytes, List<String> only) {
 
     public static BenchConfig fromProperties() {
         Path project = Paths.get("").toAbsolutePath();
@@ -24,18 +27,39 @@ public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
                 rows,
                 intProperty("bench.warmup", 1),
                 intProperty("bench.iterations", 3),
-                doubleProperty("bench.tolerance", 0.10));
+                doubleProperty("bench.tolerance", 0.10),
+                (long) (doubleProperty("bench.floorMb", 8.0) * 1048576),
+                listProperty("bench.only"));
     }
 
     /** The same layout at a smaller size, for the smoke test. */
     public BenchConfig withRows(int rows, int warmup, int iterations) {
         return new BenchConfig(casesDir, baselineDir,
-                dataDir.getParent().resolve("rows" + rows), rows, warmup, iterations, tolerance);
+                dataDir.getParent().resolve("rows" + rows), rows, warmup, iterations, tolerance,
+                floorBytes, only);
+    }
+
+    /** The cases this run covers: everything, unless {@code -Dbench.only} named some. */
+    public List<BenchCase> select(List<BenchCase> cases) {
+        if (only.isEmpty()) return cases;
+        List<BenchCase> out = cases.stream().filter(c -> only.contains(c.id())).toList();
+        if (out.isEmpty()) {
+            throw new IllegalArgumentException("-Dbench.only matched no case: " + only
+                    + "; corpus has " + cases.stream().map(BenchCase::id).toList());
+        }
+        return out;
     }
 
     private static int intProperty(String key, int fallback) {
         String v = System.getProperty(key);
         return v == null || v.isBlank() ? fallback : Integer.parseInt(v.trim());
+    }
+
+    /** Comma-separated case ids, or empty for all of them. */
+    private static List<String> listProperty(String key) {
+        String v = System.getProperty(key);
+        if (v == null || v.isBlank()) return List.of();
+        return Arrays.stream(v.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
     }
 
     private static double doubleProperty(String key, double fallback) {

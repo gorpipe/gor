@@ -9,7 +9,7 @@ public final class RunMain {
 
     public static void main(String[] args) {
         BenchConfig config = BenchConfig.fromProperties();
-        List<BenchCase> cases = CaseLoader.load(config.casesDir());
+        List<BenchCase> cases = config.select(CaseLoader.load(config.casesDir()));
         List<BenchRunner.Measurement> measurements = new BenchRunner(config).run(cases);
         System.out.println("rows " + config.rows()
                 + ", warmup " + config.warmup() + ", iterations " + config.iterations());

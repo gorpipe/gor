@@ -14,7 +14,7 @@ public final class ReportMain {
 
     public static void main(String[] args) {
         BenchConfig config = BenchConfig.fromProperties();
-        List<BenchCase> cases = CaseLoader.load(config.casesDir());
+        List<BenchCase> cases = config.select(CaseLoader.load(config.casesDir()));
         List<BenchRunner.Measurement> measurements = new BenchRunner(config).run(cases);
         System.out.print(BenchRunner.format(measurements));
         System.out.println();
@@ -34,7 +34,8 @@ public final class ReportMain {
         if (BenchReport.hasRegression(lines)) {
             System.out.println();
             System.out.println("Allocation regressed beyond "
-                    + Math.round(config.tolerance() * 100) + "%. Either fix it, or run"
+                    + Math.round(config.tolerance() * 100) + "% and "
+                    + Math.round(config.floorBytes() / 1048576.0) + " MB. Either fix it, or run"
                     + " ./gradlew :bench:accept and commit the new numbers.");
             System.exit(1);
         }

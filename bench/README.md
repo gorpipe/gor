@@ -1,14 +1,31 @@
 # gornew Benchmark Suite
 
-Measures what a query costs, under every row model and over data with different
-shapes. Depends on `:gornew` only — never on `:test`, so nothing of the test
-harness is inside the measurement.
+Measures what a query costs — memory and time — under every row model and over
+data with different shapes. Depends on `:gornew` and, because the old engine is
+one of the models, on `:gortools` and `:model`. Never on `:test`, so nothing of
+the test harness is inside the measurement.
 
-The number this suite treats as evidence is **heap allocation per run**. It is
-reproducible to a fraction of a percent, so a change in it is a real change in
-what the engine does. Wall time is printed and recorded alongside, but it is
-advisory: its spread across iterations is routinely wider than the differences
-being compared.
+Each measurement reports:
+
+| column | what it is |
+|---|---|
+| `heap MB` | bytes allocated by one run, across every thread it used — the **minimum** across iterations |
+| `heap+/-` | how much the allocation figures varied, so contamination is visible |
+| `wall ms` | median elapsed time |
+| `min ms` | fastest elapsed time |
+| `cpu ms` | median CPU time summed over every thread — beside wall time, this is what shows whether a parallel query uses its threads |
+| `arrow MB` | peak off-heap held by the Arrow allocator |
+
+**Memory is the figure the suite gates on.** It is reproducible to a fraction of
+a percent, so a change in it is a real change in what the engine does. Time is
+printed and recorded but never compared: its spread across iterations is
+routinely wider than the differences being measured.
+
+Allocation is taken as the *minimum* across iterations rather than the mean.
+Measuring across every thread is what makes the old engine's reader thread and
+gornew's executor pool countable at all, but it also means a background thread
+another case left running is counted too — and contamination only ever adds, so
+the smallest observation is closest to the query's own cost.
 
 ## Commands
 
@@ -31,7 +48,15 @@ Every task takes overrides:
 | `bench.rows` | 100000 | rows per dataset; the data directory is named after it |
 | `bench.warmup` | 1 | unmeasured runs before the measured ones |
 | `bench.iterations` | 3 | measured runs; the median and the spread are reported |
-| `bench.tolerance` | 0.10 | allocation change `:bench:report` accepts before failing |
+| `bench.tolerance` | 0.10 | relative allocation change `:bench:report` accepts |
+| `bench.floorMb` | 8 | absolute allocation change it accepts, whatever the percentage |
+| `bench.only` | — | comma-separated case ids to run, instead of the whole corpus |
+
+A regression has to breach both the tolerance and the floor. The floor is there
+because the same query in two JVMs can differ by a few megabytes with no change
+to the engine: the JIT's escape analysis eliminates some allocation in one run
+and not in the other. That is invisible on a 300 MB figure and is most of an
+8 MB one, so a percentage alone would gate on noise.
 
 ## A case
 
@@ -44,16 +69,35 @@ over easy and awkward data rather than over one convenient table.
   behavior: "grouped aggregation; the skewed shape puts nine rows in ten on one key"
   query: "gor ${DS} | group 1000000 -gc Gene -count"
   shapes: [uniform, skewed, nullheavy]
-  formats: [gor, arrow]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]
 ```
 
 `${DS}` is replaced with the dataset file. `models` defaults to `[heap, arrow]`,
-`render: true` drains through the real TSV sink instead of checksumming cells,
-and `parallelism` sizes the executor.
+`render: true` drains through the real text sink instead of reading cells, and
+`parallelism` sizes the executor.
 
-Every case is run under each model it names and **the rows are compared**: a
-variant whose models disagree fails the run rather than quietly reporting two
-numbers for two different answers.
+## The models
+
+| model | what it is |
+|---|---|
+| `heap` | gornew's default column vectors |
+| `arrow` | gornew on Apache Arrow buffers |
+| `oldgor` | the old engine, driven the way the command line drives it — `PipeOptions`, `CLISessionFactory`, `PipeInstance` |
+
+`oldgor` is the reference point: an old row is a text line with column offsets,
+so reading a cell means materializing it. Without `render`, every cell is read
+through `Row.colAsString`, the old model's own accessor and the honest
+counterpart to gornew reading a typed column vector; with it, the rendered lines
+the engine hands out are drained, which is what the command line does. The old
+engine has no Arrow reader, so `.arrow` variants are measured under the gornew
+models only.
+
+Every case is run under each model it names and **the rows are compared**. A
+disagreement between gornew's own models fails the run — two numbers for two
+different answers are worse than none. A disagreement between gornew and the old
+engine is printed instead of thrown: that is a compatibility finding, and the
+suite's job is to surface it, not to hide it behind a green build.
 
 ## The data
 
@@ -73,7 +117,10 @@ numbers is a difference in the data, not in the query.
 Each is materialized as plain text (`.gor`), compressed (`.gorz`) and Arrow IPC
 (`.arrow`). The conversions go through the engine's own WRITE, so the fixtures
 are exactly what gornew produces — including that a `.gorz` carries no type
-information, which is itself part of what its variants measure.
+information, which is itself part of what its variants measure: every column of
+a `.gorz` reads back as text, so the typed paths are not exercised and gornew
+refuses arithmetic that old gorpipe would coerce. The `calc` case therefore
+computes on `Pos`, the one column typed from its name in every format.
 
 Generation is seeded per shape, so a given row count always produces
 byte-identical files and a measurement can be repeated. The datasets are large

@@ -32,8 +32,8 @@ public final class Baselines {
 
     private Baselines() {}
 
-    /** One baselined variant: how many rows it produced and what each model allocated. */
-    public record Entry(long rows, Map<String, Long> heapBytesPerRun) {}
+    /** One baselined variant: how many rows each model produced, and what each allocated. */
+    public record Entry(Map<String, Long> rows, Map<String, Long> heapBytesPerRun) {}
 
     public static Path fileFor(Path baselineDir, String caseId) {
         return baselineDir.resolve(caseId + ".json");
@@ -55,14 +55,25 @@ public final class Baselines {
                 // Sorted, so a re-record produces a reviewable diff rather than a reordering.
                 for (BenchRunner.Measurement m : sorted(e.getValue())) {
                     ObjectNode v = variants.putObject(m.variant());
-                    v.put("rows", m.rows());
+                    // Per model, because the old engine is one of them and a row count that
+                    // differs from gornew's is a finding worth having on the record.
+                    ObjectNode rowsNode = v.putObject("rows");
+                    for (var rw : new TreeMap<>(m.rows()).entrySet()) {
+                        rowsNode.put(rw.getKey(), rw.getValue());
+                    }
                     ObjectNode heap = v.putObject("heapBytesPerRun");
                     for (var h : new TreeMap<>(m.heapBytesPerRun()).entrySet()) {
                         heap.put(h.getKey(), h.getValue());
                     }
-                    ObjectNode millis = v.putObject("medianMillisAdvisory");
+                    // Time is recorded for context and never compared: its spread across
+                    // iterations is wider than the differences the suite is about.
+                    ObjectNode millis = v.putObject("wallMillisAdvisory");
                     for (var t : new TreeMap<>(m.medianMillis()).entrySet()) {
                         millis.put(t.getKey(), Math.round(t.getValue() * 10) / 10.0);
+                    }
+                    ObjectNode cpu = v.putObject("cpuMillisAdvisory");
+                    for (var t : new TreeMap<>(m.cpuMillis()).entrySet()) {
+                        cpu.put(t.getKey(), Math.round(t.getValue() * 10) / 10.0);
                     }
                 }
                 MAPPER.writeValue(fileFor(baselineDir, e.getKey()).toFile(), root);
@@ -91,7 +102,10 @@ public final class Baselines {
                 Map<String, Long> heap = new LinkedHashMap<>();
                 JsonNode h = v.path("heapBytesPerRun");
                 h.fieldNames().forEachRemaining(model -> heap.put(model, h.get(model).asLong()));
-                out.put(variant, new Entry(v.path("rows").asLong(), heap));
+                Map<String, Long> rows = new LinkedHashMap<>();
+                JsonNode rw = v.path("rows");
+                rw.fieldNames().forEachRemaining(model -> rows.put(model, rw.get(model).asLong()));
+                out.put(variant, new Entry(rows, heap));
             });
             return out;
         } catch (IOException io) {

@@ -73,6 +73,11 @@ public class BenchSuiteTest {
                     assertTrue("case " + c.id() + " has no baseline for " + variant,
                             entry != null);
                     for (String model : c.models()) {
+                        // The old engine cannot read .arrow, so those variants carry the gornew
+                        // models only.
+                        if (model.equals(OldEngineBenchmark.MODEL) && format.equals("arrow")) {
+                            continue;
+                        }
                         assertTrue("case " + c.id() + "/" + variant + " has no baseline for model "
                                         + model,
                                 entry.heapBytesPerRun().containsKey(model));
@@ -88,10 +93,16 @@ public class BenchSuiteTest {
         List<BenchRunner.Measurement> measurements = new BenchRunner(config).run(cases);
         assertFalse(measurements.isEmpty());
         for (BenchRunner.Measurement m : measurements) {
+            long expected = modelsOf(m.caseId()).stream()
+                    .filter(model -> !(model.equals(OldEngineBenchmark.MODEL)
+                            && m.format().equals("arrow")))
+                    .count();
             assertEquals("no measurement for every model of " + m.caseId(),
-                    modelsOf(m.caseId()).size(), m.heapBytesPerRun().size());
-            assertTrue("case " + m.caseId() + "/" + m.variant() + " produced no rows",
-                    m.rows() > 0);
+                    expected, m.heapBytesPerRun().size());
+            for (var e : m.rows().entrySet()) {
+                assertTrue("case " + m.caseId() + "/" + m.variant() + " produced no rows under "
+                        + e.getKey(), e.getValue() > 0);
+            }
         }
     }
 
@@ -145,11 +156,12 @@ public class BenchSuiteTest {
         return cases.stream().filter(c -> c.id().equals(caseId)).findFirst().orElseThrow().models();
     }
 
+    /** The header line, which follows the types pragma. */
     private static String headerOf(String shape) throws IOException {
-        return lines(shape).get(0).substring(1);
+        return lines(shape).get(1).substring(1);
     }
 
-    /** The data lines, past the header and the types pragma. */
+    /** The data lines, past the types pragma and the header. */
     private static List<String> rowsOf(String shape) throws IOException {
         List<String> all = lines(shape);
         return all.subList(2, all.size());

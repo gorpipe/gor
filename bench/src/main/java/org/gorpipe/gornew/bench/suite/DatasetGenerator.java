@@ -118,11 +118,13 @@ public final class DatasetGenerator {
         // genomic order without the generator having to sort anything.
         int perChrom = Math.max(1, rows / CHROMS.size());
         try (BufferedWriter w = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
-            w.write('#');
-            w.write(String.join("\t", names));
-            w.write('\n');
+            // Pragma above the header, the order both engines read: old gorpipe takes the first
+            // '#' line as the header and would parse a pragma below it as a data row.
             w.write("##types:");
             w.write(types);
+            w.write('\n');
+            w.write('#');
+            w.write(String.join("\t", names));
             w.write('\n');
             StringBuilder line = new StringBuilder();
             int written = 0;

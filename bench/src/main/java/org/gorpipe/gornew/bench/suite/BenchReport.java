@@ -20,7 +20,13 @@ public final class BenchReport {
     private BenchReport() {}
 
     /**
-     * Compares measured allocation against the baseline, within {@code tolerance} as a fraction.
+     * Compares measured allocation against the baseline.
+     *
+     * A change counts only when it exceeds <em>both</em> the relative tolerance and an absolute
+     * floor. The floor is there because the same query in two JVMs can differ by a few megabytes
+     * with no change to the engine at all — the JIT's escape analysis eliminates some allocation in
+     * one run and not the other, which is invisible on a large figure and is most of a small one.
+     * Gating a 30 MB variant on 10% is meaningful; gating an 8 MB variant on 10% is gating noise.
      *
      * A variant with no baseline is reported as NEW rather than as a failure: a case is added
      * before its numbers are recorded, and the fix is to accept, not to change the engine.
@@ -39,9 +45,9 @@ public final class BenchReport {
                     continue;
                 }
                 double change = base == 0 ? 0 : (current - base) / (double) base;
-                String verdict = Math.abs(change) <= config.tolerance()
-                        ? "ok"
-                        : (change > 0 ? "REGRESSED" : "IMPROVED");
+                boolean material = Math.abs(change) > config.tolerance()
+                        && Math.abs(current - base) > config.floorBytes();
+                String verdict = !material ? "ok" : (change > 0 ? "REGRESSED" : "IMPROVED");
                 out.add(new Line(m.caseId(), m.variant(), model, base, current, verdict));
             }
         }

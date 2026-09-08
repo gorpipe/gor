@@ -14,7 +14,7 @@ public final class AcceptMain {
 
     public static void main(String[] args) {
         BenchConfig config = BenchConfig.fromProperties();
-        List<BenchCase> cases = CaseLoader.load(config.casesDir());
+        List<BenchCase> cases = config.select(CaseLoader.load(config.casesDir()));
         List<BenchRunner.Measurement> measurements = new BenchRunner(config).run(cases);
         System.out.print(BenchRunner.format(measurements));
         Baselines.write(config.baselineDir(), config.rows(), measurements);

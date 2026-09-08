@@ -4,31 +4,49 @@ import org.gorpipe.gornew.bench.RowModelBenchmark;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
- * Expands the corpus into variants and measures each one under every row model it names.
+ * Expands the corpus into variants and measures each one under every model it names.
  *
- * The measuring itself is {@link RowModelBenchmark}, which also checks that the models agree on the
- * rows they produced — so a variant whose models disagree fails the run rather than quietly
- * reporting two numbers for two different answers.
+ * gornew's own row models go through {@link RowModelBenchmark}, which also checks that they agree
+ * on the rows they produced — so a variant whose models disagree fails the run rather than quietly
+ * reporting two numbers for two different answers. The old engine goes through
+ * {@link OldEngineBenchmark}; its row count is compared too, but a disagreement there is reported
+ * rather than thrown, because a difference between the two engines is a compatibility finding and
+ * not a broken benchmark.
  */
 public final class BenchRunner {
 
-    /** What one variant did, per model. */
+    /**
+     * What one variant did, per model: rows produced, memory allocated, and time — wall clock and
+     * CPU. Memory is the minimum across iterations, wall time the median with its spread, CPU time
+     * the median. Wall time alone hides whether a parallel query is using its threads; CPU beside
+     * it does not.
+     */
     public record Measurement(String caseId,
                               String shape,
                               String format,
                               String query,
-                              long rows,
+                              Map<String, Long> rows,
                               Map<String, Long> heapBytesPerRun,
+                              Map<String, Double> heapSpreadPercent,
                               Map<String, Double> medianMillis,
+                              Map<String, Double> minMillis,
+                              Map<String, Double> cpuMillis,
                               Map<String, Double> spreadPercent,
                               Map<String, Long> arrowPeakBytes) {
 
         public String variant() {
             return BenchCase.variantId(shape, format);
+        }
+
+        /** True when the models did not all produce the same number of rows. */
+        public boolean rowsDisagree() {
+            return new LinkedHashSet<>(rows.values()).size() > 1;
         }
     }
 
@@ -59,57 +77,109 @@ public final class BenchRunner {
         // project root, so a relative dataset name is looked up against the working directory.
         String query = c.queryFor(
                 config.dataDir().resolve(DatasetGenerator.fileName(shape, format)).toString());
-        RowModelBenchmark bench = new RowModelBenchmark(
-                config.dataDir(), config.warmup(), config.iterations(), c.render(), c.parallelism());
-        List<RowModelBenchmark.Result> results = bench.run(query, c.models());
 
+        Map<String, Long> rows = new LinkedHashMap<>();
         Map<String, Long> heap = new LinkedHashMap<>();
+        Map<String, Double> heapSpread = new LinkedHashMap<>();
         Map<String, Double> median = new LinkedHashMap<>();
+        Map<String, Double> minMillis = new LinkedHashMap<>();
+        Map<String, Double> cpu = new LinkedHashMap<>();
         Map<String, Double> spread = new LinkedHashMap<>();
         Map<String, Long> peak = new LinkedHashMap<>();
-        long rows = 0;
-        for (RowModelBenchmark.Result r : results) {
-            heap.put(r.model(), r.heapBytesPerRun());
-            median.put(r.model(), r.medianNanos() / 1e6);
-            spread.put(r.model(), r.spreadPercent());
-            peak.put(r.model(), r.arrowPeakBytes());
-            rows = r.rows();
+
+        List<String> gornewModels = new ArrayList<>(c.models());
+        boolean wantsOld = gornewModels.remove(OldEngineBenchmark.MODEL);
+
+        if (!gornewModels.isEmpty()) {
+            RowModelBenchmark bench = new RowModelBenchmark(
+                    config.dataDir(), config.warmup(), config.iterations(),
+                    c.render(), c.parallelism());
+            for (RowModelBenchmark.Result r : bench.run(query, gornewModels)) {
+                rows.put(r.model(), r.rows());
+                heap.put(r.model(), r.heapBytesPerRun());
+                heapSpread.put(r.model(), r.heapSpreadPercent());
+                median.put(r.model(), r.medianNanos() / 1e6);
+                minMillis.put(r.model(), r.minNanos() / 1e6);
+                cpu.put(r.model(), r.cpuNanosPerRun() / 1e6);
+                spread.put(r.model(), r.spreadPercent());
+                peak.put(r.model(), r.arrowPeakBytes());
+            }
         }
-        return new Measurement(c.id(), shape, format, query, rows, heap, median, spread, peak);
+
+        if (wantsOld && supportsOldEngine(format)) {
+            OldEngineBenchmark old = new OldEngineBenchmark(
+                    config.dataDir(), config.warmup(), config.iterations(), c.render());
+            OldEngineBenchmark.Result r = old.run(query);
+            rows.put(OldEngineBenchmark.MODEL, r.rows());
+            heap.put(OldEngineBenchmark.MODEL, r.heapBytesPerRun());
+            heapSpread.put(OldEngineBenchmark.MODEL, r.heapSpreadPercent());
+            median.put(OldEngineBenchmark.MODEL, r.medianNanos() / 1e6);
+            minMillis.put(OldEngineBenchmark.MODEL, r.minNanos() / 1e6);
+            cpu.put(OldEngineBenchmark.MODEL, r.cpuNanosPerRun() / 1e6);
+            spread.put(OldEngineBenchmark.MODEL, r.spreadPercent());
+            peak.put(OldEngineBenchmark.MODEL, 0L);
+        }
+
+        return new Measurement(c.id(), shape, format, query, rows, heap, heapSpread,
+                median, minMillis, cpu, spread, peak);
+    }
+
+    /**
+     * The old engine has no Arrow reader, so an .arrow variant is measured under the gornew models
+     * only. That asymmetry is the point of having the format: it is a gornew-native path.
+     */
+    private static boolean supportsOldEngine(String format) {
+        return !format.equals("arrow");
     }
 
     private static List<String> shapesOf(List<BenchCase> cases) {
-        List<String> out = new ArrayList<>();
-        for (BenchCase c : cases) {
-            for (String s : c.shapes()) if (!out.contains(s)) out.add(s);
-        }
-        return out;
+        Set<String> out = new LinkedHashSet<>();
+        for (BenchCase c : cases) out.addAll(c.shapes());
+        return new ArrayList<>(out);
     }
 
     private static List<String> formatsOf(List<BenchCase> cases) {
-        List<String> out = new ArrayList<>();
-        for (BenchCase c : cases) {
-            for (String f : c.formats()) if (!out.contains(f)) out.add(f);
-        }
-        return out;
+        Set<String> out = new LinkedHashSet<>();
+        for (BenchCase c : cases) out.addAll(c.formats());
+        return new ArrayList<>(out);
     }
 
     /** Renders the measurements as a fixed-width table, one line per variant and model. */
     public static String format(List<Measurement> measurements) {
         StringBuilder sb = new StringBuilder();
-        sb.append(String.format("%-22s %-12s %-7s %6s %10s %13s %9s %13s%n",
-                "case", "shape", "format", "model", "rows", "heap MB/run", "median ms", "arrow peak MB"));
+        sb.append(String.format("%-22s %-12s %-7s %7s %9s %11s %8s %9s %8s %8s %9s%n",
+                "case", "shape", "format", "model", "rows",
+                "heap MB", "heap+/-", "wall ms", "min ms", "cpu ms", "arrow MB"));
+        List<Measurement> disagreements = new ArrayList<>();
         for (Measurement m : measurements) {
+            if (m.rowsDisagree()) disagreements.add(m);
             for (String model : m.heapBytesPerRun().keySet()) {
                 long heap = m.heapBytesPerRun().get(model);
                 long peak = m.arrowPeakBytes().getOrDefault(model, 0L);
-                sb.append(String.format("%-22s %-12s %-7s %6s %10d %13s %9.1f %13s%n",
-                        m.caseId(), m.shape(), m.format(), model, m.rows(),
+                sb.append(String.format("%-22s %-12s %-7s %7s %9d %11s %7.0f%% %9.1f %8.1f %8.1f %9s%n",
+                        m.caseId(), m.shape(), m.format(), model, m.rows().get(model),
                         heap < 0 ? "n/a" : String.format("%.1f", heap / 1048576.0),
+                        m.heapSpreadPercent().getOrDefault(model, 0.0),
                         m.medianMillis().get(model),
+                        m.minMillis().get(model),
+                        m.cpuMillis().get(model),
                         peak == 0 ? "-" : String.format("%.1f", peak / 1048576.0)));
             }
         }
+        if (!disagreements.isEmpty()) {
+            sb.append('\n');
+            sb.append("Engines disagreed on row counts — a compatibility finding, not a"
+                    + " measurement error:\n");
+            for (Measurement m : disagreements) {
+                sb.append("  ").append(m.caseId()).append(' ').append(m.variant())
+                        .append("  ").append(m.rows()).append('\n');
+            }
+        }
         return sb.toString();
+    }
+
+    /** True when any variant's models produced different row counts. */
+    public static boolean hasRowDisagreement(List<Measurement> measurements) {
+        return measurements.stream().anyMatch(Measurement::rowsDisagree);
     }
 }

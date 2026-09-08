@@ -8,6 +8,15 @@ project(':bench') {
         // depended on ':test' would be measuring the test harness as much as the engine.
         implementation project(':gornew')
 
+        // The old engine is one of the models being compared, so it is driven directly the way
+        // the command line drives it — PipeOptions, CLISessionFactory, PipeInstance.
+        implementation project(':gortools')
+        // ':gortools' declares ':model' as `implementation`, so the model types it exposes
+        // through its own API (GorContext, GenomicIterator, Row) are not on our compile classpath
+        // transitively. Declared here rather than flipping ':gortools' to `api project(':model')`,
+        // which would change the published engine POM.
+        implementation project(':model')
+
         implementation "org.yaml:snakeyaml:_"
         implementation "com.fasterxml.jackson.core:jackson-databind:_"
 
