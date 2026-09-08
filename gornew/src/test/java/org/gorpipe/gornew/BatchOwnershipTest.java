@@ -162,7 +162,30 @@ public class BatchOwnershipTest {
         assertNoLeak("gor x.gor | where Num > 1000000");
     }
 
+    @Test
+    public void createBlockReleasesEveryBatch() {
+        // A materialized CREATE drains its plan to a temp file; that drain owns its batches too.
+        assertNoLeakScript("create c = gor x.gor | where Num > 10; gor [c] | group 1000 -count");
+    }
+
     // --- helpers ---
+
+    /** Same check for a script, which runs through ScriptExecutor rather than a bare plan. */
+    private void assertNoLeakScript(String script) {
+        TrackingRowModel model = new TrackingRowModel();
+        try (org.gorpipe.gornew.execution.SimpleContext ctx =
+                     new org.gorpipe.gornew.execution.SimpleContext(gor.getParent(), 1, "ownership")) {
+            ctx.setRowModel(model);
+            ctx.setVariable("src", gor.toString());
+            new org.gorpipe.gornew.script.ScriptExecutor(ctx).run(
+                    script.replace("x.gor", gor.toString()),
+                    new org.gorpipe.gornew.execution.StdoutSink(
+                            new java.io.PrintStream(java.io.OutputStream.nullOutputStream())));
+        }
+        assertEquals("batches left unreleased by '" + script + "', created at " + model.openSites(),
+                0, model.openSites().size());
+        assertEquals(model.openedTotal(), model.closedTotal());
+    }
 
     private void assertNoLeak(String query) {
         TrackingRowModel model = new TrackingRowModel();

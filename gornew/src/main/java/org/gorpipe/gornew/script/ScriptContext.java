@@ -27,6 +27,28 @@ public final class ScriptContext implements ExecutionContext {
         namedTables.put(name, source);
     }
 
+    /**
+     * Forwards the row model, so a script runs under the model the query selected.
+     *
+     * Every default method on ExecutionContext has to be forwarded here. Leaving one out is
+     * invisible — the default answers plausibly — and it silently ignored --row-model for every
+     * CREATE block until a benchmark showed both models allocating identically.
+     */
+    @Override
+    public org.gorpipe.gornew.api.RowModel rowModel() {
+        return delegate.rowModel();
+    }
+
+    @Override
+    public String securityContext() {
+        return delegate.securityContext();
+    }
+
+    @Override
+    public int defaultBatchSize() {
+        return delegate.defaultBatchSize();
+    }
+
     @Override
     public Path projectRoot() {
         return delegate.projectRoot();

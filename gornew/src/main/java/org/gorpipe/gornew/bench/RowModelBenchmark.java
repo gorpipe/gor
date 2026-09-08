@@ -7,14 +7,19 @@ import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.RowModels;
 import org.gorpipe.gornew.arrow.ArrowRowModel;
 import org.gorpipe.gornew.execution.SimpleContext;
+import org.gorpipe.gornew.execution.StdoutSink;
 import org.gorpipe.gornew.logical.LogicalPlan;
 import org.gorpipe.gornew.optimizer.Optimizer;
 import org.gorpipe.gornew.parser.QueryParser;
 import org.gorpipe.gornew.physical.PhysicalPlan;
 import org.gorpipe.gornew.planner.QueryPlanner;
 import org.gorpipe.gornew.script.PgorExpansion;
+import org.gorpipe.gornew.script.ScriptExecutor;
 
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.lang.management.ManagementFactory;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -26,9 +31,17 @@ import java.util.List;
  * each produces and fails loudly if they differ. A benchmark that silently compares different
  * answers is worse than no benchmark.
  *
- * Heap allocation is read from the JVM's per-thread allocation counter, so queries run with
- * parallelism 1 — otherwise the work spreads across pool threads the counter does not see. Arrow's
- * off-heap high-water mark comes from its own allocator.
+ * <h2>Allocation</h2>
+ * Heap allocation is summed over the calling thread and the query's executor threads, so a query
+ * that spreads work over the pool is accounted for in full and PGOR can be measured. The JVM-wide
+ * cumulative counter would be simpler, but {@code getTotalThreadAllocatedBytes} only exists from
+ * JDK 21 and this project targets 17 — so the pool threads are read individually, while they are
+ * still alive, before the context that owns them is closed.
+ *
+ * <h2>Timing</h2>
+ * Every iteration's time is kept and the spread is reported alongside the median, because on some
+ * queries — sort above all — GC makes the spread wider than anything being measured. A single
+ * median would hide that.
  */
 public final class RowModelBenchmark {
 
@@ -45,27 +58,45 @@ public final class RowModelBenchmark {
         public long minNanos() {
             return nanos.stream().mapToLong(Long::longValue).min().orElse(0);
         }
+
+        public long maxNanos() {
+            return nanos.stream().mapToLong(Long::longValue).max().orElse(0);
+        }
+
+        /** How far the slowest run was above the fastest, as a percentage. */
+        public double spreadPercent() {
+            long min = minNanos();
+            return min == 0 ? 0 : (maxNanos() - min) * 100.0 / min;
+        }
     }
 
-    private final java.nio.file.Path projectRoot;
+    private final Path projectRoot;
     private final int warmup;
     private final int iterations;
     private final boolean render;
+    private final int parallelism;
 
-    public RowModelBenchmark(java.nio.file.Path projectRoot, int warmup, int iterations) {
-        this(projectRoot, warmup, iterations, false);
+    public RowModelBenchmark(Path projectRoot, int warmup, int iterations) {
+        this(projectRoot, warmup, iterations, false, 1);
+    }
+
+    public RowModelBenchmark(Path projectRoot, int warmup, int iterations, boolean render) {
+        this(projectRoot, warmup, iterations, render, 1);
     }
 
     /**
-     * @param render drain through the real text sink instead of checksumming cells. Most queries
-     *               end in TSV output, and rendering is where a model that stores bytes has to
-     *               turn them back into characters — so it belongs in the comparison.
+     * @param render      drain through the real text sink instead of checksumming cells. Most
+     *                    queries end in TSV output, and rendering is where a model that stores
+     *                    bytes has to turn them back into characters.
+     * @param parallelism executor size for the query; allocation accounting no longer depends on
+     *                    this being 1.
      */
-    public RowModelBenchmark(java.nio.file.Path projectRoot, int warmup, int iterations, boolean render) {
+    public RowModelBenchmark(Path projectRoot, int warmup, int iterations, boolean render, int parallelism) {
         this.projectRoot = projectRoot;
         this.warmup = warmup;
         this.iterations = iterations;
         this.render = render;
+        this.parallelism = parallelism;
     }
 
     /** Benchmarks {@code query} under each named model, in order. */
@@ -84,10 +115,11 @@ public final class RowModelBenchmark {
         }
 
         List<Long> nanos = new ArrayList<>(iterations);
-        long heapBefore = threadAllocatedBytes();
         long rows = 0;
         long hash = 0;
         long arrowPeak = 0;
+        long heapTotal = 0;
+        boolean heapKnown = true;
 
         for (int i = 0; i < iterations; i++) {
             long start = System.nanoTime();
@@ -96,56 +128,85 @@ public final class RowModelBenchmark {
             rows = r.rows;
             hash = r.hash;
             arrowPeak = Math.max(arrowPeak, r.arrowPeak);
+            if (r.heapBytes < 0) heapKnown = false;
+            else heapTotal += r.heapBytes;
         }
 
-        long heapAfter = threadAllocatedBytes();
-        long heapPerRun = (heapBefore < 0 || heapAfter < 0)
-                ? -1
-                : (heapAfter - heapBefore) / iterations;
-
-        return new Result(modelName, rows, hash, nanos, heapPerRun, arrowPeak);
+        return new Result(modelName, rows, hash, nanos,
+                heapKnown ? heapTotal / iterations : -1, arrowPeak);
     }
 
-    private record Run(long rows, long hash, long arrowPeak) {}
+    private record Run(long rows, long hash, long arrowPeak, long heapBytes) {}
 
     private Run execute(String query, String modelName) {
-        // Parallelism 1: the per-thread allocation counter only sees this thread's work.
-        try (SimpleContext ctx = new SimpleContext(projectRoot, 1, "bench")) {
+        long mainBefore = threadAllocatedBytes(Thread.currentThread().getId());
+        try (SimpleContext ctx = new SimpleContext(projectRoot, parallelism, QUERY_ID)) {
             RowModel model = RowModels.require(modelName);
             ctx.setRowModel(model);
 
-            LogicalPlan logical = new QueryParser(ctx).parse(query);
-            LogicalPlan optimized = Optimizer.defaults().optimize(logical);
-            PhysicalPlan physical = PgorExpansion.plan(optimized, new QueryPlanner());
+            long rows = isScript(query)
+                    ? executeScript(query, ctx)
+                    : executePlan(query, ctx);
+            long hash = isScript(query) ? 0 : lastHash;
+            long peak = model instanceof ArrowRowModel a ? a.peakAllocatedBytes() : 0;
 
-            long rows = 0;
-            long hash = 1;
-            if (render) {
-                // The sink counts rows itself; the checksum is not meaningful in this mode, so it
-                // is fixed and the agreement check falls back to the row count.
-                try (CloseableBatchIterator it = physical.execute(ctx)) {
-                    rows = new org.gorpipe.gornew.execution.StdoutSink(discardingStream())
-                            .drainCounting(physical.schema(), it);
-                }
-                long peakRendered = model instanceof ArrowRowModel a ? a.peakAllocatedBytes() : 0;
-                return new Run(rows, 0, peakRendered);
-            }
+            // Read the pool threads before the context closes and they exit. Each iteration gets a
+            // fresh context, so their counters start at zero and their totals are this run's.
+            long mainAfter = threadAllocatedBytes(Thread.currentThread().getId());
+            long heap = (mainBefore < 0 || mainAfter < 0)
+                    ? -1
+                    : (mainAfter - mainBefore) + poolAllocatedBytes();
+            return new Run(rows, hash, peak, heap);
+        }
+    }
+
+    /** Query id, which also names the executor threads this harness has to find. */
+    private static final String QUERY_ID = "bench";
+
+    /**
+     * A script — anything with a CREATE or more than one statement — goes through ScriptExecutor,
+     * so materialized CREATE blocks and their cache are part of what is measured.
+     */
+    private static boolean isScript(String query) {
+        String lower = query.toLowerCase();
+        return lower.contains("create ") || query.contains(";");
+    }
+
+    private long executeScript(String query, SimpleContext ctx) {
+        return new ScriptExecutor(ctx).runCounting(query, new StdoutSink(discardingStream()));
+    }
+
+    private long lastHash;
+
+    private long executePlan(String query, SimpleContext ctx) {
+        LogicalPlan logical = new QueryParser(ctx).parse(query);
+        LogicalPlan optimized = Optimizer.defaults().optimize(logical);
+        PhysicalPlan physical = PgorExpansion.plan(optimized, new QueryPlanner());
+
+        if (render) {
             try (CloseableBatchIterator it = physical.execute(ctx)) {
-                while (it.hasNext()) {
-                    try (RecordBatch b = it.next()) {
-                        int ncols = b.schema().size();
-                        for (int r = 0; r < b.rowCount(); r++) {
-                            for (int c = 0; c < ncols; c++) {
-                                hash = hash * 31 + cellHash(b, c, r);
-                            }
-                            rows++;
+                lastHash = 0;
+                return new StdoutSink(discardingStream()).drainCounting(physical.schema(), it);
+            }
+        }
+
+        long rows = 0;
+        long hash = 1;
+        try (CloseableBatchIterator it = physical.execute(ctx)) {
+            while (it.hasNext()) {
+                try (RecordBatch b = it.next()) {
+                    int ncols = b.schema().size();
+                    for (int r = 0; r < b.rowCount(); r++) {
+                        for (int c = 0; c < ncols; c++) {
+                            hash = hash * 31 + cellHash(b, c, r);
                         }
+                        rows++;
                     }
                 }
             }
-            long peak = model instanceof ArrowRowModel a ? a.peakAllocatedBytes() : 0;
-            return new Run(rows, hash, peak);
         }
+        lastHash = hash;
+        return rows;
     }
 
     /**
@@ -181,20 +242,43 @@ public final class RowModelBenchmark {
         }
     }
 
-    /** Bytes this thread has allocated, or -1 where the JVM does not expose the counter. */
-    @SuppressWarnings("deprecation") // Thread.threadId() replaces getId() only from Java 19.
     /** Swallows output so rendering is measured without paying for a terminal or a file. */
-    private static java.io.PrintStream discardingStream() {
-        return new java.io.PrintStream(java.io.OutputStream.nullOutputStream(), false);
+    private static PrintStream discardingStream() {
+        return new PrintStream(OutputStream.nullOutputStream(), false);
     }
 
-    private static long threadAllocatedBytes() {
+    @SuppressWarnings("deprecation") // Thread.threadId() replaces getId() only from Java 19.
+    private static long threadAllocatedBytes(long threadId) {
         var bean = ManagementFactory.getThreadMXBean();
         if (bean instanceof com.sun.management.ThreadMXBean sun
                 && sun.isThreadAllocatedMemorySupported()) {
-            return sun.getThreadAllocatedBytes(Thread.currentThread().getId());
+            long v = sun.getThreadAllocatedBytes(threadId);
+            return v < 0 ? -1 : v;
         }
         return -1;
+    }
+
+    /**
+     * Bytes allocated by the query's executor threads, found by the name SimpleContext gives them.
+     *
+     * Matching on a thread name is not pretty, but the alternative on JDK 17 is to leave pool
+     * allocation out of the numbers entirely — which is what pinned earlier runs to parallelism 1.
+     */
+    private static long poolAllocatedBytes() {
+        var bean = ManagementFactory.getThreadMXBean();
+        if (!(bean instanceof com.sun.management.ThreadMXBean sun)
+                || !sun.isThreadAllocatedMemorySupported()) {
+            return 0;
+        }
+        String prefix = "gornew-" + QUERY_ID + "-";
+        long total = 0;
+        for (var entry : Thread.getAllStackTraces().keySet()) {
+            if (entry.getName().startsWith(prefix)) {
+                long v = sun.getThreadAllocatedBytes(entry.getId());
+                if (v > 0) total += v;
+            }
+        }
+        return total;
     }
 
     /** Renders results as a fixed-width table. */
@@ -204,14 +288,15 @@ public final class RowModelBenchmark {
         if (!results.isEmpty()) {
             sb.append("rows:  ").append(results.get(0).rows()).append('\n');
         }
-        sb.append(String.format("%-10s %8s %12s %12s %14s %14s%n",
-                "model", "iters", "median ms", "min ms", "heap MB/run", "arrow peak MB"));
+        sb.append(String.format("%-10s %6s %11s %11s %8s %13s %13s%n",
+                "model", "iters", "median ms", "min ms", "spread", "heap MB/run", "arrow peak MB"));
         for (Result r : results) {
-            sb.append(String.format("%-10s %8d %12.2f %12.2f %14s %14s%n",
+            sb.append(String.format("%-10s %6d %11.2f %11.2f %7.0f%% %13s %13s%n",
                     r.model(),
                     r.nanos().size(),
                     r.medianNanos() / 1e6,
                     r.minNanos() / 1e6,
+                    r.spreadPercent(),
                     r.heapBytesPerRun() < 0 ? "n/a" : String.format("%.1f", r.heapBytesPerRun() / 1048576.0),
                     r.arrowPeakBytes() == 0 ? "-" : String.format("%.1f", r.arrowPeakBytes() / 1048576.0)));
         }

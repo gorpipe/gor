@@ -38,6 +38,11 @@ public final class GornewBenchCli implements Callable<Integer> {
     @Option(names = "--warmup", description = "Unmeasured runs per model before measuring (default 2)")
     private int warmup = 2;
 
+    @Option(names = "--parallelism",
+            description = "Executor size for the query (default 1). Allocation is summed over the "
+                    + "query's pool threads, so this no longer has to be 1.")
+    private int parallelism = 1;
+
     @Option(names = "--render",
             description = "Drain through the text sink instead of checksumming cells, so the "
                     + "cost of rendering output is included")
@@ -53,12 +58,16 @@ public final class GornewBenchCli implements Callable<Integer> {
                 return 2;
             }
         }
+        if (parallelism < 1) {
+            System.err.println("--parallelism must be at least 1");
+            return 2;
+        }
         if (iterations < 1 || warmup < 0) {
             System.err.println("--iterations must be at least 1 and --warmup cannot be negative");
             return 2;
         }
 
-        var bench = new RowModelBenchmark(root, warmup, iterations, render);
+        var bench = new RowModelBenchmark(root, warmup, iterations, render, parallelism);
         try {
             var results = bench.run(query, chosen);
             System.out.print(RowModelBenchmark.format(query, results));

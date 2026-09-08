@@ -40,6 +40,11 @@ public final class ScriptExecutor {
     }
 
     public void run(String scriptSource, StdoutSink sink) {
+        runCounting(scriptSource, sink);
+    }
+
+    /** Same as {@link #run}, reporting how many rows the main statement produced. */
+    public long runCounting(String scriptSource, StdoutSink sink) {
         scriptSource = applyVariables(scriptSource, base);
         Script script = ScriptParser.parse(scriptSource, base.projectRoot());
         ScriptContext ctx = new ScriptContext(base);
@@ -54,7 +59,7 @@ public final class ScriptExecutor {
             LogicalPlan optimized = optimizer.optimize(logical);
             PhysicalPlan physical = PgorExpansion.plan(optimized, planner);
             try (CloseableBatchIterator it = physical.execute(ctx)) {
-                sink.drain(physical.schema(), it);
+                return sink.drainCounting(physical.schema(), it);
             }
         } finally {
             Path cacheDirPath = ctx.cacheDir();
@@ -180,16 +185,22 @@ public final class ScriptExecutor {
                 w.write(org.gorpipe.gornew.sources.NativeSchemaInference.typeCode(schema.field(i).type()));
             }
             w.write('\n');
+            // Values are appended into one reused row builder, and each batch is released once
+            // written — a materialized CREATE is a drain like any other.
+            StringBuilder line = new StringBuilder();
             while (it.hasNext()) {
-                RecordBatch b = it.next();
-                int ncols = b.schema().size();
-                for (int r = 0; r < b.rowCount(); r++) {
-                    for (int c = 0; c < ncols; c++) {
-                        if (c > 0) w.write('\t');
-                        ColumnVector v = b.column(c);
-                        if (!v.isNull(r)) w.write(v.getString(r));
+                try (RecordBatch b = it.next()) {
+                    int ncols = b.schema().size();
+                    for (int r = 0; r < b.rowCount(); r++) {
+                        line.setLength(0);
+                        for (int c = 0; c < ncols; c++) {
+                            if (c > 0) line.append('\t');
+                            ColumnVector v = b.column(c);
+                            if (!v.isNull(r)) v.appendTo(line, r);
+                        }
+                        line.append('\n');
+                        w.append(line);
                     }
-                    w.write('\n');
                 }
             }
         } catch (IOException e) {
