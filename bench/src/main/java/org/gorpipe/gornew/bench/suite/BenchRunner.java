@@ -166,14 +166,120 @@ public final class BenchRunner {
                         peak == 0 ? "-" : String.format("%.1f", peak / 1048576.0)));
             }
         }
-        if (!disagreements.isEmpty()) {
-            sb.append('\n');
-            sb.append("Engines disagreed on row counts — a compatibility finding, not a"
-                    + " measurement error:\n");
-            for (Measurement m : disagreements) {
-                sb.append("  ").append(m.caseId()).append(' ').append(m.variant())
-                        .append("  ").append(m.rows()).append('\n');
+        sb.append(disagreementNote(disagreements));
+        return sb.toString();
+    }
+
+    /**
+     * Renders the measurements as one matrix per case and shape: input formats down the side,
+     * models across the top, and a block of columns per figure.
+     *
+     * This is the layout the comparison actually wants — the question is always what a given data
+     * shape costs in format A under model B — and it makes the gaps in the matrix visible rather
+     * than leaving them as absent rows: the old engine has no Arrow reader, so those cells read
+     * n/a instead of silently not existing.
+     */
+    public static String formatMatrix(List<Measurement> measurements) {
+        StringBuilder sb = new StringBuilder();
+        List<String> models = modelOrder(measurements);
+        List<Measurement> disagreements = new ArrayList<>();
+
+        String currentGroup = null;
+        for (Measurement m : measurements) {
+            if (m.rowsDisagree()) disagreements.add(m);
+        }
+        for (String group : groupOrder(measurements)) {
+            List<Measurement> rows = measurements.stream()
+                    .filter(m -> groupOf(m).equals(group)).toList();
+            if (!group.equals(currentGroup)) {
+                sb.append('\n').append(group).append('\n');
+                currentGroup = group;
             }
+            sb.append(header(models));
+            for (Measurement m : rows) {
+                sb.append(String.format("%-8s %9s", m.format(), rowsOf(m)));
+                appendCells(sb, models, m, model -> {
+                    Long heap = m.heapBytesPerRun().get(model);
+                    return heap == null ? null : String.format("%.1f", heap / 1048576.0);
+                });
+                appendCells(sb, models, m, model -> {
+                    Double wall = m.medianMillis().get(model);
+                    return wall == null ? null : String.format("%.1f", wall);
+                });
+                appendCells(sb, models, m, model -> {
+                    Double cpu = m.cpuMillis().get(model);
+                    return cpu == null ? null : String.format("%.1f", cpu);
+                });
+                sb.append('\n');
+            }
+        }
+        sb.append(disagreementNote(disagreements));
+        return sb.toString();
+    }
+
+    private static String header(List<String> models) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(String.format("%-8s %9s", "format", "rows"));
+        for (String block : List.of("heap MB", "wall ms", "cpu ms")) {
+            sb.append("  |");
+            for (String model : models) {
+                sb.append(String.format(" %8s", abbreviate(model, block)));
+            }
+        }
+        sb.append('\n');
+        return sb.toString();
+    }
+
+    /** Column labels carry both the figure and the model, since the blocks repeat the models. */
+    private static String abbreviate(String model, String block) {
+        String figure = switch (block) {
+            case "heap MB" -> "MB";
+            case "wall ms" -> "ms";
+            default -> "cpu";
+        };
+        return model + ":" + figure;
+    }
+
+    private static void appendCells(StringBuilder sb, List<String> models, Measurement m,
+                                    java.util.function.Function<String, String> cell) {
+        sb.append("  |");
+        for (String model : models) {
+            String value = cell.apply(model);
+            sb.append(String.format(" %8s", value == null ? "n/a" : value));
+        }
+    }
+
+    /** Row counts agree in all but the pathological case, so one number will do when they do. */
+    private static String rowsOf(Measurement m) {
+        if (m.rows().isEmpty()) return "-";
+        if (m.rowsDisagree()) return "differ";
+        return String.valueOf(m.rows().values().iterator().next());
+    }
+
+    private static List<String> modelOrder(List<Measurement> measurements) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Measurement m : measurements) out.addAll(m.heapBytesPerRun().keySet());
+        return new ArrayList<>(out);
+    }
+
+    private static List<String> groupOrder(List<Measurement> measurements) {
+        Set<String> out = new LinkedHashSet<>();
+        for (Measurement m : measurements) out.add(groupOf(m));
+        return new ArrayList<>(out);
+    }
+
+    private static String groupOf(Measurement m) {
+        return m.caseId() + "  /  " + m.shape();
+    }
+
+    private static String disagreementNote(List<Measurement> disagreements) {
+        if (disagreements.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("\n");
+        sb.append("Engines disagreed on row counts — a compatibility finding, not a"
+                + " measurement error:\n");
+        for (Measurement m : disagreements) {
+            sb.append("  ").append(m.caseId()).append(' ').append(m.variant())
+                    .append("  ").append(m.rows()).append('\n');
         }
         return sb.toString();
     }

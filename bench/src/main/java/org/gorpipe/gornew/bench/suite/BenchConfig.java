@@ -15,7 +15,7 @@ import java.util.List;
  */
 public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
                           int rows, int warmup, int iterations, double tolerance,
-                          long floorBytes, List<String> only) {
+                          long floorBytes, List<String> only, String view) {
 
     public static BenchConfig fromProperties() {
         Path project = Paths.get("").toAbsolutePath();
@@ -29,14 +29,20 @@ public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
                 intProperty("bench.iterations", 3),
                 doubleProperty("bench.tolerance", 0.10),
                 (long) (doubleProperty("bench.floorMb", 8.0) * 1048576),
-                listProperty("bench.only"));
+                listProperty("bench.only"),
+                System.getProperty("bench.view", "matrix"));
     }
 
     /** The same layout at a smaller size, for the smoke test. */
     public BenchConfig withRows(int rows, int warmup, int iterations) {
         return new BenchConfig(casesDir, baselineDir,
                 dataDir.getParent().resolve("rows" + rows), rows, warmup, iterations, tolerance,
-                floorBytes, only);
+                floorBytes, only, view);
+    }
+
+    /** True when the results should be laid out as a format-by-model matrix. */
+    public boolean matrixView() {
+        return !"flat".equalsIgnoreCase(view);
     }
 
     /** The cases this run covers: everything, unless {@code -Dbench.only} named some. */

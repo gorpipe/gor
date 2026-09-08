@@ -16,7 +16,9 @@ public final class ReportMain {
         BenchConfig config = BenchConfig.fromProperties();
         List<BenchCase> cases = config.select(CaseLoader.load(config.casesDir()));
         List<BenchRunner.Measurement> measurements = new BenchRunner(config).run(cases);
-        System.out.print(BenchRunner.format(measurements));
+        System.out.print(config.matrixView()
+                ? BenchRunner.formatMatrix(measurements)
+                : BenchRunner.format(measurements));
         System.out.println();
 
         List<BenchReport.Line> lines = BenchReport.compare(config, measurements);

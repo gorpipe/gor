@@ -14,6 +14,8 @@ public final class RunMain {
         System.out.println("rows " + config.rows()
                 + ", warmup " + config.warmup() + ", iterations " + config.iterations());
         System.out.println();
-        System.out.print(BenchRunner.format(measurements));
+        System.out.print(config.matrixView()
+                ? BenchRunner.formatMatrix(measurements)
+                : BenchRunner.format(measurements));
     }
 }

@@ -226,13 +226,14 @@ public final class RowModelBenchmark {
 
         long rows = 0;
         long hash = 1;
+        StringBuilder scratch = new StringBuilder();
         try (CloseableBatchIterator it = physical.execute(ctx)) {
             while (it.hasNext()) {
                 try (RecordBatch b = it.next()) {
                     int ncols = b.schema().size();
                     for (int r = 0; r < b.rowCount(); r++) {
                         for (int c = 0; c < ncols; c++) {
-                            hash = hash * 31 + cellHash(b, c, r);
+                            hash = hash * 31 + cellHash(b, c, r, scratch);
                         }
                         rows++;
                     }
@@ -247,15 +248,22 @@ public final class RowModelBenchmark {
      * Hashes one cell through the accessor matching its declared type.
      *
      * Reading every column as a String would have the harness allocate one String per value, which
-     * for a model storing bytes rather than Strings is a cost the harness invented rather than one
-     * the query paid — it would swamp the difference being measured. Only STRING columns go through
-     * getString.
+     * for a model that stores bytes or shares one character array is a cost the harness invented
+     * rather than one the query paid — and it would swamp the difference being measured. Text goes
+     * through appendTo into a reused builder instead, which is what an output sink does, so every
+     * model is read the way it expects to be read.
      */
-    private static long cellHash(RecordBatch b, int col, int row) {
+    private static long cellHash(RecordBatch b, int col, int row, StringBuilder scratch) {
         ColumnVector v = b.column(col);
         if (v.isNull(row)) return 0;
         return switch (b.schema().field(col).type()) {
-            case STRING -> v.getString(row).hashCode();
+            case STRING -> {
+                scratch.setLength(0);
+                v.appendTo(scratch, row);
+                long h = 1;
+                for (int i = 0; i < scratch.length(); i++) h = h * 31 + scratch.charAt(i);
+                yield h;
+            }
             case INT -> v.getInt(row);
             case LONG -> v.getLong(row);
             case DOUBLE -> Double.doubleToLongBits(v.getDouble(row));
