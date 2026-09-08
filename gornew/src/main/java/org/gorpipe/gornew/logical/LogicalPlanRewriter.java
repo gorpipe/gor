@@ -9,6 +9,12 @@ import java.util.List;
 /**
  * Tiny visitor that walks the logical plan tree and replaces a target node with a replacement,
  * returning a new tree. Records are immutable so untouched subtrees are reused by reference.
+ *
+ * Every node must be rebuilt through its canonical constructor, passing each component across. A
+ * convenience constructor here silently substitutes defaults for whatever it omits, which is not a
+ * rewrite but a rewrite plus an unrequested change of query — and PGOR runs this on every query it
+ * expands. {@code LogicalPlanRewriterTest} checks each component survives, generically, so a node
+ * that gains a field and is missed here fails a test rather than losing data.
  */
 public final class LogicalPlanRewriter {
 
@@ -45,7 +51,11 @@ public final class LogicalPlanRewriter {
         }
         if (plan instanceof GroupWindow g) {
             LogicalPlan ni = replace(g.input(), target, replacement);
-            return ni == g.input() ? g : new GroupWindow(ni, g.mode(), g.binSize(), g.aggs());
+            // Every component, not the convenience constructor: defaulting groupCols here made
+            // PGOR's per-chromosome rewrite drop the -gc columns and collapse each chromosome to
+            // one bin.
+            return ni == g.input() ? g : new GroupWindow(ni, g.mode(), g.binSize(), g.aggs(),
+                    g.groupCols(), g.setLen(), g.sep());
         }
         if (plan instanceof Merge m) {
             LogicalPlan nl = replace(m.left(), target, replacement);
@@ -58,7 +68,9 @@ public final class LogicalPlanRewriter {
         }
         if (plan instanceof Sort s) {
             LogicalPlan ni = replace(s.input(), target, replacement);
-            return ni == s.input() ? s : new Sort(ni);
+            // Likewise: the one-argument constructor means GENOME with no tie-breakers, which is
+            // not what a windowed or -c sort asked for.
+            return ni == s.input() ? s : new Sort(ni, s.mode(), s.window(), s.cols());
         }
         if (plan instanceof Join j) {
             LogicalPlan nl = replace(j.left(), target, replacement);
