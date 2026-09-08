@@ -12,6 +12,7 @@ import org.gorpipe.gor.session.SystemContext;
 import org.gorpipe.gornew.api.DataSource;
 import org.gorpipe.gornew.sources.GorFileDataSource;
 import org.gorpipe.gornew.sources.GorzFileDataSource;
+import org.gorpipe.gornew.sources.GorzNativeDataSource;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -64,8 +65,13 @@ public final class OldSessionBridge implements AutoCloseable {
         if (lower.endsWith(".gor") || lower.endsWith(".tsv")) {
             return new GorFileDataSource(local);
         }
-        if (lower.endsWith(".gorz") && isBgzf(local)) {
-            return new GorzFileDataSource(local);
+        if (lower.endsWith(".gorz")) {
+            // Two formats share the extension: the BGZF one gornew used to write, and real GORZ,
+            // which is what old gorpipe and gornew's own WRITE produce. Anything else — a
+            // column-encoded GORZ, say — falls through to the adapter, as it always did.
+            if (isBgzf(local)) return new GorzFileDataSource(local);
+            if (GorzNativeDataSource.isReadable(local)) return new GorzNativeDataSource(local);
+            return null;
         }
         if (lower.endsWith(".arrow")
                 && org.gorpipe.gornew.arrow.ArrowFileDataSource.isArrowFile(local)) {
