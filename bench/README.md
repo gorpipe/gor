@@ -115,12 +115,19 @@ numbers is a difference in the data, not in the query.
 | `skewed` | nine rows in ten on one group key |
 
 Each is materialized as plain text (`.gor`), compressed (`.gorz`) and Arrow IPC
-(`.arrow`). The conversions go through the engine's own WRITE, so the fixtures
-are exactly what gornew produces — including that a `.gorz` carries no type
-information, which is itself part of what its variants measure: every column of
-a `.gorz` reads back as text, so the typed paths are not exercised and gornew
-refuses arithmetic that old gorpipe would coerce. The `calc` case therefore
-computes on `Pos`, the one column typed from its name in every format.
+(`.arrow`), and every case runs against all three under every model it names.
+The conversions go through the engine's own WRITE, so the fixtures are exactly
+what gornew produces — including that a `.gorz` carries no type information,
+which is itself part of what its variants measure: every column of a `.gorz`
+reads back as text, so the typed paths are not exercised and gornew refuses
+arithmetic that old gorpipe would coerce. The `calc` case therefore computes on
+`Pos`, the one column typed from its name in every format.
+
+`pgor-group` is the one case whose `.arrow` variant has a single partition:
+PGOR's chromosome partitioning comes from the old driver, which has no Arrow
+reader, so that variant falls back to the plain native source and runs
+unpartitioned. It is measured anyway — the comparison against the partitioned
+formats is the interesting part.
 
 Generation is seeded per shape, so a given row count always produces
 byte-identical files and a measurement can be repeated. The datasets are large

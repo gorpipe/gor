@@ -70,5 +70,5 @@
   query: "pgor ${DS} | group 1000000 -gc Gene -count"
   parallelism: 4
   shapes: [uniform, skewed]
-  formats: [gor, gorz]
-  models: [heap, arrow]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]
