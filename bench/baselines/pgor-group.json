@@ -1,0 +1,28 @@
+{
+  "case" : "pgor-group",
+  "rows" : 100000,
+  "variants" : {
+    "skewed.gor" : {
+      "rows" : 19,
+      "heapBytesPerRun" : {
+        "arrow" : 41727240,
+        "heap" : 29433416
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 11.6,
+        "heap" : 8.2
+      }
+    },
+    "uniform.gor" : {
+      "rows" : 19,
+      "heapBytesPerRun" : {
+        "arrow" : 42433698,
+        "heap" : 30143125
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 12.1,
+        "heap" : 9.1
+      }
+    }
+  }
+}

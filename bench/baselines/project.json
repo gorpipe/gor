@@ -1,0 +1,50 @@
+{
+  "case" : "project",
+  "rows" : 100000,
+  "variants" : {
+    "uniform.arrow" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 15118344,
+        "heap" : 16226568
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 12.1,
+        "heap" : 11.0
+      }
+    },
+    "uniform.gor" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 22817056,
+        "heap" : 19044040
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 27.4,
+        "heap" : 16.3
+      }
+    },
+    "wide.arrow" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 16871272,
+        "heap" : 17979496
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 14.4,
+        "heap" : 13.9
+      }
+    },
+    "wide.gor" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 43795032,
+        "heap" : 40022016
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 63.0,
+        "heap" : 52.9
+      }
+    }
+  }
+}

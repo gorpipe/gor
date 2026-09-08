@@ -1,0 +1,72 @@
+{
+  "case" : "sort-genome",
+  "rows" : 100000,
+  "variants" : {
+    "longstrings.arrow" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 316682949,
+        "heap" : 217624512
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 263.3,
+        "heap" : 202.9
+      }
+    },
+    "longstrings.gor" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 357580720,
+        "heap" : 226988290
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 285.4,
+        "heap" : 210.0
+      }
+    },
+    "uniform.arrow" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 136835640,
+        "heap" : 104371458
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 100.8,
+        "heap" : 98.5
+      }
+    },
+    "uniform.gor" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 155842197,
+        "heap" : 113609818
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 124.8,
+        "heap" : 84.7
+      }
+    },
+    "wide.arrow" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 683551746,
+        "heap" : 579043640
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 582.7,
+        "heap" : 432.7
+      }
+    },
+    "wide.gor" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 845785098,
+        "heap" : 704475778
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 736.1,
+        "heap" : 624.8
+      }
+    }
+  }
+}

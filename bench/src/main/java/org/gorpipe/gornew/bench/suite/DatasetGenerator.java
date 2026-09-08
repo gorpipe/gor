@@ -1,0 +1,274 @@
+package org.gorpipe.gornew.bench.suite;
+
+import org.gorpipe.gornew.api.CloseableBatchIterator;
+import org.gorpipe.gornew.execution.SimpleContext;
+import org.gorpipe.gornew.optimizer.Optimizer;
+import org.gorpipe.gornew.parser.QueryParser;
+import org.gorpipe.gornew.physical.PhysicalPlan;
+import org.gorpipe.gornew.planner.QueryPlanner;
+
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Random;
+
+/**
+ * Writes the benchmark datasets.
+ *
+ * Every shape carries the same seven core columns — Chrom, Pos, Ref, Alt, Gene, Count, Val — so one
+ * query runs against all of them and the difference in the numbers is a difference in the data
+ * rather than in the query. What varies is the property being probed:
+ *
+ * <ul>
+ *   <li><b>uniform</b> — the easy case: narrow, dense, ASCII, evenly spread group keys.</li>
+ *   <li><b>wide</b> — 40 columns, so per-column overhead and projection pruning show up.</li>
+ *   <li><b>nullheavy</b> — a third of the cells empty, which exercises the validity bitmaps and
+ *       the null branches that dense data never reaches.</li>
+ *   <li><b>unicode</b> — text outside ASCII, which is the one thing that defeats the byte-for-byte
+ *       string paths in both the Arrow builder and the Arrow writer.</li>
+ *   <li><b>longstrings</b> — 200-character values, where the cost is the bytes rather than the
+ *       row count, and where a model that copies strings pays most.</li>
+ *   <li><b>skewed</b> — nine rows in ten share one group key, so aggregation degenerates to a
+ *       single accumulator and hash distribution stops helping.</li>
+ * </ul>
+ *
+ * Generation is seeded per shape, so the same row count always produces byte-identical files and a
+ * measurement can be repeated. The datasets are large and derivable, so they are built into
+ * {@code build/data} rather than committed.
+ *
+ * Only chr1..chr9 and chrX are used: those ten names sort the same way numerically and
+ * lexicographically, so no dataset depends on which convention the engine follows.
+ */
+public final class DatasetGenerator {
+
+    /** The shapes the corpus can ask for. */
+    public static final List<String> SHAPES =
+            List.of("uniform", "wide", "nullheavy", "unicode", "longstrings", "skewed");
+
+    /** The formats a shape is materialized in. */
+    public static final List<String> FORMATS = List.of("gor", "gorz", "arrow");
+
+    private static final List<String> CHROMS =
+            List.of("chr1", "chr2", "chr3", "chr4", "chr5", "chr6", "chr7", "chr8", "chr9", "chrX");
+
+    private static final String[] BASES = {"A", "C", "G", "T"};
+
+    /** Extra columns beyond the core seven, per shape. */
+    private static final int WIDE_EXTRA = 33;
+
+    private final Path dir;
+    private final int rows;
+
+    public DatasetGenerator(Path dir, int rows) {
+        this.dir = dir;
+        this.rows = rows;
+    }
+
+    /** The directory holding the datasets for this row count. */
+    public Path dataDir() {
+        return dir;
+    }
+
+    /** The file name a variant reads, which is what {@code ${DS}} expands to. */
+    public static String fileName(String shape, String format) {
+        return shape + "." + format;
+    }
+
+    /**
+     * Materializes every shape in every format, skipping what is already there.
+     *
+     * @return the paths written or found, in order
+     */
+    public List<Path> generate(List<String> shapes, List<String> formats) {
+        try {
+            Files.createDirectories(dir);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to create " + dir, e);
+        }
+        List<Path> out = new ArrayList<>();
+        for (String shape : shapes) {
+            Path text = dir.resolve(fileName(shape, "gor"));
+            if (!Files.exists(text)) writeText(shape, text);
+            out.add(text);
+            for (String format : formats) {
+                if (format.equals("gor")) continue;
+                Path derived = dir.resolve(fileName(shape, format));
+                if (!Files.exists(derived)) convert(text, derived);
+                out.add(derived);
+            }
+        }
+        return out;
+    }
+
+    // -----------------------------------------------------------------------
+    // Text generation
+    // -----------------------------------------------------------------------
+
+    private void writeText(String shape, Path path) {
+        Random rnd = new Random(seedFor(shape));
+        List<String> names = columnNames(shape);
+        String types = typeCodes(shape);
+        // Positions climb within a chromosome and restart at the next one, so the file is in
+        // genomic order without the generator having to sort anything.
+        int perChrom = Math.max(1, rows / CHROMS.size());
+        try (BufferedWriter w = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
+            w.write('#');
+            w.write(String.join("\t", names));
+            w.write('\n');
+            w.write("##types:");
+            w.write(types);
+            w.write('\n');
+            StringBuilder line = new StringBuilder();
+            int written = 0;
+            for (String chrom : CHROMS) {
+                int pos = 1000;
+                for (int i = 0; i < perChrom && written < rows; i++, written++) {
+                    pos += 1 + rnd.nextInt(200);
+                    line.setLength(0);
+                    appendRow(line, shape, chrom, pos, written, rnd);
+                    line.append('\n');
+                    w.append(line);
+                }
+            }
+            // Any remainder from the integer division lands on the last chromosome.
+            String last = CHROMS.get(CHROMS.size() - 1);
+            int pos = 1_000_000;
+            while (written < rows) {
+                pos += 1 + rnd.nextInt(200);
+                line.setLength(0);
+                appendRow(line, shape, last, pos, written, rnd);
+                line.append('\n');
+                w.append(line);
+                written++;
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write " + path, e);
+        }
+    }
+
+    private void appendRow(StringBuilder line, String shape, String chrom, int pos, int row, Random rnd) {
+        boolean nulls = shape.equals("nullheavy");
+        line.append(chrom).append('\t').append(pos);
+
+        // Ref, Alt
+        cell(line, nulls, rnd, () -> BASES[rnd.nextInt(4)]);
+        cell(line, nulls, rnd, () -> BASES[rnd.nextInt(4)]);
+
+        // Gene: the group key, evenly spread except in the skewed shape.
+        cell(line, nulls, rnd, () -> shape.equals("skewed")
+                ? (rnd.nextInt(10) == 0 ? "GENE" + rnd.nextInt(5000) : "GENE1")
+                : "GENE" + rnd.nextInt(5000));
+
+        // Count, Val
+        cell(line, nulls, rnd, () -> Integer.toString(rnd.nextInt(1000)));
+        cell(line, nulls, rnd, () -> String.format(Locale.ROOT, "%.4f", rnd.nextDouble()));
+
+        switch (shape) {
+            case "unicode" -> line.append('\t').append(unicodeNote(row));
+            case "longstrings" -> line.append('\t').append(longNote(rnd));
+            case "wide" -> {
+                for (int c = 0; c < WIDE_EXTRA; c++) {
+                    line.append('\t');
+                    switch (c % 3) {
+                        case 0 -> line.append("tag").append(rnd.nextInt(100));
+                        case 1 -> line.append(rnd.nextInt(100000));
+                        default -> line.append(String.format(Locale.ROOT, "%.3f", rnd.nextDouble()));
+                    }
+                }
+            }
+            default -> { /* core columns only */ }
+        }
+    }
+
+    /** Appends one tab-separated cell, which in the null-heavy shape is empty a third of the time. */
+    private static void cell(StringBuilder line, boolean nulls, Random rnd,
+                             java.util.function.Supplier<String> value) {
+        line.append('\t');
+        if (nulls && rnd.nextInt(3) == 0) return;
+        line.append(value.get());
+    }
+
+    /**
+     * Text that is not ASCII, in several scripts and widths.
+     *
+     * Both the Arrow builder and the Arrow writer encode ASCII byte for byte and only fall back to
+     * the UTF-8 encoder for anything else, so a benchmark over pure ASCII never measures the
+     * fallback at all.
+     */
+    private static String unicodeNote(int row) {
+        String[] notes = {"naïve variant", "Grüße", "変異体", "μταλλαγή", "вариант", "🧬 marker"};
+        return notes[row % notes.length] + "-" + row;
+    }
+
+    private static String longNote(Random rnd) {
+        StringBuilder sb = new StringBuilder(200);
+        while (sb.length() < 200) {
+            sb.append("annotation").append(rnd.nextInt(1000)).append(';');
+        }
+        return sb.substring(0, 200);
+    }
+
+    private static List<String> columnNames(String shape) {
+        List<String> names = new ArrayList<>(
+                List.of("Chrom", "Pos", "Ref", "Alt", "Gene", "Count", "Val"));
+        switch (shape) {
+            case "unicode", "longstrings" -> names.add("Note");
+            case "wide" -> {
+                for (int c = 0; c < WIDE_EXTRA; c++) names.add("C" + c);
+            }
+            default -> { /* core columns only */ }
+        }
+        return names;
+    }
+
+    private static String typeCodes(String shape) {
+        StringBuilder sb = new StringBuilder("S,I,S,S,S,I,D");
+        switch (shape) {
+            case "unicode", "longstrings" -> sb.append(",S");
+            case "wide" -> {
+                for (int c = 0; c < WIDE_EXTRA; c++) {
+                    sb.append(',').append(switch (c % 3) {
+                        case 0 -> 'S';
+                        case 1 -> 'I';
+                        default -> 'D';
+                    });
+                }
+            }
+            default -> { /* core columns only */ }
+        }
+        return sb.toString();
+    }
+
+    /** Fixed per shape, so a given row count always produces the same file. */
+    private static long seedFor(String shape) {
+        return 0x9E3779B97F4A7C15L ^ shape.hashCode();
+    }
+
+    // -----------------------------------------------------------------------
+    // Format conversion, through the engine's own write path
+    // -----------------------------------------------------------------------
+
+    /**
+     * Writes the .gor file out again in another format, using WRITE.
+     *
+     * The conversion goes through the engine rather than a separate encoder so that the fixtures
+     * are exactly what gornew produces — including the detail that a .gorz carries no type
+     * information, which is itself part of what the .gorz variants measure.
+     */
+    private void convert(Path text, Path target) {
+        String query = "gor " + text.getFileName() + " | write " + target.getFileName();
+        try (SimpleContext ctx = new SimpleContext(dir, 1, "bench-generate")) {
+            var logical = new QueryParser(ctx).parse(query);
+            PhysicalPlan physical = new QueryPlanner().plan(Optimizer.defaults().optimize(logical));
+            try (CloseableBatchIterator it = physical.execute(ctx)) {
+                while (it.hasNext()) it.next().close();
+            }
+        }
+    }
+}

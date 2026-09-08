@@ -1,0 +1,50 @@
+{
+  "case" : "calc",
+  "rows" : 100000,
+  "variants" : {
+    "nullheavy.arrow" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 23349424,
+        "heap" : 26323000
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 25.7,
+        "heap" : 25.2
+      }
+    },
+    "nullheavy.gor" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 37887760,
+        "heap" : 33500952
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 53.4,
+        "heap" : 34.8
+      }
+    },
+    "uniform.arrow" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 30565064,
+        "heap" : 33539848
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 26.8,
+        "heap" : 22.9
+      }
+    },
+    "uniform.gor" : {
+      "rows" : 100000,
+      "heapBytesPerRun" : {
+        "arrow" : 49576341,
+        "heap" : 42782864
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 56.1,
+        "heap" : 34.0
+      }
+    }
+  }
+}

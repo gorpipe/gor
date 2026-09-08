@@ -1,0 +1,42 @@
+package org.gorpipe.gornew.bench.suite;
+
+import java.util.List;
+
+/**
+ * {@code ./gradlew :bench:report} — measures and compares against the committed baselines.
+ *
+ * Exits non-zero on a regression so the task can gate a build. It runs the suite itself rather
+ * than reading a file another task left behind, so what it compares is always current.
+ */
+public final class ReportMain {
+
+    private ReportMain() {}
+
+    public static void main(String[] args) {
+        BenchConfig config = BenchConfig.fromProperties();
+        List<BenchCase> cases = CaseLoader.load(config.casesDir());
+        List<BenchRunner.Measurement> measurements = new BenchRunner(config).run(cases);
+        System.out.print(BenchRunner.format(measurements));
+        System.out.println();
+
+        List<BenchReport.Line> lines = BenchReport.compare(config, measurements);
+        System.out.print(BenchReport.format(lines, config.baselineDir()));
+
+        long baselineRows = cases.isEmpty() ? -1
+                : Baselines.baselineRows(config.baselineDir(), cases.get(0).id());
+        if (baselineRows > 0 && baselineRows != config.rows()) {
+            System.out.println();
+            System.out.println("NOTE: baselines were recorded at " + baselineRows
+                    + " rows, this run used " + config.rows()
+                    + " — the comparison is not meaningful.");
+            return;
+        }
+        if (BenchReport.hasRegression(lines)) {
+            System.out.println();
+            System.out.println("Allocation regressed beyond "
+                    + Math.round(config.tolerance() * 100) + "%. Either fix it, or run"
+                    + " ./gradlew :bench:accept and commit the new numbers.");
+            System.exit(1);
+        }
+    }
+}

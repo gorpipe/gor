@@ -1,0 +1,72 @@
+{
+  "case" : "top",
+  "rows" : 100000,
+  "variants" : {
+    "uniform.arrow" : {
+      "rows" : 100,
+      "heapBytesPerRun" : {
+        "arrow" : 77048,
+        "heap" : 373400
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 0.4,
+        "heap" : 0.5
+      }
+    },
+    "uniform.gor" : {
+      "rows" : 100,
+      "heapBytesPerRun" : {
+        "arrow" : 291944,
+        "heap" : 487928
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 0.5,
+        "heap" : 0.5
+      }
+    },
+    "uniform.gorz" : {
+      "rows" : 100,
+      "heapBytesPerRun" : {
+        "arrow" : 837736,
+        "heap" : 640349
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 1.4,
+        "heap" : 0.9
+      }
+    },
+    "wide.arrow" : {
+      "rows" : 100,
+      "heapBytesPerRun" : {
+        "arrow" : 247176,
+        "heap" : 1450032
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 0.6,
+        "heap" : 1.0
+      }
+    },
+    "wide.gor" : {
+      "rows" : 100,
+      "heapBytesPerRun" : {
+        "arrow" : 1879880,
+        "heap" : 2703672
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 2.1,
+        "heap" : 2.2
+      }
+    },
+    "wide.gorz" : {
+      "rows" : 100,
+      "heapBytesPerRun" : {
+        "arrow" : 4054832,
+        "heap" : 2780424
+      },
+      "medianMillisAdvisory" : {
+        "arrow" : 4.0,
+        "heap" : 2.3
+      }
+    }
+  }
+}

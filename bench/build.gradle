@@ -1,0 +1,69 @@
+plugins {
+    id 'gor.java-common'
+}
+
+project(':bench') {
+    dependencies {
+        // The engine under measurement, and nothing else from the build: a benchmark that
+        // depended on ':test' would be measuring the test harness as much as the engine.
+        implementation project(':gornew')
+
+        implementation "org.yaml:snakeyaml:_"
+        implementation "com.fasterxml.jackson.core:jackson-databind:_"
+
+        testImplementation "junit:junit:_"
+    }
+
+    // Arrow reaches into java.nio to manage its off-heap buffers.
+    def arrowJvmArgs = ['--add-opens=java.base/java.nio=ALL-UNNAMED']
+
+    tasks.withType(Test).configureEach {
+        jvmArgs arrowJvmArgs
+        // The shared build config excludes JUnit categories whose marker interfaces live in
+        // ':test'. This module deliberately does not depend on that module, so the exclusions are
+        // dropped rather than the dependency added — there are no categorised tests here.
+        options {
+            excludeCategories = [] as Set
+            includeCategories = [] as Set
+        }
+    }
+
+    tasks.register('generate', JavaExec) {
+        group = 'bench'
+        description = 'Generate the benchmark datasets under build/data'
+        mainClass = 'org.gorpipe.gornew.bench.suite.GenerateMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+    }
+
+    tasks.register('run', JavaExec) {
+        group = 'bench'
+        description = 'Run every case and print the measurements'
+        mainClass = 'org.gorpipe.gornew.bench.suite.RunMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') }
+    }
+
+    tasks.register('accept', JavaExec) {
+        group = 'bench'
+        description = 'Re-record the committed baseline measurements'
+        mainClass = 'org.gorpipe.gornew.bench.suite.AcceptMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') }
+    }
+
+    tasks.register('report', JavaExec) {
+        group = 'bench'
+        description = 'Compare the last run against the committed baselines'
+        mainClass = 'org.gorpipe.gornew.bench.suite.ReportMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') }
+    }
+}
