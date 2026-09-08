@@ -83,7 +83,7 @@ public final class QueryParser {
             src = new org.gorpipe.gornew.adapters.GordDictionaryDataSource(
                     java.nio.file.Paths.get(rest), opts.tags());
         } else if ((cmd.equals("pgor") || cmd.equals("partgor")) && !rest.startsWith("[")) {
-            src = new org.gorpipe.gornew.adapters.PartitionedGenomicDataSource(rest);
+            src = partitionedOrNative(rest);
         } else if (cmd.equals("nor")) {
             src = new NorFileDataSource(ctx.open(rest));
         } else {
@@ -97,6 +97,23 @@ public final class QueryParser {
         org.gorpipe.gornew.macros.Macro macro = org.gorpipe.gornew.macros.MacroRegistry.get(cmd);
         if (macro != null) plan = macro.apply(plan);
         return plan;
+    }
+
+    /**
+     * The source for PGOR and PARTGOR: chromosome-partitioned where that is possible, and the
+     * plain native source where it is not.
+     *
+     * PartitionedGenomicDataSource probes the schema through the old driver, which has no reader
+     * for every format gornew can read — Arrow above all. Rather than failing the query, fall back
+     * to opening the file the way a plain GOR would: the query runs, just with whatever partitions
+     * the source itself offers.
+     */
+    private DataSource partitionedOrNative(String path) {
+        try {
+            return new org.gorpipe.gornew.adapters.PartitionedGenomicDataSource(path);
+        } catch (IllegalArgumentException | IllegalStateException noDriver) {
+            return ctx.open(path);
+        }
     }
 
     private record SourceOptions(String path, GenomicRange range, Set<String> tags) {}
