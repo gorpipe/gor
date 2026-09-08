@@ -171,18 +171,19 @@ public final class ScriptExecutor {
     private static void writeTsv(Path tmp, Schema schema, PhysicalPlan plan, ExecutionContext ctx) {
         try (BufferedWriter w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8);
              CloseableBatchIterator it = plan.execute(ctx)) {
-            w.write('#');
-            for (int i = 0; i < schema.size(); i++) {
-                if (i > 0) w.write('\t');
-                w.write(schema.field(i).name());
-            }
-            w.write('\n');
-            // Declare the types too. Without this a cache hit re-infers everything as STRING and
-            // the same CREATE yields a different schema on its second run than on its first.
+            // Declare the types, above the header. Without the pragma a cache hit re-infers
+            // everything as STRING and the same CREATE yields a different schema on its second run
+            // than on its first; below the header, old gorpipe would read the pragma as a data row.
             w.write("##types:");
             for (int i = 0; i < schema.size(); i++) {
                 if (i > 0) w.write(',');
                 w.write(org.gorpipe.gornew.sources.NativeSchemaInference.typeCode(schema.field(i).type()));
+            }
+            w.write('\n');
+            w.write('#');
+            for (int i = 0; i < schema.size(); i++) {
+                if (i > 0) w.write('\t');
+                w.write(schema.field(i).name());
             }
             w.write('\n');
             // Values are appended into one reused row builder, and each batch is released once

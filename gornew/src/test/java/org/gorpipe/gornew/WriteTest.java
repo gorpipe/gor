@@ -43,9 +43,9 @@ public class WriteTest {
             assertEquals(0, rows.size());
 
             List<String> lines = Files.readAllLines(out, StandardCharsets.UTF_8);
-            assertEquals("#Chrom\tPos\tRef\tAlt", lines.get(0));
-            assertEquals("##types:S,I,S,S", lines.get(1));
-            assertEquals(7, lines.size()); // header + types pragma + 5 data rows
+            assertEquals("##types:S,I,S,S", lines.get(0));
+            assertEquals("#Chrom\tPos\tRef\tAlt", lines.get(1));
+            assertEquals(7, lines.size()); // types pragma + header + 5 data rows
             assertEquals("chr1\t100\tA\tG", lines.get(2));
         } finally {
             Files.deleteIfExists(out);

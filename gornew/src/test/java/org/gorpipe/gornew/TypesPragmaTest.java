@@ -32,8 +32,8 @@ public class TypesPragmaTest {
         writeViaWriteExec(schema, out);
 
         List<String> lines = Files.readAllLines(out.toPath());
-        assertEquals("#Chrom\tPos\tScore", lines.get(0));
-        assertEquals("##types:S,I,D", lines.get(1));
+        assertEquals("##types:S,I,D", lines.get(0));
+        assertEquals("#Chrom\tPos\tScore", lines.get(1));
     }
 
     @Test

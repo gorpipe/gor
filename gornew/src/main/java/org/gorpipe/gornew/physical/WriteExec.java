@@ -192,19 +192,26 @@ public final class WriteExec implements PhysicalPlan {
         }
     }
 
+    /**
+     * Writes the types pragma and then the column header.
+     *
+     * The order matters for compatibility: old gorpipe treats the first line beginning with '#' as
+     * the header and everything after it as data, so a pragma below the header is parsed as a row
+     * and fails the query on its missing chrom and pos columns. Above the header it is skipped.
+     */
     private static void writeHeader(Writer w, Schema schema) {
         try {
             List<org.gorpipe.gornew.api.Field> fs = schema.fields();
-            w.write('#');
-            for (int i = 0; i < fs.size(); i++) {
-                if (i > 0) w.write('\t');
-                w.write(fs.get(i).name());
-            }
-            w.write('\n');
             w.write("##types:");
             for (int i = 0; i < fs.size(); i++) {
                 if (i > 0) w.write(',');
                 w.write(typeCode(fs.get(i).type()));
+            }
+            w.write('\n');
+            w.write('#');
+            for (int i = 0; i < fs.size(); i++) {
+                if (i > 0) w.write('\t');
+                w.write(fs.get(i).name());
             }
             w.write('\n');
         } catch (IOException e) {

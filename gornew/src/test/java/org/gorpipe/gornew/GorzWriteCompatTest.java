@@ -95,8 +95,9 @@ public class GorzWriteCompatTest {
         runQuery("gor sample.gor | write " + out);
 
         List<String> lines = Files.readAllLines(out);
-        assertEquals("#Chrom\tPos\tRef\tAlt", lines.get(0));
-        assertEquals("##types:S,I,S,S", lines.get(1));
+        // Pragma above the header, so old gorpipe skips it instead of reading it as a row.
+        assertEquals("##types:S,I,S,S", lines.get(0));
+        assertEquals("#Chrom\tPos\tRef\tAlt", lines.get(1));
     }
 
     // --- helpers ---

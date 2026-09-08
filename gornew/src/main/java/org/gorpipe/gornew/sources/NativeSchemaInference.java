@@ -10,9 +10,14 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Reads the first line(s) of a native GOR file (plain `.gor` or decompressed `.gorz`) and infers a Schema
- * from its `#Chrom\tPos\t...` header. If a `##types:` pragma follows the header line, its type codes
- * are applied and {@link SchemaResult#headerLines()} returns 2; otherwise returns 1.
+ * Reads the first line(s) of a native GOR file (plain `.gor` or decompressed `.gorz`) and infers a
+ * Schema from its `#Chrom\tPos\t...` header.
+ *
+ * A `##types:` pragma supplies the column types. It is read either above the header — where the
+ * write path puts it, because old gorpipe takes the first '#' line as the header and would parse a
+ * pragma below it as a data row — or below it, which is where builds before that fix wrote it and
+ * where their files still carry it. {@link SchemaResult#headerLines()} counts every line consumed,
+ * so a reader can skip exactly the right number.
  */
 public final class NativeSchemaInference {
     private NativeSchemaInference() {}
@@ -22,13 +27,25 @@ public final class NativeSchemaInference {
 
     public static SchemaResult readSchema(BufferedReader reader) {
         String line;
+        String[] leadingCodes = null;
+        int consumed = 0;
         try {
-            line = reader.readLine();
+            // Pragma lines come before the header. Only ##types: says anything about the schema;
+            // any other ## line is skipped, the way the old engine skips it.
+            while (true) {
+                line = reader.readLine();
+                if (line == null) break;
+                consumed++;
+                if (!line.startsWith("##")) break;
+                if (line.startsWith("##types:")) {
+                    leadingCodes = line.substring("##types:".length()).split(",", -1);
+                }
+            }
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read header", e);
         }
         if (line == null) throw new IllegalArgumentException("Empty file");
-        if (line.startsWith("#") && !line.startsWith("##")) line = line.substring(1);
+        if (line.startsWith("#")) line = line.substring(1);
         String[] names = line.split("\t", -1);
         List<Field> fields = new ArrayList<>(names.length);
         for (int i = 0; i < names.length; i++) {
@@ -40,25 +57,31 @@ public final class NativeSchemaInference {
                 && (names[0].equalsIgnoreCase("chrom") || names[0].equalsIgnoreCase("chr"))
                 && names[1].equalsIgnoreCase("pos");
 
-        // Peek at the next line — if it's a ##types: line, apply types.
+        if (leadingCodes != null) {
+            applyTypes(fields, leadingCodes);
+            return new SchemaResult(new Schema(fields, ordered), consumed);
+        }
+
+        // No pragma above the header: peek below it, where older builds wrote it.
         try {
             reader.mark(65536);
             String second = reader.readLine();
             if (second != null && second.startsWith("##types:")) {
-                String typePart = second.substring("##types:".length());
-                String[] codes = typePart.split(",", -1);
-                for (int i = 0; i < Math.min(codes.length, fields.size()); i++) {
-                    DataType t = parseTypeCode(codes[i].trim());
-                    fields.set(i, new Field(fields.get(i).name(), t));
-                }
-                return new SchemaResult(new Schema(fields, ordered), 2);
+                applyTypes(fields, second.substring("##types:".length()).split(",", -1));
+                return new SchemaResult(new Schema(fields, ordered), consumed + 1);
             } else {
                 reader.reset(); // not a types line — put back
             }
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read ##types line", e);
         }
-        return new SchemaResult(new Schema(fields, ordered), 1);
+        return new SchemaResult(new Schema(fields, ordered), consumed);
+    }
+
+    private static void applyTypes(List<Field> fields, String[] codes) {
+        for (int i = 0; i < Math.min(codes.length, fields.size()); i++) {
+            fields.set(i, new Field(fields.get(i).name(), parseTypeCode(codes[i].trim())));
+        }
     }
 
     /**
