@@ -4,6 +4,7 @@ import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.DoubleColumn;
 import org.gorpipe.gornew.api.IntColumn;
+import org.gorpipe.gornew.api.LongColumn;
 import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.logical.BinaryOp;
@@ -34,6 +35,16 @@ public record ArithExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right, Data
             }
             return new IntColumn(out, nulls);
         }
+        if (type == DataType.LONG) {
+            // Without this a LONG result was computed as a double and rendered as one: 42 * 2
+            // came out as "84.0" for a column the schema calls LONG.
+            long[] out = new long[n];
+            for (int i = 0; i < n; i++) {
+                if (l.isNull(i) || r.isNull(i)) { nulls.setNull(i); continue; }
+                out[i] = applyLong(l.getLong(i), r.getLong(i));
+            }
+            return new LongColumn(out, nulls);
+        }
         double[] out = new double[n];
         for (int i = 0; i < n; i++) {
             if (l.isNull(i) || r.isNull(i)) { nulls.setNull(i); continue; }
@@ -58,6 +69,15 @@ public record ArithExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right, Data
             int[] b = Columnar.denseInts(r);
             return b == null ? null : intResult(a, b, n);
         }
+        if (type == DataType.LONG) {
+            long[] a = Columnar.denseLongs(l);
+            if (a == null) return null;
+            if (Columnar.isConstant(r) && r.type().isNumeric()) {
+                return longResult(a, r.getLong(0), n);
+            }
+            long[] b = Columnar.denseLongs(r);
+            return b == null ? null : longResult(a, b, n);
+        }
         if (type == DataType.DOUBLE) {
             double[] a = Columnar.denseDoubles(l);
             if (a == null) return null;
@@ -80,6 +100,18 @@ public record ArithExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right, Data
         int[] out = new int[n];
         for (int i = 0; i < n; i++) out[i] = applyInt(a[i], b[i]);
         return new IntColumn(out, new NullBitmap(n));
+    }
+
+    private ColumnVector longResult(long[] a, long constant, int n) {
+        long[] out = new long[n];
+        for (int i = 0; i < n; i++) out[i] = applyLong(a[i], constant);
+        return new LongColumn(out, new NullBitmap(n));
+    }
+
+    private ColumnVector longResult(long[] a, long[] b, int n) {
+        long[] out = new long[n];
+        for (int i = 0; i < n; i++) out[i] = applyLong(a[i], b[i]);
+        return new LongColumn(out, new NullBitmap(n));
     }
 
     private ColumnVector doubleResult(double[] a, double constant, int n) {
@@ -108,6 +140,17 @@ public record ArithExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right, Data
             throw new IllegalArgumentException("Cannot use '" + column.getString(row)
                     + "' as a number in arithmetic", e);
         }
+    }
+
+    private long applyLong(long a, long b) {
+        return switch (op) {
+            case ADD -> a + b;
+            case SUB -> a - b;
+            case MUL -> a * b;
+            case DIV -> a / b;
+            case MOD -> a % b;
+            default -> throw new IllegalStateException();
+        };
     }
 
     private int applyInt(int a, int b) {
