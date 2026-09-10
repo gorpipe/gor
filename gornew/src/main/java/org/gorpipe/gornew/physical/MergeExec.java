@@ -6,6 +6,9 @@ import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.ExecutionContext;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
+import org.gorpipe.gornew.api.kernels.Kernels;
+import org.gorpipe.gornew.api.kernels.PositionKernel;
+import org.gorpipe.gornew.api.kernels.RunKernel;
 import org.gorpipe.gornew.api.Schema;
 
 import java.util.ArrayList;
@@ -102,8 +105,12 @@ public final class MergeExec implements PhysicalPlan {
 
         OrderedMergeIt(CloseableBatchIterator left, CloseableBatchIterator right, RowModel model) {
             this.model = model;
-            this.leftCur = new Cursor(left);
-            this.rightCur = new Cursor(right);
+            // Resolved once and shared by both sides: the model does not change mid-query.
+            PositionKernel positions = model.kernel(PositionKernel.class)
+                    .orElseGet(Kernels::genericPositions);
+            RunKernel runs = model.kernel(RunKernel.class).orElseGet(Kernels::genericRun);
+            this.leftCur = new Cursor(left, positions, runs);
+            this.rightCur = new Cursor(right, positions, runs);
         }
 
         @Override
@@ -148,10 +155,10 @@ public final class MergeExec implements PhysicalPlan {
         }
 
         private int compareByKey(Cursor a, Cursor b) {
-            // Compared in place: chromosome ordering runs on every row of both inputs.
-            int cmp = a.batch.column(0).compareString(a.row, b.batch.column(0), b.row);
+            // Both keys come from what the cursors already read, so a comparison touches no column.
+            int cmp = a.chromosome().compareTo(b.chromosome());
             if (cmp != 0) return cmp;
-            return Integer.compare(a.batch.column(1).getInt(a.row), b.batch.column(1).getInt(b.row));
+            return java.lang.Long.compare(a.position(), b.position());
         }
 
         @Override
@@ -162,18 +169,51 @@ public final class MergeExec implements PhysicalPlan {
         }
     }
 
+    /**
+     * One side of the merge, with its batch's keys read up front.
+     *
+     * The comparison runs on every row of both inputs and re-reads whichever side did not move, so
+     * reading a position per comparison means reading the same cell several times — and re-parsing
+     * it, on a column that still holds its text. Positions are read once per batch through the
+     * model's kernel, and the chromosome once per run of equal values, which is what a sorted
+     * column mostly is.
+     */
     private static final class Cursor {
         final CloseableBatchIterator it;
+        private final PositionKernel positions;
+        private final RunKernel runs;
         RecordBatch batch;
         int row;
+        /** Positions of the current batch, filled when it is loaded. */
+        private long[] pos = new long[0];
+        /** The current chromosome and the row its run ends at. */
+        private String chrom;
+        private int chromRunEnd;
 
-        Cursor(CloseableBatchIterator it) {
+        Cursor(CloseableBatchIterator it, PositionKernel positions, RunKernel runs) {
             this.it = it;
+            this.positions = positions;
+            this.runs = runs;
             advance();
         }
 
         boolean hasRow() {
             return batch != null && row < batch.rowCount();
+        }
+
+        /** The current row's position, from the array rather than the column. */
+        long position() {
+            return pos[row];
+        }
+
+        /** The current row's chromosome, read once per run of equal values. */
+        String chromosome() {
+            if (row >= chromRunEnd) {
+                ColumnVector chrCol = batch.column(0);
+                chromRunEnd = runs.runEnd(chrCol, row, batch.rowCount());
+                chrom = chrCol.getString(row);
+            }
+            return chrom;
         }
 
         void advance() {
@@ -183,7 +223,16 @@ public final class MergeExec implements PhysicalPlan {
                 if (!it.hasNext()) return;
                 batch = it.next();
                 row = 0;
+                loadKeys();
             }
+        }
+
+        private void loadKeys() {
+            int rows = batch.rowCount();
+            if (pos.length < rows) pos = new long[rows];
+            positions.positions(batch.column(1), 0, rows, pos);
+            chromRunEnd = 0;
+            chrom = null;
         }
 
         private void release() {

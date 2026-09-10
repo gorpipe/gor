@@ -12,6 +12,9 @@ import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.StringColumn;
+import org.gorpipe.gornew.api.kernels.Kernels;
+import org.gorpipe.gornew.api.kernels.PositionKernel;
+import org.gorpipe.gornew.api.kernels.RunKernel;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -75,8 +78,12 @@ public final class JoinExec implements PhysicalPlan {
         JoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt,
                org.gorpipe.gornew.api.RowModel model) {
             this.model = model;
-            this.left = new Cursor(leftIt);
-            this.right = new Cursor(rightIt);
+            // Resolved once and shared: the model does not change mid-query.
+            PositionKernel positionKernel = model.kernel(PositionKernel.class)
+                    .orElseGet(Kernels::genericPositions);
+            RunKernel runKernel = model.kernel(RunKernel.class).orElseGet(Kernels::genericRun);
+            this.left = new Cursor(leftIt, positionKernel, runKernel);
+            this.right = new Cursor(rightIt, positionKernel, runKernel);
         }
 
         @Override
@@ -220,19 +227,45 @@ public final class JoinExec implements PhysicalPlan {
     }
 
     private static final class Cursor {
+        private final PositionKernel positions;
+        private final RunKernel runs;
+        /** Positions of the current batch, filled when it is loaded. */
+        private long[] positionValues = new long[0];
+        private String chrom;
+        private int chromRunEnd;
         final CloseableBatchIterator it;
         RecordBatch batch;
         int row;
 
-        Cursor(CloseableBatchIterator it) {
+        Cursor(CloseableBatchIterator it, PositionKernel positions, RunKernel runs) {
             this.it = it;
+            this.positions = positions;
+            this.runs = runs;
             advance();
         }
 
         boolean hasRow() { return batch != null && row < batch.rowCount(); }
 
-        String chr() { return batch.column(0).getString(row); }
-        int pos()    { return batch.column(1).getInt(row); }
+        /**
+         * The current chromosome, read once per run of equal values rather than per call.
+         *
+         * The join asks for this several times per row — for its key, for the comparison, and to
+         * decide whether the right side still matches — and under a model that keeps text as bytes
+         * every call built a String.
+         */
+        String chr() {
+            if (row >= chromRunEnd) {
+                ColumnVector chrCol = batch.column(0);
+                chromRunEnd = runs.runEnd(chrCol, row, batch.rowCount());
+                chrom = chrCol.getString(row);
+            }
+            return chrom;
+        }
+
+        /** The current position, from the array the kernel filled when the batch arrived. */
+        int pos() {
+            return (int) positionValues[row];
+        }
 
         void advance() {
             if (batch != null) row++;
@@ -241,6 +274,11 @@ public final class JoinExec implements PhysicalPlan {
                 if (!it.hasNext()) return;
                 batch = it.next();
                 row = 0;
+                int rows = batch.rowCount();
+                if (positionValues.length < rows) positionValues = new long[rows];
+                positions.positions(batch.column(1), 0, rows, positionValues);
+                chromRunEnd = 0;
+                chrom = null;
             }
         }
 

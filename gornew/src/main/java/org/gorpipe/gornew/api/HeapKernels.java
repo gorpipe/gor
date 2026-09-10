@@ -4,6 +4,7 @@ import org.gorpipe.gornew.api.kernels.AggregateKernel;
 import org.gorpipe.gornew.api.kernels.CompareOp;
 import org.gorpipe.gornew.api.kernels.FilterKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
+import org.gorpipe.gornew.api.kernels.PositionKernel;
 import org.gorpipe.gornew.api.kernels.RunKernel;
 
 /**
@@ -14,7 +15,8 @@ import org.gorpipe.gornew.api.kernels.RunKernel;
  * Anything this does not recognise — a column from another model, or a text-backed one — falls
  * through to the generic kernel rather than being special-cased here.
  */
-final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel {
+final class HeapKernels
+        implements AggregateKernel, RunKernel, FilterKernel, PositionKernel {
 
     static final HeapKernels INSTANCE = new HeapKernels();
 
@@ -166,6 +168,22 @@ final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel {
             return true;
         }
         return Kernels.genericFilter().compareToText(column, op, constant, from, to, out, nulls);
+    }
+
+
+    @Override
+    public boolean positions(ColumnVector column, int from, int to, long[] dst) {
+        if (column instanceof IntColumn c && !c.anyNull()) {
+            int[] values = c.values();
+            for (int i = from; i < to; i++) dst[i - from] = values[i];
+            return true;
+        }
+        if (column instanceof LongColumn c && !c.anyNull()) {
+            long[] values = c.values();
+            System.arraycopy(values, from, dst, 0, to - from);
+            return true;
+        }
+        return Kernels.genericPositions().positions(column, from, to, dst);
     }
 
     /** The bitmap behind a heap column, or null when the column is not one. */

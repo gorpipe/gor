@@ -7,6 +7,7 @@ import org.gorpipe.gornew.api.kernels.AggregateKernel;
 import org.gorpipe.gornew.api.kernels.CompareOp;
 import org.gorpipe.gornew.api.kernels.FilterKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
+import org.gorpipe.gornew.api.kernels.PositionKernel;
 import org.gorpipe.gornew.api.kernels.RunKernel;
 
 /**
@@ -20,7 +21,8 @@ import org.gorpipe.gornew.api.kernels.RunKernel;
  * Values are read through the vector rather than the ColumnVector wrapper, which keeps the
  * per-cell interface call out of the loop.
  */
-final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel {
+final class ArrowKernels
+        implements AggregateKernel, RunKernel, FilterKernel, PositionKernel {
 
     static final ArrowKernels INSTANCE = new ArrowKernels();
 
@@ -193,6 +195,21 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel {
             if (a != b) return a - b;
         }
         return len - needle.length;
+    }
+
+
+    @Override
+    public boolean positions(ColumnVector column, int from, int to, long[] dst) {
+        var vector = ArrowColumns.vectorOf(column);
+        if (vector instanceof org.apache.arrow.vector.IntVector v && v.getNullCount() == 0) {
+            for (int i = from; i < to; i++) dst[i - from] = v.get(i);
+            return true;
+        }
+        if (vector instanceof org.apache.arrow.vector.BigIntVector v && v.getNullCount() == 0) {
+            for (int i = from; i < to; i++) dst[i - from] = v.get(i);
+            return true;
+        }
+        return Kernels.genericPositions().positions(column, from, to, dst);
     }
 
     @Override

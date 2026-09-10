@@ -63,7 +63,8 @@ public final class ArrowRowModel implements RowModel {
     public <K> java.util.Optional<K> kernel(Class<K> type) {
         if (type == org.gorpipe.gornew.api.kernels.AggregateKernel.class
                 || type == org.gorpipe.gornew.api.kernels.RunKernel.class
-                || type == org.gorpipe.gornew.api.kernels.FilterKernel.class) {
+                || type == org.gorpipe.gornew.api.kernels.FilterKernel.class
+                || type == org.gorpipe.gornew.api.kernels.PositionKernel.class) {
             return java.util.Optional.of((K) ArrowKernels.INSTANCE);
         }
         return java.util.Optional.empty();

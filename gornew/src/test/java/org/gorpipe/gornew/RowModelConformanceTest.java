@@ -8,6 +8,7 @@ import org.gorpipe.gornew.api.kernels.AggregateKernel;
 import org.gorpipe.gornew.api.kernels.CompareOp;
 import org.gorpipe.gornew.api.kernels.FilterKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
+import org.gorpipe.gornew.api.kernels.PositionKernel;
 import org.gorpipe.gornew.api.kernels.RunKernel;
 import org.gorpipe.gornew.execution.SimpleContext;
 import org.gorpipe.gornew.optimizer.Optimizer;
@@ -64,6 +65,9 @@ public class RowModelConformanceTest {
             "gor in.gor | calc D Count * 2",
             "gor in.gor | calc D Val * 2 | select Chrom,Pos,D",
             "gor in.gor | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,2)",
+            "gor in.gor | merge in.gor",
+            "gor in.gor | join -snpsnp in.gor",
+            "gor in.gor | leftjoin -snpsnp in.gor",
             "gor in.gor | sort genome",
             "gor in.gor | sort 1000",
             // Aggregates the kernels cover, without -gc: the run path.
@@ -112,6 +116,8 @@ public class RowModelConformanceTest {
                 RunKernel runs = rowModel.kernel(RunKernel.class).orElseGet(Kernels::genericRun);
                 FilterKernel filter = rowModel.kernel(FilterKernel.class)
                         .orElseGet(Kernels::genericFilter);
+                PositionKernel positions = rowModel.kernel(PositionKernel.class)
+                        .orElseGet(Kernels::genericPositions);
 
                 try (SimpleContext ctx = new SimpleContext(root, 1, "conformance")) {
                     ctx.setRowModel(rowModel);
@@ -138,6 +144,11 @@ public class RowModelConformanceTest {
                                             Kernels.genericRun().runEnd(column, 0, rows),
                                             runs.runEnd(column, 0, rows));
                                     assertFilterAgrees(where, filter, column, rows);
+                                    if (b.schema().field(c).type().isNumeric()) {
+                                        assertEquals(where + " positions",
+                                                readPositions(Kernels.genericPositions(), column, rows),
+                                                readPositions(positions, column, rows));
+                                    }
                                     if (b.schema().field(c).type().isNumeric()) {
                                         assertEquals(where + " stats",
                                                 Kernels.genericAggregate().stats(column, 0, rows),
@@ -198,6 +209,14 @@ public class RowModelConformanceTest {
         org.gorpipe.gornew.api.NullBitmap nulls = new org.gorpipe.gornew.api.NullBitmap(rows);
         if (!kernel.compareToText(column, op, constant, 0, rows, out, nulls)) return "declined";
         return render(out, nulls, rows);
+    }
+
+    /** The positions a kernel reads, as text, so a mismatch is legible. */
+    private static String readPositions(PositionKernel kernel,
+                                        org.gorpipe.gornew.api.ColumnVector column, int rows) {
+        long[] out = new long[rows];
+        if (!kernel.positions(column, 0, rows, out)) return "declined";
+        return java.util.Arrays.toString(out);
     }
 
     private static String render(boolean[] out, org.gorpipe.gornew.api.NullBitmap nulls, int rows) {

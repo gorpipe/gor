@@ -108,3 +108,17 @@
   shapes: [uniform, wide, nullheavy]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, oldgor]
+
+- id: merge
+  behavior: "two inputs interleaved in genomic order, which compares keys on every row of both"
+  query: "gor ${DS} | merge ${DS}"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]
+
+- id: join
+  behavior: "self join on position, which reads each side's key several times per row"
+  query: "gor ${DS} | join -snpsnp ${DS}"
+  shapes: [uniform, skewed]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]

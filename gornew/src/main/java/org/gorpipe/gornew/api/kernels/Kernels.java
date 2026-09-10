@@ -28,7 +28,31 @@ public final class Kernels {
         return GENERIC;
     }
 
-    private static final class Generic implements AggregateKernel, RunKernel, FilterKernel {
+    public static PositionKernel genericPositions() {
+        return GENERIC;
+    }
+
+    private static final class Generic
+            implements AggregateKernel, RunKernel, FilterKernel, PositionKernel {
+
+        /**
+         * Reads each position through the column.
+         *
+         * Still worth doing rather than leaving the caller to read per comparison: getLong parses
+         * a text-backed column's digits without building a String, and doing it once per row
+         * beats doing it once per comparison.
+         */
+        @Override
+        public boolean positions(ColumnVector column, int from, int to, long[] dst) {
+            // A position is a whole number. Declining anything else keeps a caller that asks the
+            // wrong thing on the general path instead of failing on a value like 1.5.
+            if (!integral(column)) return false;
+            for (int i = from; i < to; i++) {
+                dst[i - from] = column.isNull(i) ? PositionKernel.NULL_POSITION : column.getLong(i);
+            }
+            return true;
+        }
+
 
         /**
          * Compares through the column, but reads an integral column as a long.
