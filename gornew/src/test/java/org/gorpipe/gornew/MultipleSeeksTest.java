@@ -8,6 +8,7 @@ import org.gorpipe.gornew.optimizer.Optimizer;
 import org.gorpipe.gornew.parser.QueryParser;
 import org.gorpipe.gornew.physical.PhysicalPlan;
 import org.gorpipe.gornew.planner.QueryPlanner;
+import org.gorpipe.gornew.sources.GorzNativeDataSource;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -21,6 +22,7 @@ import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 /**
  * Range lookups, one after another against the same file.
@@ -148,6 +150,40 @@ public class MultipleSeeksTest {
                 assertFalse(collect(ctx, query("chr1:1000-2000", format)).isEmpty());
             }
         }
+    }
+
+    @Test
+    public void aRangeOnGorzSkipsBlocksInsteadOfReadingThemAll() throws IOException {
+        // Enough rows for many blocks, so skipping is visible rather than incidental.
+        StringBuilder gor = new StringBuilder("##types:S,I,S\n#Chrom\tPos\tNote\n");
+        for (String chrom : List.of("chr1", "chr2", "chr3")) {
+            for (int pos = 1000; pos < 200000; pos += 20) {
+                gor.append(chrom).append('\t').append(pos).append("\tsome padding text\n");
+            }
+        }
+        Files.writeString(root.resolve("big.gor"), gor.toString());
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            run(ctx, "gor big.gor | write big.gorz");
+        }
+
+        GorzNativeDataSource.resetBlocksDecompressed();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            collect(ctx, "gor big.gorz");
+        }
+        long whole = GorzNativeDataSource.blocksDecompressed();
+
+        GorzNativeDataSource.resetBlocksDecompressed();
+        List<String> rows;
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            rows = collect(ctx, "gor -p chr2:100000-100200 big.gorz");
+        }
+        long ranged = GorzNativeDataSource.blocksDecompressed();
+
+        assertEquals(11, rows.size());
+        assertTrue("a whole-file scan should touch many blocks, saw " + whole, whole > 20);
+        // The range covers a couple of blocks at most; the rest are decided on their key alone.
+        assertTrue("a range decompressed " + ranged + " of " + whole + " blocks",
+                ranged <= 3);
     }
 
     // --- helpers ---

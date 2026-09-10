@@ -9,6 +9,7 @@ import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.RowModels;
 import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.api.SupportsRangePushdown;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -51,7 +52,7 @@ import java.util.zip.DataFormatException;
  * Blocks are keyed but not indexed here, so the whole file is one sequential partition — the same
  * as a .gorz with no .gori companion.
  */
-public final class GorzNativeDataSource implements DataSource {
+public final class GorzNativeDataSource implements DataSource, SupportsRangePushdown {
 
     private static final int BATCH_SIZE = 1024;
 
@@ -60,8 +61,22 @@ public final class GorzNativeDataSource implements DataSource {
     /** Bit 1: zstd rather than zlib. */
     private static final int ZSTD = 0x02;
 
+    /**
+     * How many blocks have been decompressed, across every reader.
+     *
+     * Skipping a block is the whole point of pushing a range down here, and nothing about the
+     * rows returned reveals whether it happened — so the count is exposed for a test to assert
+     * on. It costs an increment per block.
+     */
+    private static final java.util.concurrent.atomic.LongAdder BLOCKS_DECOMPRESSED =
+            new java.util.concurrent.atomic.LongAdder();
+
     private final Path path;
     private final Schema schema;
+    /** Set by a range query; the scan then skips blocks that cannot hold a matching row. */
+    private String rangeChrom;
+    private int rangeStart;
+    private int rangeStop;
 
     public GorzNativeDataSource(Path path) {
         this.path = path;
@@ -140,6 +155,34 @@ public final class GorzNativeDataSource implements DataSource {
         }
     }
 
+    /** Blocks decompressed so far. For tests that check a range really did skip past blocks. */
+    public static long blocksDecompressed() {
+        return BLOCKS_DECOMPRESSED.sum();
+    }
+
+    /** Zeroes the block counter, so a test can measure one query. */
+    public static void resetBlocksDecompressed() {
+        BLOCKS_DECOMPRESSED.reset();
+    }
+
+    /**
+     * Restricts the scan to a range, which for this format means skipping blocks.
+     *
+     * Every block is prefixed with the chromosome and position of its last row, in the clear, so
+     * whether a block can hold a matching row is decided before a byte of it is decompressed. A
+     * lookup that used to decompress the whole file now touches only the blocks the range falls
+     * in.
+     *
+     * The caller still filters rows, so this only has to be conservative, never exact.
+     */
+    @Override
+    public boolean pushRange(String chrom, int start, int stop) {
+        this.rangeChrom = chrom;
+        this.rangeStart = start;
+        this.rangeStop = stop;
+        return true;
+    }
+
     @Override
     public Schema schema() {
         return schema;
@@ -173,7 +216,8 @@ public final class GorzNativeDataSource implements DataSource {
                     }
                     outSchema = schema.project(indexes);
                 }
-                return new BlockIterator(path, schema.size(), indexes, outSchema, model);
+                return new BlockIterator(path, schema.size(), indexes, outSchema, model,
+                        rangeChrom, rangeStart, rangeStop);
             }
         });
     }
@@ -205,7 +249,21 @@ public final class GorzNativeDataSource implements DataSource {
         private boolean exhausted;
         private boolean closed;
 
-        BlockIterator(Path path, int sourceColumns, int[] indexes, Schema outSchema, RowModel model) {
+        /** The range to restrict to, as bytes, or null for the whole file. */
+        private final byte[] rangeChrom;
+        private final int rangeStart;
+        private final int rangeStop;
+        /** Whether the range's chromosome has been reached, so leaving it means the end. */
+        private boolean insideChrom;
+        /** Set when the block being read is the last one that can hold a matching row. */
+        private boolean lastInRange;
+
+        BlockIterator(Path path, int sourceColumns, int[] indexes, Schema outSchema, RowModel model,
+                      String rangeChrom, int rangeStart, int rangeStop) {
+            this.rangeChrom = rangeChrom == null ? null
+                    : rangeChrom.getBytes(StandardCharsets.UTF_8);
+            this.rangeStart = rangeStart;
+            this.rangeStop = rangeStop;
             this.sourceColumns = sourceColumns;
             this.indexes = indexes;
             this.outSchema = outSchema;
@@ -278,6 +336,17 @@ public final class GorzNativeDataSource implements DataSource {
                 // Not a block line. Skipping it keeps a stray blank line from ending the scan.
                 return true;
             }
+            if (rangeChrom != null) {
+                int verdict = blockVerdict(buf, off, len);
+                if (verdict == PAST_RANGE) {
+                    exhausted = true;
+                    return false;
+                }
+                if (verdict == BEFORE_RANGE) {
+                    // Not decompressed at all: the block's last row is before the range starts.
+                    return true;
+                }
+            }
             if (!typeKnown) {
                 unzipper.setType((buf[payload - 1] & ZSTD) == 0 ? CompressionType.ZLIB : CompressionType.ZSTD);
                 typeKnown = true;
@@ -286,6 +355,51 @@ public final class GorzNativeDataSource implements DataSource {
             chars = decoder.decode(plain, 0, plainLen, chars, decodedLength);
             charCount = decodedLength[0];
             cursor = 0;
+            if (lastInRange) exhausted = true;
+            return true;
+        }
+
+        private static final int BEFORE_RANGE = -1;
+        private static final int IN_RANGE = 0;
+        private static final int PAST_RANGE = 1;
+
+        /**
+         * Decides what to do with a block from its key, without decompressing it.
+         *
+         * The key is the chromosome and position of the block's <em>last</em> row, so a key below
+         * the range means every row in the block is too, and a key above the range's end means
+         * the blocks after this one are as well — this one still has to be read, since its
+         * earlier rows may fall inside.
+         *
+         * Chromosomes are compared by name only for equality, never for order: the file's
+         * chromosome order is its own, so leaving the range's chromosome is recognised by having
+         * been in it, not by deciding which name sorts first.
+         */
+        private int blockVerdict(byte[] buf, int off, int len) {
+            int end = off + len;
+            int chromEnd = off;
+            while (chromEnd < end && buf[chromEnd] != '\t') chromEnd++;
+            if (!sameChrom(buf, off, chromEnd)) {
+                return insideChrom ? PAST_RANGE : BEFORE_RANGE;
+            }
+            insideChrom = true;
+            int pos = 0;
+            for (int i = chromEnd + 1; i < end && buf[i] != '\t'; i++) {
+                int digit = buf[i] - '0';
+                if (digit < 0 || digit > 9) break;
+                pos = pos * 10 + digit;
+            }
+            if (pos < rangeStart) return BEFORE_RANGE;
+            // Read this one, and stop after it if its last row is already past the range.
+            lastInRange = pos > rangeStop;
+            return IN_RANGE;
+        }
+
+        private boolean sameChrom(byte[] buf, int from, int to) {
+            if (to - from != rangeChrom.length) return false;
+            for (int i = 0; i < rangeChrom.length; i++) {
+                if (buf[from + i] != rangeChrom[i]) return false;
+            }
             return true;
         }
 
@@ -304,6 +418,7 @@ public final class GorzNativeDataSource implements DataSource {
         }
 
         private int unzip(byte[] buf, int from, int len) {
+            BLOCKS_DECOMPRESSED.increment();
             // setInput converts the seven-bit payload back to eight bits in place, which is why the
             // line buffer is ours to scribble on.
             unzipper.setInput(buf, from, len);
