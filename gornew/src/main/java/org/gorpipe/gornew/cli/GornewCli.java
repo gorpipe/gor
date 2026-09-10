@@ -52,7 +52,7 @@ public final class GornewCli implements Callable<Integer> {
     private java.nio.file.Path cacheDir = null;
 
     @Option(names = "--row-model",
-            description = "In-memory row model to execute under: heap (default), arrow, oldrow")
+            description = "In-memory row model to execute under; ${COMPLETION-CANDIDATES} are what this build offers")
     private String rowModel = null;
 
     @Override

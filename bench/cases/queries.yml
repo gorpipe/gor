@@ -101,3 +101,10 @@
   shapes: [uniform, wide, nullheavy]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, oldgor]
+
+- id: group-sum
+  behavior: "aggregation without -gc, where a bin's rows form a run the model can aggregate whole"
+  query: "gor ${DS} | group 1000000 -sum -avg -min -max -ic Count"
+  shapes: [uniform, wide, nullheavy]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]
