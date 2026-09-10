@@ -9,6 +9,9 @@ import org.gorpipe.gornew.api.IntColumn;
 import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.api.kernels.AggregateKernel;
+import org.gorpipe.gornew.api.kernels.Kernels;
+import org.gorpipe.gornew.api.kernels.RunKernel;
 import org.gorpipe.gornew.api.StringColumn;
 import org.gorpipe.gornew.logical.AggFn;
 import org.gorpipe.gornew.logical.AggSpec;
@@ -89,20 +92,60 @@ public final class GroupWindowExec implements PhysicalPlan {
         boolean needRowText = aggs.stream().anyMatch(a -> a.fn() == AggFn.CDIST);
         StringBuilder rowText = needRowText ? new StringBuilder() : null;
 
+        // Aggregates that can be taken over a whole run of rows at once, through the model's own
+        // kernels, rather than a row at a time. Everything else keeps the row path: a median or a
+        // set needs each value, -cdist needs each row rendered, and -gc scatters a group's rows so
+        // there is no run to take.
+        boolean byRun = groupColIdx.length == 0 && aggs.stream().allMatch(GroupWindowExec::rangeable);
+        AggregateKernel aggregate = byRun
+                ? ctx.rowModel().kernel(AggregateKernel.class).orElseGet(Kernels::genericAggregate)
+                : null;
+        RunKernel runs = ctx.rowModel().kernel(RunKernel.class).orElseGet(Kernels::genericRun);
+
         try (CloseableBatchIterator inner = input.execute(ctx)) {
             while (inner.hasNext()) {
                 // Everything needed is accumulated here, so the input batch is done with it.
                 try (RecordBatch b = inner.next()) {
                 ColumnVector chrCol = b.column(0);
                 ColumnVector posCol = b.column(1);
+                if (byRun) {
+                    int r = 0;
+                    int rows = b.rowCount();
+                    while (r < rows) {
+                        // One chromosome at a time, found through the model rather than by asking
+                        // for every row's value — which under Arrow means a String per row.
+                        int chrEnd = runs.runEnd(chrCol, r, rows);
+                        String chr = chrCol.getString(r);
+                        String groupChr = mode == BinMode.GENOME ? GENOME_KEY : chr;
+                        int i = r;
+                        while (i < chrEnd) {
+                            int bin = binOf(posCol.getInt(i));
+                            int j = i + 1;
+                            while (j < chrEnd && binOf(posCol.getInt(j)) == bin) j++;
+                            if (curChr == null || !groupChr.equals(curChr) || bin != curBin) {
+                                flush(out, groups, curChr, curBin);
+                                curChr = groupChr;
+                                curBin = bin;
+                            }
+                            loadKey(probe, b, i);
+                            Group g = groups.get(probe);
+                            if (g == null) {
+                                GroupKey stored = probe.copy();
+                                g = new Group(stored, posCol.getInt(i));
+                                groups.put(stored, g);
+                            }
+                            g.acceptRange(b, i, j, aggregate);
+                            i = j;
+                        }
+                        r = chrEnd;
+                    }
+                    continue;
+                }
                 for (int r = 0; r < b.rowCount(); r++) {
                     String chr = chrCol.getString(r);
                     int pos = posCol.getInt(r);
                     String groupChr = mode == BinMode.GENOME ? GENOME_KEY : chr;
-                    int bin = switch (mode) {
-                        case NUMERIC -> (pos / binSize) * binSize;
-                        case CHROM, GENOME -> 0;
-                    };
+                    int bin = binOf(pos);
                     if (curChr == null || !groupChr.equals(curChr) || bin != curBin) {
                         flush(out, groups, curChr, curBin);
                         curChr = groupChr;
@@ -175,6 +218,30 @@ public final class GroupWindowExec implements PhysicalPlan {
         public int hashCode() {
             return hash;
         }
+    }
+
+    private int binOf(int pos) {
+        return switch (mode) {
+            case NUMERIC -> (pos / binSize) * binSize;
+            case CHROM, GENOME -> 0;
+        };
+    }
+
+    /**
+     * Whether an aggregate can be taken over a run of rows rather than row by row.
+     *
+     * A count needs only how many rows there were; a numeric sum, average, minimum or maximum can
+     * be combined from partial results, which is what the kernel returns. A standard deviation
+     * needs a sum of squares, a median or a set needs every value, and a text minimum orders
+     * strings — none of those go through the kernel, so their queries keep the row path.
+     */
+    private static boolean rangeable(AggSpec spec) {
+        if (spec.fn() == AggFn.COUNT) return true;
+        if (!spec.isNumeric() || spec.sourceCol() == null) return false;
+        return switch (spec.fn()) {
+            case SUM, AVG, MIN, MAX -> true;
+            default -> false;
+        };
     }
 
     private void flush(List<Object[]> out, Map<GroupKey, Group> groups, String chr, int bin) {
@@ -288,6 +355,33 @@ public final class GroupWindowExec implements PhysicalPlan {
                     if (lisBuf[a] != null) appendLis(a, s);
                 }
                 ns[a]++;
+            }
+        }
+
+        /**
+         * Takes in a whole run of rows through the model's kernel.
+         *
+         * The accumulators are the same ones the row path fills, so a group whose rows arrive in
+         * several runs — or several batches — combines them the same way, and everything
+         * downstream of here is unchanged.
+         */
+        void acceptRange(RecordBatch b, int from, int to, AggregateKernel kernel) {
+            count += to - from;
+            for (int a = 0; a < aggs.size(); a++) {
+                AggSpec spec = aggs.get(a);
+                if (spec.sourceCol() == null) continue;
+                ColumnVector v = b.column(aggSourceIdx[a]);
+                AggregateKernel.Stats stats = kernel.stats(v, from, to);
+                if (stats == null) continue;
+                if (ns[a] == 0) {
+                    fMin[a] = stats.min();
+                    fMax[a] = stats.max();
+                } else {
+                    if (stats.min() < fMin[a]) fMin[a] = stats.min();
+                    if (stats.max() > fMax[a]) fMax[a] = stats.max();
+                }
+                sums[a] += stats.total();
+                ns[a] += stats.count();
             }
         }
 

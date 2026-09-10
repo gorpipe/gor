@@ -35,6 +35,11 @@ public final class LongColumn implements ColumnVector {
         return nulls.anyNull();
     }
 
+    /** The bitmap of nulls, for a kernel that can count it faster than a loop can. */
+    NullBitmap nulls() {
+        return nulls;
+    }
+
     @Override
     public DataType type() {
         return DataType.LONG;

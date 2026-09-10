@@ -43,6 +43,11 @@ public final class TextColumn implements ColumnVector {
         return starts[i + 1] - starts[i];
     }
 
+    /** The bitmap of nulls, for a kernel that can count it faster than a loop can. */
+    NullBitmap nulls() {
+        return nulls;
+    }
+
     @Override
     public DataType type() {
         return declaredType;

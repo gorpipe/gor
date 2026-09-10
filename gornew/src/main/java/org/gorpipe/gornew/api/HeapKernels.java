@@ -1,0 +1,102 @@
+package org.gorpipe.gornew.api;
+
+import org.gorpipe.gornew.api.kernels.AggregateKernel;
+import org.gorpipe.gornew.api.kernels.Kernels;
+import org.gorpipe.gornew.api.kernels.RunKernel;
+
+/**
+ * What the heap model can do over its own arrays that no accessor can express.
+ *
+ * Its values sit in primitive arrays and its nulls in a bitmap, so a sum is a loop over
+ * {@code double[]} with no interface call in it and a null count is a popcount per sixty-four rows.
+ * Anything this does not recognise — a column from another model, or a text-backed one — falls
+ * through to the generic kernel rather than being special-cased here.
+ */
+final class HeapKernels implements AggregateKernel, RunKernel {
+
+    static final HeapKernels INSTANCE = new HeapKernels();
+
+    private HeapKernels() {}
+
+    @Override
+    public long countNonNull(ColumnVector column, int from, int to) {
+        NullBitmap nulls = nullsOf(column);
+        if (nulls == null) return Kernels.genericAggregate().countNonNull(column, from, to);
+        return (to - from) - nulls.countNulls(from, to);
+    }
+
+    @Override
+    public Stats stats(ColumnVector column, int from, int to) {
+        if (from >= to) return null;
+        if (column instanceof DoubleColumn c && !c.anyNull()) {
+            return walk(c.values(), from, to);
+        }
+        if (column instanceof IntColumn c && !c.anyNull()) {
+            int[] values = c.values();
+            double total = 0;
+            int min = values[from];
+            int max = min;
+            for (int i = from; i < to; i++) {
+                int v = values[i];
+                total += v;
+                if (v < min) min = v;
+                else if (v > max) max = v;
+            }
+            return new Stats(to - from, total, min, max);
+        }
+        if (column instanceof LongColumn c && !c.anyNull()) {
+            long[] values = c.values();
+            double total = 0;
+            long min = values[from];
+            long max = min;
+            for (int i = from; i < to; i++) {
+                long v = values[i];
+                total += v;
+                if (v < min) min = v;
+                else if (v > max) max = v;
+            }
+            return new Stats(to - from, total, min, max);
+        }
+        return Kernels.genericAggregate().stats(column, from, to);
+    }
+
+    private static Stats walk(double[] values, int from, int to) {
+        double total = 0;
+        double min = values[from];
+        double max = min;
+        for (int i = from; i < to; i++) {
+            double d = values[i];
+            total += d;
+            if (d < min) min = d;
+            else if (d > max) max = d;
+        }
+        return new Stats(to - from, total, min, max);
+    }
+
+    @Override
+    public int runEnd(ColumnVector column, int from, int to) {
+        if (column instanceof StringColumn c && !c.isNull(from)) {
+            // Identical Strings in a sorted column are usually the same object, so most rows of a
+            // run are settled by a reference comparison.
+            String first = c.getString(from);
+            int i = from + 1;
+            for (; i < to; i++) {
+                String other = c.getString(i);
+                if (other == null || !(other == first || other.equals(first))) break;
+            }
+            return i;
+        }
+        return Kernels.genericRun().runEnd(column, from, to);
+    }
+
+    /** The bitmap behind a heap column, or null when the column is not one. */
+    private static NullBitmap nullsOf(ColumnVector column) {
+        if (column instanceof StringColumn c) return c.nulls();
+        if (column instanceof IntColumn c) return c.nulls();
+        if (column instanceof LongColumn c) return c.nulls();
+        if (column instanceof DoubleColumn c) return c.nulls();
+        if (column instanceof BooleanColumn c) return c.nulls();
+        if (column instanceof TextColumn c) return c.nulls();
+        return null;
+    }
+}

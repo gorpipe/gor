@@ -32,6 +32,22 @@ public final class ArrowColumns {
      * — and it also loses the value's own spelling, since a double read as "0.3010" renders back
      * as "0.301".
      */
+    /**
+     * The Arrow vector behind a column view, or null when the column is not one of ours.
+     *
+     * Lets a kernel read the vector directly, which is the point of having kernels: the per-cell
+     * interface call is what it is trying to avoid.
+     */
+    static FieldVector vectorOf(ColumnVector column) {
+        if (column instanceof Str c) return c.vector();
+        if (column instanceof TextTyped c) return c.vector();
+        if (column instanceof Int c) return c.vector();
+        if (column instanceof Long c) return c.vector();
+        if (column instanceof Dbl c) return c.vector();
+        if (column instanceof Bool c) return c.vector();
+        return null;
+    }
+
     public static ColumnVector text(DataType declaredType, VarCharVector vector) {
         return new TextTyped(declaredType, vector);
     }
@@ -53,6 +69,8 @@ public final class ArrowColumns {
         private final ArrowBufPointer theirs = new ArrowBufPointer();
 
         Str(VarCharVector v) { this.v = v; }
+
+        FieldVector vector() { return v; }
 
         @Override public DataType type() { return DataType.STRING; }
         @Override public int size() { return v.getValueCount(); }
@@ -163,6 +181,8 @@ public final class ArrowColumns {
             this.v = v;
         }
 
+        FieldVector vector() { return v; }
+
         @Override public DataType type() { return declaredType; }
         @Override public int size() { return v.getValueCount(); }
         @Override public boolean isNull(int i) { return v.isNull(i); }
@@ -261,11 +281,15 @@ public final class ArrowColumns {
 
         Int(IntVector v) { this.v = v; }
 
+        FieldVector vector() { return v; }
+
         @Override public DataType type() { return DataType.INT; }
         @Override public int size() { return v.getValueCount(); }
         @Override public boolean isNull(int i) { return v.isNull(i); }
-        @Override public String getString(int i) { return Integer.toString(v.get(i)); }
-        @Override public void appendTo(StringBuilder sb, int i) { sb.append(v.get(i)); }
+        @Override public String getString(int i) { return v.isNull(i) ? null : Integer.toString(v.get(i)); }
+        // A null renders as nothing. Arrow throws on reading a null value, so the check is not
+        // optional here the way it is for a column that would just hand back a null reference.
+        @Override public void appendTo(StringBuilder sb, int i) { if (!v.isNull(i)) sb.append(v.get(i)); }
         @Override public int getInt(int i) { return v.get(i); }
         @Override public long getLong(int i) { return v.get(i); }
         @Override public double getDouble(int i) { return v.get(i); }
@@ -277,11 +301,13 @@ public final class ArrowColumns {
 
         Long(BigIntVector v) { this.v = v; }
 
+        FieldVector vector() { return v; }
+
         @Override public DataType type() { return DataType.LONG; }
         @Override public int size() { return v.getValueCount(); }
         @Override public boolean isNull(int i) { return v.isNull(i); }
-        @Override public String getString(int i) { return java.lang.Long.toString(v.get(i)); }
-        @Override public void appendTo(StringBuilder sb, int i) { sb.append(v.get(i)); }
+        @Override public String getString(int i) { return v.isNull(i) ? null : java.lang.Long.toString(v.get(i)); }
+        @Override public void appendTo(StringBuilder sb, int i) { if (!v.isNull(i)) sb.append(v.get(i)); }
         @Override public int getInt(int i) { return (int) v.get(i); }
         @Override public long getLong(int i) { return v.get(i); }
         @Override public double getDouble(int i) { return v.get(i); }
@@ -293,11 +319,13 @@ public final class ArrowColumns {
 
         Dbl(Float8Vector v) { this.v = v; }
 
+        FieldVector vector() { return v; }
+
         @Override public DataType type() { return DataType.DOUBLE; }
         @Override public int size() { return v.getValueCount(); }
         @Override public boolean isNull(int i) { return v.isNull(i); }
-        @Override public String getString(int i) { return java.lang.Double.toString(v.get(i)); }
-        @Override public void appendTo(StringBuilder sb, int i) { sb.append(v.get(i)); }
+        @Override public String getString(int i) { return v.isNull(i) ? null : java.lang.Double.toString(v.get(i)); }
+        @Override public void appendTo(StringBuilder sb, int i) { if (!v.isNull(i)) sb.append(v.get(i)); }
         @Override public int getInt(int i) { return (int) v.get(i); }
         @Override public long getLong(int i) { return (long) v.get(i); }
         @Override public double getDouble(int i) { return v.get(i); }
@@ -309,11 +337,13 @@ public final class ArrowColumns {
 
         Bool(BitVector v) { this.v = v; }
 
+        FieldVector vector() { return v; }
+
         @Override public DataType type() { return DataType.BOOLEAN; }
         @Override public int size() { return v.getValueCount(); }
         @Override public boolean isNull(int i) { return v.isNull(i); }
-        @Override public String getString(int i) { return java.lang.Boolean.toString(v.get(i) != 0); }
-        @Override public void appendTo(StringBuilder sb, int i) { sb.append(v.get(i) != 0); }
+        @Override public String getString(int i) { return v.isNull(i) ? null : java.lang.Boolean.toString(v.get(i) != 0); }
+        @Override public void appendTo(StringBuilder sb, int i) { if (!v.isNull(i)) sb.append(v.get(i) != 0); }
         @Override public int getInt(int i) { return v.get(i); }
         @Override public long getLong(int i) { return v.get(i); }
         @Override public double getDouble(int i) { return v.get(i); }

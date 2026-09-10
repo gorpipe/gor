@@ -1,21 +1,27 @@
 package org.gorpipe.gornew.api;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * The in-memory representation a query uses for its rows.
  *
- * gornew supports more than one so they can be compared: the default heap column vectors, Apache
- * Arrow, and the row-oriented model from old gorpipe. Operators are written once against
- * {@link RecordBatch} and {@link ColumnVector}; the model decides how those are built and how
- * their memory is managed.
+ * gornew supports more than one so they can be compared: the default heap column vectors and
+ * Apache Arrow. Operators are written once against {@link RecordBatch} and {@link ColumnVector};
+ * the model decides how those are built, how their memory is managed, and — through
+ * {@link #kernel} — which operations it can perform over its own storage.
+ *
+ * A row-oriented model matching old gorpipe's has been discussed but not built; the old engine is
+ * compared as a separate engine in the benchmark suite instead. Whatever registers here has to
+ * satisfy {@code RowModelConformanceTest}, which requires every model to answer every query
+ * identically.
  *
  * A model is selected per query — {@code --row-model} on the CLI, {@link ExecutionContext#rowModel()}
  * in the engine — so the same binary can A/B them without a rebuild.
  */
 public interface RowModel {
 
-    /** Short name used by {@code --row-model} and in EXPLAIN output, e.g. "heap", "arrow", "oldrow". */
+    /** Short name used by {@code --row-model} and in EXPLAIN output, e.g. "heap" or "arrow". */
     String name();
 
     /**
@@ -43,6 +49,24 @@ public interface RowModel {
      */
     default RecordBatch derive(Schema schema, List<ColumnVector> columns, int rowCount, RecordBatch parent) {
         return DerivedRecordBatch.of(schema, columns, rowCount, parent);
+    }
+
+    /**
+     * A kernel this model implements, if it has one.
+     *
+     * Operators are written once against {@link RecordBatch} and {@link ColumnVector}, which is
+     * what lets one operator serve every model — but some work a model can do far better over its
+     * own storage than any accessor allows: counting nulls a word at a time, summing a primitive
+     * array, comparing bytes rather than building Strings. Rather than have operators test for
+     * concrete column classes, which scatters one model's knowledge across the engine, a model
+     * offers kernels and an operator asks for the one it wants, falling back to
+     * {@link org.gorpipe.gornew.api.kernels.Kernels} when the answer is empty.
+     *
+     * @param type the kernel interface wanted
+     * @return the model's implementation, or empty to use the generic one
+     */
+    default <K> Optional<K> kernel(Class<K> type) {
+        return Optional.empty();
     }
 
     /** Releases anything the model holds for the query. Idempotent. */
