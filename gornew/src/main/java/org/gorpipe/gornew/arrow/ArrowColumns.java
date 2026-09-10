@@ -23,6 +23,19 @@ public final class ArrowColumns {
 
     private ArrowColumns() {}
 
+    /**
+     * A column whose declared type is numeric but whose values are still the text they were read
+     * as, parsed only if something asks for a typed value.
+     *
+     * Most columns of most queries are never computed on: they are read and handed back out as
+     * text. Parsing them at read time and formatting them again at write time is work for nothing
+     * — and it also loses the value's own spelling, since a double read as "0.3010" renders back
+     * as "0.301".
+     */
+    public static ColumnVector text(DataType declaredType, VarCharVector vector) {
+        return new TextTyped(declaredType, vector);
+    }
+
     public static ColumnVector of(DataType type, FieldVector vector) {
         return switch (type) {
             case STRING -> new Str((VarCharVector) vector);
@@ -125,6 +138,122 @@ public final class ArrowColumns {
         @Override public long getLong(int i) { return java.lang.Long.parseLong(getString(i)); }
         @Override public double getDouble(int i) { return java.lang.Double.parseDouble(getString(i)); }
         @Override public boolean getBoolean(int i) { return java.lang.Boolean.parseBoolean(getString(i)); }
+    }
+
+    /**
+     * Text standing in for a typed column: string access reads the bytes, typed access parses
+     * them.
+     *
+     * The parse is not cached. A column read once — which is the common case, and the reason this
+     * exists — pays exactly what the eager path paid, only later and only if asked; a column read
+     * repeatedly by an operator pays per read. Nothing in the engine reads the same cell twice
+     * except the sort comparator, which compares chromosomes as text.
+     */
+    private static final class TextTyped implements ColumnVector {
+
+        private final DataType declaredType;
+        private final Str text;
+        private final VarCharVector v;
+        /** Reused when a parse needs characters rather than bytes. */
+        private char[] scratch = new char[32];
+
+        TextTyped(DataType declaredType, VarCharVector v) {
+            this.declaredType = declaredType;
+            this.text = new Str(v);
+            this.v = v;
+        }
+
+        @Override public DataType type() { return declaredType; }
+        @Override public int size() { return v.getValueCount(); }
+        @Override public boolean isNull(int i) { return v.isNull(i); }
+        @Override public String getString(int i) { return text.getString(i); }
+        @Override public void appendTo(StringBuilder sb, int i) { text.appendTo(sb, i); }
+        @Override public int charLength(int i) { return text.charLength(i); }
+
+        @Override
+        public void appendRangeTo(StringBuilder sb, int i, int from, int to) {
+            text.appendRangeTo(sb, i, from, to);
+        }
+
+        @Override
+        public int compareString(int i, ColumnVector other, int otherRow) {
+            return text.compareString(i, other, otherRow);
+        }
+
+        @Override
+        public int getInt(int i) {
+            return (int) getLong(i);
+        }
+
+        @Override
+        public long getLong(int i) {
+            int start = v.getStartOffset(i);
+            int end = v.getEndOffset(i);
+            ArrowBuf data = v.getDataBuffer();
+            if (end == start) throw new NumberFormatException("Empty value for an integral column");
+            boolean negative = data.getByte(start) == '-';
+            int p = negative || data.getByte(start) == '+' ? start + 1 : start;
+            long value = 0;
+            for (; p < end; p++) {
+                int digit = data.getByte(p) - '0';
+                // Not a plain integer — a decimal rendering of a whole number, say — so let the
+                // slower route decide whether it is acceptable.
+                if (digit < 0 || digit > 9) return parseIntegralText(i);
+                value = value * 10 + digit;
+            }
+            return negative ? -value : value;
+        }
+
+        @Override
+        public double getDouble(int i) {
+            // The JDK parses a double from a String and nothing else, so this is the one accessor
+            // that has to materialize one.
+            return java.lang.Double.parseDouble(asString(i));
+        }
+
+        @Override
+        public boolean getBoolean(int i) {
+            int start = v.getStartOffset(i);
+            if (v.getEndOffset(i) - start != 4) return false;
+            ArrowBuf data = v.getDataBuffer();
+            return (data.getByte(start) | 0x20) == 't'
+                    && (data.getByte(start + 1) | 0x20) == 'r'
+                    && (data.getByte(start + 2) | 0x20) == 'u'
+                    && (data.getByte(start + 3) | 0x20) == 'e';
+        }
+
+        /**
+         * An integral column may be handed a decimal rendering — a value that travelled through a
+         * double column arrives as "42.0" — which is accepted, while a real fraction is not. Same
+         * rule as the heap model applies when it parses at read time.
+         */
+        private long parseIntegralText(int i) {
+            String s = asString(i);
+            try {
+                return java.lang.Long.parseLong(s);
+            } catch (NumberFormatException notAnInteger) {
+                double d = java.lang.Double.parseDouble(s);
+                if (d != Math.rint(d) || java.lang.Double.isInfinite(d)) {
+                    throw new NumberFormatException(
+                            "Not an integer value for an integral column: " + s);
+                }
+                return (long) d;
+            }
+        }
+
+        private String asString(int i) {
+            int start = v.getStartOffset(i);
+            int end = v.getEndOffset(i);
+            int len = end - start;
+            if (scratch.length < len) scratch = new char[Integer.highestOneBit(len) * 2];
+            ArrowBuf data = v.getDataBuffer();
+            for (int p = 0; p < len; p++) {
+                byte b = data.getByte(start + p);
+                if (b < 0) return getString(i);
+                scratch[p] = (char) b;
+            }
+            return new String(scratch, 0, len);
+        }
     }
 
     private static final class Int implements ColumnVector {

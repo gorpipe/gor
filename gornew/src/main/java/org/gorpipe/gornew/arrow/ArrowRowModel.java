@@ -10,6 +10,7 @@ import org.apache.arrow.vector.IntVector;
 import org.apache.arrow.vector.VarCharVector;
 import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.DataType;
+import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
@@ -216,26 +217,69 @@ public final class ArrowRowModel implements RowModel {
     }
 
     /** Builds one batch straight into Arrow vectors. */
+    /**
+     * Builds one batch, deciding each column's representation from the first value written to it.
+     *
+     * A reader hands over text, and a numeric column filled that way stays text: its bytes go
+     * into a VarChar vector and are parsed only if something asks for a number. Most columns of
+     * most queries are never computed on — they are read and written back out — so parsing them
+     * on the way in and formatting them again on the way out is work for nothing. An operator
+     * writing a computed value uses a typed setter and gets a typed vector, as before.
+     */
     private final class ArrowBuilder implements BatchBuilder {
         private final Schema schema;
+        private final int capacity;
+        /** Null until the column's first value says how it should be held. */
         private final List<FieldVector> vectors;
+        /** Which columns hold their values as text despite a numeric declared type. */
+        private final boolean[] asText;
+        /** Nulls written before the representation was decided. */
+        private final NullBitmap[] pendingNulls;
         private byte[] ascii;
         private boolean built;
 
         ArrowBuilder(Schema schema, int capacity) {
             this.schema = schema;
+            this.capacity = capacity;
             this.vectors = new ArrayList<>(schema.size());
+            this.asText = new boolean[schema.size()];
+            this.pendingNulls = new NullBitmap[schema.size()];
+            for (int c = 0; c < schema.size(); c++) vectors.add(null);
+        }
+
+        /**
+         * The vector for a column, created on first use.
+         *
+         * @param text whether the value being written is text, which for a numeric column means
+         *             holding it as text rather than parsing it
+         */
+        private FieldVector vector(int col, boolean text) {
+            FieldVector existing = vectors.get(col);
+            if (existing != null) return existing;
+            DataType declared = schema.field(col).type();
+            boolean keepAsText = text && declared != DataType.STRING;
+            FieldVector v = newVector(keepAsText ? DataType.STRING : declared,
+                    schema.field(col).name());
             try {
-                for (int c = 0; c < schema.size(); c++) {
-                    FieldVector v = newVector(schema.field(c).type(), schema.field(c).name());
-                    v.setInitialCapacity(capacity);
-                    v.allocateNew();
-                    vectors.add(v);
-                }
+                v.setInitialCapacity(capacity);
+                v.allocateNew();
             } catch (RuntimeException e) {
-                for (FieldVector v : vectors) v.close();
+                v.close();
                 throw e;
             }
+            asText[col] = keepAsText;
+            vectors.set(col, v);
+            // Nulls written before the representation was known belong to this vector now.
+            NullBitmap pending = pendingNulls[col];
+            if (pending != null) {
+                for (int r = 0; r < pending.size(); r++) {
+                    if (pending.isNull(r)) {
+                        ArrowRowModel.setNull(v, keepAsText ? DataType.STRING : declared, r);
+                    }
+                }
+                pendingNulls[col] = null;
+            }
+            return v;
         }
 
         @Override
@@ -247,47 +291,58 @@ public final class ArrowRowModel implements RowModel {
             // Encoded through the reused buffer: String.getBytes would allocate an array per value.
             byte[] buf = asciiBuffer(Utf8.maxEncodedLength(value.length()));
             int bytes = Utf8.encode(value, 0, value.length(), buf);
-            ((VarCharVector) vectors.get(col)).setSafe(row, buf, 0, bytes);
+            ((VarCharVector) vector(col, true)).setSafe(row, buf, 0, bytes);
         }
 
         @Override
         public void setInt(int col, int row, int value) {
-            ((IntVector) vectors.get(col)).setSafe(row, value);
+            ((IntVector) vector(col, false)).setSafe(row, value);
         }
 
         @Override
         public void setLong(int col, int row, long value) {
-            ((BigIntVector) vectors.get(col)).setSafe(row, value);
+            ((BigIntVector) vector(col, false)).setSafe(row, value);
         }
 
         @Override
         public void setDouble(int col, int row, double value) {
-            ((Float8Vector) vectors.get(col)).setSafe(row, value);
+            ((Float8Vector) vector(col, false)).setSafe(row, value);
         }
 
         @Override
         public void setBoolean(int col, int row, boolean value) {
-            ((BitVector) vectors.get(col)).setSafe(row, value ? 1 : 0);
+            ((BitVector) vector(col, false)).setSafe(row, value ? 1 : 0);
         }
 
         @Override
         public void setNull(int col, int row) {
-            ArrowRowModel.setNull(vectors.get(col), schema.field(col).type(), row);
+            FieldVector v = vectors.get(col);
+            if (v == null) {
+                // A null says nothing about how the column should be held, so it waits for a value
+                // that does. A column of nothing but nulls settles on its declared type at build.
+                NullBitmap pending = pendingNulls[col];
+                if (pending == null) {
+                    pending = new NullBitmap(capacity);
+                    pendingNulls[col] = pending;
+                }
+                pending.setNull(row);
+                return;
+            }
+            ArrowRowModel.setNull(v, asText[col] ? DataType.STRING : schema.field(col).type(), row);
         }
 
+        /**
+         * Text goes in as text, whatever the column's declared type: that is what makes the parse
+         * lazy. A value that cannot be parsed is therefore only rejected if something reads it as
+         * a number.
+         */
         @Override
         public void setFromText(int col, int row, String text) {
             if (text == null || text.isEmpty()) {
                 setNull(col, row);
                 return;
             }
-            switch (schema.field(col).type()) {
-                case STRING -> setString(col, row, text);
-                case INT -> setInt(col, row, (int) parseIntegral(text));
-                case LONG -> setLong(col, row, parseIntegral(text));
-                case DOUBLE -> setDouble(col, row, Double.parseDouble(text));
-                case BOOLEAN -> setBoolean(col, row, Boolean.parseBoolean(text));
-            }
+            setString(col, row, text);
         }
 
         /**
@@ -304,17 +359,12 @@ public final class ArrowRowModel implements RowModel {
                 setNull(col, row);
                 return;
             }
-            switch (schema.field(col).type()) {
-                case INT -> setInt(col, row, (int) parseIntegral(line, from, to));
-                case LONG -> setLong(col, row, parseIntegral(line, from, to));
-                case BOOLEAN -> setBoolean(col, row, isTrue(line, from, to));
-                case DOUBLE -> setDouble(col, row,
-                        Double.parseDouble(line.subSequence(from, to).toString()));
-                case STRING -> setAscii(col, row, line, from, to);
-            }
+            // Every type takes the same route: the field's characters, as they were read.
+            setAscii(col, row, line, from, to);
         }
 
         private void setAscii(int col, int row, CharSequence line, int from, int to) {
+            VarCharVector target = (VarCharVector) vector(col, true);
             int len = to - from;
             byte[] buf = asciiBuffer(len);
             for (int i = 0; i < len; i++) {
@@ -323,12 +373,12 @@ public final class ArrowRowModel implements RowModel {
                     // Not ASCII: encode the range in place rather than materializing it.
                     buf = asciiBuffer(Utf8.maxEncodedLength(len));
                     int bytes = Utf8.encode(line, from, to, buf);
-                    ((VarCharVector) vectors.get(col)).setSafe(row, buf, 0, bytes);
+                    target.setSafe(row, buf, 0, bytes);
                     return;
                 }
                 buf[i] = (byte) ch;
             }
-            ((VarCharVector) vectors.get(col)).setSafe(row, buf, 0, len);
+            target.setSafe(row, buf, 0, len);
         }
 
         private byte[] asciiBuffer(int len) {
@@ -342,12 +392,17 @@ public final class ArrowRowModel implements RowModel {
         public RecordBatch build(int rowCount) {
             List<ColumnVector> views = new ArrayList<>(vectors.size());
             for (int c = 0; c < vectors.size(); c++) {
-                FieldVector v = vectors.get(c);
+                // A column nobody wrote to — all nulls — settles on its declared type here.
+                FieldVector v = vector(c, false);
                 v.setValueCount(rowCount);
-                views.add(ArrowColumns.of(schema.field(c).type(), v));
+                DataType declared = schema.field(c).type();
+                views.add(asText[c]
+                        ? ArrowColumns.text(declared, (VarCharVector) v)
+                        : ArrowColumns.of(declared, v));
             }
             built = true;
-            return new ArrowRecordBatch(schema, views, rowCount, vectors, null);
+            return new ArrowRecordBatch(schema, List.copyOf(views), rowCount,
+                    List.copyOf(vectors), null);
         }
 
         @Override
