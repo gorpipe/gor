@@ -4,6 +4,7 @@ import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.logical.AggFn;
 import org.gorpipe.gornew.logical.AggSpec;
 import org.gorpipe.gornew.logical.BinaryExpr;
+import org.gorpipe.gornew.logical.Calc;
 import org.gorpipe.gornew.logical.Column;
 import org.gorpipe.gornew.logical.FunctionCall;
 import org.gorpipe.gornew.logical.GroupWindow;
@@ -64,6 +65,15 @@ public final class ProjectionPushdownRule implements OptimizerRule {
             Set<String> needed = nameSet(required);
             collectCols(sel.predicate(), needed);
             return new Selection(rewrite(sel.input(), needed), sel.predicate());
+        }
+        if (plan instanceof Calc c) {
+            // The rule used to stop here, so a select above a calc pruned nothing: the scan below
+            // still read every column. What the input has to supply is whatever the rest of the
+            // plan needs, less the column this calc produces, plus whatever its expression reads.
+            Set<String> needed = nameSet(required);
+            needed.remove(c.columnName());
+            collectCols(c.expr(), needed);
+            return new Calc(rewrite(c.input(), needed), c.columnName(), c.expr());
         }
         if (plan instanceof Limit l) {
             return new Limit(rewrite(l.input(), required), l.n());
