@@ -154,6 +154,27 @@ public class ArrowFileFormatTest {
     }
 
     @Test
+    public void stoppingEarlyReleasesTheReadersBuffers() throws Exception {
+        Path root = tmp.getRoot().toPath();
+        Files.writeString(root.resolve("many.gor"), manyRows(5000));
+
+        try (SimpleContext ctx = new SimpleContext(root, 1, "arrow-early")) {
+            collect(ctx, "gor many.gor | write many.arrow");
+        }
+
+        // A query that stops after a few rows leaves the file reader part way through, and the
+        // reader owns Arrow buffers of its own. Its allocator fails the close if any are still
+        // outstanding, so this throws rather than passing quietly when they are not released.
+        for (String model : List.of("heap", "arrow")) {
+            try (SimpleContext ctx = new SimpleContext(root, 1, "arrow-early")) {
+                ctx.setRowModel(RowModels.require(model));
+                assertEquals("model " + model, 5,
+                        collect(ctx, "gor " + root.resolve("many.arrow") + " | top 5").size());
+            }
+        }
+    }
+
+    @Test
     public void aTextFileIsNotMistakenForAnArrowFile() throws Exception {
         Path text = tmp.newFile("plain.gor").toPath();
         Files.writeString(text, "#Chrom\tPos\nchr1\t1\n");
@@ -161,6 +182,17 @@ public class ArrowFileFormatTest {
     }
 
     // --- helpers ---
+
+    /** Enough rows to span several batches, so stopping early really does stop part way. */
+    private static String manyRows(int rows) {
+        StringBuilder sb = new StringBuilder("##types:S,I,S,I\n#Chrom\tPos\tRef\tCount\n");
+        String[] bases = {"A", "C", "G", "T"};
+        for (int i = 0; i < rows; i++) {
+            sb.append("chr1\t").append((i + 1) * 10).append('\t')
+                    .append(bases[i % 4]).append('\t').append(i).append('\n');
+        }
+        return sb.toString();
+    }
 
     /** Writes the shared sample as an Arrow file, through the write path under test. */
     private Path writeSample() {

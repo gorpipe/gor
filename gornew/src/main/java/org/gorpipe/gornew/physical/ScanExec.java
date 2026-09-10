@@ -44,7 +44,10 @@ public final class ScanExec implements PhysicalPlan {
     public CloseableBatchIterator execute(ExecutionContext ctx) {
         List<Partition> partitions = source.partitions();
         if (partitions.size() == 1) {
-            return wrap(partitions.get(0).scan(projection, ctx.rowModel()));
+            // One partition reads on a thread of its own, a batch ahead of the consumer, so that
+            // reading and processing overlap rather than alternating.
+            return wrap(new PrefetchingBatchIterator(
+                    partitions.get(0).scan(projection, ctx.rowModel()), ctx.queryId()));
         }
         return new ParallelDrainIterator(partitions, ctx.executor(), ctx.rowModel());
     }
@@ -167,6 +170,19 @@ public final class ScanExec implements PhysicalPlan {
             if (closed) return;
             closed = true;
             for (Future<?> f : futures) f.cancel(true);
+            // A batch that was produced but never consumed still holds its buffers. Under the
+            // Arrow model an unreleased buffer fails the query when the allocator closes, so
+            // whatever is left in the queues has to go — including the one held as pending.
+            if (pending != null) {
+                pending.close();
+                pending = null;
+            }
+            for (BlockingQueue<Object> queue : queues) {
+                for (Object item : queue) {
+                    if (item instanceof RecordBatch b) b.close();
+                }
+                queue.clear();
+            }
         }
     }
 
