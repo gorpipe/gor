@@ -31,6 +31,8 @@ final class RowBuffer {
 
     private int capacity;
     private int size;
+    /** Characters held by the text columns, for the caller's memory accounting. */
+    private long textChars;
 
     RowBuffer(Schema schema, int initialCapacity) {
         this.schema = schema;
@@ -60,6 +62,30 @@ final class RowBuffer {
             java.util.Arrays.fill(nulls[c], 0L);
         }
         size = 0;
+        textChars = 0;
+    }
+
+    /**
+     * Roughly how much memory the buffered rows occupy.
+     *
+     * Used to decide when to spill. A row count says nothing about size — a hundred thousand rows
+     * of seven narrow columns is a few megabytes, the same count of forty columns is fifty — so a
+     * threshold in rows either spills far too eagerly on narrow data or not soon enough on wide.
+     * Approximate on purpose: the fixed-width columns are exact, and text counts two bytes a
+     * character plus a rough object header, which is close enough to choose between memory and
+     * disk.
+     */
+    long estimatedBytes() {
+        long total = 0;
+        for (int c = 0; c < types.length; c++) {
+            total += (long) size * switch (types[c]) {
+                case INT -> 4;
+                case LONG, DOUBLE -> 8;
+                case BOOLEAN -> 1;
+                case STRING -> 48; // reference plus String and array headers
+            };
+        }
+        return total + textChars * 2;
     }
 
     /** Appends every row of {@code batch}, copying values by type. */
@@ -72,10 +98,17 @@ final class RowBuffer {
             switch (types[c]) {
                 case STRING -> {
                     String[] dst = (String[]) columns[c];
+                    long chars = 0;
                     for (int r = 0; r < n; r++) {
-                        if (v.isNull(r)) setNull(c, base + r);
-                        else dst[base + r] = v.getString(r);
+                        if (v.isNull(r)) {
+                            setNull(c, base + r);
+                        } else {
+                            String value = v.getString(r);
+                            dst[base + r] = value;
+                            chars += value.length();
+                        }
                     }
+                    textChars += chars;
                 }
                 case INT -> {
                     int[] dst = (int[]) columns[c];
@@ -196,6 +229,7 @@ final class RowBuffer {
 
     void setString(int col, int row, String v) {
         ((String[]) columns[col])[row] = v;
+        if (v != null) textChars += v.length();
     }
 
     int getInt(int col, int row) {

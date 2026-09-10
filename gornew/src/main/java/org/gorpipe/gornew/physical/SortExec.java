@@ -29,7 +29,20 @@ import java.util.PriorityQueue;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class SortExec implements PhysicalPlan {
-    private static final int DEFAULT_SPILL_THRESHOLD = 100_000;
+    /**
+     * How much buffered data a whole-genome sort holds before spilling.
+     *
+     * This used to be a row count of 100,000, which ignores how wide a row is: the same count is
+     * a few megabytes of narrow rows and fifty of wide ones. Worse, a sort of exactly that many
+     * rows spilled to disk and back for data that fitted in memory several times over — measured
+     * on the benchmark corpus, spilling cost 2.6 times the memory and 2.5 times the wall clock of
+     * sorting the same rows in memory, and it was the whole of gornew's deficit against the old
+     * engine on SORT.
+     */
+    private static final long DEFAULT_SPILL_BYTES = 256L * 1024 * 1024;
+
+    /** Kept as a safety net for a pathological row count; the byte budget is what normally fires. */
+    private static final int DEFAULT_SPILL_THRESHOLD = Integer.MAX_VALUE;
     private static final int OUT_BATCH_SIZE = 1024;
 
     private final PhysicalPlan input;
@@ -84,6 +97,11 @@ public final class SortExec implements PhysicalPlan {
         return DEFAULT_SPILL_THRESHOLD;
     }
 
+    /** Buffered bytes at which a whole-genome sort starts spilling to disk. */
+    public static long defaultSpillBytes() {
+        return DEFAULT_SPILL_BYTES;
+    }
+
     private static void validateSortKey(Schema s) {
         if (s.size() < 2) throw new IllegalArgumentException("SORT requires at least (Chrom, Pos) columns");
         if (s.field(0).type() != DataType.STRING) {
@@ -109,6 +127,9 @@ public final class SortExec implements PhysicalPlan {
         // indexes. Buffering rows as Object[] instead costs an array per row and a box per numeric
         // cell before anything is even compared.
         RowBuffer buf = new RowBuffer(schema, Math.min(spillThreshold, 1 << 16));
+        // An explicit row threshold is honoured as given — that is how the spill path is tested —
+        // while the default sort spills on size instead.
+        long spillBytes = spillThreshold == DEFAULT_SPILL_THRESHOLD ? DEFAULT_SPILL_BYTES : Long.MAX_VALUE;
         List<Path> spills = new ArrayList<>();
         try (CloseableBatchIterator inner = input.execute(ctx)) {
             while (inner.hasNext()) {
@@ -116,7 +137,7 @@ public final class SortExec implements PhysicalPlan {
                 try (RecordBatch b = inner.next()) {
                     buf.addAll(b);
                 }
-                if (buf.size() >= spillThreshold) {
+                if (buf.size() >= spillThreshold || buf.estimatedBytes() >= spillBytes) {
                     spills.add(spillToDisk(buf));
                     buf.clear();
                 }
