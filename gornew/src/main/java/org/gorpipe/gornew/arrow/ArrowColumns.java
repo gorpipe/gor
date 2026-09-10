@@ -63,7 +63,7 @@ public final class ArrowColumns {
             // discovering a multi-byte character would leave the ASCII prefix behind twice.
             for (int p = start; p < end; p++) {
                 if (data.getByte(p) < 0) {
-                    sb.append(new String(v.get(i), StandardCharsets.UTF_8));
+                    Utf8.append(data, start, end, sb);
                     return;
                 }
             }
@@ -95,7 +95,7 @@ public final class ArrowColumns {
             int end = v.getEndOffset(i);
             ArrowBuf data = v.getDataBuffer();
             for (int p = start; p < end; p++) {
-                if (data.getByte(p) < 0) return getString(i).length();
+                if (data.getByte(p) < 0) return Utf8.charLength(data, start, end);
             }
             return end - start;
         }
@@ -109,8 +109,7 @@ public final class ArrowColumns {
             ArrowBuf data = v.getDataBuffer();
             for (int p = start; p < end; p++) {
                 if (data.getByte(p) < 0) {
-                    String s = getString(i);
-                    sb.append(s, Math.max(0, from), Math.min(s.length(), to));
+                    Utf8.appendRange(data, start, end, Math.max(0, from), Math.max(0, to), sb);
                     return;
                 }
             }

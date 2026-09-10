@@ -175,9 +175,10 @@ public final class ArrowRowModel implements RowModel {
                         if (isAscii) {
                             ((VarCharVector) out).setSafe(r, ascii, 0, len);
                         } else {
-                            // Outside ASCII the encoder has to see a String.
-                            ((VarCharVector) out).setSafe(r,
-                                    text.toString().getBytes(StandardCharsets.UTF_8));
+                            int max = Utf8.maxEncodedLength(len);
+                            if (ascii.length < max) ascii = new byte[max];
+                            int bytes = Utf8.encode(text, 0, len, ascii);
+                            ((VarCharVector) out).setSafe(r, ascii, 0, bytes);
                         }
                     }
                     case INT -> ((IntVector) out).setSafe(r, src.getInt(r));
@@ -239,8 +240,14 @@ public final class ArrowRowModel implements RowModel {
 
         @Override
         public void setString(int col, int row, String value) {
-            if (value == null) setNull(col, row);
-            else ((VarCharVector) vectors.get(col)).setSafe(row, value.getBytes(StandardCharsets.UTF_8));
+            if (value == null) {
+                setNull(col, row);
+                return;
+            }
+            // Encoded through the reused buffer: String.getBytes would allocate an array per value.
+            byte[] buf = asciiBuffer(Utf8.maxEncodedLength(value.length()));
+            int bytes = Utf8.encode(value, 0, value.length(), buf);
+            ((VarCharVector) vectors.get(col)).setSafe(row, buf, 0, bytes);
         }
 
         @Override
@@ -313,8 +320,10 @@ public final class ArrowRowModel implements RowModel {
             for (int i = 0; i < len; i++) {
                 char ch = line.charAt(from + i);
                 if (ch > 0x7f) {
-                    // Not ASCII: let the UTF-8 encoder deal with it.
-                    setString(col, row, line.subSequence(from, to).toString());
+                    // Not ASCII: encode the range in place rather than materializing it.
+                    buf = asciiBuffer(Utf8.maxEncodedLength(len));
+                    int bytes = Utf8.encode(line, from, to, buf);
+                    ((VarCharVector) vectors.get(col)).setSafe(row, buf, 0, bytes);
                     return;
                 }
                 buf[i] = (byte) ch;

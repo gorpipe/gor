@@ -166,7 +166,7 @@ public final class ArrowFileDataSource implements DataSource {
                 this.root = rd.getVectorSchemaRoot();
             } catch (IOException | RuntimeException e) {
                 // Nothing has been handed out yet, so unwind everything opened so far.
-                closeAll(rd, ch);
+                closeAll(null, rd, ch);
                 allocator.close();
                 throw e instanceof IOException io
                         ? new UncheckedIOException("Failed to open " + path, io)
@@ -176,10 +176,20 @@ public final class ArrowFileDataSource implements DataSource {
             this.reader = rd;
         }
 
-        private static void closeAll(ArrowFileReader reader, FileChannel channel) {
+        /**
+         * Releases the reader's buffers, then the reader, then the channel.
+         *
+         * The root is closed first and explicitly: a scan that stops early — {@code top} — can
+         * leave the reader mid-read, and then its own close throws, which used to skip the vectors
+         * it holds and leak them. VectorSchemaRoot.close is idempotent, so the reader closing them
+         * again is harmless.
+         */
+        private static void closeAll(VectorSchemaRoot root, ArrowFileReader reader,
+                                     FileChannel channel) {
+            if (root != null) root.close();
             try {
                 if (reader != null) reader.close();
-            } catch (IOException ignored) {
+            } catch (IOException | RuntimeException ignored) {
                 // Unwinding; the original failure is the one worth reporting.
             }
             try {
@@ -265,7 +275,10 @@ public final class ArrowFileDataSource implements DataSource {
             for (int i = 0; i < len; i++) {
                 byte b = data.getByte(start + i);
                 if (b < 0) {
-                    builder.setString(dstCol, row, new String(v.get(row), StandardCharsets.UTF_8));
+                    // Decoded into the same window rather than through a String.
+                    int decoded = Utf8.decode(data, start, end, chars, 0);
+                    window.set(chars, decoded);
+                    builder.setFromText(dstCol, row, window, 0, decoded);
                     return;
                 }
                 chars[i] = (char) b;
@@ -323,7 +336,7 @@ public final class ArrowFileDataSource implements DataSource {
         public void close() {
             if (closed) return;
             closed = true;
-            closeAll(reader, channel);
+            closeAll(root, reader, channel);
             allocator.close();
         }
     }
