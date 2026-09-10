@@ -72,3 +72,32 @@
   shapes: [uniform, skewed]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, oldgor]
+
+- id: where-text
+  behavior: "ordering a text column against a literal, the comparison Arrow answers buffer to
+    buffer; >= rather than = so that it matches at any row count, including the smoke test's"
+  query: "gor ${DS} | where Gene >= 'GENE5'"
+  shapes: [uniform, skewed, unicode]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]
+
+- id: fn-strings
+  behavior: "string functions over a text column: length, case folding and a substring"
+  query: "gor ${DS} | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,4)"
+  shapes: [uniform, unicode, longstrings]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]
+
+- id: select-calc
+  behavior: "narrow the columns, then add one — the scan should read only what survives"
+  query: "gor ${DS} | select Chrom,Pos,Count | calc Twice Count * 2"
+  shapes: [uniform, wide, nullheavy]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]
+
+- id: calc-select
+  behavior: "add a column, then narrow — projection has to reach the scan through the calc"
+  query: "gor ${DS} | calc Twice Count * 2 | select Chrom,Pos,Twice"
+  shapes: [uniform, wide, nullheavy]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]
