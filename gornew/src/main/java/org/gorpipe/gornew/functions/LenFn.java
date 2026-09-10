@@ -27,7 +27,7 @@ public final class LenFn implements GorFunction {
         NullBitmap nulls = new NullBitmap(rowCount);
         for (int i = 0; i < rowCount; i++) {
             if (in.isNull(i)) nulls.setNull(i);
-            else out[i] = in.getString(i).length();
+            else out[i] = in.charLength(i);
         }
         return new IntColumn(out, nulls);
     }

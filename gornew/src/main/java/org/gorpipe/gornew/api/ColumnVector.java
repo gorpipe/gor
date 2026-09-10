@@ -35,6 +35,31 @@ public interface ColumnVector {
         return a.compareTo(b);
     }
 
+    /**
+     * How many characters this row's text has.
+     *
+     * The default builds the String only to ask its length, which is the whole cost of a function
+     * like {@code len}. An Arrow column answers from its offsets when the value is ASCII, touching
+     * no data at all.
+     */
+    default int charLength(int i) {
+        String s = getString(i);
+        return s == null ? 0 : s.length();
+    }
+
+    /**
+     * Appends a range of this row's characters to {@code sb}.
+     *
+     * Lets a string function read its input through a reused builder rather than a String per
+     * row: for Arrow that is the difference between reading the buffer and allocating a byte
+     * array and a String for every value.
+     */
+    default void appendRangeTo(StringBuilder sb, int i, int from, int to) {
+        String s = getString(i);
+        if (s == null) return;
+        sb.append(s, Math.max(0, from), Math.min(s.length(), to));
+    }
+
     int getInt(int i);
 
     long getLong(int i);

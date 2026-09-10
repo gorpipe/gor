@@ -33,15 +33,20 @@ public final class SubstrFn implements GorFunction {
         ColumnVector end = args.size() == 3 ? args.get(2) : null;
         String[] out = new String[rowCount];
         NullBitmap nulls = new NullBitmap(rowCount);
+        StringBuilder scratch = new StringBuilder();
         for (int i = 0; i < rowCount; i++) {
             if (s.isNull(i) || start.isNull(i) || (end != null && end.isNull(i))) {
                 nulls.setNull(i);
                 continue;
             }
-            String str = s.getString(i);
-            int from = clamp(start.getInt(i), 0, str.length());
-            int to = end == null ? str.length() : clamp(end.getInt(i), from, str.length());
-            out[i] = str.substring(from, to);
+            // The length comes from the column, and the characters are appended straight out of
+            // it: an Arrow value is never turned into a String just to be cut down.
+            int len = s.charLength(i);
+            int from = clamp(start.getInt(i), 0, len);
+            int to = end == null ? len : clamp(end.getInt(i), from, len);
+            scratch.setLength(0);
+            s.appendRangeTo(scratch, i, from, to);
+            out[i] = scratch.toString();
         }
         return new StringColumn(out, nulls);
     }

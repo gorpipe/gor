@@ -134,11 +134,21 @@ public final class ArrowRowModel implements RowModel {
         return col.getClass().getEnclosingClass() == ArrowColumns.class;
     }
 
-    /** Copies a foreign column into a fresh Arrow vector of the schema's declared type. */
+    /**
+     * Copies a foreign column into a fresh Arrow vector of the schema's declared type.
+     *
+     * Text is read through {@link ColumnVector#appendTo} into a reused builder and written as
+     * ASCII bytes through a reused buffer. Asking each value for a String and then for its UTF-8
+     * bytes allocated two objects per value on the way into a buffer that holds neither — and this
+     * is the path every expression result takes under the Arrow model, since expressions produce
+     * heap columns.
+     */
     private FieldVector toArrow(Schema schema, int col, ColumnVector src, int rowCount) {
         DataType type = schema.field(col).type();
         String name = schema.field(col).name();
         FieldVector out = newVector(type, name);
+        StringBuilder text = type == DataType.STRING ? new StringBuilder() : null;
+        byte[] ascii = type == DataType.STRING ? new byte[64] : null;
         try {
             out.setInitialCapacity(rowCount);
             out.allocateNew();
@@ -149,9 +159,26 @@ public final class ArrowRowModel implements RowModel {
                 }
                 switch (type) {
                     case STRING -> {
-                        String s = src.getString(r);
-                        if (s == null) setNull(out, type, r);
-                        else ((VarCharVector) out).setSafe(r, s.getBytes(StandardCharsets.UTF_8));
+                        text.setLength(0);
+                        src.appendTo(text, r);
+                        int len = text.length();
+                        if (ascii.length < len) ascii = new byte[Integer.highestOneBit(len) * 2];
+                        boolean isAscii = true;
+                        for (int i = 0; i < len; i++) {
+                            char ch = text.charAt(i);
+                            if (ch > 0x7f) {
+                                isAscii = false;
+                                break;
+                            }
+                            ascii[i] = (byte) ch;
+                        }
+                        if (isAscii) {
+                            ((VarCharVector) out).setSafe(r, ascii, 0, len);
+                        } else {
+                            // Outside ASCII the encoder has to see a String.
+                            ((VarCharVector) out).setSafe(r,
+                                    text.toString().getBytes(StandardCharsets.UTF_8));
+                        }
                     }
                     case INT -> ((IntVector) out).setSafe(r, src.getInt(r));
                     case LONG -> ((BigIntVector) out).setSafe(r, src.getLong(r));

@@ -82,6 +82,46 @@ public final class ArrowColumns {
             return ColumnVector.super.compareString(i, other, otherRow);
         }
 
+        /**
+         * The character count, read from the offsets when the value is ASCII.
+         *
+         * A UTF-8 byte count is a character count exactly when every byte is ASCII, which genomic
+         * text is; anything else has to be decoded to be counted, and only then is a String built.
+         */
+        @Override
+        public int charLength(int i) {
+            if (v.isNull(i)) return 0;
+            int start = v.getStartOffset(i);
+            int end = v.getEndOffset(i);
+            ArrowBuf data = v.getDataBuffer();
+            for (int p = start; p < end; p++) {
+                if (data.getByte(p) < 0) return getString(i).length();
+            }
+            return end - start;
+        }
+
+        /** Appends a character range straight from the buffer, ASCII permitting. */
+        @Override
+        public void appendRangeTo(StringBuilder sb, int i, int from, int to) {
+            if (v.isNull(i)) return;
+            int start = v.getStartOffset(i);
+            int end = v.getEndOffset(i);
+            ArrowBuf data = v.getDataBuffer();
+            for (int p = start; p < end; p++) {
+                if (data.getByte(p) < 0) {
+                    String s = getString(i);
+                    sb.append(s, Math.max(0, from), Math.min(s.length(), to));
+                    return;
+                }
+            }
+            int len = end - start;
+            int lo = Math.max(0, from);
+            int hi = Math.min(len, to);
+            for (int p = lo; p < hi; p++) {
+                sb.append((char) data.getByte(start + p));
+            }
+        }
+
         @Override public int getInt(int i) { return Integer.parseInt(getString(i)); }
         @Override public long getLong(int i) { return java.lang.Long.parseLong(getString(i)); }
         @Override public double getDouble(int i) { return java.lang.Double.parseDouble(getString(i)); }

@@ -34,6 +34,12 @@ public final class StringColumn implements ColumnVector {
     }
 
     @Override
+    public int charLength(int i) {
+        String s = values[i];
+        return s == null ? 0 : s.length();
+    }
+
+    @Override
     public int getInt(int i) {
         return Integer.parseInt(values[i]);
     }
