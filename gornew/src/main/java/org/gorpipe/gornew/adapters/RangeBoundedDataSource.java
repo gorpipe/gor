@@ -197,6 +197,10 @@ public final class RangeBoundedDataSource implements DataSource {
                     pending = filtered;
                     return;
                 }
+                // Nothing survived. The batch still has to be released, including when the filter
+                // handed back the input untouched — which is what an empty batch does, and which
+                // a source that seeks produces at the end of a range.
+                if (filtered != null && filtered == b) filtered.close();
                 if (done) return;
             }
             done = true;

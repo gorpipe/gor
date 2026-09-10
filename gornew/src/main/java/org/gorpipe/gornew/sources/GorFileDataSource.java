@@ -3,6 +3,7 @@ package org.gorpipe.gornew.sources;
 import org.gorpipe.gornew.api.DataSource;
 import org.gorpipe.gornew.api.Partition;
 import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.api.SupportsRangePushdown;
 
 import java.io.BufferedReader;
 import java.io.IOException;
@@ -15,7 +16,7 @@ import java.util.List;
  * Native reader for plain `.gor` files (tab-separated with a `#Chrom\tPos\t...` header).
  * Bypasses the old GenomicIterator / PluggableGorDriver pipeline.
  */
-public final class GorFileDataSource implements DataSource {
+public final class GorFileDataSource implements DataSource, SupportsRangePushdown {
 
     private final TsvFileDataSource delegate;
     private final Schema schema;
@@ -33,6 +34,15 @@ public final class GorFileDataSource implements DataSource {
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read header from " + path, e);
         }
+    }
+
+    /**
+     * Restricts the scan to a range, which for a plain file means bisecting to its first row
+     * rather than reading everything and discarding what falls outside.
+     */
+    @Override
+    public boolean pushRange(String chrom, int start, int stop) {
+        return delegate.pushRange(chrom, start, stop);
     }
 
     @Override

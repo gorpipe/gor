@@ -9,6 +9,7 @@ import org.gorpipe.gornew.parser.QueryParser;
 import org.gorpipe.gornew.physical.PhysicalPlan;
 import org.gorpipe.gornew.planner.QueryPlanner;
 import org.gorpipe.gornew.sources.GorzNativeDataSource;
+import org.gorpipe.gornew.sources.TsvFileDataSource;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -184,6 +185,38 @@ public class MultipleSeeksTest {
         // The range covers a couple of blocks at most; the rest are decided on their key alone.
         assertTrue("a range decompressed " + ranged + " of " + whole + " blocks",
                 ranged <= 3);
+    }
+
+    @Test
+    public void aRangeOnPlainTextSeeksInsteadOfReadingEveryLine() throws IOException {
+        StringBuilder gor = new StringBuilder("##types:S,I,S\n#Chrom\tPos\tNote\n");
+        int lines = 0;
+        for (String chrom : List.of("chr1", "chr2", "chr3")) {
+            for (int pos = 1000; pos < 200000; pos += 20) {
+                gor.append(chrom).append('\t').append(pos).append("\tsome padding text\n");
+                lines++;
+            }
+        }
+        Files.writeString(root.resolve("big.gor"), gor.toString());
+
+        TsvFileDataSource.resetLinesRead();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            collect(ctx, "gor big.gor");
+        }
+        long whole = TsvFileDataSource.linesRead();
+
+        TsvFileDataSource.resetLinesRead();
+        List<String> rows;
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            rows = collect(ctx, "gor -p chr2:100000-100200 big.gor");
+        }
+        long ranged = TsvFileDataSource.linesRead();
+
+        assertEquals(11, rows.size());
+        assertEquals("the whole file is " + lines + " lines", lines, whole);
+        // Bisection lands on the range and stops just past it, so a lookup reads a handful of
+        // lines out of tens of thousands rather than all of them.
+        assertTrue("a range read " + ranged + " of " + whole + " lines", ranged < 100);
     }
 
     // --- helpers ---

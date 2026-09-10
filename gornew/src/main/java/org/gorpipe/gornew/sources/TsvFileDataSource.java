@@ -32,10 +32,24 @@ import java.util.concurrent.Callable;
  */
 public final class TsvFileDataSource implements DataSource {
     private static final int BATCH_SIZE = 1024;
+
+    /**
+     * How many data lines have been read, across every reader.
+     *
+     * Seeking to a range is invisible in the rows returned — the answer is the same either way —
+     * so the count is exposed for a test to assert that a lookup really did skip most of the
+     * file. It costs an increment per line.
+     */
+    private static final java.util.concurrent.atomic.LongAdder LINES_READ =
+            new java.util.concurrent.atomic.LongAdder();
     private static final int READ_BUFFER = 1 << 16;
 
     /** Set when the source is a plain file, which is read as bytes. */
     private final Path file;
+    /** Set by a range query; the scan then bisects to the range instead of reading everything. */
+    private String rangeChrom;
+    private int rangeStart;
+    private int rangeStop;
     private final Callable<BufferedReader> streamFactory;
     private final Schema schema;
     private final int headerLines;
@@ -60,6 +74,30 @@ public final class TsvFileDataSource implements DataSource {
         this.streamFactory = streamFactory;
         this.schema = schema;
         this.headerLines = headerLines;
+    }
+
+    /** Data lines read so far. For tests that check a range really did seek past most of them. */
+    public static long linesRead() {
+        return LINES_READ.sum();
+    }
+
+    /** Zeroes the line counter, so a test can measure one query. */
+    public static void resetLinesRead() {
+        LINES_READ.reset();
+    }
+
+    /**
+     * Restricts the scan to a range, which for a plain file means bisecting to its first row.
+     *
+     * Only a real file can be bisected; a reader handed to us as a stream — the BGZF .gorz
+     * delegate — cannot, so it says so and the caller filters rows instead.
+     */
+    boolean pushRange(String chrom, int start, int stop) {
+        if (file == null) return false;
+        this.rangeChrom = chrom;
+        this.rangeStart = start;
+        this.rangeStop = stop;
+        return true;
     }
 
     @Override
@@ -94,7 +132,8 @@ public final class TsvFileDataSource implements DataSource {
                     outSchema = schema.project(indexes);
                 }
                 if (file != null) {
-                    return new ByteIt(file, indexes, outSchema, headerLines, model);
+                    return new ByteIt(file, indexes, outSchema, headerLines, model,
+                            rangeChrom, rangeStart, rangeStop);
                 }
                 try {
                     return new It(streamFactory.call(), indexes, outSchema, headerLines, model);
@@ -109,8 +148,10 @@ public final class TsvFileDataSource implements DataSource {
 
     /** Reads a plain file as bytes, decoding a buffer at a time. */
     private final class ByteIt implements CloseableBatchIterator {
-        private final InputStream in;
-        private final BlockText.ByteLines lines;
+        private final Path path;
+        private final int headerLines;
+        private InputStream in;
+        private BlockText.ByteLines lines;
         private final int[] indexes;
         private final Schema outSchema;
         private final RowModel model;
@@ -123,22 +164,113 @@ public final class TsvFileDataSource implements DataSource {
         private int peekedLength = -2; // -2 nothing peeked, -1 end of input
         private boolean closed;
 
-        ByteIt(Path path, int[] indexes, Schema outSchema, int headerLines, RowModel model) {
+        /** The range to restrict to, or null for the whole file. */
+        private final String rangeChrom;
+        private final int rangeStart;
+        private final int rangeStop;
+        /** Whether the range's chromosome has been seen, so leaving it means the end. */
+        private boolean insideChrom;
+        /** Set once the scan has passed the end of the range. */
+        private boolean pastRange;
+
+        ByteIt(Path path, int[] indexes, Schema outSchema, int headerLines, RowModel model,
+               String rangeChrom, int rangeStart, int rangeStop) {
+            this.path = path;
+            this.headerLines = headerLines;
             this.indexes = indexes;
             this.outSchema = outSchema;
             this.model = model;
+            this.rangeChrom = rangeChrom;
+            this.rangeStart = rangeStart;
+            this.rangeStop = rangeStop;
             this.starts = new int[schema.size()];
             this.ends = new int[schema.size()];
+            open(rangeChrom == null ? 0 : seekOffset());
+        }
+
+        /** Where reading starts: the first line of the range, found by bisection. */
+        private long seekOffset() {
+            try (java.nio.channels.FileChannel channel =
+                         java.nio.channels.FileChannel.open(path, java.nio.file.StandardOpenOption.READ)) {
+                long afterHeader = headerEnd(channel);
+                return LineSeek.firstAtOrAfter(channel, afterHeader, rangeChrom, rangeStart);
+            } catch (IOException e) {
+                throw new UncheckedIOException("Failed to seek in " + path, e);
+            }
+        }
+
+        /** The offset just past the header lines, which bisection must not stray into. */
+        private long headerEnd(java.nio.channels.FileChannel channel) throws IOException {
+            java.nio.ByteBuffer buffer = java.nio.ByteBuffer.allocate(64 * 1024);
+            long offset = 0;
+            int seen = 0;
+            while (seen < headerLines) {
+                buffer.clear();
+                int read = channel.read(buffer, offset);
+                if (read <= 0) return offset;
+                for (int i = 0; i < read; i++) {
+                    if (buffer.get(i) == '\n') {
+                        seen++;
+                        if (seen == headerLines) return offset + i + 1;
+                    }
+                }
+                offset += read;
+            }
+            return offset;
+        }
+
+        /** Opens the file at {@code offset}, skipping the header when starting from the top. */
+        private void open(long offset) {
             try {
-                this.in = Files.newInputStream(path);
+                java.nio.channels.FileChannel channel =
+                        java.nio.channels.FileChannel.open(path, java.nio.file.StandardOpenOption.READ);
+                channel.position(offset);
+                this.in = java.nio.channels.Channels.newInputStream(channel);
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to open " + path, e);
             }
             this.lines = new BlockText.ByteLines(in, READ_BUFFER);
-            // Header lines were consumed externally for schema inference.
-            for (int i = 0; i < headerLines; i++) {
-                if (lines.next() < 0) break;
+            if (offset == 0) {
+                // Header lines were consumed externally for schema inference.
+                for (int i = 0; i < headerLines; i++) {
+                    if (lines.next() < 0) break;
+                }
             }
+        }
+
+        private static final int BEFORE_RANGE = -1;
+        private static final int IN_RANGE = 0;
+        private static final int PAST_RANGE = 1;
+
+        /**
+         * Where the current row sits relative to the range.
+         *
+         * Rows are ordered, so a position past the end of the range means the rest of the
+         * chromosome is too, and a chromosome that changes after the range's own has been seen
+         * means the file is done. Chromosomes are compared for equality only: which name sorts
+         * first is the bisection's business, not this loop's.
+         */
+        private int rowVerdict() {
+            int from = starts[0];
+            int to = ends[0];
+            if (!sameChrom(from, to)) return insideChrom ? PAST_RANGE : BEFORE_RANGE;
+            insideChrom = true;
+            int pos = 0;
+            for (int i = starts[1]; i < ends[1]; i++) {
+                int digit = text.charAt(i) - '0';
+                if (digit < 0 || digit > 9) break;
+                pos = pos * 10 + digit;
+            }
+            if (pos > rangeStop) return PAST_RANGE;
+            return pos < rangeStart ? BEFORE_RANGE : IN_RANGE;
+        }
+
+        private boolean sameChrom(int from, int to) {
+            if (to - from != rangeChrom.length()) return false;
+            for (int i = 0; i < rangeChrom.length(); i++) {
+                if (text.charAt(from + i) != rangeChrom.charAt(i)) return false;
+            }
+            return true;
         }
 
         /** Reads the next non-empty line into {@link #text}; false at end of input. */
@@ -148,6 +280,7 @@ public final class TsvFileDataSource implements DataSource {
                 len = lines.next();
             } while (len == 0);
             if (len < 0) return false;
+            LINES_READ.increment();
             chars = decoder.decode(lines.buffer(), lines.offset(), len, chars, decodedLength);
             text.set(chars, 0, decodedLength[0]);
             return true;
@@ -155,7 +288,7 @@ public final class TsvFileDataSource implements DataSource {
 
         @Override
         public boolean hasNext() {
-            if (closed) return false;
+            if (closed || pastRange) return false;
             if (peekedLength == -2) peekedLength = advance() ? 1 : -1;
             return peekedLength > 0;
         }
@@ -169,6 +302,14 @@ public final class TsvFileDataSource implements DataSource {
                 while (n < BATCH_SIZE && hasNext()) {
                     peekedLength = -2; // consume the peeked line
                     int fields = BlockText.splitOffsets(text, schema.size(), starts, ends);
+                    if (rangeChrom != null) {
+                        int verdict = rowVerdict();
+                        if (verdict == PAST_RANGE) {
+                            pastRange = true;
+                            break;
+                        }
+                        if (verdict == BEFORE_RANGE) continue;
+                    }
                     for (int c = 0; c < ncols; c++) {
                         int f = indexes[c];
                         // Past the end of a ragged row: the column reads as null.
@@ -186,6 +327,10 @@ public final class TsvFileDataSource implements DataSource {
         public void close() {
             if (closed) return;
             closed = true;
+            closeStream();
+        }
+
+        private void closeStream() {
             try {
                 in.close();
             } catch (IOException ignored) {
