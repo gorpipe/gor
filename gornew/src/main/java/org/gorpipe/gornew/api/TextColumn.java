@@ -1,0 +1,185 @@
+package org.gorpipe.gornew.api;
+
+/**
+ * A column whose declared type is numeric but whose values are still the text they were read as.
+ *
+ * Most columns of most queries are never computed on: they are read and handed back out as text.
+ * Parsing them into numbers at read time and formatting them back into text at write time is work
+ * for nothing, and it loses the value's own spelling — a double read as "0.3010" comes back as
+ * "0.301". So the characters are kept, and a number is produced only if something asks for one.
+ *
+ * The cells of a column share one byte array, appended in row order, so a cell's length is the
+ * distance to the next one and only one offset per cell has to be kept. Bytes rather than
+ * characters, and no per-cell length, because the representation has to stay near the primitive
+ * array it replaces: chars with an offset and a length each cost eighteen bytes for a five-digit
+ * number against four for an int, which measured as a twenty per cent regression on a wide scan.
+ *
+ * The parse is not cached. A column read once — the common case, and the reason this exists — pays
+ * what the eager path paid, only later and only if asked.
+ */
+public final class TextColumn implements ColumnVector {
+
+    private final DataType declaredType;
+    private final byte[] block;
+    /** Cell {@code i} runs from {@code starts[i]} to {@code starts[i + 1]}. */
+    private final int[] starts;
+    private final NullBitmap nulls;
+    private final int size;
+
+    public TextColumn(DataType declaredType, byte[] block, int[] starts, int size,
+                      NullBitmap nulls) {
+        this.declaredType = declaredType;
+        this.block = block;
+        this.starts = starts;
+        this.size = size;
+        this.nulls = nulls;
+    }
+
+    private int start(int i) {
+        return starts[i];
+    }
+
+    private int length(int i) {
+        return starts[i + 1] - starts[i];
+    }
+
+    @Override
+    public DataType type() {
+        return declaredType;
+    }
+
+    @Override
+    public int size() {
+        return size;
+    }
+
+    @Override
+    public boolean isNull(int i) {
+        return nulls.isNull(i);
+    }
+
+    @Override
+    public String getString(int i) {
+        if (nulls.isNull(i)) return null;
+        int from = start(i);
+        int len = length(i);
+        return new String(block, from, len, java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    @Override
+    public void appendTo(StringBuilder sb, int i) {
+        if (nulls.isNull(i)) return;
+        int from = start(i);
+        int end = starts[i + 1];
+        if (Utf8Bytes.isAscii(block, from, end)) {
+            for (int p = from; p < end; p++) sb.append((char) block[p]);
+        } else {
+            Utf8Bytes.append(block, from, end, sb);
+        }
+    }
+
+    @Override
+    public int charLength(int i) {
+        if (nulls.isNull(i)) return 0;
+        int from = start(i);
+        int end = starts[i + 1];
+        // A byte count is a character count exactly when every byte is ASCII, which a number is.
+        return Utf8Bytes.isAscii(block, from, end) ? end - from
+                : Utf8Bytes.charLength(block, from, end);
+    }
+
+    @Override
+    public void appendRangeTo(StringBuilder sb, int i, int from, int to) {
+        if (nulls.isNull(i)) return;
+        int begin = start(i);
+        int end = starts[i + 1];
+        if (Utf8Bytes.isAscii(block, begin, end)) {
+            int len = end - begin;
+            int lo = Math.max(0, from);
+            int hi = Math.min(len, to);
+            for (int p = lo; p < hi; p++) sb.append((char) block[begin + p]);
+        } else {
+            Utf8Bytes.appendRange(block, begin, end, Math.max(0, from), Math.max(0, to), sb);
+        }
+    }
+
+    @Override
+    public int compareString(int i, ColumnVector other, int otherRow) {
+        if (other instanceof TextColumn o) {
+            if (nulls.isNull(i) || o.nulls.isNull(otherRow)) {
+                boolean mine = nulls.isNull(i);
+                boolean theirs = o.nulls.isNull(otherRow);
+                return mine == theirs ? 0 : (mine ? -1 : 1);
+            }
+            int la = length(i);
+            int lb = o.length(otherRow);
+            int len = Math.min(la, lb);
+            int a = start(i);
+            int b = o.start(otherRow);
+            for (int k = 0; k < len; k++) {
+                int ca = block[a + k] & 0xff;
+                int cb = o.block[b + k] & 0xff;
+                if (ca != cb) return ca - cb;
+            }
+            return la - lb;
+        }
+        return ColumnVector.super.compareString(i, other, otherRow);
+    }
+
+    @Override
+    public int getInt(int i) {
+        return (int) getLong(i);
+    }
+
+    @Override
+    public long getLong(int i) {
+        int from = start(i);
+        int len = length(i);
+        if (len == 0) throw new NumberFormatException("Empty value for an integral column");
+        boolean negative = block[from] == '-';
+        int k = negative || block[from] == '+' ? 1 : 0;
+        long value = 0;
+        for (; k < len; k++) {
+            int digit = block[from + k] - '0';
+            // Not a plain integer — a decimal rendering of a whole number, say — so let the
+            // slower route decide whether it is acceptable.
+            if (digit < 0 || digit > 9) return parseIntegral(getString(i));
+            value = value * 10 + digit;
+        }
+        return negative ? -value : value;
+    }
+
+    @Override
+    public double getDouble(int i) {
+        // The JDK parses a double from a String and nothing else, so this is the one accessor that
+        // has to materialize one.
+        return Double.parseDouble(getString(i));
+    }
+
+    @Override
+    public boolean getBoolean(int i) {
+        int from = start(i);
+        if (length(i) != 4) return false;
+        return (block[from] | 0x20) == 't'
+                && (block[from + 1] | 0x20) == 'r'
+                && (block[from + 2] | 0x20) == 'u'
+                && (block[from + 3] | 0x20) == 'e';
+    }
+
+    /**
+     * An integral column may be handed a decimal rendering — a value that travelled through a
+     * double column arrives as "42.0" — which is accepted, while a real fraction is not.
+     */
+    private static long parseIntegral(String text) {
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException notAnInteger) {
+            double d = Double.parseDouble(text);
+            if (d != Math.rint(d) || Double.isInfinite(d)) {
+                throw new NumberFormatException(
+                        "Not an integer value for an integral column: " + text);
+            }
+            return (long) d;
+        }
+    }
+}

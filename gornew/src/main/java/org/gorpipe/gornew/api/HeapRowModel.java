@@ -30,11 +30,30 @@ public final class HeapRowModel implements RowModel {
         return new HeapBuilder(schema, capacity);
     }
 
+    /**
+     * Builds one batch, deciding a numeric column's representation from the first value written.
+     *
+     * A reader hands over text, and a numeric column filled that way keeps its characters instead
+     * of being parsed: most columns of most queries are never computed on, so parsing on the way
+     * in and formatting again on the way out is work for nothing. An operator writing a computed
+     * value uses a typed setter and gets a primitive array, as before.
+     *
+     * Text columns are unaffected: they hold Strings, which is what everything downstream of them
+     * expects to share rather than copy.
+     */
     private static final class HeapBuilder implements BatchBuilder {
         private final Schema schema;
         private final int capacity;
         private final Object[] buffers;
         private final NullBitmap[] nulls;
+        /** Which numeric columns are being held as text, and the bytes they hold. */
+        private final boolean[] asText;
+        private final byte[][] text;
+        /** One offset per cell, plus the end of the last: a cell's length is the next offset. */
+        private final int[][] textStarts;
+        private final int[] textUsed;
+        /** Set once a column's representation is settled. */
+        private final boolean[] decided;
 
         HeapBuilder(Schema schema, int capacity) {
             this.schema = schema;
@@ -42,9 +61,38 @@ public final class HeapRowModel implements RowModel {
             int n = schema.size();
             this.buffers = new Object[n];
             this.nulls = new NullBitmap[n];
+            this.asText = new boolean[n];
+            this.text = new byte[n][];
+            this.textStarts = new int[n][];
+            this.textUsed = new int[n];
+            this.decided = new boolean[n];
             for (int c = 0; c < n; c++) {
                 nulls[c] = new NullBitmap(capacity);
-                buffers[c] = switch (schema.field(c).type()) {
+                if (schema.field(c).type() == DataType.STRING) {
+                    // Text stays text whatever happens, so there is nothing to decide.
+                    buffers[c] = new String[capacity];
+                    decided[c] = true;
+                }
+            }
+        }
+
+        /**
+         * Settles how a column is held, on its first written value.
+         *
+         * @param text whether the value is text, which for a numeric column means keeping it as
+         *             text rather than parsing it
+         */
+        private void decide(int col, boolean text) {
+            if (decided[col]) return;
+            decided[col] = true;
+            if (text) {
+                asText[col] = true;
+                // Eight bytes a cell to start with, which covers a genomic number; it grows from
+                // there.
+                this.text[col] = new byte[Math.max(64, capacity * 8)];
+                this.textStarts[col] = new int[capacity + 1];
+            } else {
+                buffers[col] = switch (schema.field(col).type()) {
                     case STRING -> new String[capacity];
                     case INT -> new int[capacity];
                     case LONG -> new long[capacity];
@@ -54,49 +102,100 @@ public final class HeapRowModel implements RowModel {
             }
         }
 
+        /**
+         * Copies a cell's characters into its column's shared bytes.
+         *
+         * A number is ASCII, so the characters go in one byte each; anything else — a malformed
+         * value in a column the schema calls numeric — is encoded as UTF-8.
+         */
+        private void setText(int col, int row, CharSequence line, int from, int to) {
+            decide(col, true);
+            int len = to - from;
+            byte[] block = ensureText(col, Utf8Bytes.maxEncodedLength(len));
+            int used = textUsed[col];
+            int written = 0;
+            boolean ascii = true;
+            for (int i = 0; i < len; i++) {
+                char ch = line.charAt(from + i);
+                if (ch > 0x7f) {
+                    ascii = false;
+                    break;
+                }
+                block[used + i] = (byte) ch;
+            }
+            written = ascii ? len : Utf8Bytes.encode(line, from, to, block, used);
+            int[] starts = textStarts[col];
+            starts[row] = used;
+            starts[row + 1] = used + written;
+            textUsed[col] = used + written;
+        }
+
+        private byte[] ensureText(int col, int needed) {
+            byte[] block = text[col];
+            int used = textUsed[col];
+            if (used + needed > block.length) {
+                int grown = block.length;
+                while (used + needed > grown) grown <<= 1;
+                block = java.util.Arrays.copyOf(block, grown);
+                text[col] = block;
+            }
+            return block;
+        }
+
         @Override
         public void setString(int col, int row, String value) {
+            if (schema.field(col).type() != DataType.STRING && value != null) {
+                // A numeric column being handed text: keep the text.
+                setText(col, row, value, 0, value.length());
+                return;
+            }
+            decide(col, false);
             ((String[]) buffers[col])[row] = value;
         }
 
         @Override
         public void setInt(int col, int row, int value) {
+            decide(col, false);
             ((int[]) buffers[col])[row] = value;
         }
 
         @Override
         public void setLong(int col, int row, long value) {
+            decide(col, false);
             ((long[]) buffers[col])[row] = value;
         }
 
         @Override
         public void setDouble(int col, int row, double value) {
+            decide(col, false);
             ((double[]) buffers[col])[row] = value;
         }
 
         @Override
         public void setBoolean(int col, int row, boolean value) {
+            decide(col, false);
             ((boolean[]) buffers[col])[row] = value;
         }
 
         @Override
         public void setNull(int col, int row) {
+            // A null says nothing about how the column should be held, so it does not decide.
             nulls[col].setNull(row);
         }
 
+        /**
+         * Text goes in as text, whatever the column's declared type: that is what makes the parse
+         * lazy. A value that cannot be parsed is therefore only rejected if something reads it as
+         * a number.
+         */
         @Override
         public void setFromText(int col, int row, String text) {
             if (text == null || text.isEmpty()) {
                 setNull(col, row);
                 return;
             }
-            switch (schema.field(col).type()) {
-                case STRING -> setString(col, row, text);
-                case INT -> setInt(col, row, (int) parseIntegral(text));
-                case LONG -> setLong(col, row, parseIntegral(text));
-                case DOUBLE -> setDouble(col, row, Double.parseDouble(text));
-                case BOOLEAN -> setBoolean(col, row, Boolean.parseBoolean(text));
-            }
+            if (schema.field(col).type() == DataType.STRING) setString(col, row, text);
+            else setText(col, row, text, 0, text.length());
         }
 
         /**
@@ -112,11 +211,11 @@ public final class HeapRowModel implements RowModel {
                 setNull(col, row);
                 return;
             }
-            switch (schema.field(col).type()) {
-                case INT -> setInt(col, row, (int) parseIntegral(line, from, to));
-                case LONG -> setLong(col, row, parseIntegral(line, from, to));
-                case BOOLEAN -> setBoolean(col, row, isTrue(line, from, to));
-                case STRING, DOUBLE -> setFromText(col, row, line.subSequence(from, to).toString());
+            if (schema.field(col).type() == DataType.STRING) {
+                // A text column holds Strings, so one has to exist.
+                setString(col, row, line.subSequence(from, to).toString());
+            } else {
+                setText(col, row, line, from, to);
             }
         }
 
@@ -162,6 +261,13 @@ public final class HeapRowModel implements RowModel {
             List<ColumnVector> cols = new ArrayList<>(n);
             for (int c = 0; c < n; c++) {
                 NullBitmap nb = rowCount == capacity ? nulls[c] : truncate(nulls[c], rowCount);
+                if (asText[c]) {
+                    cols.add(new TextColumn(schema.field(c).type(), text[c], textStarts[c],
+                            rowCount, nb));
+                    continue;
+                }
+                // A column nobody wrote to — all nulls — settles on its declared type here.
+                decide(c, false);
                 cols.add(switch (schema.field(c).type()) {
                     case STRING -> new StringColumn(trim((String[]) buffers[c], rowCount), nb);
                     case INT -> new IntColumn(trim((int[]) buffers[c], rowCount), nb);

@@ -102,10 +102,13 @@ public class CreateCacheSchemaTest {
     public void failedCreateLeavesNoCacheFile() throws Exception {
         cacheDir = Files.createTempDirectory("cache-fail-");
         src = Files.createTempFile("cache-bad-", ".gor");
-        // Declared INT, but the second row holds text — the scan throws partway through.
-        Files.writeString(src, "#Chrom\tPos\tN\n##types:S,I,I\nchr1\t100\t7\nchr1\t200\tnotanint\n");
+        // Declared INT, but the second row holds text. Reading it as a number is what fails, and
+        // the CREATE has to read it as one for this to be a failing CREATE at all: the readers
+        // keep a numeric column's text until something asks for a number, so a value nobody
+        // computes on passes straight through — which is what old gorpipe does with it too.
+        Files.writeString(src, "##types:S,I,I\n#Chrom\tPos\tN\nchr1\t100\t7\nchr1\t200\tnotanint\n");
 
-        String script = "create foo = gor " + src + "; gor [foo]";
+        String script = "create foo = gor " + src + " | calc D N * 2; gor [foo]";
         try {
             run(script, "boom");
             fail("expected the bad row to fail the CREATE");
