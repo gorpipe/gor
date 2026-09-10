@@ -18,12 +18,26 @@ public record BenchCase(String id,
                         List<String> shapes,
                         List<String> formats,
                         List<String> models,
+                        List<String> seeks,
                         boolean render,
                         int parallelism) {
 
     /** The query with {@code ${DS}} bound to a dataset file name. */
     public String queryFor(String datasetFile) {
         return query.replace("${DS}", datasetFile);
+    }
+
+    /**
+     * The queries one measured iteration runs.
+     *
+     * Normally one. A case with {@code seeks} runs the query once per range, with {@code ${RANGE}}
+     * bound to each — which is what a workload of lookups against one file looks like, and what
+     * separates a source that can seek from one that reads the whole file every time.
+     */
+    public List<String> queriesFor(String datasetFile) {
+        String bound = queryFor(datasetFile);
+        if (seeks.isEmpty()) return List.of(bound);
+        return seeks.stream().map(range -> bound.replace("${RANGE}", range)).toList();
     }
 
     /** Identifier of one measurement: the case, the data shape and the file format. */

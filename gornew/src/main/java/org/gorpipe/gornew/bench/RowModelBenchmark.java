@@ -141,17 +141,28 @@ public final class RowModelBenchmark {
 
     /** Benchmarks {@code query} under each named model, in order. */
     public List<Result> run(String query, List<String> modelNames) {
+        return run(List.of(query), modelNames);
+    }
+
+    /**
+     * Benchmarks a group of queries as one unit of work, under each named model.
+     *
+     * A list is how a workload of repeated lookups is measured: every query runs inside one
+     * measured iteration and inside one session, so what is timed is the whole set of them rather
+     * than one in isolation.
+     */
+    public List<Result> run(List<String> queries, List<String> modelNames) {
         List<Result> results = new ArrayList<>(modelNames.size());
         for (String name : modelNames) {
-            results.add(runOne(query, name));
+            results.add(runOne(queries, name));
         }
         assertModelsAgree(results);
         return results;
     }
 
-    private Result runOne(String query, String modelName) {
+    private Result runOne(List<String> queries, String modelName) {
         for (int i = 0; i < warmup; i++) {
-            execute(query, modelName);
+            executeAll(queries, modelName);
         }
 
         List<Long> nanos = new ArrayList<>(iterations);
@@ -163,7 +174,7 @@ public final class RowModelBenchmark {
 
         for (int i = 0; i < iterations; i++) {
             long start = System.nanoTime();
-            Run r = execute(query, modelName);
+            Run r = executeAll(queries, modelName);
             nanos.add(System.nanoTime() - start);
             heap.add(r.heapBytes);
             cpu.add(r.cpuNanos);
@@ -176,6 +187,33 @@ public final class RowModelBenchmark {
     }
 
     private record Run(long rows, long hash, long arrowPeak, long heapBytes, long cpuNanos) {}
+
+    /**
+     * Runs every query of one iteration in a single session, and reports what they cost together.
+     *
+     * One session because that is the situation being measured: a service answering lookups holds
+     * its sources open across them.
+     */
+    private Run executeAll(List<String> queries, String modelName) {
+        if (queries.size() == 1) return execute(queries.get(0), modelName);
+        ResourceMeter meter = ResourceMeter.start();
+        long rows = 0;
+        long hash = 1;
+        long peak = 0;
+        try (SimpleContext ctx = new SimpleContext(projectRoot, parallelism, QUERY_ID)) {
+            RowModel model = RowModels.require(modelName);
+            ctx.setRowModel(model);
+            for (String query : queries) {
+                rows += isScript(query) ? executeScript(query, ctx) : executePlan(query, ctx);
+                hash = hash * 31 + lastHash;
+            }
+            if (model instanceof ArrowRowModel a) peak = a.peakAllocatedBytes();
+            ResourceMeter.Usage usage = meter.usage();
+            return new Run(rows, hash, peak, usage.heapBytes(), usage.cpuNanos());
+        } finally {
+            meter.close();
+        }
+    }
 
     private Run execute(String query, String modelName) {
         ResourceMeter meter = ResourceMeter.start();

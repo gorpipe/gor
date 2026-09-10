@@ -122,3 +122,26 @@
   shapes: [uniform, skewed]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, oldgor]
+
+- id: seek
+  behavior: "twelve range lookups against one file, the shape a service answering queries has —
+    and what separates a source that can seek from one that reads the whole file each time.
+    The ranges sit near the start of each chromosome so that they exist at any row count,
+    including the smoke test's"
+  query: "gor -p ${RANGE} ${DS}"
+  seeks:
+    - "chr1:1000-3000"
+    - "chr1:4000-6000"
+    - "chr2:1000-3000"
+    - "chr2:4000-6000"
+    - "chr3:1000-3000"
+    - "chr4:1000-3000"
+    - "chr5:1000-3000"
+    - "chr6:1000-3000"
+    - "chr7:1000-3000"
+    - "chr8:1000-3000"
+    - "chr9:1000-3000"
+    - "chrX:1000-3000"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]

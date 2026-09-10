@@ -124,8 +124,13 @@ public final class OldEngineBenchmark {
     }
 
     public Result run(String query) {
+        return run(List.of(query));
+    }
+
+    /** Runs a group of queries as one measured unit, the way the gornew side does. */
+    public Result run(List<String> queries) {
         for (int i = 0; i < warmup; i++) {
-            execute(query);
+            for (String query : queries) execute(query);
         }
         List<Long> nanos = new ArrayList<>(iterations);
         List<Long> heap = new ArrayList<>(iterations);
@@ -135,7 +140,14 @@ public final class OldEngineBenchmark {
         for (int i = 0; i < iterations; i++) {
             ResourceMeter meter = ResourceMeter.start();
             long start = System.nanoTime();
-            Run r = execute(query);
+            long iterationRows = 0;
+            long iterationHash = 1;
+            for (String query : queries) {
+                Run r = execute(query);
+                iterationRows += r.rows;
+                iterationHash = iterationHash * 31 + r.hash;
+            }
+            Run r = new Run(iterationRows, iterationHash);
             nanos.add(System.nanoTime() - start);
             ResourceMeter.Usage usage = meter.usage();
             meter.close();

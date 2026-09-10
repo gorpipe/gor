@@ -75,8 +75,9 @@ public final class BenchRunner {
     private Measurement measure(BenchCase c, String shape, String format) {
         // Absolute, because PGOR resolves its path itself rather than through the context's
         // project root, so a relative dataset name is looked up against the working directory.
-        String query = c.queryFor(
+        List<String> queries = c.queriesFor(
                 config.dataDir().resolve(DatasetGenerator.fileName(shape, format)).toString());
+        String query = queries.get(0);
 
         Map<String, Long> rows = new LinkedHashMap<>();
         Map<String, Long> heap = new LinkedHashMap<>();
@@ -94,7 +95,7 @@ public final class BenchRunner {
             RowModelBenchmark bench = new RowModelBenchmark(
                     config.dataDir(), config.warmup(), config.iterations(),
                     c.render(), c.parallelism());
-            for (RowModelBenchmark.Result r : bench.run(query, gornewModels)) {
+            for (RowModelBenchmark.Result r : bench.run(queries, gornewModels)) {
                 rows.put(r.model(), r.rows());
                 heap.put(r.model(), r.heapBytesPerRun());
                 heapSpread.put(r.model(), r.heapSpreadPercent());
@@ -109,7 +110,7 @@ public final class BenchRunner {
         if (wantsOld && supportsOldEngine(format)) {
             OldEngineBenchmark old = new OldEngineBenchmark(
                     config.dataDir(), config.warmup(), config.iterations(), c.render());
-            OldEngineBenchmark.Result r = old.run(query);
+            OldEngineBenchmark.Result r = old.run(queries);
             rows.put(OldEngineBenchmark.MODEL, r.rows());
             heap.put(OldEngineBenchmark.MODEL, r.heapBytesPerRun());
             heapSpread.put(OldEngineBenchmark.MODEL, r.heapSpreadPercent());

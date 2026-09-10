@@ -82,6 +82,12 @@ over easy and awkward data rather than over one convenient table.
 `render: true` drains through the real text sink instead of reading cells, and
 `parallelism` sizes the executor.
 
+A case may also carry `seeks`, a list of genomic ranges. The query then runs
+once per range with `${RANGE}` bound to each, all inside one measured iteration
+and one session — a workload of lookups against a file rather than one query in
+isolation, which is the only way the difference between seeking and reading the
+whole file shows up.
+
 ## The models
 
 | model | what it is |
