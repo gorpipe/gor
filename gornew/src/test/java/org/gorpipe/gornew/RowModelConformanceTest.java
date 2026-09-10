@@ -1,0 +1,211 @@
+package org.gorpipe.gornew;
+
+import org.gorpipe.gornew.api.CloseableBatchIterator;
+import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
+import org.gorpipe.gornew.api.RowModels;
+import org.gorpipe.gornew.api.kernels.AggregateKernel;
+import org.gorpipe.gornew.api.kernels.Kernels;
+import org.gorpipe.gornew.api.kernels.RunKernel;
+import org.gorpipe.gornew.execution.SimpleContext;
+import org.gorpipe.gornew.optimizer.Optimizer;
+import org.gorpipe.gornew.parser.QueryParser;
+import org.gorpipe.gornew.physical.PhysicalPlan;
+import org.gorpipe.gornew.planner.QueryPlanner;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Every registered row model has to answer every query the same way.
+ *
+ * A model earns its speed by holding data its own way and by supplying kernels that read that
+ * storage directly, and both are places where one model can quietly diverge from the others. This
+ * runs the operator surface under every model {@link RowModels} offers and requires the output to
+ * match, so a new model — or a new kernel — has to agree before it can ship rather than being
+ * checked only where a benchmark case happens to cover it.
+ *
+ * The first model registered is the reference, and every other is compared against it.
+ */
+public class RowModelConformanceTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
+
+    /**
+     * The operator surface, including the shapes that decide which path is taken: GROUP with and
+     * without -gc (the kernel path only applies without), aggregates the kernels cover and ones
+     * they do not, text and numeric predicates, and a query per data quirk.
+     */
+    private static final List<String> QUERIES = List.of(
+            "gor in.gor",
+            "gor in.gor | top 3",
+            "gor in.gor | select Chrom,Pos,Gene",
+            "gor in.gor | where Count > 20",
+            "gor in.gor | where Gene = 'BRCA1'",
+            "gor in.gor | where Gene >= 'B'",
+            "gor in.gor | calc D Count * 2",
+            "gor in.gor | calc D Val * 2 | select Chrom,Pos,D",
+            "gor in.gor | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,2)",
+            "gor in.gor | sort genome",
+            "gor in.gor | sort 1000",
+            // Aggregates the kernels cover, without -gc: the run path.
+            "gor in.gor | group 1000 -count",
+            "gor in.gor | group 1000 -sum -ic Count",
+            "gor in.gor | group 1000 -avg -fc Val",
+            "gor in.gor | group 1000 -min -max -ic Count",
+            "gor in.gor | group chrom -sum -ic Count",
+            "gor in.gor | group genome -count",
+            // Aggregates the kernels do not cover, and grouping that has no runs: the row path.
+            "gor in.gor | group 1000 -std -fc Val",
+            "gor in.gor | group 1000 -med -fc Val",
+            "gor in.gor | group 1000 -set -sc Gene",
+            "gor in.gor | group 1000 -cdist",
+            "gor in.gor | group 1000 -gc Gene -count",
+            "gor in.gor | group 1000 -gc Gene -sum -ic Count",
+            "gor in.gor | group 1000 -count -gc Chrom");
+
+    @Test
+    public void everyModelAgreesOnEveryQuery() throws Exception {
+        Path root = fixture();
+        List<String> models = RowModels.names();
+        assertTrue("expected more than one model to compare", models.size() > 1);
+
+        String reference = models.get(0);
+        for (String query : QUERIES) {
+            List<String> expected = attempt(root, query, reference);
+            for (String model : models.subList(1, models.size())) {
+                assertEquals("model '" + model + "' disagrees with '" + reference
+                        + "' on: " + query, expected, attempt(root, query, model));
+            }
+        }
+    }
+
+    @Test
+    public void everyModelsKernelsAgreeWithTheGenericOnes() throws Exception {
+        Path root = fixture();
+
+        // The kernels are the part of a model that reads its own storage, so they are compared
+        // against the generic implementations over the very same columns.
+        for (String model : RowModels.names()) {
+            RowModel rowModel = RowModels.require(model);
+            try {
+                AggregateKernel aggregate = rowModel.kernel(AggregateKernel.class)
+                        .orElseGet(Kernels::genericAggregate);
+                RunKernel runs = rowModel.kernel(RunKernel.class).orElseGet(Kernels::genericRun);
+
+                try (SimpleContext ctx = new SimpleContext(root, 1, "conformance")) {
+                    ctx.setRowModel(rowModel);
+                    var logical = new QueryParser(ctx).parse("gor in.gor");
+                    PhysicalPlan plan =
+                            new QueryPlanner().plan(Optimizer.defaults().optimize(logical));
+                    try (CloseableBatchIterator it = plan.execute(ctx)) {
+                        while (it.hasNext()) {
+                            try (RecordBatch b = it.next()) {
+                                int rows = b.rowCount();
+                                for (int c = 0; c < b.schema().size(); c++) {
+                                    var column = b.column(c);
+                                    String where = model + " column " + b.schema().field(c).name();
+                                    assertEquals(where + " countNonNull",
+                                            Kernels.genericAggregate().countNonNull(column, 0, rows),
+                                            aggregate.countNonNull(column, 0, rows));
+                                    // A partial range too, since Arrow answers a whole column from
+                                    // its own null count and a range by scanning.
+                                    int mid = rows / 2;
+                                    assertEquals(where + " countNonNull(range)",
+                                            Kernels.genericAggregate().countNonNull(column, 1, mid),
+                                            aggregate.countNonNull(column, 1, mid));
+                                    assertEquals(where + " runEnd",
+                                            Kernels.genericRun().runEnd(column, 0, rows),
+                                            runs.runEnd(column, 0, rows));
+                                    if (b.schema().field(c).type().isNumeric()) {
+                                        assertEquals(where + " stats",
+                                                Kernels.genericAggregate().stats(column, 0, rows),
+                                                aggregate.stats(column, 0, rows));
+                                        assertEquals(where + " stats(range)",
+                                                Kernels.genericAggregate().stats(column, 1, mid),
+                                                aggregate.stats(column, 1, mid));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } finally {
+                rowModel.close();
+            }
+        }
+    }
+
+    // --- helpers ---
+
+    /**
+     * Rows across two chromosomes and several bins, with a null in a numeric column, a repeated
+     * group key and a value outside ASCII — the quirks that separate the models.
+     */
+    private Path fixture() throws IOException {
+        Path root = tmp.getRoot().toPath();
+        Files.writeString(root.resolve("in.gor"),
+                "##types:S,I,S,I,D\n"
+                        + "#Chrom\tPos\tGene\tCount\tVal\n"
+                        + "chr1\t10\tBRCA1\t5\t1.5\n"
+                        + "chr1\t20\tBRCA1\t25\t2.5\n"
+                        + "chr1\t1200\tBRCA2\t30\t0.5\n"
+                        + "chr1\t1300\tnaïve\t\t3.5\n"
+                        + "chr2\t10\tBRCA2\t15\t4.5\n"
+                        + "chr2\t20\tBRCA1\t35\t5.5\n",
+                StandardCharsets.UTF_8);
+        return root;
+    }
+
+    /** Runs a query, naming the model and the query if it throws — which is a failure too. */
+    private static List<String> attempt(Path root, String query, String model) {
+        try {
+            return run(root, query, model);
+        } catch (RuntimeException e) {
+            throw new AssertionError("model '" + model + "' failed on: " + query, e);
+        }
+    }
+
+    private static List<String> run(Path root, String query, String model) {
+        List<String> out = new ArrayList<>();
+        StringBuilder sb = new StringBuilder();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "conformance")) {
+            ctx.setRowModel(RowModels.require(model));
+            var logical = new QueryParser(ctx).parse(query);
+            PhysicalPlan physical = new QueryPlanner().plan(Optimizer.defaults().optimize(logical));
+            // The header is part of the answer: a model that types a column differently shows up
+            // here rather than only in the values.
+            Map<String, String> schema = new LinkedHashMap<>();
+            for (var f : physical.schema().fields()) schema.put(f.name(), f.type().name());
+            out.add(schema.toString());
+            try (CloseableBatchIterator it = physical.execute(ctx)) {
+                while (it.hasNext()) {
+                    try (RecordBatch b = it.next()) {
+                        for (int r = 0; r < b.rowCount(); r++) {
+                            sb.setLength(0);
+                            for (int c = 0; c < b.schema().size(); c++) {
+                                if (c > 0) sb.append('\t');
+                                b.column(c).appendTo(sb, r);
+                            }
+                            out.add(sb.toString());
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+}
