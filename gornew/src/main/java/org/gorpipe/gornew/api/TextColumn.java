@@ -172,6 +172,19 @@ public final class TextColumn implements ColumnVector {
         return h;
     }
 
+    /** How many bytes this value occupies, which is what a byte-oriented writer needs to know. */
+    public int byteLength(int i) {
+        return nulls.isNull(i) ? 0 : length(i);
+    }
+
+    /** Copies this value's bytes out, for a writer that wants bytes rather than characters. */
+    public int copyBytes(int i, byte[] dst, int at) {
+        if (nulls.isNull(i)) return 0;
+        int len = length(i);
+        System.arraycopy(block, start(i), dst, at, len);
+        return len;
+    }
+
     @Override
     public int getInt(int i) {
         return (int) getLong(i);

@@ -8,6 +8,7 @@ import org.gorpipe.gornew.api.kernels.CompareOp;
 import org.gorpipe.gornew.api.kernels.FilterKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
 import org.gorpipe.gornew.api.kernels.PositionKernel;
+import org.gorpipe.gornew.api.kernels.RenderKernel;
 import org.gorpipe.gornew.api.kernels.RunKernel;
 
 /**
@@ -22,7 +23,8 @@ import org.gorpipe.gornew.api.kernels.RunKernel;
  * per-cell interface call out of the loop.
  */
 final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
-        PositionKernel, org.gorpipe.gornew.api.kernels.KeyKernel {
+        PositionKernel, org.gorpipe.gornew.api.kernels.KeyKernel,
+        org.gorpipe.gornew.api.kernels.RenderKernel {
 
     static final ArrowKernels INSTANCE = new ArrowKernels();
 
@@ -302,6 +304,44 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
 
     private static final ThreadLocal<StringBuilder> SCRATCH =
             ThreadLocal.withInitial(StringBuilder::new);
+
+
+    // --- RenderKernel: straight out of the buffers ---
+
+    @Override
+    public int render(ColumnVector column, int row, byte[] dst, int at) {
+        var vector = ArrowColumns.vectorOf(column);
+        if (vector == null) return RenderKernel.DECLINED;
+        if (vector.isNull(row)) return 0;
+        if (vector instanceof org.apache.arrow.vector.VarCharVector v) {
+            // Already UTF-8: a copy, not a conversion.
+            int start = v.getStartOffset(row);
+            int end = v.getEndOffset(row);
+            org.apache.arrow.memory.ArrowBuf data = v.getDataBuffer();
+            data.getBytes(start, dst, at, end - start);
+            return end - start;
+        }
+        if (vector instanceof org.apache.arrow.vector.IntVector v) {
+            return org.gorpipe.gornew.api.Digits.write(v.get(row), dst, at);
+        }
+        if (vector instanceof org.apache.arrow.vector.BigIntVector v) {
+            return org.gorpipe.gornew.api.Digits.write(v.get(row), dst, at);
+        }
+        return RenderKernel.DECLINED;
+    }
+
+    @Override
+    public int upperBound(ColumnVector column, int row) {
+        var vector = ArrowColumns.vectorOf(column);
+        if (vector instanceof org.apache.arrow.vector.VarCharVector v) {
+            return v.isNull(row) ? 0 : v.getEndOffset(row) - v.getStartOffset(row);
+        }
+        if (vector instanceof org.apache.arrow.vector.IntVector
+                || vector instanceof org.apache.arrow.vector.BigIntVector) {
+            return 20;
+        }
+        return 0;
+    }
 
     @Override
     public int runEnd(ColumnVector column, int from, int to) {

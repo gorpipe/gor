@@ -10,6 +10,7 @@ import org.gorpipe.gornew.api.kernels.FilterKernel;
 import org.gorpipe.gornew.api.kernels.KeyKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
 import org.gorpipe.gornew.api.kernels.PositionKernel;
+import org.gorpipe.gornew.api.kernels.RenderKernel;
 import org.gorpipe.gornew.api.kernels.RunKernel;
 import org.gorpipe.gornew.execution.SimpleContext;
 import org.gorpipe.gornew.optimizer.Optimizer;
@@ -120,6 +121,8 @@ public class RowModelConformanceTest {
                 PositionKernel positions = rowModel.kernel(PositionKernel.class)
                         .orElseGet(Kernels::genericPositions);
                 KeyKernel keys = rowModel.kernel(KeyKernel.class).orElseGet(Kernels::genericKeys);
+                RenderKernel renderer = rowModel.kernel(RenderKernel.class)
+                        .orElseGet(Kernels::genericRender);
 
                 try (SimpleContext ctx = new SimpleContext(root, 1, "conformance")) {
                     ctx.setRowModel(rowModel);
@@ -147,6 +150,7 @@ public class RowModelConformanceTest {
                                             Kernels.genericRun().runEnd(column, 0, rows),
                                             runs.runEnd(column, 0, rows));
                                     assertFilterAgrees(where, filter, column, rows);
+                                    assertRenderAgrees(where, renderer, column, rows);
                                     if (b.schema().field(c).type().isNumeric()) {
                                         assertEquals(where + " positions",
                                                 readPositions(Kernels.genericPositions(), column, rows),
@@ -242,6 +246,29 @@ public class RowModelConformanceTest {
                 assertTrue(where + " should not match altered values",
                         !keys.rowMatches(b, r, cols, other));
             }
+        }
+    }
+
+    /**
+     * What a kernel renders has to be what the value is.
+     *
+     * The bytes it writes, decoded, must equal the characters appendTo produces — otherwise output
+     * differs by row model, which is the one thing a reader of results cannot be asked to allow
+     * for. A kernel that declines a column is fine; the caller then builds the characters.
+     */
+    private static void assertRenderAgrees(String where, RenderKernel renderer,
+                                           org.gorpipe.gornew.api.ColumnVector column, int rows) {
+        byte[] buffer = new byte[4096];
+        StringBuilder expected = new StringBuilder();
+        for (int r = 0; r < rows; r++) {
+            expected.setLength(0);
+            column.appendTo(expected, r);
+            int written = renderer.render(column, r, buffer, 0);
+            if (written == RenderKernel.DECLINED) continue;
+            assertTrue(where + " row " + r + " needs more than upperBound promised",
+                    written <= renderer.upperBound(column, r));
+            String rendered = new String(buffer, 0, written, StandardCharsets.UTF_8);
+            assertEquals(where + " render row " + r, expected.toString(), rendered);
         }
     }
 

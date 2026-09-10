@@ -79,7 +79,10 @@ public final class GornewCli implements Callable<Integer> {
                 return 0;
             }
 
-            new ScriptExecutor(ctx).run(query, new StdoutSink());
+            new ScriptExecutor(ctx).run(query, new StdoutSink()
+                    .withRenderKernel(ctx.rowModel()
+                            .kernel(org.gorpipe.gornew.api.kernels.RenderKernel.class)
+                            .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericRender)));
             LOGGER.info("Query complete.");
             return 0;
         } catch (Exception e) {

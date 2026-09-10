@@ -36,8 +36,25 @@ public final class Kernels {
         return GENERIC;
     }
 
+    public static RenderKernel genericRender() {
+        return GENERIC;
+    }
+
     private static final class Generic
-            implements AggregateKernel, RunKernel, FilterKernel, PositionKernel, KeyKernel {
+            implements AggregateKernel, RunKernel, FilterKernel, PositionKernel, KeyKernel,
+            RenderKernel {
+
+        /** Nothing generic to offer: without knowing the storage there is no shortcut to bytes. */
+        @Override
+        public int render(ColumnVector column, int row, byte[] dst, int at) {
+            return RenderKernel.DECLINED;
+        }
+
+        @Override
+        public int upperBound(ColumnVector column, int row) {
+            return 0;
+        }
+
 
         /**
          * Hashes through appendTo rather than getString, so a model holding bytes need not build a

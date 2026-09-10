@@ -5,12 +5,19 @@ import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.Schema;
 
+import org.gorpipe.gornew.api.Utf8Bytes;
+import org.gorpipe.gornew.api.kernels.Kernels;
+import org.gorpipe.gornew.api.kernels.RenderKernel;
+
 import java.io.PrintStream;
 import java.util.List;
 
 public final class StdoutSink {
     private final PrintStream out;
-    private char[] chars = new char[8192];
+    private byte[] line = new byte[8192];
+    private final StringBuilder scratch = new StringBuilder();
+    /** How values become bytes; the generic one declines everything, so characters are used. */
+    private RenderKernel render = Kernels.genericRender();
 
     public StdoutSink(PrintStream out) {
         this.out = out;
@@ -18,6 +25,19 @@ public final class StdoutSink {
 
     public StdoutSink() {
         this(System.out);
+    }
+
+    /**
+     * Renders through a model's kernel where it can.
+     *
+     * Rows used to be built as characters and handed to the stream, which encoded them back into
+     * bytes — and for a text column, or a numeric column that kept the text it was read as, those
+     * bytes were what the column already held. A caller that knows the row model passes its kernel
+     * here; one that does not gets the character path, which is still correct.
+     */
+    public StdoutSink withRenderKernel(RenderKernel render) {
+        this.render = render;
+        return this;
     }
 
     public void drain(Schema schema, CloseableBatchIterator it) {
@@ -49,29 +69,46 @@ public final class StdoutSink {
         out.println(sb);
     }
 
+    /**
+     * Writes one batch as bytes.
+     *
+     * A row is assembled in a reused byte buffer and written once. Each value goes through the
+     * render kernel, which for a column already holding UTF-8 is a copy; a value the kernel
+     * declines is built as characters and encoded here, which is what a double needs.
+     */
     private void writeBatch(RecordBatch batch) {
         int cols = batch.schema().size();
         int n = batch.rowCount();
-        // One reused row builder, and values appended in place: a column that stores bytes or
-        // numbers never builds a String just to have it copied in here.
-        StringBuilder sb = new StringBuilder();
         for (int r = 0; r < n; r++) {
-            sb.setLength(0);
+            int p = 0;
             for (int c = 0; c < cols; c++) {
-                if (c > 0) sb.append('\t');
+                if (c > 0) {
+                    ensure(p + 1);
+                    line[p++] = '\t';
+                }
                 ColumnVector v = batch.column(c);
-                if (!v.isNull(r)) v.appendTo(sb, r);
+                if (v.isNull(r)) continue;
+                ensure(p + render.upperBound(v, r) + 1);
+                int written = render.render(v, r, line, p);
+                if (written == RenderKernel.DECLINED) {
+                    scratch.setLength(0);
+                    v.appendTo(scratch, r);
+                    ensure(p + Utf8Bytes.maxEncodedLength(scratch.length()) + 1);
+                    written = Utf8Bytes.encode(scratch, 0, scratch.length(), line, p);
+                }
+                p += written;
             }
-            sb.append('\n');
-            writeChars(sb);
+            ensure(p + 1);
+            line[p++] = '\n';
+            out.write(line, 0, p);
         }
     }
 
-    /** Writes the builder's characters without turning it into a String first. */
-    private void writeChars(StringBuilder sb) {
-        int len = sb.length();
-        if (chars.length < len) chars = new char[Integer.highestOneBit(len) << 1];
-        sb.getChars(0, len, chars, 0);
-        out.print(java.nio.CharBuffer.wrap(chars, 0, len));
+    /** Grows the row buffer so it can hold at least {@code needed} bytes. */
+    private void ensure(int needed) {
+        if (needed <= line.length) return;
+        int grown = line.length;
+        while (grown < needed) grown <<= 1;
+        line = java.util.Arrays.copyOf(line, grown);
     }
 }

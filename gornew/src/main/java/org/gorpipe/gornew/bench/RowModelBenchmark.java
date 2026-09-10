@@ -220,7 +220,11 @@ public final class RowModelBenchmark {
         if (render) {
             try (CloseableBatchIterator it = physical.execute(ctx)) {
                 lastHash = 0;
-                return new StdoutSink(discardingStream()).drainCounting(physical.schema(), it);
+                return new StdoutSink(discardingStream())
+                        .withRenderKernel(ctx.rowModel()
+                                .kernel(org.gorpipe.gornew.api.kernels.RenderKernel.class)
+                                .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericRender))
+                        .drainCounting(physical.schema(), it);
             }
         }
 

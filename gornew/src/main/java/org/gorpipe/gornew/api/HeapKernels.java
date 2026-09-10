@@ -6,6 +6,7 @@ import org.gorpipe.gornew.api.kernels.FilterKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
 import org.gorpipe.gornew.api.kernels.KeyKernel;
 import org.gorpipe.gornew.api.kernels.PositionKernel;
+import org.gorpipe.gornew.api.kernels.RenderKernel;
 import org.gorpipe.gornew.api.kernels.RunKernel;
 
 /**
@@ -17,7 +18,7 @@ import org.gorpipe.gornew.api.kernels.RunKernel;
  * through to the generic kernel rather than being special-cased here.
  */
 final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel,
-        PositionKernel, KeyKernel {
+        PositionKernel, KeyKernel, RenderKernel {
 
     static final HeapKernels INSTANCE = new HeapKernels();
 
@@ -236,6 +237,41 @@ final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel,
 
     private static final ThreadLocal<StringBuilder> SCRATCH =
             ThreadLocal.withInitial(StringBuilder::new);
+
+
+    // --- RenderKernel: straight to bytes for the columns that already hold them ---
+
+    @Override
+    public int render(ColumnVector column, int row, byte[] dst, int at) {
+        if (column.isNull(row)) return 0;
+        if (column instanceof TextColumn c) {
+            // Already the bytes an output stream wants.
+            return c.copyBytes(row, dst, at);
+        }
+        if (column instanceof IntColumn c) {
+            return Digits.write(c.values()[row], dst, at);
+        }
+        if (column instanceof LongColumn c) {
+            return Digits.write(c.values()[row], dst, at);
+        }
+        if (column instanceof StringColumn c) {
+            String value = c.getString(row);
+            if (value == null) return 0;
+            return Utf8Bytes.encode(value, 0, value.length(), dst, at);
+        }
+        return RenderKernel.DECLINED;
+    }
+
+    @Override
+    public int upperBound(ColumnVector column, int row) {
+        if (column instanceof TextColumn c) return c.byteLength(row);
+        if (column instanceof IntColumn || column instanceof LongColumn) return 20;
+        if (column instanceof StringColumn c) {
+            String value = c.getString(row);
+            return value == null ? 0 : Utf8Bytes.maxEncodedLength(value.length());
+        }
+        return 0;
+    }
 
     /** The bitmap behind a heap column, or null when the column is not one. */
     private static NullBitmap nullsOf(ColumnVector column) {
