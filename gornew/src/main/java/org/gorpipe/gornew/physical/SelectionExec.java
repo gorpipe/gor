@@ -5,6 +5,8 @@ import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.ExecutionContext;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
+import org.gorpipe.gornew.api.kernels.FilterKernel;
+import org.gorpipe.gornew.api.kernels.Kernels;
 import org.gorpipe.gornew.api.Schema;
 
 import java.util.List;
@@ -29,6 +31,8 @@ public final class SelectionExec implements PhysicalPlan {
     public CloseableBatchIterator execute(ExecutionContext ctx) {
         CloseableBatchIterator inner = input.execute(ctx);
         RowModel model = ctx.rowModel();
+        // Resolved once: the predicate is evaluated per batch, the model does not change.
+        FilterKernel filter = model.kernel(FilterKernel.class).orElseGet(Kernels::genericFilter);
         return new CloseableBatchIterator() {
             RecordBatch next;
 
@@ -36,7 +40,7 @@ public final class SelectionExec implements PhysicalPlan {
             public boolean hasNext() {
                 while (next == null && inner.hasNext()) {
                     RecordBatch b = inner.next();
-                    RecordBatch filtered = filter(b, model);
+                    RecordBatch filtered = filter(b, filter);
                     if (filtered.rowCount() > 0) {
                         next = filtered;
                     } else {
@@ -72,8 +76,8 @@ public final class SelectionExec implements PhysicalPlan {
      * predicate result becomes an array of row indexes instead, and the batch that comes out reads
      * through it.
      */
-    private RecordBatch filter(RecordBatch batch, RowModel model) {
-        ColumnVector predVec = predicate.evaluate(batch);
+    private RecordBatch filter(RecordBatch batch, FilterKernel kernel) {
+        ColumnVector predVec = predicate.evaluate(batch, kernel);
         int n = batch.rowCount();
         int[] keep = new int[n];
         int kept = 0;

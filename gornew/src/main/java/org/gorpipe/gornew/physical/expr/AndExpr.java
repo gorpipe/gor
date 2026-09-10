@@ -16,8 +16,20 @@ public record AndExpr(PhysicalExpr left, PhysicalExpr right) implements Physical
 
     @Override
     public ColumnVector evaluate(RecordBatch batch) {
-        ColumnVector l = left.evaluate(batch);
-        ColumnVector r = right.evaluate(batch);
+        return eval(batch, org.gorpipe.gornew.api.kernels.Kernels.genericFilter());
+    }
+
+    /** Forwards the kernel, so a comparison under an AND or an OR still reaches the model's. */
+    @Override
+    public ColumnVector evaluate(RecordBatch batch,
+                                 org.gorpipe.gornew.api.kernels.FilterKernel filter) {
+        return eval(batch, filter);
+    }
+
+    private ColumnVector eval(RecordBatch batch,
+                              org.gorpipe.gornew.api.kernels.FilterKernel filter) {
+        ColumnVector l = left.evaluate(batch, filter);
+        ColumnVector r = right.evaluate(batch, filter);
         int n = batch.rowCount();
         boolean[] out = new boolean[n];
         NullBitmap nulls = new NullBitmap(n);

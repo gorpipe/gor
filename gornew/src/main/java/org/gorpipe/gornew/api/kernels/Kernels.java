@@ -1,6 +1,7 @@
 package org.gorpipe.gornew.api.kernels;
 
 import org.gorpipe.gornew.api.ColumnVector;
+import org.gorpipe.gornew.api.NullBitmap;
 
 /**
  * The kernels a model gets for free: correct for any column, and no faster than reading it cell by
@@ -23,7 +24,78 @@ public final class Kernels {
         return GENERIC;
     }
 
-    private static final class Generic implements AggregateKernel, RunKernel {
+    public static FilterKernel genericFilter() {
+        return GENERIC;
+    }
+
+    private static final class Generic implements AggregateKernel, RunKernel, FilterKernel {
+
+        /**
+         * Compares through the column, but reads an integral column as a long.
+         *
+         * That is the one thing worth being clever about even here: {@code getDouble} on a column
+         * that still holds its text has to build a String, while {@code getLong} parses the digits
+         * where they lie. Every model benefits, so it belongs in the generic path rather than being
+         * repeated in each one.
+         */
+        @Override
+        public boolean compareToConstant(ColumnVector column, CompareOp op, double constant,
+                                         int from, int to, boolean[] out, NullBitmap nulls) {
+            if (integral(column) && constant == Math.rint(constant) && !Double.isInfinite(constant)) {
+                long c = (long) constant;
+                for (int i = from; i < to; i++) {
+                    if (column.isNull(i)) {
+                        nulls.setNull(i);
+                        continue;
+                    }
+                    out[i] = op.matches(java.lang.Long.compare(column.getLong(i), c));
+                }
+                return true;
+            }
+            for (int i = from; i < to; i++) {
+                if (column.isNull(i)) {
+                    nulls.setNull(i);
+                    continue;
+                }
+                out[i] = op.matches(Double.compare(column.getDouble(i), constant));
+            }
+            return true;
+        }
+
+        @Override
+        public boolean compareColumns(ColumnVector left, CompareOp op, ColumnVector right,
+                                      int from, int to, boolean[] out, NullBitmap nulls) {
+            boolean integral = integral(left) && integral(right);
+            for (int i = from; i < to; i++) {
+                if (left.isNull(i) || right.isNull(i)) {
+                    nulls.setNull(i);
+                    continue;
+                }
+                out[i] = integral
+                        ? op.matches(java.lang.Long.compare(left.getLong(i), right.getLong(i)))
+                        : op.matches(Double.compare(left.getDouble(i), right.getDouble(i)));
+            }
+            return true;
+        }
+
+        @Override
+        public boolean compareToText(ColumnVector column, CompareOp op, String constant,
+                                     int from, int to, boolean[] out, NullBitmap nulls) {
+            for (int i = from; i < to; i++) {
+                if (column.isNull(i)) {
+                    nulls.setNull(i);
+                    continue;
+                }
+                out[i] = op.matches(column.getString(i).compareTo(constant));
+            }
+            return true;
+        }
+
+        private static boolean integral(ColumnVector column) {
+            return column.type() == org.gorpipe.gornew.api.DataType.INT
+                    || column.type() == org.gorpipe.gornew.api.DataType.LONG;
+        }
+
 
         @Override
         public long countNonNull(ColumnVector column, int from, int to) {

@@ -1,6 +1,8 @@
 package org.gorpipe.gornew.api;
 
 import org.gorpipe.gornew.api.kernels.AggregateKernel;
+import org.gorpipe.gornew.api.kernels.CompareOp;
+import org.gorpipe.gornew.api.kernels.FilterKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
 import org.gorpipe.gornew.api.kernels.RunKernel;
 
@@ -12,7 +14,7 @@ import org.gorpipe.gornew.api.kernels.RunKernel;
  * Anything this does not recognise — a column from another model, or a text-backed one — falls
  * through to the generic kernel rather than being special-cased here.
  */
-final class HeapKernels implements AggregateKernel, RunKernel {
+final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel {
 
     static final HeapKernels INSTANCE = new HeapKernels();
 
@@ -87,6 +89,83 @@ final class HeapKernels implements AggregateKernel, RunKernel {
             return i;
         }
         return Kernels.genericRun().runEnd(column, from, to);
+    }
+
+
+    // --- FilterKernel: the loops that read the arrays directly ---
+
+    @Override
+    public boolean compareToConstant(ColumnVector column, CompareOp op, double constant,
+                                     int from, int to, boolean[] out, NullBitmap nulls) {
+        if (column instanceof IntColumn c && !c.anyNull()
+                && constant == Math.rint(constant) && !Double.isInfinite(constant)
+                && constant >= Integer.MIN_VALUE && constant <= Integer.MAX_VALUE) {
+            int[] values = c.values();
+            int k = (int) constant;
+            switch (op) {
+                case EQ -> { for (int i = from; i < to; i++) out[i] = values[i] == k; }
+                case NE -> { for (int i = from; i < to; i++) out[i] = values[i] != k; }
+                case LT -> { for (int i = from; i < to; i++) out[i] = values[i] < k; }
+                case LE -> { for (int i = from; i < to; i++) out[i] = values[i] <= k; }
+                case GT -> { for (int i = from; i < to; i++) out[i] = values[i] > k; }
+                case GE -> { for (int i = from; i < to; i++) out[i] = values[i] >= k; }
+            }
+            return true;
+        }
+        if (column instanceof DoubleColumn c && !c.anyNull()) {
+            double[] values = c.values();
+            for (int i = from; i < to; i++) {
+                out[i] = op.matches(Double.compare(values[i], constant));
+            }
+            return true;
+        }
+        if (column instanceof LongColumn c && !c.anyNull()
+                && constant == Math.rint(constant) && !Double.isInfinite(constant)) {
+            long[] values = c.values();
+            long k = (long) constant;
+            for (int i = from; i < to; i++) {
+                out[i] = op.matches(java.lang.Long.compare(values[i], k));
+            }
+            return true;
+        }
+        return Kernels.genericFilter().compareToConstant(column, op, constant, from, to, out, nulls);
+    }
+
+    @Override
+    public boolean compareColumns(ColumnVector left, CompareOp op, ColumnVector right,
+                                  int from, int to, boolean[] out, NullBitmap nulls) {
+        if (left instanceof IntColumn a && right instanceof IntColumn b
+                && !a.anyNull() && !b.anyNull()) {
+            int[] x = a.values();
+            int[] y = b.values();
+            for (int i = from; i < to; i++) out[i] = op.matches(Integer.compare(x[i], y[i]));
+            return true;
+        }
+        if (left instanceof DoubleColumn a && right instanceof DoubleColumn b
+                && !a.anyNull() && !b.anyNull()) {
+            double[] x = a.values();
+            double[] y = b.values();
+            for (int i = from; i < to; i++) out[i] = op.matches(Double.compare(x[i], y[i]));
+            return true;
+        }
+        return Kernels.genericFilter().compareColumns(left, op, right, from, to, out, nulls);
+    }
+
+    @Override
+    public boolean compareToText(ColumnVector column, CompareOp op, String constant,
+                                 int from, int to, boolean[] out, NullBitmap nulls) {
+        if (column instanceof TextColumn c) {
+            // Bytes against the constant's characters: no String is built per row.
+            for (int i = from; i < to; i++) {
+                if (c.isNull(i)) {
+                    nulls.setNull(i);
+                    continue;
+                }
+                out[i] = op.matches(c.compareToText(i, constant));
+            }
+            return true;
+        }
+        return Kernels.genericFilter().compareToText(column, op, constant, from, to, out, nulls);
     }
 
     /** The bitmap behind a heap column, or null when the column is not one. */

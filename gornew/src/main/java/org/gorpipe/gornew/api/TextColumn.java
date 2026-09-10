@@ -131,6 +131,27 @@ public final class TextColumn implements ColumnVector {
         return ColumnVector.super.compareString(i, other, otherRow);
     }
 
+    /**
+     * Orders this row's text against {@code other}, the way {@link String#compareTo} would.
+     *
+     * Compares the stored bytes against the constant's characters, so a filter over a text column
+     * does not build a String per row. ASCII only on the fast path; anything else falls back to
+     * building the value, which is what a comparison of multi-byte text needs anyway.
+     */
+    public int compareToText(int i, String other) {
+        int from = start(i);
+        int end = starts[i + 1];
+        if (!Utf8Bytes.isAscii(block, from, end)) return getString(i).compareTo(other);
+        int len = end - from;
+        int n = Math.min(len, other.length());
+        for (int k = 0; k < n; k++) {
+            int a = block[from + k] & 0xff;
+            char b = other.charAt(k);
+            if (a != b) return a - b;
+        }
+        return len - other.length();
+    }
+
     @Override
     public int getInt(int i) {
         return (int) getLong(i);

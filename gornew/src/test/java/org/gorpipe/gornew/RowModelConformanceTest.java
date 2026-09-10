@@ -5,6 +5,8 @@ import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.RowModels;
 import org.gorpipe.gornew.api.kernels.AggregateKernel;
+import org.gorpipe.gornew.api.kernels.CompareOp;
+import org.gorpipe.gornew.api.kernels.FilterKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
 import org.gorpipe.gornew.api.kernels.RunKernel;
 import org.gorpipe.gornew.execution.SimpleContext;
@@ -56,6 +58,9 @@ public class RowModelConformanceTest {
             "gor in.gor | where Count > 20",
             "gor in.gor | where Gene = 'BRCA1'",
             "gor in.gor | where Gene >= 'B'",
+            "gor in.gor | where Count > 20 and Val < 5.0",
+            "gor in.gor | where Count > 20 or Gene = 'BRCA2'",
+            "gor in.gor | where Pos < Count",
             "gor in.gor | calc D Count * 2",
             "gor in.gor | calc D Val * 2 | select Chrom,Pos,D",
             "gor in.gor | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,2)",
@@ -105,6 +110,8 @@ public class RowModelConformanceTest {
                 AggregateKernel aggregate = rowModel.kernel(AggregateKernel.class)
                         .orElseGet(Kernels::genericAggregate);
                 RunKernel runs = rowModel.kernel(RunKernel.class).orElseGet(Kernels::genericRun);
+                FilterKernel filter = rowModel.kernel(FilterKernel.class)
+                        .orElseGet(Kernels::genericFilter);
 
                 try (SimpleContext ctx = new SimpleContext(root, 1, "conformance")) {
                     ctx.setRowModel(rowModel);
@@ -130,6 +137,7 @@ public class RowModelConformanceTest {
                                     assertEquals(where + " runEnd",
                                             Kernels.genericRun().runEnd(column, 0, rows),
                                             runs.runEnd(column, 0, rows));
+                                    assertFilterAgrees(where, filter, column, rows);
                                     if (b.schema().field(c).type().isNumeric()) {
                                         assertEquals(where + " stats",
                                                 Kernels.genericAggregate().stats(column, 0, rows),
@@ -147,6 +155,57 @@ public class RowModelConformanceTest {
                 rowModel.close();
             }
         }
+    }
+
+    /**
+     * Requires a model's filter kernel to select exactly the rows the generic one selects.
+     *
+     * Every operator and both operand shapes: a column against a constant that matches some rows,
+     * one that matches none, and a text comparison — where a model comparing bytes has to order
+     * them the way String.compareTo orders characters.
+     */
+    private static void assertFilterAgrees(String where, FilterKernel filter,
+                                           org.gorpipe.gornew.api.ColumnVector column, int rows) {
+        for (CompareOp op : CompareOp.values()) {
+            if (column.type().isNumeric()) {
+                for (double constant : new double[]{0, 1, 20, 20.5, -1, 1000}) {
+                    assertEquals(where + " " + op + " " + constant,
+                            filtered(Kernels.genericFilter(), column, op, constant, rows),
+                            filtered(filter, column, op, constant, rows));
+                }
+            } else {
+                for (String constant : List.of("", "A", "BRCA1", "BRCA2", "z")) {
+                    assertEquals(where + " " + op + " '" + constant + "'",
+                            filteredText(Kernels.genericFilter(), column, op, constant, rows),
+                            filteredText(filter, column, op, constant, rows));
+                }
+            }
+        }
+    }
+
+    private static String filtered(FilterKernel kernel, org.gorpipe.gornew.api.ColumnVector column,
+                                   CompareOp op, double constant, int rows) {
+        boolean[] out = new boolean[rows];
+        org.gorpipe.gornew.api.NullBitmap nulls = new org.gorpipe.gornew.api.NullBitmap(rows);
+        if (!kernel.compareToConstant(column, op, constant, 0, rows, out, nulls)) return "declined";
+        return render(out, nulls, rows);
+    }
+
+    private static String filteredText(FilterKernel kernel,
+                                       org.gorpipe.gornew.api.ColumnVector column,
+                                       CompareOp op, String constant, int rows) {
+        boolean[] out = new boolean[rows];
+        org.gorpipe.gornew.api.NullBitmap nulls = new org.gorpipe.gornew.api.NullBitmap(rows);
+        if (!kernel.compareToText(column, op, constant, 0, rows, out, nulls)) return "declined";
+        return render(out, nulls, rows);
+    }
+
+    private static String render(boolean[] out, org.gorpipe.gornew.api.NullBitmap nulls, int rows) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < rows; i++) {
+            sb.append(nulls.isNull(i) ? '?' : (out[i] ? '1' : '0'));
+        }
+        return sb.toString();
     }
 
     // --- helpers ---
