@@ -4,6 +4,7 @@ import org.gorpipe.gornew.api.kernels.AggregateKernel;
 import org.gorpipe.gornew.api.kernels.CompareOp;
 import org.gorpipe.gornew.api.kernels.FilterKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
+import org.gorpipe.gornew.api.kernels.KeyKernel;
 import org.gorpipe.gornew.api.kernels.PositionKernel;
 import org.gorpipe.gornew.api.kernels.RunKernel;
 
@@ -15,8 +16,8 @@ import org.gorpipe.gornew.api.kernels.RunKernel;
  * Anything this does not recognise — a column from another model, or a text-backed one — falls
  * through to the generic kernel rather than being special-cased here.
  */
-final class HeapKernels
-        implements AggregateKernel, RunKernel, FilterKernel, PositionKernel {
+final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel,
+        PositionKernel, KeyKernel {
 
     static final HeapKernels INSTANCE = new HeapKernels();
 
@@ -185,6 +186,56 @@ final class HeapKernels
         }
         return Kernels.genericPositions().positions(column, from, to, dst);
     }
+
+
+    // --- KeyKernel: hashing and comparing where the values lie ---
+
+    @Override
+    public int hashRow(RecordBatch batch, int row, int[] cols) {
+        int result = 1;
+        for (int col : cols) {
+            ColumnVector column = batch.column(col);
+            int h;
+            if (column instanceof StringColumn c) {
+                // Already a String: its own hash, which the JVM caches.
+                String value = c.getString(row);
+                h = value == null ? 0 : value.hashCode();
+            } else if (column instanceof TextColumn c) {
+                h = c.textHashCode(row);
+            } else {
+                h = hashViaGeneric(batch, row, col);
+            }
+            result = 31 * result + h;
+        }
+        return result;
+    }
+
+    private static int hashViaGeneric(RecordBatch batch, int row, int col) {
+        // One column at a time through the shared helper, so the combining stays in one place.
+        return KeyKernel.hashCell(batch.column(col), row, SCRATCH.get());
+    }
+
+    @Override
+    public boolean rowMatches(RecordBatch batch, int row, int[] cols, String[] values) {
+        for (int i = 0; i < cols.length; i++) {
+            ColumnVector column = batch.column(cols[i]);
+            String expected = values[i];
+            if (column instanceof StringColumn c) {
+                String value = c.getString(row);
+                if (value == null ? !expected.isEmpty() : !value.equals(expected)) return false;
+            } else if (column instanceof TextColumn c) {
+                if (c.isNull(row) ? !expected.isEmpty() : c.compareToText(row, expected) != 0) {
+                    return false;
+                }
+            } else {
+                return Kernels.genericKeys().rowMatches(batch, row, cols, values);
+            }
+        }
+        return true;
+    }
+
+    private static final ThreadLocal<StringBuilder> SCRATCH =
+            ThreadLocal.withInitial(StringBuilder::new);
 
     /** The bitmap behind a heap column, or null when the column is not one. */
     private static NullBitmap nullsOf(ColumnVector column) {

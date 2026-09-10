@@ -152,6 +152,26 @@ public final class TextColumn implements ColumnVector {
         return len - other.length();
     }
 
+    /**
+     * The hash {@link String#hashCode} would give this value, computed over the stored bytes.
+     *
+     * Used to look a grouping key up without building the String first. Non-ASCII falls back to
+     * building it, since the characters and the bytes then differ.
+     */
+    public int textHashCode(int i) {
+        if (nulls.isNull(i)) return 0;
+        int from = start(i);
+        int end = starts[i + 1];
+        if (!Utf8Bytes.isAscii(block, from, end)) {
+            return getString(i).hashCode();
+        }
+        int h = 0;
+        for (int p = from; p < end; p++) {
+            h = 31 * h + (block[p] & 0xff);
+        }
+        return h;
+    }
+
     @Override
     public int getInt(int i) {
         return (int) getLong(i);

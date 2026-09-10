@@ -21,8 +21,8 @@ import org.gorpipe.gornew.api.kernels.RunKernel;
  * Values are read through the vector rather than the ColumnVector wrapper, which keeps the
  * per-cell interface call out of the loop.
  */
-final class ArrowKernels
-        implements AggregateKernel, RunKernel, FilterKernel, PositionKernel {
+final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
+        PositionKernel, org.gorpipe.gornew.api.kernels.KeyKernel {
 
     static final ArrowKernels INSTANCE = new ArrowKernels();
 
@@ -211,6 +211,97 @@ final class ArrowKernels
         }
         return Kernels.genericPositions().positions(column, from, to, dst);
     }
+
+
+    // --- KeyKernel: hashing and comparing straight out of the buffers ---
+
+    @Override
+    public int hashRow(org.gorpipe.gornew.api.RecordBatch batch, int row, int[] cols) {
+        int result = 1;
+        for (int col : cols) {
+            ColumnVector column = batch.column(col);
+            var vector = ArrowColumns.vectorOf(column);
+            int h;
+            if (vector instanceof org.apache.arrow.vector.VarCharVector v) {
+                h = hashText(v, row);
+            } else {
+                h = org.gorpipe.gornew.api.kernels.KeyKernel.hashCell(column, row, SCRATCH.get());
+            }
+            result = 31 * result + h;
+        }
+        return result;
+    }
+
+    @Override
+    public boolean rowMatches(org.gorpipe.gornew.api.RecordBatch batch, int row, int[] cols,
+                              String[] values) {
+        for (int i = 0; i < cols.length; i++) {
+            ColumnVector column = batch.column(cols[i]);
+            var vector = ArrowColumns.vectorOf(column);
+            String expected = values[i];
+            if (vector instanceof org.apache.arrow.vector.VarCharVector v) {
+                if (v.isNull(row)) {
+                    if (!expected.isEmpty()) return false;
+                    continue;
+                }
+                if (!textEquals(v, row, expected)) return false;
+            } else {
+                return Kernels.genericKeys().rowMatches(batch, row, cols, values);
+            }
+        }
+        return true;
+    }
+
+    /**
+     * The hash String.hashCode would give, computed over the buffer.
+     *
+     * ASCII only: past that the bytes and the characters differ, so the value is built and asked
+     * for its own hash rather than risking a key that hashes one way and compares another.
+     */
+    private static int hashText(org.apache.arrow.vector.VarCharVector v, int row) {
+        if (v.isNull(row)) return 0;
+        int start = v.getStartOffset(row);
+        int end = v.getEndOffset(row);
+        org.apache.arrow.memory.ArrowBuf data = v.getDataBuffer();
+        int h = 0;
+        for (int p = start; p < end; p++) {
+            byte b = data.getByte(p);
+            if (b < 0) return new String(v.get(row), java.nio.charset.StandardCharsets.UTF_8).hashCode();
+            h = 31 * h + (b & 0xff);
+        }
+        return h;
+    }
+
+    private static boolean textEquals(org.apache.arrow.vector.VarCharVector v, int row,
+                                      String expected) {
+        int start = v.getStartOffset(row);
+        int end = v.getEndOffset(row);
+        if (end - start != expected.length()) {
+            // Lengths differ in bytes; for ASCII that settles it, and otherwise the comparison
+            // below would be wrong anyway, so build the value.
+            org.apache.arrow.memory.ArrowBuf buf = v.getDataBuffer();
+            for (int p = start; p < end; p++) {
+                if (buf.getByte(p) < 0) {
+                    return new String(v.get(row), java.nio.charset.StandardCharsets.UTF_8)
+                            .equals(expected);
+                }
+            }
+            return false;
+        }
+        org.apache.arrow.memory.ArrowBuf data = v.getDataBuffer();
+        for (int p = 0; p < end - start; p++) {
+            byte b = data.getByte(start + p);
+            if (b < 0) {
+                return new String(v.get(row), java.nio.charset.StandardCharsets.UTF_8)
+                        .equals(expected);
+            }
+            if ((char) (b & 0xff) != expected.charAt(p)) return false;
+        }
+        return true;
+    }
+
+    private static final ThreadLocal<StringBuilder> SCRATCH =
+            ThreadLocal.withInitial(StringBuilder::new);
 
     @Override
     public int runEnd(ColumnVector column, int from, int to) {

@@ -52,6 +52,11 @@ Every task takes overrides:
 | `bench.floorMb` | 8 | absolute allocation change it accepts, whatever the percentage |
 | `bench.only` | — | comma-separated case ids to run, instead of the whole corpus |
 
+`pgor-group` is known to be bimodal: its work is spread over four threads and
+the allocation attributed to each run varies, so the same variant has measured
+between 10 and 22 MB with no change to the engine. Read a change there with
+suspicion and repeat the run before believing it.
+
 A regression has to breach both the tolerance and the floor. The floor is there
 because the same query in two JVMs can differ by a few megabytes with no change
 to the engine: the JIT's escape analysis eliminates some allocation in one run

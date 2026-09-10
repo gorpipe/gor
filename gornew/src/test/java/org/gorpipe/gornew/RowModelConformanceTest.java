@@ -7,6 +7,7 @@ import org.gorpipe.gornew.api.RowModels;
 import org.gorpipe.gornew.api.kernels.AggregateKernel;
 import org.gorpipe.gornew.api.kernels.CompareOp;
 import org.gorpipe.gornew.api.kernels.FilterKernel;
+import org.gorpipe.gornew.api.kernels.KeyKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
 import org.gorpipe.gornew.api.kernels.PositionKernel;
 import org.gorpipe.gornew.api.kernels.RunKernel;
@@ -118,6 +119,7 @@ public class RowModelConformanceTest {
                         .orElseGet(Kernels::genericFilter);
                 PositionKernel positions = rowModel.kernel(PositionKernel.class)
                         .orElseGet(Kernels::genericPositions);
+                KeyKernel keys = rowModel.kernel(KeyKernel.class).orElseGet(Kernels::genericKeys);
 
                 try (SimpleContext ctx = new SimpleContext(root, 1, "conformance")) {
                     ctx.setRowModel(rowModel);
@@ -128,6 +130,7 @@ public class RowModelConformanceTest {
                         while (it.hasNext()) {
                             try (RecordBatch b = it.next()) {
                                 int rows = b.rowCount();
+                                assertKeysAgree(model, keys, b, rows);
                                 for (int c = 0; c < b.schema().size(); c++) {
                                     var column = b.column(c);
                                     String where = model + " column " + b.schema().field(c).name();
@@ -209,6 +212,37 @@ public class RowModelConformanceTest {
         org.gorpipe.gornew.api.NullBitmap nulls = new org.gorpipe.gornew.api.NullBitmap(rows);
         if (!kernel.compareToText(column, op, constant, 0, rows, out, nulls)) return "declined";
         return render(out, nulls, rows);
+    }
+
+    /**
+     * The key kernel's hash has to be the hash of the values it stands for.
+     *
+     * This is the invariant that would not fail outright if it broke: a hash that disagrees with
+     * the stored key's own hash splits one group into several, and the query still returns rows.
+     * Checked for single and compound keys, over a text column, a numeric one and a column with a
+     * null in it — a null key counts as the empty string.
+     */
+    private static void assertKeysAgree(String model, KeyKernel keys, RecordBatch b, int rows) {
+        int[][] keySets = {{2}, {3}, {0}, {0, 2}, {2, 3}, {0, 2, 3}};
+        for (int[] cols : keySets) {
+            for (int r = 0; r < rows; r++) {
+                String[] values = new String[cols.length];
+                for (int i = 0; i < cols.length; i++) {
+                    var v = b.column(cols[i]);
+                    values[i] = v.isNull(r) ? "" : v.getString(r);
+                }
+                String where = model + " key " + java.util.Arrays.toString(cols) + " row " + r;
+                assertEquals(where + " hash", KeyKernel.hashValues(values),
+                        keys.hashRow(b, r, cols));
+                assertTrue(where + " should match its own values",
+                        keys.rowMatches(b, r, cols, values));
+                // And must not match something else.
+                String[] other = values.clone();
+                other[0] = other[0] + "x";
+                assertTrue(where + " should not match altered values",
+                        !keys.rowMatches(b, r, cols, other));
+            }
+        }
     }
 
     /** The positions a kernel reads, as text, so a mismatch is legible. */

@@ -10,6 +10,7 @@ import org.gorpipe.gornew.api.NullBitmap;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.kernels.AggregateKernel;
+import org.gorpipe.gornew.api.kernels.KeyKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
 import org.gorpipe.gornew.api.kernels.RunKernel;
 import org.gorpipe.gornew.api.StringColumn;
@@ -101,6 +102,7 @@ public final class GroupWindowExec implements PhysicalPlan {
                 ? ctx.rowModel().kernel(AggregateKernel.class).orElseGet(Kernels::genericAggregate)
                 : null;
         RunKernel runs = ctx.rowModel().kernel(RunKernel.class).orElseGet(Kernels::genericRun);
+        KeyKernel keys = ctx.rowModel().kernel(KeyKernel.class).orElseGet(Kernels::genericKeys);
 
         try (CloseableBatchIterator inner = input.execute(ctx)) {
             while (inner.hasNext()) {
@@ -127,10 +129,10 @@ public final class GroupWindowExec implements PhysicalPlan {
                                 curChr = groupChr;
                                 curBin = bin;
                             }
-                            loadKey(probe, b, i);
+                            loadKey(probe, b, i, keys);
                             Group g = groups.get(probe);
                             if (g == null) {
-                                GroupKey stored = probe.copy();
+                                GroupKey stored = probe.materialize();
                                 g = new Group(stored, posCol.getInt(i));
                                 groups.put(stored, g);
                             }
@@ -151,10 +153,10 @@ public final class GroupWindowExec implements PhysicalPlan {
                         curChr = groupChr;
                         curBin = bin;
                     }
-                    loadKey(probe, b, r);
+                    loadKey(probe, b, r, keys);
                     Group g = groups.get(probe);
                     if (g == null) {
-                        GroupKey stored = probe.copy();
+                        GroupKey stored = probe.materialize();
                         g = new Group(stored, pos);
                         groups.put(stored, g);
                     }
@@ -176,42 +178,59 @@ public final class GroupWindowExec implements PhysicalPlan {
      * The probe is only used to look the group up; a fresh key is stored just once per group, on
      * the miss. Building a list per row cost an allocation for every row of the input.
      */
-    private void loadKey(GroupKey probe, RecordBatch b, int r) {
-        for (int i = 0; i < groupColIdx.length; i++) {
-            ColumnVector v = b.column(groupColIdx[i]);
-            probe.values[i] = v.isNull(r) ? "" : v.getString(r);
-        }
-        probe.rehash();
+    private void loadKey(GroupKey probe, RecordBatch b, int r, KeyKernel keys) {
+        probe.probe(b, r, groupColIdx, keys);
     }
 
     /**
      * A group's identity: its grouping-column values.
      *
-     * Mutable so one instance can probe the map for every row without allocating; the copy stored
-     * as a map key is never mutated afterwards.
+     * Two states. A stored key owns its values, because it outlives the batch they came from. A
+     * probe points at a row instead and is hashed and compared where the values lie — through the
+     * model's key kernel — so looking a row up costs nothing, and the values are only built when
+     * the group turns out to be new. Building them for every row was most of what GROUP with -gc
+     * spent its time on, and all but the first of each group were thrown away.
      */
     private static final class GroupKey {
         final String[] values;
         private int hash;
+        /** Set while this is a probe: the row it stands for. */
+        private RecordBatch batch;
+        private int row;
+        private int[] cols;
+        private KeyKernel kernel;
 
         GroupKey(int n) {
             this.values = new String[n];
         }
 
-        void rehash() {
-            hash = java.util.Arrays.hashCode(values);
+        /** Points this probe at a row. Nothing is read until it is hashed or compared. */
+        void probe(RecordBatch batch, int row, int[] cols, KeyKernel kernel) {
+            this.batch = batch;
+            this.row = row;
+            this.cols = cols;
+            this.kernel = kernel;
+            this.hash = cols.length == 0 ? 1 : kernel.hashRow(batch, row, cols);
         }
 
-        GroupKey copy() {
+        /** The values this probe stands for, as a key that can be stored. */
+        GroupKey materialize() {
             GroupKey k = new GroupKey(values.length);
-            System.arraycopy(values, 0, k.values, 0, values.length);
+            for (int i = 0; i < cols.length; i++) {
+                ColumnVector v = batch.column(cols[i]);
+                k.values[i] = v.isNull(row) ? "" : v.getString(row);
+            }
             k.hash = hash;
             return k;
         }
 
         @Override
         public boolean equals(Object o) {
-            return o instanceof GroupKey k && java.util.Arrays.equals(values, k.values);
+            if (!(o instanceof GroupKey k)) return false;
+            // A probe against a stored key, which is the only comparison a hash map makes here.
+            if (batch != null) return kernel.rowMatches(batch, row, cols, k.values);
+            if (k.batch != null) return k.kernel.rowMatches(k.batch, k.row, k.cols, values);
+            return java.util.Arrays.equals(values, k.values);
         }
 
         @Override

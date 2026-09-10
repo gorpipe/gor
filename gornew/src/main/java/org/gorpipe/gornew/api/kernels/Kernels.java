@@ -32,8 +32,65 @@ public final class Kernels {
         return GENERIC;
     }
 
+    public static KeyKernel genericKeys() {
+        return GENERIC;
+    }
+
     private static final class Generic
-            implements AggregateKernel, RunKernel, FilterKernel, PositionKernel {
+            implements AggregateKernel, RunKernel, FilterKernel, PositionKernel, KeyKernel {
+
+        /**
+         * Hashes through appendTo rather than getString, so a model holding bytes need not build a
+         * String even here. The characters are hashed the way String.hashCode hashes them, which
+         * is what the contract requires.
+         */
+        @Override
+        public int hashRow(org.gorpipe.gornew.api.RecordBatch batch, int row, int[] cols) {
+            StringBuilder scratch = scratchFor();
+            int result = 1;
+            for (int col : cols) {
+                result = 31 * result + KeyKernel.hashCell(batch.column(col), row, scratch);
+            }
+            return result;
+        }
+
+        @Override
+        public boolean rowMatches(org.gorpipe.gornew.api.RecordBatch batch, int row, int[] cols,
+                                  String[] values) {
+            StringBuilder scratch = scratchFor();
+            for (int i = 0; i < cols.length; i++) {
+                ColumnVector column = batch.column(cols[i]);
+                String expected = values[i];
+                if (column.isNull(row)) {
+                    if (!expected.isEmpty()) return false;
+                    continue;
+                }
+                scratch.setLength(0);
+                column.appendTo(scratch, row);
+                if (!sameChars(scratch, expected)) return false;
+            }
+            return true;
+        }
+
+        /**
+         * One builder per thread: the kernel is a singleton shared by every query, and two
+         * partitions of a PGOR run their group loops at the same time.
+         */
+        private final ThreadLocal<StringBuilder> scratch = ThreadLocal.withInitial(StringBuilder::new);
+
+        private StringBuilder scratchFor() {
+            return scratch.get();
+        }
+
+        /** Compares without calling toString, which would allocate on the hot path. */
+        private static boolean sameChars(StringBuilder built, String expected) {
+            if (built.length() != expected.length()) return false;
+            for (int i = 0; i < expected.length(); i++) {
+                if (built.charAt(i) != expected.charAt(i)) return false;
+            }
+            return true;
+        }
+
 
         /**
          * Reads each position through the column.
