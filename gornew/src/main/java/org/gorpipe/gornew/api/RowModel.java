@@ -6,15 +6,14 @@ import java.util.Optional;
 /**
  * The in-memory representation a query uses for its rows.
  *
- * gornew supports more than one so they can be compared: the default heap column vectors and
- * Apache Arrow. Operators are written once against {@link RecordBatch} and {@link ColumnVector};
+ * gornew supports more than one so they can be compared. Operators are written once against
+ * {@link RecordBatch} and {@link ColumnVector};
  * the model decides how those are built, how their memory is managed, and — through
  * {@link #kernel} — which operations it can perform over its own storage.
  *
- * A row-oriented model matching old gorpipe's has been discussed but not built; the old engine is
- * compared as a separate engine in the benchmark suite instead. Whatever registers here has to
- * satisfy {@code RowModelConformanceTest}, which requires every model to answer every query
- * identically.
+ * Three are built: the default heap column vectors, Apache Arrow, and a row-oriented model that
+ * keeps each row as the line it was read as. Whatever registers here has to satisfy
+ * {@code RowModelConformanceTest}, which requires every model to answer every query identically.
  *
  * A model is selected per query — {@code --row-model} on the CLI, {@link ExecutionContext#rowModel()}
  * in the engine — so the same binary can A/B them without a rebuild.
@@ -67,6 +66,22 @@ public interface RowModel {
      */
     default <K> Optional<K> kernel(Class<K> type) {
         return Optional.empty();
+    }
+
+    /**
+     * Whether this model would rather have a batch filled a row at a time.
+     *
+     * Column at a time is the better order for a model that stores a column together: the type
+     * switch and the column lookup leave the row loop, and the writes run down one array. For a
+     * model that stores a row together it is the worse order, since a cell cannot be appended
+     * until the ones before it in its row have been, and an operator that ignores this makes the
+     * model hold every cell separately until it can lay them out.
+     *
+     * Operators that copy in bulk ask this and pick their loop; correctness does not depend on
+     * the answer, only speed.
+     */
+    default boolean prefersRowOrder() {
+        return false;
     }
 
     /** Releases anything the model holds for the query. Idempotent. */

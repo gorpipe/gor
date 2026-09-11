@@ -104,6 +104,10 @@ public final class MergeExec implements PhysicalPlan {
         private final RowModel model;
         /** The output's column types, read once rather than per cell. */
         private final DataType[] types = BatchCopy.typesOf(outSchema);
+        /** Whether the model wants its batches filled a row at a time rather than a column. */
+        private final boolean rowOrder;
+        /** How the model moves a value across without taking it apart, if it can. */
+        private final org.gorpipe.gornew.api.kernels.CopyKernel copy;
         /** Whether a batch of either input can stand as an output batch unchanged. */
         private final boolean sameShape;
         /** Each planned output row: where in its side's batch, and which side that is. */
@@ -119,6 +123,9 @@ public final class MergeExec implements PhysicalPlan {
             this.rightCur = new Cursor(right, positions, runs);
             this.sameShape = outSchema.equals(leftPlan.schema())
                     && outSchema.equals(rightPlan.schema());
+            this.rowOrder = model.prefersRowOrder();
+            this.copy = model.kernel(org.gorpipe.gornew.api.kernels.CopyKernel.class)
+                    .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericCopy);
         }
 
         @Override
@@ -248,7 +255,7 @@ public final class MergeExec implements PhysicalPlan {
                 picks[m] = takeLeft ? lrow++ : (rrow++ | BatchCopy.FROM_B);
                 m++;
             }
-            BatchCopy.copyPicked(builder, types, lb, rb, picks, m, dstFrom);
+            BatchCopy.copyPicked(builder, types, lb, rb, picks, m, dstFrom, rowOrder, copy);
             leftCur.skip(lrow - leftCur.row);
             rightCur.skip(rrow - rightCur.row);
             return m;
@@ -263,7 +270,7 @@ public final class MergeExec implements PhysicalPlan {
         private int finishBatch(RowModel.BatchBuilder builder, int dstFrom) {
             Cursor only = leftCur.hasRow() ? leftCur : rightCur;
             int count = Math.min(OUT_BATCH_SIZE - dstFrom, only.batch.rowCount() - only.row);
-            BatchCopy.copyRun(builder, types, only.batch, only.row, count, dstFrom);
+            BatchCopy.copyRun(builder, types, only.batch, only.row, count, dstFrom, rowOrder, copy);
             only.skip(count);
             return count;
         }

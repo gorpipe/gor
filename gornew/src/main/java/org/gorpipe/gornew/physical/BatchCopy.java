@@ -4,6 +4,7 @@ import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
+import org.gorpipe.gornew.api.kernels.CopyKernel;
 import org.gorpipe.gornew.api.Schema;
 
 /**
@@ -27,6 +28,19 @@ final class BatchCopy {
         DataType[] types = new DataType[schema.size()];
         for (int c = 0; c < types.length; c++) types[c] = schema.field(c).type();
         return types;
+    }
+
+    /**
+     * Copies one cell, preserving nulls, letting the model move it whole where it can.
+     *
+     * The typed path parses a column that is still holding its text and renders it again on the
+     * other side, which costs twice and loses the spelling the file had. A model whose values are
+     * bytes hands them across instead; {@code copy} being null, or declining, falls back.
+     */
+    static void copyCell(RowModel.BatchBuilder builder, int col, int dstRow,
+                         ColumnVector src, int srcRow, DataType type, CopyKernel copy) {
+        if (copy != null && copy.copyCell(src, srcRow, builder, col, dstRow)) return;
+        copyCell(builder, col, dstRow, src, srcRow, type);
     }
 
     /** Copies one cell, preserving nulls. */
@@ -62,12 +76,22 @@ final class BatchCopy {
      * across all of them for every row.
      */
     static void copyRun(RowModel.BatchBuilder builder, DataType[] types, RecordBatch src,
-                        int srcFrom, int count, int dstFrom) {
+                        int srcFrom, int count, int dstFrom, boolean rowOrder, CopyKernel copy) {
+        if (rowOrder) {
+            // A model that stores rows together wants them written that way; see
+            // RowModel#prefersRowOrder.
+            for (int i = 0; i < count; i++) {
+                for (int c = 0; c < types.length; c++) {
+                    copyCell(builder, c, dstFrom + i, src.column(c), srcFrom + i, types[c], copy);
+                }
+            }
+            return;
+        }
         for (int c = 0; c < types.length; c++) {
             ColumnVector v = src.column(c);
             DataType type = types[c];
             for (int i = 0; i < count; i++) {
-                copyCell(builder, c, dstFrom + i, v, srcFrom + i, type);
+                copyCell(builder, c, dstFrom + i, v, srcFrom + i, type, copy);
             }
         }
     }
@@ -84,7 +108,18 @@ final class BatchCopy {
      */
     static void copyPicked(RowModel.BatchBuilder builder, DataType[] types,
                            RecordBatch a, RecordBatch b,
-                           int[] picks, int count, int dstFrom) {
+                           int[] picks, int count, int dstFrom, boolean rowOrder, CopyKernel copy) {
+        if (rowOrder) {
+            for (int i = 0; i < count; i++) {
+                int pick = picks[i];
+                RecordBatch src = pick < 0 ? b : a;
+                int srcRow = pick & Integer.MAX_VALUE;
+                for (int c = 0; c < types.length; c++) {
+                    copyCell(builder, c, dstFrom + i, src.column(c), srcRow, types[c], copy);
+                }
+            }
+            return;
+        }
         for (int c = 0; c < types.length; c++) {
             ColumnVector av = a == null ? null : a.column(c);
             ColumnVector bv = b == null ? null : b.column(c);
@@ -92,7 +127,7 @@ final class BatchCopy {
             for (int i = 0; i < count; i++) {
                 int pick = picks[i];
                 copyCell(builder, c, dstFrom + i, pick < 0 ? bv : av, pick & Integer.MAX_VALUE,
-                        type);
+                        type, copy);
             }
         }
     }

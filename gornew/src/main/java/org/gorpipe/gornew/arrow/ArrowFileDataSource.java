@@ -333,6 +333,19 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
                 return transfer(arrow, rows);
             }
             try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, rows)) {
+                if (model.prefersRowOrder()) {
+                    // A model that stores a row together has to be filled that way; column at a
+                    // time would leave it holding every cell separately until it could lay them
+                    // out. See RowModel#prefersRowOrder.
+                    FieldVector[] vectors = new FieldVector[cols.length];
+                    for (int i = 0; i < cols.length; i++) vectors[i] = root.getVector(cols[i]);
+                    for (int r = 0; r < rows; r++) {
+                        for (int i = 0; i < cols.length; i++) {
+                            copyCell(builder, i, r, vectors[i]);
+                        }
+                    }
+                    return builder.build(rows);
+                }
                 for (int i = 0; i < cols.length; i++) {
                     copyColumn(builder, i, root.getVector(cols[i]), rows);
                 }
@@ -377,6 +390,21 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
             if (cell.length < len) cell = new byte[Integer.highestOneBit(Math.max(64, len)) * 2];
             v.getDataBuffer().getBytes(start, cell, 0, len);
             builder.setFromText(dstCol, row, cell, 0, len);
+        }
+
+        /** One cell, for the row-at-a-time path. */
+        private void copyCell(RowModel.BatchBuilder builder, int dstCol, int row, FieldVector v) {
+            if (v.isNull(row)) {
+                builder.setNull(dstCol, row);
+                return;
+            }
+            switch (types[dstCol]) {
+                case STRING -> setText(builder, dstCol, row, (VarCharVector) v);
+                case INT -> builder.setInt(dstCol, row, ((IntVector) v).get(row));
+                case LONG -> builder.setLong(dstCol, row, ((BigIntVector) v).get(row));
+                case DOUBLE -> builder.setDouble(dstCol, row, ((Float8Vector) v).get(row));
+                case BOOLEAN -> builder.setBoolean(dstCol, row, ((BitVector) v).get(row) != 0);
+            }
         }
 
         private void copyColumn(RowModel.BatchBuilder builder, int dstCol, FieldVector v, int rows) {

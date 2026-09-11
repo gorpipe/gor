@@ -21,6 +21,8 @@ public final class RowModels {
         // Arrow carries a per-query allocator, so it is registered as a factory rather than a
         // singleton. Absent from the classpath it simply is not offered.
         tryRegister("arrow", "org.gorpipe.gornew.arrow.ArrowRowModel");
+        // The row-oriented model: rows kept as the lines they were read as.
+        tryRegister("line", "org.gorpipe.gornew.line.LineRowModel");
     }
 
     private RowModels() {}
