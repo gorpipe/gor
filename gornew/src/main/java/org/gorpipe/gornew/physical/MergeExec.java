@@ -102,6 +102,12 @@ public final class MergeExec implements PhysicalPlan {
         private boolean closed = false;
 
         private final RowModel model;
+        /** The output's column types, read once rather than per cell. */
+        private final DataType[] types = BatchCopy.typesOf(outSchema);
+        /** Whether a batch of either input can stand as an output batch unchanged. */
+        private final boolean sameShape;
+        /** Each planned output row: where in its side's batch, and which side that is. */
+        private final int[] picks = new int[OUT_BATCH_SIZE];
 
         OrderedMergeIt(CloseableBatchIterator left, CloseableBatchIterator right, RowModel model) {
             this.model = model;
@@ -111,6 +117,8 @@ public final class MergeExec implements PhysicalPlan {
             RunKernel runs = model.kernel(RunKernel.class).orElseGet(Kernels::genericRun);
             this.leftCur = new Cursor(left, positions, runs);
             this.rightCur = new Cursor(right, positions, runs);
+            this.sameShape = outSchema.equals(leftPlan.schema())
+                    && outSchema.equals(rightPlan.schema());
         }
 
         @Override
@@ -129,36 +137,142 @@ public final class MergeExec implements PhysicalPlan {
             return b;
         }
 
+        /**
+         * Fills the next output batch.
+         *
+         * The work is in two parts. Deciding the order is a row-at-a-time business — it compares
+         * keys, and which side wins can change every row. Moving the data is not: once the order
+         * is known, the cells can be copied a column at a time, which is where a wide row wants
+         * to be copied, since the type switch and the column lookup then happen once per column
+         * rather than once per cell.
+         *
+         * So a stretch of output rows is planned first, as a side and a row number each, and
+         * only then copied. A stretch runs until the output batch is full or until one of the
+         * two input batches is used up, because a cursor that moves to its next batch closes the
+         * one it was reading.
+         */
         private void ensureBuilt() {
             if (pending != null || closed) return;
             if (!leftCur.hasRow() && !rightCur.hasRow()) return;
+            if (passThrough()) return;
 
             // Rows go straight into the query's model; assembling heap arrays first would cost a
             // second full copy of the batch under a model that is not heap-backed.
             try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, OUT_BATCH_SIZE)) {
                 int n = 0;
                 while (n < OUT_BATCH_SIZE && (leftCur.hasRow() || rightCur.hasRow())) {
-                    Cursor chosen;
-                    if (!leftCur.hasRow()) chosen = rightCur;
-                    else if (!rightCur.hasRow()) chosen = leftCur;
-                    else {
-                        int cmp = compareByKey(leftCur, rightCur);
-                        chosen = cmp <= 0 ? leftCur : rightCur;
+                    if (leftCur.hasRow() && rightCur.hasRow()) {
+                        n += fillSegment(builder, n);
+                        // A side that has just rolled on to a fresh batch which the other side
+                        // sits entirely behind can have that batch handed over whole, and only
+                        // while no rows of it have been copied. Cutting this output batch short
+                        // to allow that trades a partly filled batch for a copy of a full one.
+                        if (candidate() != null) break;
+                        continue;
                     }
-                    BatchCopy.copyRow(builder, outSchema, chosen.batch, chosen.row, n);
-                    chosen.advance();
-                    n++;
+                    // One side is done. Finish the batch the other is part way through and stop
+                    // there, short though the output batch may be: the batches after it then
+                    // start at their first row, which is what lets them be handed over whole
+                    // rather than copied. Filling this one to the brim instead would leave every
+                    // later batch straddling two of the input's, and none of them could be.
+                    n += finishBatch(builder, n);
+                    break;
                 }
                 if (n == 0) return;
                 pending = builder.build(n);
             }
         }
 
-        private int compareByKey(Cursor a, Cursor b) {
-            // Both keys come from what the cursors already read, so a comparison touches no column.
-            int cmp = a.chromosome().compareTo(b.chromosome());
+        /**
+         * Hands a whole input batch over untouched, when every row of it comes next.
+         *
+         * A batch that is entirely ahead of whatever the other side is holding is already in the
+         * order the merge wants and already in the query's own model, so copying it would only
+         * produce the batch that is already there. That is the ordinary case when two inputs
+         * cover different regions — the far side sits still for a whole batch at a time — and it
+         * is the whole of the tail once one input has ended.
+         *
+         * Only a batch the merge has not read part of qualifies, and only when the two inputs
+         * have the output's own shape.
+         */
+        private boolean passThrough() {
+            if (!sameShape) return false;
+            Cursor take = candidate();
+            if (take == null) return false;
+            pending = take.takeBatch();
+            return pending != null;
+        }
+
+        /** The side whose current batch can go as it stands, or null if neither can. */
+        private Cursor candidate() {
+            boolean haveLeft = leftCur.hasRow();
+            boolean haveRight = rightCur.hasRow();
+            if (haveLeft && leftCur.row == 0) {
+                // Ties go to the left, so the left may also go when its last row draws level.
+                if (!haveRight || leftCur.endsAtOrBefore(rightCur.chromosomeAt(rightCur.row),
+                        rightCur.positionAt(rightCur.row))) {
+                    return leftCur;
+                }
+            }
+            if (haveRight && rightCur.row == 0) {
+                if (!haveLeft) return rightCur;
+                String leftChrom = leftCur.chromosomeAt(leftCur.row);
+                long leftPos = leftCur.positionAt(leftCur.row);
+                // Strictly before: a right row level with the left one comes after it.
+                if (rightCur.endsAtOrBefore(leftChrom, leftPos)
+                        && !rightCur.endsAt(leftChrom, leftPos)) {
+                    return rightCur;
+                }
+            }
+            return null;
+        }
+
+        /**
+         * Plans and copies one stretch of output rows, returning how many it wrote.
+         *
+         * Both cursors stay inside the batches they are on: the run stops at whichever batch ends
+         * first, and the cursors are moved on afterwards, once the rows have been copied out.
+         */
+        private int fillSegment(RowModel.BatchBuilder builder, int dstFrom) {
+            RecordBatch lb = leftCur.batch;
+            RecordBatch rb = rightCur.batch;
+            int room = OUT_BATCH_SIZE - dstFrom;
+            int lrow = leftCur.row;
+            int rrow = rightCur.row;
+            int lEnd = lb.rowCount();
+            int rEnd = rb.rowCount();
+            int m = 0;
+            while (m < room && lrow < lEnd && rrow < rEnd) {
+                // Ties go to the left, which is the order the row-at-a-time merge produced.
+                boolean takeLeft = compareRows(leftCur, lrow, rightCur, rrow) <= 0;
+                picks[m] = takeLeft ? lrow++ : (rrow++ | BatchCopy.FROM_B);
+                m++;
+            }
+            BatchCopy.copyPicked(builder, types, lb, rb, picks, m, dstFrom);
+            leftCur.skip(lrow - leftCur.row);
+            rightCur.skip(rrow - rightCur.row);
+            return m;
+        }
+
+        /**
+         * Copies what is left of the batch the remaining side is on, in one run.
+         *
+         * Its rows are in order already — there is nothing left to interleave them with — so the
+         * only question is how they are moved, and a run of them moves a column at a time.
+         */
+        private int finishBatch(RowModel.BatchBuilder builder, int dstFrom) {
+            Cursor only = leftCur.hasRow() ? leftCur : rightCur;
+            int count = Math.min(OUT_BATCH_SIZE - dstFrom, only.batch.rowCount() - only.row);
+            BatchCopy.copyRun(builder, types, only.batch, only.row, count, dstFrom);
+            only.skip(count);
+            return count;
+        }
+
+        /** Orders two rows of the two sides, without either cursor having to be there. */
+        private int compareRows(Cursor a, int aRow, Cursor b, int bRow) {
+            int cmp = a.chromosomeAt(aRow).compareTo(b.chromosomeAt(bRow));
             if (cmp != 0) return cmp;
-            return java.lang.Long.compare(a.position(), b.position());
+            return java.lang.Long.compare(a.positionAt(aRow), b.positionAt(bRow));
         }
 
         @Override
@@ -201,23 +315,78 @@ public final class MergeExec implements PhysicalPlan {
             return batch != null && row < batch.rowCount();
         }
 
-        /** The current row's position, from the array rather than the column. */
-        long position() {
-            return pos[row];
+        /** Any row of the current batch's position, from the array rather than the column. */
+        long positionAt(int r) {
+            return pos[r];
         }
 
-        /** The current row's chromosome, read once per run of equal values. */
-        String chromosome() {
-            if (row >= chromRunEnd) {
+        /**
+         * Any row of the current batch's chromosome, read once per run of equal values.
+         *
+         * The merge asks about rows ahead of where the cursor stands while it plans, but always
+         * forwards, so the run being tracked only ever has to move on.
+         */
+        String chromosomeAt(int r) {
+            if (r >= chromRunEnd || chrom == null) {
                 ColumnVector chrCol = batch.column(0);
-                chromRunEnd = runs.runEnd(chrCol, row, batch.rowCount());
-                chrom = chrCol.getString(row);
+                chromRunEnd = runs.runEnd(chrCol, r, batch.rowCount());
+                chrom = chrCol.getString(r);
             }
             return chrom;
         }
 
+        /**
+         * Moves on by {@code count} rows of the current batch, loading the next when it runs out.
+         *
+         * The batch is only released here, once the rows taken from it have been copied out.
+         */
+        void skip(int count) {
+            row += count;
+            if (row >= batch.rowCount()) advance();
+        }
+
+        /**
+         * Whether every row of the current batch is at or before {@code (chrom, pos)}.
+         *
+         * The last row settles it, the batch being ordered. It is read straight from the column
+         * rather than through {@link #chromosomeAt}, whose run only ever moves forwards and which
+         * asking about the last row would carry past everything in between.
+         */
+        boolean endsAtOrBefore(String chrom, long pos) {
+            int last = batch.rowCount() - 1;
+            int cmp = batch.column(0).getString(last).compareTo(chrom);
+            if (cmp != 0) return cmp < 0;
+            return this.pos[last] <= pos;
+        }
+
+        /** Whether the current batch's last row sits exactly on {@code (chrom, pos)}. */
+        boolean endsAt(String chrom, long pos) {
+            int last = batch.rowCount() - 1;
+            return this.pos[last] == pos && batch.column(0).getString(last).equals(chrom);
+        }
+
+        /** Whether the cursor still has rows in the batch it is on. */
+        boolean hasRowInBatch() {
+            return batch != null && row < batch.rowCount();
+        }
+
+        /**
+         * Hands the current batch to the caller and moves to the next.
+         *
+         * Ownership goes with it: the cursor forgets the batch rather than closing it, so the
+         * caller is the one that has to.
+         */
+        RecordBatch takeBatch() {
+            RecordBatch taken = batch;
+            batch = null;
+            advance();
+            return taken;
+        }
+
         void advance() {
-            if (batch != null) row++;
+            // skip() and takeBatch() have already moved past their rows; only a bare advance
+            // steps one row on of its own accord.
+            if (batch != null && row < batch.rowCount()) row++;
             while (batch == null || row >= batch.rowCount()) {
                 release();
                 if (!it.hasNext()) return;

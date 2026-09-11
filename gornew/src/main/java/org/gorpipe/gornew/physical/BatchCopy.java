@@ -22,6 +22,13 @@ final class BatchCopy {
 
     private BatchCopy() {}
 
+    /** A schema's column types as an array, for the loops that would otherwise ask per cell. */
+    static DataType[] typesOf(Schema schema) {
+        DataType[] types = new DataType[schema.size()];
+        for (int c = 0; c < types.length; c++) types[c] = schema.field(c).type();
+        return types;
+    }
+
     /** Copies one cell, preserving nulls. */
     static void copyCell(RowModel.BatchBuilder builder, int col, int dstRow,
                          ColumnVector src, int srcRow, DataType type) {
@@ -43,6 +50,50 @@ final class BatchCopy {
                         RecordBatch src, int srcRow, int dstRow) {
         for (int c = 0; c < schema.size(); c++) {
             copyCell(builder, c, dstRow, src.column(c), srcRow, schema.field(c).type());
+        }
+    }
+
+    /**
+     * Copies a run of rows from one batch, a column at a time.
+     *
+     * Row at a time means the column is looked up and its type switched on for every cell, which
+     * for a forty-column row is forty of each per row. Walking columns on the outside leaves both
+     * outside the row loop, and writes the builder straight down one column instead of striding
+     * across all of them for every row.
+     */
+    static void copyRun(RowModel.BatchBuilder builder, DataType[] types, RecordBatch src,
+                        int srcFrom, int count, int dstFrom) {
+        for (int c = 0; c < types.length; c++) {
+            ColumnVector v = src.column(c);
+            DataType type = types[c];
+            for (int i = 0; i < count; i++) {
+                copyCell(builder, c, dstFrom + i, v, srcFrom + i, type);
+            }
+        }
+    }
+
+    /** Marks a pick as coming from the second batch rather than the first. */
+    static final int FROM_B = Integer.MIN_VALUE;
+
+    /**
+     * Copies rows picked from two batches, a column at a time.
+     *
+     * Each pick is a row number with {@link #FROM_B} set when it belongs to the second batch, so
+     * an interleaving as fine as every other row costs one array read per cell and still moves
+     * its data column-wise.
+     */
+    static void copyPicked(RowModel.BatchBuilder builder, DataType[] types,
+                           RecordBatch a, RecordBatch b,
+                           int[] picks, int count, int dstFrom) {
+        for (int c = 0; c < types.length; c++) {
+            ColumnVector av = a == null ? null : a.column(c);
+            ColumnVector bv = b == null ? null : b.column(c);
+            DataType type = types[c];
+            for (int i = 0; i < count; i++) {
+                int pick = picks[i];
+                copyCell(builder, c, dstFrom + i, pick < 0 ? bv : av, pick & Integer.MAX_VALUE,
+                        type);
+            }
         }
     }
 

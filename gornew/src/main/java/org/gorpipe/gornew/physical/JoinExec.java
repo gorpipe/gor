@@ -78,7 +78,7 @@ public final class JoinExec implements PhysicalPlan {
         private int keyPos;
         private boolean haveLeft = false;
         /** The left side's column types, read once rather than per cell. */
-        private final DataType[] leftTypes = typesOf(leftPlan.schema());
+        private final DataType[] leftTypes = BatchCopy.typesOf(leftPlan.schema());
         private int rightBufIdx = 0;
         private RecordBatch pending = null;
         private boolean exhausted = false;
@@ -238,12 +238,6 @@ public final class JoinExec implements PhysicalPlan {
                 builder.setFromText(leftCols + k, dstRow, emptyValue);
             }
         }
-    }
-
-    private static DataType[] typesOf(Schema schema) {
-        DataType[] types = new DataType[schema.size()];
-        for (int c = 0; c < types.length; c++) types[c] = schema.field(c).type();
-        return types;
     }
 
     private static final class Cursor {
