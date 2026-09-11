@@ -196,8 +196,8 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
         private int nextBlock;
 
         /** Reused when copying text out to a model that is not Arrow-backed. */
-        private final org.gorpipe.gornew.api.CharWindow window = new org.gorpipe.gornew.api.CharWindow();
-        private char[] chars = new char[64];
+        /** Reused landing space for one string cell's bytes on their way out of Arrow. */
+        private byte[] cell = new byte[64];
 
         BatchIterator(Path path, int[] cols, Schema fileSchema, RowModel model,
                       String rangeChrom, int rangeStart, int rangeStop) {
@@ -363,32 +363,20 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
         }
 
         /**
-         * Copies one string cell out of the Arrow buffer without a String in between.
+         * Copies one string cell out of the Arrow buffer.
          *
-         * {@code VarCharVector.get} hands back a fresh byte[] per value, and turning that into a
-         * String only to have the row model copy the characters out again pays twice for the same
-         * bytes. The characters go into a reused window instead, which the builder bulk-copies.
-         * Only a value outside ASCII needs the UTF-8 decoder, and then a String is unavoidable.
+         * Arrow holds text as UTF-8 and so do the row models, so the cell's bytes are what both
+         * sides want: they are read out of the buffer in one go and handed to the builder as
+         * bytes. Reading them one at a time to widen them into characters — which the builder
+         * then encoded back — cost a bounds-checked off-heap read per byte to produce exactly
+         * the bytes it started from.
          */
         private void setText(RowModel.BatchBuilder builder, int dstCol, int row, VarCharVector v) {
             int start = v.getStartOffset(row);
-            int end = v.getEndOffset(row);
-            int len = end - start;
-            ArrowBuf data = v.getDataBuffer();
-            if (chars.length < len) chars = new char[Integer.highestOneBit(Math.max(64, len)) * 2];
-            for (int i = 0; i < len; i++) {
-                byte b = data.getByte(start + i);
-                if (b < 0) {
-                    // Decoded into the same window rather than through a String.
-                    int decoded = Utf8.decode(data, start, end, chars, 0);
-                    window.set(chars, decoded);
-                    builder.setFromText(dstCol, row, window, 0, decoded);
-                    return;
-                }
-                chars[i] = (char) b;
-            }
-            window.set(chars, len);
-            builder.setFromText(dstCol, row, window, 0, len);
+            int len = v.getEndOffset(row) - start;
+            if (cell.length < len) cell = new byte[Integer.highestOneBit(Math.max(64, len)) * 2];
+            v.getDataBuffer().getBytes(start, cell, 0, len);
+            builder.setFromText(dstCol, row, cell, 0, len);
         }
 
         private void copyColumn(RowModel.BatchBuilder builder, int dstCol, FieldVector v, int rows) {
