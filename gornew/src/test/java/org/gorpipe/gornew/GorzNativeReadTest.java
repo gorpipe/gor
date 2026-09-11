@@ -238,6 +238,36 @@ public class GorzNativeReadTest {
         return rows;
     }
 
+    @Test
+    public void aScanAbandonedPartWayLeavesNoInflaterBehind() throws Exception {
+        // Blocks are inflated a little ahead of the parser on a thread of its own. A query that
+        // stops early — top, or a consumer that throws — must not leave that thread reading a
+        // file nobody is listening to.
+        Path gorz = writeGorz("abandoned.gorz", rows(60_000), false, false);
+        DataSource src = new GorzNativeDataSource(gorz);
+        try (CloseableBatchIterator it = src.partitions().get(0).scan(List.of(),
+                RowModels.defaultModel())) {
+            // Two batches is enough to have started it; the file holds far more.
+            for (int i = 0; i < 2 && it.hasNext(); i++) it.next().close();
+            assertTrue("expected the inflater to have started", inflaterThreads() > 0);
+        }
+        assertEquals("inflater still running after close", 0, inflaterThreads());
+    }
+
+    /** How many GORZ inflater threads are alive right now. */
+    private static int inflaterThreads() {
+        Thread[] all = new Thread[Thread.activeCount() * 2 + 16];
+        int n = Thread.enumerate(all);
+        int found = 0;
+        for (int i = 0; i < n; i++) {
+            if (all[i] != null && all[i].getName().startsWith("gornew-gorz-inflate")
+                    && all[i].isAlive()) {
+                found++;
+            }
+        }
+        return found;
+    }
+
     private static List<String> readNatively(Path path, RowModel model) {
         DataSource src = new GorzNativeDataSource(path);
         List<String> out = new ArrayList<>();

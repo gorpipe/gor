@@ -22,6 +22,8 @@ import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.BlockingQueue;
 import java.util.zip.DataFormatException;
 
 /**
@@ -258,6 +260,21 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         private int byteCount;
         private int cursor;
 
+        /**
+         * Blocks waiting to be parsed, already decompressed.
+         *
+         * Inflating a block and parsing its rows are the two halves of reading this format, and
+         * done one after the other they add up: a wide scan spent as long inflating as the whole
+         * plain-text scan takes. The halves are independent — a block decompresses without
+         * knowing anything about the rows of the one before it — so inflating runs a block or two
+         * ahead on a thread of its own and the two halves overlap instead.
+         */
+        private final BlockingQueue<Object> ready = new ArrayBlockingQueue<>(2);
+        /** Decompressed buffers the parser has finished with, for the inflater to fill again. */
+        private final BlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(4);
+        private Thread inflaterThread;
+        private volatile boolean stopping;
+
         private final int[] starts;
         private final int[] ends;
         private boolean typeKnown;
@@ -349,40 +366,147 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
             return i;
         }
 
-        /** Reads and decompresses the next block. False at end of file. */
+        /** A block's decompressed bytes, on their way from the inflater to the parser. */
+        private record Inflated(byte[] data, int length) {}
+
+        /** Terminal marker: no more blocks. */
+        private static final Object END = new Object();
+
+        private record Failed(RuntimeException cause) {}
+
+        /**
+         * Makes the next block's rows available. False when there are none left.
+         *
+         * The first block is inflated on the caller's thread and starts the inflater afterwards,
+         * so a lookup that reads one block and stops — which is what a range query over a large
+         * file does — never starts a thread or reads ahead of itself.
+         */
         private boolean loadBlock() {
             if (exhausted) return false;
-            int len = lines.next();
-            if (len < 0) {
+            if (inflaterThread == null) {
+                boolean any = inflateNext();
+                if (!any) return false;
+                startInflater();
+                return true;
+            }
+            Object next;
+            try {
+                next = ready.take();
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
                 exhausted = true;
                 return false;
             }
+            if (next == END) {
+                exhausted = true;
+                return false;
+            }
+            if (next instanceof Failed f) {
+                exhausted = true;
+                throw f.cause();
+            }
+            Inflated block = (Inflated) next;
+            // The buffer just finished with goes back for the inflater to fill again.
+            spare.offer(plain);
+            plain = block.data();
+            byteCount = block.length();
+            cursor = 0;
+            return true;
+        }
+
+        private void startInflater() {
+            inflaterThread = new Thread(this::inflateAhead, "gornew-gorz-inflate");
+            inflaterThread.setDaemon(true);
+            inflaterThread.start();
+        }
+
+        /**
+         * Inflates blocks until the file, the range, or the reader runs out.
+         *
+         * Handing a block over waits for the parser to have room, which is what keeps the reader
+         * from running away with the file; a closed iterator is noticed between attempts rather
+         * than by interrupting, since an interrupt in the middle of a read leaves the stream in
+         * no state to be closed cleanly.
+         */
+        private void inflateAhead() {
+            Object terminal = END;
+            try {
+                while (!stopping) {
+                    byte[] into = spare.poll();
+                    if (into == null) into = new byte[64 * 1024];
+                    int len = inflateNextInto(into);
+                    if (len == NO_BLOCK) continue;
+                    if (len == NO_MORE) break;
+                    if (!handOver(new Inflated(inflated, len))) return;
+                    if (lastInRange) break;
+                }
+            } catch (RuntimeException e) {
+                terminal = new Failed(e);
+            }
+            handOver(terminal);
+        }
+
+        /** Offers to the parser, giving up if the iterator is closed while we wait. */
+        private boolean handOver(Object item) {
+            try {
+                while (!stopping) {
+                    if (ready.offer(item, 50, java.util.concurrent.TimeUnit.MILLISECONDS)) return true;
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
+        }
+
+        private static final int NO_BLOCK = -1;
+        private static final int NO_MORE = -2;
+
+        /** Where {@link #inflateNextInto} left the block it inflated. */
+        private byte[] inflated;
+
+        /**
+         * Reads one block line and inflates it, reusing {@code into} when it is big enough.
+         *
+         * Returns the decompressed length, {@link #NO_BLOCK} for a line that is not a block — a
+         * stray blank one must not end the scan — or {@link #NO_MORE} at the end of the file or
+         * the range.
+         */
+        private int inflateNextInto(byte[] into) {
+            int len = lines.next();
+            if (len < 0) return NO_MORE;
             byte[] buf = lines.buffer();
             int off = lines.offset();
             int payload = payloadStart(buf, off, len);
-            if (payload < 0) {
-                // Not a block line. Skipping it keeps a stray blank line from ending the scan.
-                return true;
-            }
+            if (payload < 0) return NO_BLOCK;
             if (rangeChrom != null) {
                 int verdict = blockVerdict(buf, off, len);
-                if (verdict == PAST_RANGE) {
-                    exhausted = true;
-                    return false;
-                }
-                if (verdict == BEFORE_RANGE) {
-                    // Not decompressed at all: the block's last row is before the range starts.
-                    return true;
-                }
+                if (verdict == PAST_RANGE) return NO_MORE;
+                // A block whose last row is before the range starts is not decompressed at all.
+                if (verdict == BEFORE_RANGE) return NO_BLOCK;
             }
             if (!typeKnown) {
                 unzipper.setType((buf[payload - 1] & ZSTD) == 0 ? CompressionType.ZLIB : CompressionType.ZSTD);
                 typeKnown = true;
             }
-            byteCount = unzip(buf, payload, off + len - payload);
-            cursor = 0;
-            if (lastInRange) exhausted = true;
-            return true;
+            inflated = into;
+            return unzipInto(buf, payload, off + len - payload);
+        }
+
+        /** The first block, inflated on the caller's thread straight into the parser's buffer. */
+        private boolean inflateNext() {
+            while (true) {
+                int len = inflateNextInto(plain);
+                if (len == NO_MORE) {
+                    exhausted = true;
+                    return false;
+                }
+                if (len == NO_BLOCK) continue;
+                plain = inflated;
+                byteCount = len;
+                cursor = 0;
+                if (lastInRange) exhausted = true;
+                return true;
+            }
         }
 
         private static final int BEFORE_RANGE = -1;
@@ -443,7 +567,8 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
             return -1;
         }
 
-        private int unzip(byte[] buf, int from, int len) {
+        /** Inflates into {@link #inflated}, growing it as the block demands. */
+        private int unzipInto(byte[] buf, int from, int len) {
             BLOCKS_DECOMPRESSED.increment();
             // setInput converts the seven-bit payload back to eight bits in place, which is why the
             // line buffer is ours to scribble on.
@@ -452,11 +577,11 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
             try {
                 while (true) {
                     int read;
-                    while ((read = unzipper.decompress(plain, total, plain.length - total)) > 0) {
+                    while ((read = unzipper.decompress(inflated, total, inflated.length - total)) > 0) {
                         total += read;
                     }
-                    if (total == plain.length) {
-                        plain = Arrays.copyOf(plain, plain.length * 2);
+                    if (total == inflated.length) {
+                        inflated = Arrays.copyOf(inflated, inflated.length * 2);
                     } else {
                         return total;
                     }
@@ -470,6 +595,18 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         public void close() {
             if (closed) return;
             closed = true;
+            // The inflater is told to stop and given a moment to leave the stream alone, since it
+            // is the one reading from it. Whatever it has already inflated is plain bytes and
+            // needs no closing of its own.
+            stopping = true;
+            ready.clear();
+            if (inflaterThread != null) {
+                try {
+                    inflaterThread.join(java.util.concurrent.TimeUnit.SECONDS.toMillis(5));
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
             try {
                 in.close();
             } catch (IOException ignored) {
