@@ -1,0 +1,76 @@
+package org.gorpipe.gornew;
+
+import org.gorpipe.gornew.api.CloseableBatchIterator;
+import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModel;
+import org.gorpipe.gornew.api.RowModels;
+import org.gorpipe.gornew.execution.SimpleContext;
+import org.gorpipe.gornew.optimizer.Optimizer;
+import org.gorpipe.gornew.parser.QueryParser;
+import org.gorpipe.gornew.physical.PhysicalPlan;
+import org.gorpipe.gornew.planner.QueryPlanner;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+
+import static org.junit.Assert.assertEquals;
+
+/**
+ * A value that passes through an operator keeps the spelling it was read with.
+ *
+ * Reading a numeric column lazily is what preserves it — "0.3010" comes back as "0.3010" and not
+ * as "0.301" — and a scan already does. An operator that copies rows has to preserve it too, or
+ * the laziness only survives until something merges, sorts or joins.
+ */
+public class MergeSpellingTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
+
+    @Test
+    public void copyingRowsKeepsTheOriginalSpelling() throws Exception {
+        Path root = tmp.getRoot().toPath();
+        Files.writeString(root.resolve("a.gor"),
+                "##types:S,I,D,I\n#Chrom\tPos\tVal\tN\nchr1\t100\t0.3010\t007\n");
+
+        for (String model : RowModels.names()) {
+            assertEquals("model " + model,
+                    List.of("chr1\t100\t0.3010\t007", "chr1\t100\t0.3010\t007"),
+                    run(root, "gor a.gor | merge a.gor", model));
+            assertEquals("model " + model + " sorted",
+                    List.of("chr1\t100\t0.3010\t007"),
+                    run(root, "gor a.gor | sort genome", model));
+        }
+    }
+
+    private static List<String> run(Path root, String query, String model) {
+        List<String> out = new ArrayList<>();
+        StringBuilder sb = new StringBuilder();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "spelling")) {
+            RowModel rowModel = RowModels.require(model);
+            ctx.setRowModel(rowModel);
+            var logical = new QueryParser(ctx).parse(query);
+            PhysicalPlan physical = new QueryPlanner().plan(Optimizer.defaults().optimize(logical));
+            try (CloseableBatchIterator it = physical.execute(ctx)) {
+                while (it.hasNext()) {
+                    try (RecordBatch b = it.next()) {
+                        for (int r = 0; r < b.rowCount(); r++) {
+                            sb.setLength(0);
+                            for (int c = 0; c < b.schema().size(); c++) {
+                                if (c > 0) sb.append('\t');
+                                b.column(c).appendTo(sb, r);
+                            }
+                            out.add(sb.toString());
+                        }
+                    }
+                }
+            }
+        }
+        return out;
+    }
+}

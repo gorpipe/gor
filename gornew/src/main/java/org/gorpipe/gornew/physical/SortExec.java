@@ -230,7 +230,7 @@ public final class SortExec implements PhysicalPlan {
         if (aNull || bNull) {
             if (aNull != bNull) return aNull ? -1 : 1;
         } else {
-            int c = compareNullsFirst(a.getString(0, ra), b.getString(0, rb));
+            int c = a.compareText(0, ra, b, rb);
             if (c != 0) return c;
         }
 
@@ -253,7 +253,7 @@ public final class SortExec implements PhysicalPlan {
             if (tieNumeric[i]) {
                 cmp = Double.compare(a.doubleOf(col, ra), b.doubleOf(col, rb));
             } else {
-                cmp = compareNullsFirst(a.textOf(col, ra), b.textOf(col, rb));
+                cmp = a.compareText(col, ra, b, rb);
             }
             if (cmp != 0) return tieReverse[i] ? -cmp : cmp;
         }
@@ -263,7 +263,7 @@ public final class SortExec implements PhysicalPlan {
     /** Default tie-break: everything after Chrom and Pos, compared as text. */
     private int compareOtherCols(RowBuffer a, int ra, RowBuffer b, int rb) {
         for (int c = 2; c < schema.size(); c++) {
-            int cmp = compareNullsFirst(a.textOf(c, ra), b.textOf(c, rb));
+            int cmp = a.compareText(c, ra, b, rb);
             if (cmp != 0) return cmp;
         }
         return 0;

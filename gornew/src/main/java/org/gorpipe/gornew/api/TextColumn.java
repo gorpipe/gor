@@ -172,12 +172,20 @@ public final class TextColumn implements ColumnVector {
         return h;
     }
 
+    /** The value is still the text it was read as, which is what this column is for. */
+    @Override
+    public boolean holdsText() {
+        return true;
+    }
+
     /** How many bytes this value occupies, which is what a byte-oriented writer needs to know. */
+    @Override
     public int byteLength(int i) {
         return nulls.isNull(i) ? 0 : length(i);
     }
 
     /** Copies this value's bytes out, for a writer that wants bytes rather than characters. */
+    @Override
     public int copyBytes(int i, byte[] dst, int at) {
         if (nulls.isNull(i)) return 0;
         int len = length(i);

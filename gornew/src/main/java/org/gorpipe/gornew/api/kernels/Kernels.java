@@ -1,6 +1,7 @@
 package org.gorpipe.gornew.api.kernels;
 
 import org.gorpipe.gornew.api.ColumnVector;
+import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.NullBitmap;
 
 /**
@@ -40,9 +41,20 @@ public final class Kernels {
         return GENERIC;
     }
 
+    public static CopyKernel genericCopy() {
+        return GENERIC;
+    }
+
     private static final class Generic
             implements AggregateKernel, RunKernel, FilterKernel, PositionKernel, KeyKernel,
-            RenderKernel {
+            RenderKernel, CopyKernel {
+
+        /** Without knowing the storage there is no way across but the typed accessors. */
+        @Override
+        public boolean copyCell(ColumnVector src, int srcRow, RowModel.BatchBuilder dst,
+                                int dstCol, int dstRow) {
+            return false;
+        }
 
         /** Nothing generic to offer: without knowing the storage there is no shortcut to bytes. */
         @Override

@@ -2,6 +2,7 @@ package org.gorpipe.gornew.api;
 
 import org.gorpipe.gornew.api.kernels.AggregateKernel;
 import org.gorpipe.gornew.api.kernels.CompareOp;
+import org.gorpipe.gornew.api.kernels.CopyKernel;
 import org.gorpipe.gornew.api.kernels.FilterKernel;
 import org.gorpipe.gornew.api.kernels.Kernels;
 import org.gorpipe.gornew.api.kernels.KeyKernel;
@@ -17,7 +18,7 @@ import org.gorpipe.gornew.api.kernels.RunKernel;
  * Anything this does not recognise — a column from another model, or a text-backed one — falls
  * through to the generic kernel rather than being special-cased here.
  */
-final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel,
+final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel, CopyKernel,
         PositionKernel, KeyKernel, RenderKernel {
 
     static final HeapKernels INSTANCE = new HeapKernels();
@@ -238,6 +239,34 @@ final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel,
     private static final ThreadLocal<StringBuilder> SCRATCH =
             ThreadLocal.withInitial(StringBuilder::new);
 
+
+    // --- CopyKernel: a value that is still text moves as text ---
+
+    @Override
+    public boolean copyCell(ColumnVector src, int srcRow, RowModel.BatchBuilder dst,
+                            int dstCol, int dstRow) {
+        if (src instanceof TextColumn c) {
+            if (c.isNull(srcRow)) {
+                dst.setNull(dstCol, dstRow);
+                return true;
+            }
+            // Parsing it here only to render it again on the other side would cost twice and
+            // lose the spelling the file had.
+            int len = c.byteLength(srcRow);
+            byte[] buf = SCRATCH_BYTES.get();
+            if (buf.length < len) {
+                buf = new byte[Integer.highestOneBit(Math.max(64, len)) * 2];
+                SCRATCH_BYTES.set(buf);
+            }
+            c.copyBytes(srcRow, buf, 0);
+            dst.setFromText(dstCol, dstRow, buf, 0, len);
+            return true;
+        }
+        return false;
+    }
+
+    /** Reused per thread, since a batch may be copied from more than one at a time. */
+    private static final ThreadLocal<byte[]> SCRATCH_BYTES = ThreadLocal.withInitial(() -> new byte[64]);
 
     // --- RenderKernel: straight to bytes for the columns that already hold them ---
 

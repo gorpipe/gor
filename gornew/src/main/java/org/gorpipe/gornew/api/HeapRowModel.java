@@ -33,7 +33,8 @@ public final class HeapRowModel implements RowModel {
                 || type == org.gorpipe.gornew.api.kernels.FilterKernel.class
                 || type == org.gorpipe.gornew.api.kernels.PositionKernel.class
                 || type == org.gorpipe.gornew.api.kernels.KeyKernel.class
-                || type == org.gorpipe.gornew.api.kernels.RenderKernel.class) {
+                || type == org.gorpipe.gornew.api.kernels.RenderKernel.class
+                || type == org.gorpipe.gornew.api.kernels.CopyKernel.class) {
             return java.util.Optional.of((K) HeapKernels.INSTANCE);
         }
         return java.util.Optional.empty();

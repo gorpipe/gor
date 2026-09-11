@@ -60,6 +60,28 @@ public interface ColumnVector {
         sb.append(s, Math.max(0, from), Math.min(s.length(), to));
     }
 
+    /**
+     * Whether this column's values are still the text they were read as.
+     *
+     * A numeric column read from a file holds its characters until something asks for a number,
+     * which is what lets a value keep its own spelling — "0.3010" rather than "0.301", "007"
+     * rather than "7". An operator that buffers rows has to know, or it parses the value on the
+     * way in and renders it again on the way out, and the spelling is gone.
+     */
+    default boolean holdsText() {
+        return false;
+    }
+
+    /** How many bytes {@link #copyBytes} would write. Only meaningful when {@link #holdsText}. */
+    default int byteLength(int i) {
+        return 0;
+    }
+
+    /** Copies the value's bytes out, returning how many. Only when {@link #holdsText}. */
+    default int copyBytes(int i, byte[] dst, int at) {
+        return 0;
+    }
+
     int getInt(int i);
 
     long getLong(int i);

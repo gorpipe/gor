@@ -79,6 +79,8 @@ public final class JoinExec implements PhysicalPlan {
         private boolean haveLeft = false;
         /** The left side's column types, read once rather than per cell. */
         private final DataType[] leftTypes = BatchCopy.typesOf(leftPlan.schema());
+        /** How the model moves a value across without taking it apart, if it can. */
+        private final org.gorpipe.gornew.api.kernels.CopyKernel copy;
         private int rightBufIdx = 0;
         private RecordBatch pending = null;
         private boolean exhausted = false;
@@ -88,6 +90,8 @@ public final class JoinExec implements PhysicalPlan {
         JoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt,
                org.gorpipe.gornew.api.RowModel model) {
             this.model = model;
+            this.copy = model.kernel(org.gorpipe.gornew.api.kernels.CopyKernel.class)
+                    .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericCopy);
             // Resolved once and shared: the model does not change mid-query.
             PositionKernel positionKernel = model.kernel(PositionKernel.class)
                     .orElseGet(Kernels::genericPositions);
@@ -131,7 +135,7 @@ public final class JoinExec implements PhysicalPlan {
                 if (haveLeft && rightBufIdx < rightBuf.size()) {
                     for (int c = 0; c < leftCols; c++) {
                         BatchCopy.copyCell(builder, c, n, left.batch.column(c), left.row,
-                                leftTypes[c]);
+                                leftTypes[c], copy);
                     }
                     for (int k = 0; k < extraRight; k++) {
                         rightBuf.writeCell(builder, k + 2, rightBufIdx, leftCols + k, n);
@@ -232,7 +236,7 @@ public final class JoinExec implements PhysicalPlan {
             Schema leftSchema = leftPlan.schema();
             for (int c = 0; c < leftCols; c++) {
                 BatchCopy.copyCell(builder, c, dstRow, left.batch.column(c), left.row,
-                        leftSchema.field(c).type());
+                        leftSchema.field(c).type(), copy);
             }
             for (int k = 0; k < extraRight; k++) {
                 builder.setFromText(leftCols + k, dstRow, emptyValue);

@@ -197,6 +197,23 @@ public final class ArrowColumns {
         @Override public DataType type() { return declaredType; }
         @Override public int size() { return v.getValueCount(); }
         @Override public boolean isNull(int i) { return v.isNull(i); }
+
+        /** The value is still the text it was read as, which is what this column is for. */
+        @Override public boolean holdsText() { return true; }
+
+        @Override
+        public int byteLength(int i) {
+            return v.isNull(i) ? 0 : v.getEndOffset(i) - v.getStartOffset(i);
+        }
+
+        @Override
+        public int copyBytes(int i, byte[] dst, int at) {
+            if (v.isNull(i)) return 0;
+            int start = v.getStartOffset(i);
+            int len = v.getEndOffset(i) - start;
+            v.getDataBuffer().getBytes(start, dst, at, len);
+            return len;
+        }
         @Override public String getString(int i) { return text.getString(i); }
         @Override public void appendTo(StringBuilder sb, int i) { text.appendTo(sb, i); }
         @Override public int charLength(int i) { return text.charLength(i); }
