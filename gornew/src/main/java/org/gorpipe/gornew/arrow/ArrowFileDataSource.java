@@ -65,10 +65,10 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
 
     private final Path path;
     private final Schema schema;
-    /** Set by a range query; batches outside it are then never read. */
-    private String rangeChrom;
-    private int rangeStart;
-    private int rangeStop;
+    /** Set on a view made for a range; batches outside it are then never read. */
+    private final String rangeChrom;
+    private final int rangeStart;
+    private final int rangeStop;
 
     public ArrowFileDataSource(Path path) {
         this.path = path;
@@ -79,6 +79,18 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read Arrow schema from " + path, e);
         }
+        this.rangeChrom = null;
+        this.rangeStart = 0;
+        this.rangeStop = 0;
+    }
+
+    private ArrowFileDataSource(Path path, Schema schema,
+                                String rangeChrom, int rangeStart, int rangeStop) {
+        this.path = path;
+        this.schema = schema;
+        this.rangeChrom = rangeChrom;
+        this.rangeStart = rangeStart;
+        this.rangeStop = rangeStop;
     }
 
     /** Batches loaded so far. For tests that check a range really did skip past batches. */
@@ -104,7 +116,7 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
     }
 
     /**
-     * Restricts the scan to a range, which for this format means skipping whole record batches.
+     * A view restricted to a range, which for this format means skipping whole record batches.
      *
      * Arrow IPC keeps an index of where each batch is but says nothing about what is in them, so
      * the writer records each batch's genomic span in the file's footer. With that, the reader
@@ -112,11 +124,8 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
      * or an older gornew, simply reads as it did before.
      */
     @Override
-    public boolean pushRange(String chrom, int start, int stop) {
-        this.rangeChrom = chrom;
-        this.rangeStart = start;
-        this.rangeStop = stop;
-        return true;
+    public DataSource withRange(String chrom, int start, int stop) {
+        return new ArrowFileDataSource(path, schema, chrom, start, stop);
     }
 
     @Override

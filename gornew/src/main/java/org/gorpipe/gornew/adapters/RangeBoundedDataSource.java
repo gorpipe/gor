@@ -33,20 +33,23 @@ public final class RangeBoundedDataSource implements DataSource {
     private final int chrIdx;
     private final int posIdx;
 
-    public RangeBoundedDataSource(DataSource inner, String chrom, int start, int stop) {
-        this.inner = inner;
+    public RangeBoundedDataSource(DataSource source, String chrom, int start, int stop) {
         this.chrom = chrom;
         this.start = start;
         this.stop = stop;
-        Schema s = inner.schema();
+        Schema s = source.schema();
         if (s.size() < 2) {
             throw new IllegalArgumentException("-p requires a genomic-ordered source with chrom and pos columns");
         }
         this.chrIdx = 0;
         this.posIdx = 1;
-        if (inner instanceof SupportsRangePushdown rp) {
-            rp.pushRange(chrom, start, stop);
+        // A source that can seek hands back a view of itself for the range; it is not changed by
+        // being asked, so the same source can serve another range at the same time.
+        DataSource ranged = null;
+        if (source instanceof SupportsRangePushdown rp) {
+            ranged = rp.withRange(chrom, start, stop);
         }
+        this.inner = ranged != null ? ranged : source;
     }
 
     @Override

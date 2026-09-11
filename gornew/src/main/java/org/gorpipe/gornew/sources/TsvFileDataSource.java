@@ -46,10 +46,10 @@ public final class TsvFileDataSource implements DataSource {
 
     /** Set when the source is a plain file, which is read as bytes. */
     private final Path file;
-    /** Set by a range query; the scan then bisects to the range instead of reading everything. */
-    private String rangeChrom;
-    private int rangeStart;
-    private int rangeStop;
+    /** Set on a view of this source made for a range; the scan then bisects to it. */
+    private final String rangeChrom;
+    private final int rangeStart;
+    private final int rangeStop;
     private final Callable<BufferedReader> streamFactory;
     private final Schema schema;
     private final int headerLines;
@@ -59,10 +59,7 @@ public final class TsvFileDataSource implements DataSource {
     }
 
     public TsvFileDataSource(Path file, Schema schema, int headerLines) {
-        this.file = file;
-        this.streamFactory = null;
-        this.schema = schema;
-        this.headerLines = headerLines;
+        this(file, null, schema, headerLines, null, 0, 0);
     }
 
     public TsvFileDataSource(Callable<BufferedReader> streamFactory, Schema schema) {
@@ -70,10 +67,18 @@ public final class TsvFileDataSource implements DataSource {
     }
 
     public TsvFileDataSource(Callable<BufferedReader> streamFactory, Schema schema, int headerLines) {
-        this.file = null;
+        this(null, streamFactory, schema, headerLines, null, 0, 0);
+    }
+
+    private TsvFileDataSource(Path file, Callable<BufferedReader> streamFactory, Schema schema,
+                              int headerLines, String rangeChrom, int rangeStart, int rangeStop) {
+        this.file = file;
         this.streamFactory = streamFactory;
         this.schema = schema;
         this.headerLines = headerLines;
+        this.rangeChrom = rangeChrom;
+        this.rangeStart = rangeStart;
+        this.rangeStop = rangeStop;
     }
 
     /** Data lines read so far. For tests that check a range really did seek past most of them. */
@@ -87,17 +92,14 @@ public final class TsvFileDataSource implements DataSource {
     }
 
     /**
-     * Restricts the scan to a range, which for a plain file means bisecting to its first row.
+     * A view of this file restricted to a range, which here means bisecting to its first row.
      *
      * Only a real file can be bisected; a reader handed to us as a stream — the BGZF .gorz
-     * delegate — cannot, so it says so and the caller filters rows instead.
+     * delegate — cannot, so it declines and the caller filters rows instead.
      */
-    boolean pushRange(String chrom, int start, int stop) {
-        if (file == null) return false;
-        this.rangeChrom = chrom;
-        this.rangeStart = start;
-        this.rangeStop = stop;
-        return true;
+    TsvFileDataSource withRange(String chrom, int start, int stop) {
+        if (file == null) return null;
+        return new TsvFileDataSource(file, null, schema, headerLines, chrom, start, stop);
     }
 
     @Override

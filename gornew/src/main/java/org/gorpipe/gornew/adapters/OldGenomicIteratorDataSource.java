@@ -95,19 +95,21 @@ public final class OldGenomicIteratorDataSource
         return iterator.pushdownSelect(columns);
     }
 
+    /**
+     * Seeks the iterator and returns itself as the range's view.
+     *
+     * Unlike the native readers this adapter is not a description of a file but a wrapper around
+     * one live iterator, which can be read once and seeked in place. There is nothing to make a
+     * second view of, so the range applies to this source — which is safe exactly because a
+     * consumed source is never handed out again.
+     */
     @Override
-    public boolean pushRange(String chrom, int start, int stop) {
-        if (consumed) return false;
-        boolean ok = iterator.seek(chrom, start);
-        if (!ok) {
-            // Source could not seek; treat as empty rather than full scan.
-            this.boundChrom = chrom;
-            this.boundStop = -1;
-            return true;
-        }
+    public DataSource withRange(String chrom, int start, int stop) {
+        if (consumed) return null;
         this.boundChrom = chrom;
-        this.boundStop = stop;
-        return true;
+        // A source that cannot seek is treated as empty rather than as a full scan.
+        this.boundStop = iterator.seek(chrom, start) ? stop : -1;
+        return this;
     }
 
     private final class SinglePartition implements Partition {

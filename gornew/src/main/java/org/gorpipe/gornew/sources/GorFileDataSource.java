@@ -28,6 +28,11 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
         this.delegate = new TsvFileDataSource(path, schema, result.headerLines());
     }
 
+    private GorFileDataSource(Schema schema, TsvFileDataSource delegate) {
+        this.schema = schema;
+        this.delegate = delegate;
+    }
+
     private static NativeSchemaInference.SchemaResult inferSchema(Path path) {
         try (BufferedReader r = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
             return NativeSchemaInference.readSchema(r);
@@ -37,12 +42,13 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
     }
 
     /**
-     * Restricts the scan to a range, which for a plain file means bisecting to its first row
+     * A view restricted to a range, which for a plain file means bisecting to its first row
      * rather than reading everything and discarding what falls outside.
      */
     @Override
-    public boolean pushRange(String chrom, int start, int stop) {
-        return delegate.pushRange(chrom, start, stop);
+    public DataSource withRange(String chrom, int start, int stop) {
+        TsvFileDataSource ranged = delegate.withRange(chrom, start, stop);
+        return ranged == null ? null : new GorFileDataSource(schema, ranged);
     }
 
     @Override

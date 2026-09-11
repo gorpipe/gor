@@ -75,10 +75,10 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
     private final Schema schema;
     /** Where the blocks start, past the header line. */
     private final long blocksStart;
-    /** Set by a range query; the scan then skips blocks that cannot hold a matching row. */
-    private String rangeChrom;
-    private int rangeStart;
-    private int rangeStop;
+    /** Set on a view made for a range; the scan then skips blocks that cannot hold a match. */
+    private final String rangeChrom;
+    private final int rangeStart;
+    private final int rangeStop;
 
     public GorzNativeDataSource(Path path) {
         this.path = path;
@@ -95,6 +95,19 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
             throw new UncheckedIOException("Failed to read GORZ header from " + path, e);
         }
         this.blocksStart = header.getBytes(StandardCharsets.UTF_8).length + 1L;
+        this.rangeChrom = null;
+        this.rangeStart = 0;
+        this.rangeStop = 0;
+    }
+
+    private GorzNativeDataSource(Path path, Schema schema, long blocksStart,
+                                 String rangeChrom, int rangeStart, int rangeStop) {
+        this.path = path;
+        this.schema = schema;
+        this.blocksStart = blocksStart;
+        this.rangeChrom = rangeChrom;
+        this.rangeStart = rangeStart;
+        this.rangeStop = rangeStop;
     }
 
     /**
@@ -169,7 +182,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
     }
 
     /**
-     * Restricts the scan to a range, which for this format means skipping blocks.
+     * A view restricted to a range, which for this format means skipping blocks.
      *
      * Every block is prefixed with the chromosome and position of its last row, in the clear, so
      * whether a block can hold a matching row is decided before a byte of it is decompressed —
@@ -180,11 +193,8 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
      * The caller still filters rows, so this only has to be conservative, never exact.
      */
     @Override
-    public boolean pushRange(String chrom, int start, int stop) {
-        this.rangeChrom = chrom;
-        this.rangeStart = start;
-        this.rangeStop = stop;
-        return true;
+    public DataSource withRange(String chrom, int start, int stop) {
+        return new GorzNativeDataSource(path, schema, blocksStart, chrom, start, stop);
     }
 
     @Override

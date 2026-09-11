@@ -262,11 +262,12 @@ public class QueryParserTest {
         @Override public Schema schema() { return schema; }
 
         @Override
-        public boolean pushRange(String c, int start, int sp) {
+        public DataSource withRange(String c, int start, int sp) {
             pushRangeCalls.incrementAndGet();
-            this.chrom = c;
-            this.stop = sp;
-            return true;
+            SeekableSource view = new SeekableSource(schema, batches, batchesRead, pushRangeCalls);
+            view.chrom = c;
+            view.stop = sp;
+            return view;
         }
 
         @Override
