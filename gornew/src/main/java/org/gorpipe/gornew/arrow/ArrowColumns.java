@@ -10,6 +10,7 @@ import org.apache.arrow.vector.IntVector;
 import org.apache.arrow.vector.VarCharVector;
 import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.DataType;
+import org.gorpipe.gornew.api.Utf8Bytes;
 
 import java.nio.charset.StandardCharsets;
 
@@ -67,6 +68,15 @@ public final class ArrowColumns {
         // Reused by compareString; a batch is consumed by one thread at a time.
         private final ArrowBufPointer mine = new ArrowBufPointer();
         private final ArrowBufPointer theirs = new ArrowBufPointer();
+        /**
+         * Landing space for one value's bytes, reused like the pointers above.
+         *
+         * Reading the buffer a byte at a time costs a bounds-checked off-heap access per
+         * character, and rendering a value looked at each of them twice — once to decide whether
+         * the value was ASCII and once to write it. Copied to the heap in one call, both passes
+         * run over an ordinary array.
+         */
+        private byte[] scratch = new byte[64];
 
         Str(VarCharVector v) { this.v = v; }
 
@@ -82,24 +92,34 @@ public final class ArrowColumns {
             return bytes == null ? null : new String(bytes, StandardCharsets.UTF_8);
         }
 
+        /**
+         * Copies one value's bytes into {@link #scratch}, returning how many there are.
+         *
+         * VarCharVector.get(i) would do the same thing but hand back a fresh byte[] for every
+         * value, which only trades a String allocation for an array one.
+         */
+        private int load(int i) {
+            int start = v.getStartOffset(i);
+            int len = v.getEndOffset(i) - start;
+            if (scratch.length < len) {
+                scratch = new byte[Integer.highestOneBit(Math.max(64, len)) * 2];
+            }
+            v.getDataBuffer().getBytes(start, scratch, 0, len);
+            return len;
+        }
+
         @Override
         public void appendTo(StringBuilder sb, int i) {
             if (v.isNull(i)) return;
-            // Read straight out of the data buffer. VarCharVector.get(i) would hand back a fresh
-            // byte[] for every value, which only trades a String allocation for an array one.
-            int start = v.getStartOffset(i);
-            int end = v.getEndOffset(i);
-            ArrowBuf data = v.getDataBuffer();
+            int len = load(i);
             // Check the whole field before writing any of it: appending as ASCII and only then
             // discovering a multi-byte character would leave the ASCII prefix behind twice.
-            for (int p = start; p < end; p++) {
-                if (data.getByte(p) < 0) {
-                    Utf8.append(data, start, end, sb);
-                    return;
-                }
+            if (!Utf8Bytes.isAscii(scratch, 0, len)) {
+                Utf8Bytes.append(scratch, 0, len, sb);
+                return;
             }
-            for (int p = start; p < end; p++) {
-                sb.append((char) data.getByte(p));
+            for (int p = 0; p < len; p++) {
+                sb.append((char) scratch[p]);
             }
         }
 
@@ -122,33 +142,24 @@ public final class ArrowColumns {
         @Override
         public int charLength(int i) {
             if (v.isNull(i)) return 0;
-            int start = v.getStartOffset(i);
-            int end = v.getEndOffset(i);
-            ArrowBuf data = v.getDataBuffer();
-            for (int p = start; p < end; p++) {
-                if (data.getByte(p) < 0) return Utf8.charLength(data, start, end);
-            }
-            return end - start;
+            int len = load(i);
+            if (!Utf8Bytes.isAscii(scratch, 0, len)) return Utf8Bytes.charLength(scratch, 0, len);
+            return len;
         }
 
         /** Appends a character range straight from the buffer, ASCII permitting. */
         @Override
         public void appendRangeTo(StringBuilder sb, int i, int from, int to) {
             if (v.isNull(i)) return;
-            int start = v.getStartOffset(i);
-            int end = v.getEndOffset(i);
-            ArrowBuf data = v.getDataBuffer();
-            for (int p = start; p < end; p++) {
-                if (data.getByte(p) < 0) {
-                    Utf8.appendRange(data, start, end, Math.max(0, from), Math.max(0, to), sb);
-                    return;
-                }
+            int len = load(i);
+            if (!Utf8Bytes.isAscii(scratch, 0, len)) {
+                Utf8Bytes.appendRange(scratch, 0, len, Math.max(0, from), Math.max(0, to), sb);
+                return;
             }
-            int len = end - start;
             int lo = Math.max(0, from);
             int hi = Math.min(len, to);
             for (int p = lo; p < hi; p++) {
-                sb.append((char) data.getByte(start + p));
+                sb.append((char) scratch[p]);
             }
         }
 
