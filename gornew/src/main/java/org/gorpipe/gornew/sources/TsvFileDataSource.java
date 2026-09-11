@@ -157,10 +157,10 @@ public final class TsvFileDataSource implements DataSource {
         private final RowModel model;
         private final int[] starts;
         private final int[] ends;
-        private final org.gorpipe.gornew.api.CharWindow text = new org.gorpipe.gornew.api.CharWindow();
-        private final int[] decodedLength = new int[1];
-        private final BlockText.Utf8Decoder decoder = new BlockText.Utf8Decoder();
-        private char[] chars = new char[256];
+        /** The current line, as bytes of the reader's own buffer. */
+        private byte[] line;
+        private int lineFrom;
+        private int lineLen;
         private int peekedLength = -2; // -2 nothing peeked, -1 end of input
         private boolean closed;
 
@@ -257,7 +257,7 @@ public final class TsvFileDataSource implements DataSource {
             insideChrom = true;
             int pos = 0;
             for (int i = starts[1]; i < ends[1]; i++) {
-                int digit = text.charAt(i) - '0';
+                int digit = line[i] - '0';
                 if (digit < 0 || digit > 9) break;
                 pos = pos * 10 + digit;
             }
@@ -268,7 +268,7 @@ public final class TsvFileDataSource implements DataSource {
         private boolean sameChrom(int from, int to) {
             if (to - from != rangeChrom.length()) return false;
             for (int i = 0; i < rangeChrom.length(); i++) {
-                if (text.charAt(from + i) != rangeChrom.charAt(i)) return false;
+                if ((char) line[from + i] != rangeChrom.charAt(i)) return false;
             }
             return true;
         }
@@ -281,8 +281,9 @@ public final class TsvFileDataSource implements DataSource {
             } while (len == 0);
             if (len < 0) return false;
             LINES_READ.increment();
-            chars = decoder.decode(lines.buffer(), lines.offset(), len, chars, decodedLength);
-            text.set(chars, 0, decodedLength[0]);
+            line = lines.buffer();
+            lineFrom = lines.offset();
+            lineLen = len;
             return true;
         }
 
@@ -301,7 +302,8 @@ public final class TsvFileDataSource implements DataSource {
                 int n = 0;
                 while (n < BATCH_SIZE && hasNext()) {
                     peekedLength = -2; // consume the peeked line
-                    int fields = BlockText.splitOffsets(text, schema.size(), starts, ends);
+                    int fields = BlockText.splitOffsets(line, lineFrom, lineLen, schema.size(),
+                            starts, ends);
                     if (rangeChrom != null) {
                         int verdict = rowVerdict();
                         if (verdict == PAST_RANGE) {
@@ -315,7 +317,7 @@ public final class TsvFileDataSource implements DataSource {
                         // Past the end of a ragged row: the column reads as null.
                         int from = f < fields ? starts[f] : 0;
                         int to = f < fields ? ends[f] : 0;
-                        builder.setFromText(c, n, text, from, to);
+                        builder.setFromText(c, n, line, from, to);
                     }
                     n++;
                 }

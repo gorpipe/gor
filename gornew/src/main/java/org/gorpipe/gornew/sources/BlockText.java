@@ -3,17 +3,17 @@ package org.gorpipe.gornew.sources;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 
 /**
- * Reading tab-separated text as bytes, decoding it once, and parsing rows where they lie.
+ * Reading tab-separated text as bytes and parsing rows where they lie.
  *
  * {@code Files.newBufferedReader} runs every byte of a file through a UTF-8 decoder and hands back
  * a String per line, so a scan pays a decode and an allocation per row before any field is looked
- * at. These pieces avoid both: bytes are read in blocks, decoded in one pass — widened directly
- * when the block is ASCII, which genomic text is — and fields are located by offset in the decoded
- * buffer, so a column the projection skips is never touched.
+ * at. These pieces avoid both: bytes are read in blocks and fields are located by offset in that
+ * buffer, so a column the projection skips is never touched and a field that is kept is handed to
+ * the row model as the bytes it already is — both models store text as UTF-8, so decoding a line
+ * only to encode its fields again would be a round trip that changes nothing.
  *
  * Shared by the plain-text and the GORZ readers, which differ only in where the bytes come from.
  */
@@ -22,71 +22,31 @@ final class BlockText {
     private BlockText() {}
 
     /**
-     * Decodes UTF-8 into a char array without going through a String.
-     *
-     * Non-ASCII text used to fall back to {@code new String(bytes, UTF_8)} and then copy the
-     * characters out, which allocated a String and its array for every line that had so much as
-     * one accented character — worse than the BufferedReader this replaced. A decoder is stateful,
-     * so each reader keeps its own.
-     */
-    static final class Utf8Decoder {
-        private final java.nio.charset.CharsetDecoder decoder =
-                StandardCharsets.UTF_8.newDecoder()
-                        .onMalformedInput(java.nio.charset.CodingErrorAction.REPLACE)
-                        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPLACE);
-
-        /**
-         * Decodes {@code len} bytes into {@code into}, growing it if needed, and returns the array
-         * used with the character count in {@code outLength}.
-         */
-        char[] decode(byte[] src, int from, int len, char[] into, int[] outLength) {
-            char[] chars = into.length < len ? new char[capacityFor(len)] : into;
-            int i = 0;
-            for (; i < len; i++) {
-                byte b = src[from + i];
-                if (b < 0) break;
-                chars[i] = (char) b;
-            }
-            if (i == len) {
-                outLength[0] = len;
-                return chars;
-            }
-            // Past the ASCII prefix, hand the rest to the decoder. A UTF-8 sequence never starts
-            // with an ASCII byte, so the prefix is a safe place to split.
-            java.nio.ByteBuffer in = java.nio.ByteBuffer.wrap(src, from + i, len - i);
-            while (true) {
-                java.nio.CharBuffer out = java.nio.CharBuffer.wrap(chars, i, chars.length - i);
-                decoder.reset();
-                java.nio.charset.CoderResult result = decoder.decode(in, out, true);
-                if (result.isOverflow()) {
-                    chars = java.util.Arrays.copyOf(chars, chars.length * 2);
-                    in.position(from + i);
-                    continue;
-                }
-                decoder.flush(out);
-                outLength[0] = out.position();
-                return chars;
-            }
-        }
-    }
-
-    /**
      * Records where each of the first {@code expected} fields begins and ends, returning how many
      * were found.
      *
      * Bounds rather than substrings: an integer field is parsed where it lies, and a ragged row
      * simply yields fewer fields, which the caller reads as nulls — it must not throw mid-scan.
      */
-    static int splitOffsets(CharSequence line, int expected, int[] starts, int[] ends) {
-        int len = line.length();
-        int from = 0;
+    /**
+     * Records where each of the first {@code expected} fields begins and ends, returning how many
+     * were found.
+     *
+     * Bounds rather than substrings: a field is parsed where it lies, and a ragged row simply
+     * yields fewer fields, which the caller reads as nulls — it must not throw mid-scan. A tab is
+     * one byte in UTF-8 and that byte cannot occur inside a multi-byte character, so splitting on
+     * bytes finds exactly the fields splitting on characters would.
+     */
+    static int splitOffsets(byte[] line, int from, int len, int expected, int[] starts, int[] ends) {
+        int end = from + len;
+        int at = from;
         int c = 0;
-        while (c < expected && from <= len) {
-            int to = from;
-            while (to < len && line.charAt(to) != '\t') to++;
-            starts[c] = from;
+        while (c < expected && at <= end) {
+            int to = at;
+            while (to < end && line[to] != '\t') to++;
+            starts[c] = at;
             ends[c] = to;
-            from = to + 1;
+            at = to + 1;
             c++;
         }
         return c;

@@ -233,6 +233,40 @@ public final class HeapRowModel implements RowModel {
             }
         }
 
+        /**
+         * Sets a value from a range of bytes, which is the form a text file's reader has them in.
+         *
+         * A numeric column held as text is the whole point: its bytes are already UTF-8, so the
+         * field is one array copy with nothing looked at. A STRING column still has to hold a
+         * String, so those bytes are decoded.
+         */
+        @Override
+        public void setFromText(int col, int row, byte[] line, int from, int to) {
+            if (from >= to) {
+                setNull(col, row);
+                return;
+            }
+            if (schema.field(col).type() == DataType.STRING) {
+                setString(col, row, new String(line, from, to - from,
+                        java.nio.charset.StandardCharsets.UTF_8));
+            } else {
+                setTextBytes(col, row, line, from, to);
+            }
+        }
+
+        /** Copies a field's bytes into its column's shared bytes, unexamined. */
+        private void setTextBytes(int col, int row, byte[] line, int from, int to) {
+            decide(col, true);
+            int len = to - from;
+            byte[] block = ensureText(col, len);
+            int used = textUsed[col];
+            System.arraycopy(line, from, block, used, len);
+            int[] starts = textStarts[col];
+            starts[row] = used;
+            starts[row + 1] = used + len;
+            textUsed[col] = used + len;
+        }
+
         /** True when the range spells "true", case-insensitively — what Boolean.parseBoolean accepts. */
         private static boolean isTrue(CharSequence line, int from, int to) {
             if (to - from != 4) return false;

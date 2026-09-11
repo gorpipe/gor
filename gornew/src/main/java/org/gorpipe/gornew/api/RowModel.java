@@ -113,6 +113,21 @@ public interface RowModel {
             setFromText(col, row, from >= to ? "" : line.subSequence(from, to).toString());
         }
 
+        /**
+         * Same again, for a field that is a range of a line still in its read buffer.
+         *
+         * This is what a reader of a text file actually holds. Handing over characters means the
+         * bytes are decoded on the way in and encoded again on the way into the model, since both
+         * models store text as UTF-8 — a round trip per cell that changes nothing. Taking the
+         * bytes lets a model copy the field as it stands.
+         *
+         * The default decodes, so a model only overrides this where it pays off.
+         */
+        default void setFromText(int col, int row, byte[] line, int from, int to) {
+            setFromText(col, row, from >= to ? ""
+                    : new String(line, from, to - from, java.nio.charset.StandardCharsets.UTF_8));
+        }
+
         /** Finishes the batch with {@code rowCount} rows and transfers ownership to the caller. */
         RecordBatch build(int rowCount);
 

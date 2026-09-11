@@ -377,6 +377,21 @@ public final class ArrowRowModel implements RowModel {
             setAscii(col, row, line, from, to);
         }
 
+        /**
+         * Sets a value from a range of bytes. Arrow holds text as UTF-8, which is what the reader
+         * already has, so the field goes to the vector as it stands — no decode, no scratch
+         * buffer, and nothing examined byte by byte.
+         */
+        @Override
+        public void setFromText(int col, int row, byte[] line, int from, int to) {
+            if (from >= to) {
+                setNull(col, row);
+                return;
+            }
+            VarCharVector target = (VarCharVector) vector(col, true);
+            target.setSafe(row, line, from, to - from);
+        }
+
         private void setAscii(int col, int row, CharSequence line, int from, int to) {
             VarCharVector target = (VarCharVector) vector(col, true);
             int len = to - from;

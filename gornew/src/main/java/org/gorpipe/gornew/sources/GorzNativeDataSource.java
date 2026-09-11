@@ -238,13 +238,14 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         private final RowModel model;
         private final Unzipper unzipper = new Unzipper();
 
-        /** Decompressed block text, and its decoded form. Both grow and are reused. */
+        /** Decompressed block text, reused and grown as blocks demand. */
         private byte[] plain = new byte[64 * 1024];
-        private char[] chars = new char[64 * 1024];
-        private final org.gorpipe.gornew.api.CharWindow text = new org.gorpipe.gornew.api.CharWindow();
-        private final int[] decodedLength = new int[1];
-        private final BlockText.Utf8Decoder decoder = new BlockText.Utf8Decoder();
-        private int charCount;
+        /**
+         * How much of {@link #plain} the current block fills. Rows are read straight out of it:
+         * both row models store text as UTF-8, so decoding the block to characters only to encode
+         * each field back again would be a round trip that changes nothing.
+         */
+        private int byteCount;
         private int cursor;
 
         private final int[] starts;
@@ -300,7 +301,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         @Override
         public boolean hasNext() {
             if (closed) return false;
-            while (cursor >= charCount) {
+            while (cursor >= byteCount) {
                 if (!loadBlock()) return false;
             }
             return true;
@@ -317,14 +318,14 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
                     int to = lineEnd(from);
                     cursor = to + 1;
                     if (to == from) continue; // blank line between blocks carries no fields
-                    text.set(chars, from, to);
-                    int fields = BlockText.splitOffsets(text, sourceColumns, starts, ends);
+                    int fields = BlockText.splitOffsets(plain, from, to - from, sourceColumns,
+                            starts, ends);
                     for (int c = 0; c < ncols; c++) {
                         int f = indexes[c];
                         // Past the end of a ragged row: the column reads as null.
                         int start = f < fields ? starts[f] : 0;
                         int end = f < fields ? ends[f] : 0;
-                        builder.setFromText(c, n, text, start, end);
+                        builder.setFromText(c, n, plain, start, end);
                     }
                     n++;
                 }
@@ -334,7 +335,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
 
         private int lineEnd(int from) {
             int i = from;
-            while (i < charCount && chars[i] != '\n') i++;
+            while (i < byteCount && plain[i] != '\n') i++;
             return i;
         }
 
@@ -368,9 +369,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
                 unzipper.setType((buf[payload - 1] & ZSTD) == 0 ? CompressionType.ZLIB : CompressionType.ZSTD);
                 typeKnown = true;
             }
-            int plainLen = unzip(buf, payload, off + len - payload);
-            chars = decoder.decode(plain, 0, plainLen, chars, decodedLength);
-            charCount = decodedLength[0];
+            byteCount = unzip(buf, payload, off + len - payload);
             cursor = 0;
             if (lastInRange) exhausted = true;
             return true;
