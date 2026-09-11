@@ -73,6 +73,8 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
 
     private final Path path;
     private final Schema schema;
+    /** Where the blocks start, past the header line. */
+    private final long blocksStart;
     /** Set by a range query; the scan then skips blocks that cannot hold a matching row. */
     private String rangeChrom;
     private int rangeStart;
@@ -92,6 +94,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read GORZ header from " + path, e);
         }
+        this.blocksStart = header.getBytes(StandardCharsets.UTF_8).length + 1L;
     }
 
     /**
@@ -169,9 +172,10 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
      * Restricts the scan to a range, which for this format means skipping blocks.
      *
      * Every block is prefixed with the chromosome and position of its last row, in the clear, so
-     * whether a block can hold a matching row is decided before a byte of it is decompressed. A
-     * lookup that used to decompress the whole file now touches only the blocks the range falls
-     * in.
+     * whether a block can hold a matching row is decided before a byte of it is decompressed —
+     * and since the file is ordered by that key, the first block of a range is found by bisecting
+     * on it rather than by walking the file. A lookup reads the blocks its range falls in and
+     * nothing else.
      *
      * The caller still filters rows, so this only has to be conservative, never exact.
      */
@@ -217,7 +221,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
                     outSchema = schema.project(indexes);
                 }
                 return new BlockIterator(path, schema.size(), indexes, outSchema, model,
-                        rangeChrom, rangeStart, rangeStop);
+                        rangeChrom, rangeStart, rangeStop, blocksStart);
             }
         });
     }
@@ -259,7 +263,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         private boolean lastInRange;
 
         BlockIterator(Path path, int sourceColumns, int[] indexes, Schema outSchema, RowModel model,
-                      String rangeChrom, int rangeStart, int rangeStop) {
+                      String rangeChrom, int rangeStart, int rangeStop, long blocksStart) {
             this.rangeChrom = rangeChrom == null ? null
                     : rangeChrom.getBytes(StandardCharsets.UTF_8);
             this.rangeStart = rangeStart;
@@ -270,14 +274,27 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
             this.model = model;
             this.starts = new int[sourceColumns];
             this.ends = new int[sourceColumns];
+            long from = blocksStart;
+            if (rangeChrom != null) {
+                // The block keys are ordered, so the first block that can hold a row of the range
+                // is found by bisection — the blocks before it are never even read.
+                try (java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(
+                        path, java.nio.file.StandardOpenOption.READ)) {
+                    from = LineSeek.firstAtOrAfter(channel, blocksStart, rangeChrom, rangeStart);
+                } catch (IOException e) {
+                    throw new UncheckedIOException("Failed to seek in " + path, e);
+                }
+            }
             try {
-                this.in = Files.newInputStream(path);
+                java.nio.channels.FileChannel channel = java.nio.channels.FileChannel.open(
+                        path, java.nio.file.StandardOpenOption.READ);
+                channel.position(from);
+                this.in = java.nio.channels.Channels.newInputStream(channel);
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to open " + path, e);
             }
+            // Reading starts past the header either way, so there is no line to discard here.
             this.lines = new BlockText.ByteLines(in, 1 << 16);
-            // The header line is consumed by the schema read; skip past it here.
-            if (lines.next() < 0) exhausted = true;
         }
 
         @Override
