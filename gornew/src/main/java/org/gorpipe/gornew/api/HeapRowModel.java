@@ -58,6 +58,8 @@ public final class HeapRowModel implements RowModel {
     private static final class HeapBuilder implements BatchBuilder {
         private final Schema schema;
         private final int capacity;
+        /** Each column's declared type, read once: the write path asks per cell. */
+        private final DataType[] types;
         private final Object[] buffers;
         private final NullBitmap[] nulls;
         /** Which numeric columns are being held as text, and the bytes they hold. */
@@ -73,6 +75,8 @@ public final class HeapRowModel implements RowModel {
             this.schema = schema;
             this.capacity = capacity;
             int n = schema.size();
+            this.types = new DataType[n];
+            for (int c = 0; c < n; c++) types[c] = schema.field(c).type();
             this.buffers = new Object[n];
             this.nulls = new NullBitmap[n];
             this.asText = new boolean[n];
@@ -82,7 +86,7 @@ public final class HeapRowModel implements RowModel {
             this.decided = new boolean[n];
             for (int c = 0; c < n; c++) {
                 nulls[c] = new NullBitmap(capacity);
-                if (schema.field(c).type() == DataType.STRING) {
+                if (types[c] == DataType.STRING) {
                     // Text stays text whatever happens, so there is nothing to decide.
                     buffers[c] = new String[capacity];
                     decided[c] = true;
@@ -106,7 +110,7 @@ public final class HeapRowModel implements RowModel {
                 this.text[col] = new byte[Math.max(64, capacity * 8)];
                 this.textStarts[col] = new int[capacity + 1];
             } else {
-                buffers[col] = switch (schema.field(col).type()) {
+                buffers[col] = switch (types[col]) {
                     case STRING -> new String[capacity];
                     case INT -> new int[capacity];
                     case LONG -> new long[capacity];
@@ -158,7 +162,7 @@ public final class HeapRowModel implements RowModel {
 
         @Override
         public void setString(int col, int row, String value) {
-            if (schema.field(col).type() != DataType.STRING && value != null) {
+            if (types[col] != DataType.STRING && value != null) {
                 // A numeric column being handed text: keep the text.
                 setText(col, row, value, 0, value.length());
                 return;
@@ -208,7 +212,7 @@ public final class HeapRowModel implements RowModel {
                 setNull(col, row);
                 return;
             }
-            if (schema.field(col).type() == DataType.STRING) setString(col, row, text);
+            if (types[col] == DataType.STRING) setString(col, row, text);
             else setText(col, row, text, 0, text.length());
         }
 
@@ -225,7 +229,7 @@ public final class HeapRowModel implements RowModel {
                 setNull(col, row);
                 return;
             }
-            if (schema.field(col).type() == DataType.STRING) {
+            if (types[col] == DataType.STRING) {
                 // A text column holds Strings, so one has to exist.
                 setString(col, row, line.subSequence(from, to).toString());
             } else {
@@ -246,7 +250,7 @@ public final class HeapRowModel implements RowModel {
                 setNull(col, row);
                 return;
             }
-            if (schema.field(col).type() == DataType.STRING) {
+            if (types[col] == DataType.STRING) {
                 setString(col, row, new String(line, from, to - from,
                         java.nio.charset.StandardCharsets.UTF_8));
             } else {
@@ -310,13 +314,13 @@ public final class HeapRowModel implements RowModel {
             for (int c = 0; c < n; c++) {
                 NullBitmap nb = rowCount == capacity ? nulls[c] : truncate(nulls[c], rowCount);
                 if (asText[c]) {
-                    cols.add(new TextColumn(schema.field(c).type(), text[c], textStarts[c],
+                    cols.add(new TextColumn(types[c], text[c], textStarts[c],
                             rowCount, nb));
                     continue;
                 }
                 // A column nobody wrote to — all nulls — settles on its declared type here.
                 decide(c, false);
-                cols.add(switch (schema.field(c).type()) {
+                cols.add(switch (types[c]) {
                     case STRING -> new StringColumn(trim((String[]) buffers[c], rowCount), nb);
                     case INT -> new IntColumn(trim((int[]) buffers[c], rowCount), nb);
                     case LONG -> new LongColumn(trim((long[]) buffers[c], rowCount), nb);
