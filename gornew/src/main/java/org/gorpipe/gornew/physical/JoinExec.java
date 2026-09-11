@@ -66,9 +66,19 @@ public final class JoinExec implements PhysicalPlan {
         // column buffers: holding them as text meant every number was rendered and then parsed
         // back when the output batch was built.
         private final RowBuffer rightBuf = new RowBuffer(rightPlan.schema(), 64);
-        private final RowBuffer leftHold = new RowBuffer(leftPlan.schema(), 1);
-        private String leftKey = null;   // "chr\tpos" of the left row in the cross-product
+        /**
+         * The key the buffered right rows were gathered at, held as its parts.
+         *
+         * Building it as "chr\tpos" meant a concatenation and an integer rendered to text for
+         * every left row, twice over — once to remember the key and once to compare against it.
+         * The cursor hands back the same chromosome string for every row of a run, so comparing
+         * the parts is a reference check and an integer compare.
+         */
+        private String keyChrom = null;
+        private int keyPos;
         private boolean haveLeft = false;
+        /** The left side's column types, read once rather than per cell. */
+        private final DataType[] leftTypes = typesOf(leftPlan.schema());
         private int rightBufIdx = 0;
         private RecordBatch pending = null;
         private boolean exhausted = false;
@@ -120,7 +130,8 @@ public final class JoinExec implements PhysicalPlan {
                 // If we're in the middle of a cross-product, emit next pair
                 if (haveLeft && rightBufIdx < rightBuf.size()) {
                     for (int c = 0; c < leftCols; c++) {
-                        leftHold.writeCell(builder, c, 0, c, n);
+                        BatchCopy.copyCell(builder, c, n, left.batch.column(c), left.row,
+                                leftTypes[c]);
                     }
                     for (int k = 0; k < extraRight; k++) {
                         rightBuf.writeCell(builder, k + 2, rightBufIdx, leftCols + k, n);
@@ -139,15 +150,13 @@ public final class JoinExec implements PhysicalPlan {
                 if (!left.hasRow()) { exhausted = true; break; }
 
                 // Reuse buffered right rows if next left row is at the same (chr, pos)
-                if (rightBuf.size() > 0 && leftKey != null) {
-                    String newKey = left.chr() + "\t" + left.pos();
-                    if (newKey.equals(leftKey)) {
+                if (rightBuf.size() > 0 && keyChrom != null) {
+                    if (left.pos() == keyPos && keyChrom.equals(left.chr())) {
                         holdLeft();
                         rightBufIdx = 0;
                         continue;
-                    } else {
-                        leftKey = null;
                     }
+                    keyChrom = null;
                 }
 
                 if (!right.hasRow()) {
@@ -171,7 +180,8 @@ public final class JoinExec implements PhysicalPlan {
                         rightBuf.addRow(right.batch, right.row);
                         right.advance();
                     }
-                    leftKey = left.chr() + "\t" + left.pos();
+                    keyChrom = left.chr();
+                    keyPos = left.pos();
                     holdLeft();
                     rightBufIdx = 0;
                     // don't advance left yet — will advance after cross-product done
@@ -199,10 +209,14 @@ public final class JoinExec implements PhysicalPlan {
             return Integer.compare(a.pos(), b.pos());
         }
 
-        /** Copies the left cursor's row so its batch can be released mid cross-product. */
+        /**
+         * Marks the left row as the one the cross-product is pairing.
+         *
+         * Its cells used to be copied into a one-row buffer first, on the grounds that the batch
+         * they live in had to be free to go. It does not: the left cursor only advances once the
+         * product is finished, so the row stays where it is and is read from there.
+         */
         private void holdLeft() {
-            leftHold.clear();
-            leftHold.addRow(left.batch, left.row);
             haveLeft = true;
         }
 
@@ -224,6 +238,12 @@ public final class JoinExec implements PhysicalPlan {
                 builder.setFromText(leftCols + k, dstRow, emptyValue);
             }
         }
+    }
+
+    private static DataType[] typesOf(Schema schema) {
+        DataType[] types = new DataType[schema.size()];
+        for (int c = 0; c < types.length; c++) types[c] = schema.field(c).type();
+        return types;
     }
 
     private static final class Cursor {
