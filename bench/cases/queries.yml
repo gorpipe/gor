@@ -116,6 +116,17 @@
   formats: [gor, gorz, arrow]
   models: [heap, arrow, oldgor]
 
+- id: merge-tail
+  behavior: "a short input merged into a long one, which is what merging an annotation file into
+    a cohort looks like. Once the short side ends the rest of the long one is already in the
+    order the merge wants and already in the query's own model, so the question is whether it is
+    copied again. Positions restart at 1000 on every chromosome, so the cut keeps the same small
+    slice whatever the row count"
+  query: "gor ${DS} | where Pos < 5000 | merge ${DS}"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, oldgor]
+
 - id: join
   behavior: "self join on position, which reads each side's key several times per row"
   query: "gor ${DS} | join -snpsnp ${DS}"
