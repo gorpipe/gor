@@ -8,6 +8,7 @@ import org.gorpipe.gornew.optimizer.Optimizer;
 import org.gorpipe.gornew.parser.QueryParser;
 import org.gorpipe.gornew.physical.PhysicalPlan;
 import org.gorpipe.gornew.planner.QueryPlanner;
+import org.gorpipe.gornew.arrow.ArrowFileDataSource;
 import org.gorpipe.gornew.sources.GorzNativeDataSource;
 import org.gorpipe.gornew.sources.TsvFileDataSource;
 import org.junit.Before;
@@ -217,6 +218,62 @@ public class MultipleSeeksTest {
         // Bisection lands on the range and stops just past it, so a lookup reads a handful of
         // lines out of tens of thousands rather than all of them.
         assertTrue("a range read " + ranged + " of " + whole + " lines", ranged < 100);
+    }
+
+    @Test
+    public void aRangeOnAnArrowFileSkipsBatchesInsteadOfLoadingThemAll() throws IOException {
+        StringBuilder gor = new StringBuilder("##types:S,I,S\n#Chrom\tPos\tNote\n");
+        for (String chrom : List.of("chr1", "chr2", "chr3")) {
+            for (int pos = 1000; pos < 200000; pos += 20) {
+                gor.append(chrom).append('\t').append(pos).append("\tsome padding text\n");
+            }
+        }
+        Files.writeString(root.resolve("big.gor"), gor.toString());
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            run(ctx, "gor big.gor | write big.arrow");
+        }
+
+        ArrowFileDataSource.resetBatchesLoaded();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            collect(ctx, "gor big.arrow");
+        }
+        long whole = ArrowFileDataSource.batchesLoaded();
+
+        ArrowFileDataSource.resetBatchesLoaded();
+        List<String> rows;
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            rows = collect(ctx, "gor -p chr2:100000-100200 big.arrow");
+        }
+        long ranged = ArrowFileDataSource.batchesLoaded();
+
+        assertEquals(11, rows.size());
+        assertTrue("a whole-file scan should load many batches, saw " + whole, whole > 20);
+        assertTrue("a range loaded " + ranged + " of " + whole + " batches", ranged <= 2);
+    }
+
+    @Test
+    public void anArrowFileWithoutRecordedBoundsStillReadsCorrectly() throws IOException {
+        // A file from another tool carries no spans in its footer. Every batch is then read, as
+        // before, and the answer is the same.
+        Path plain = root.resolve("nobounds.arrow");
+        org.gorpipe.gornew.api.Schema schema = org.gorpipe.gornew.api.Schema.of(List.of(
+                new org.gorpipe.gornew.api.Field("Chrom", org.gorpipe.gornew.api.DataType.STRING),
+                new org.gorpipe.gornew.api.Field("Pos", org.gorpipe.gornew.api.DataType.INT)));
+        try (org.gorpipe.gornew.arrow.ArrowFileSink sink =
+                     new org.gorpipe.gornew.arrow.ArrowFileSink(plain, schema)) {
+            sink.write(org.gorpipe.gornew.api.RecordBatch.of(schema,
+                    List.of((org.gorpipe.gornew.api.ColumnVector)
+                                    new org.gorpipe.gornew.api.StringColumn(
+                                            new String[]{"chr1", "chr1", "chr2"}),
+                            new org.gorpipe.gornew.api.IntColumn(new int[]{100, 200, 100})),
+                    3));
+        }
+
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            assertEquals(List.of("chr1\t100", "chr1\t200"),
+                    collect(ctx, "gor -p chr1:1-1000 " + plain));
+            assertEquals(List.of("chr2\t100"), collect(ctx, "gor -p chr2:1-1000 " + plain));
+        }
     }
 
     // --- helpers ---

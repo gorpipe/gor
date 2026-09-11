@@ -20,6 +20,7 @@ import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.RowModels;
 import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.api.SupportsRangePushdown;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -49,12 +50,25 @@ import java.util.NoSuchElementException;
  * no equivalent of the .gori seek that lets .gorz split by chromosome; a query that wants
  * parallelism over Arrow input should partition over several files.
  */
-public final class ArrowFileDataSource implements DataSource {
+public final class ArrowFileDataSource implements DataSource, SupportsRangePushdown {
 
     private static final byte[] MAGIC = "ARROW1".getBytes(StandardCharsets.US_ASCII);
 
+    /**
+     * How many record batches have been loaded, across every reader.
+     *
+     * Skipping a batch leaves no trace in the rows returned, so the count is exposed for a test
+     * to assert that a range really did skip them.
+     */
+    private static final java.util.concurrent.atomic.LongAdder BATCHES_LOADED =
+            new java.util.concurrent.atomic.LongAdder();
+
     private final Path path;
     private final Schema schema;
+    /** Set by a range query; batches outside it are then never read. */
+    private String rangeChrom;
+    private int rangeStart;
+    private int rangeStop;
 
     public ArrowFileDataSource(Path path) {
         this.path = path;
@@ -67,6 +81,16 @@ public final class ArrowFileDataSource implements DataSource {
         }
     }
 
+    /** Batches loaded so far. For tests that check a range really did skip past batches. */
+    public static long batchesLoaded() {
+        return BATCHES_LOADED.sum();
+    }
+
+    /** Zeroes the batch counter, so a test can measure one query. */
+    public static void resetBatchesLoaded() {
+        BATCHES_LOADED.reset();
+    }
+
     /** True when the file begins with the Arrow IPC file magic. */
     public static boolean isArrowFile(Path p) {
         try (InputStream in = Files.newInputStream(p)) {
@@ -77,6 +101,22 @@ public final class ArrowFileDataSource implements DataSource {
         } catch (IOException e) {
             return false;
         }
+    }
+
+    /**
+     * Restricts the scan to a range, which for this format means skipping whole record batches.
+     *
+     * Arrow IPC keeps an index of where each batch is but says nothing about what is in them, so
+     * the writer records each batch's genomic span in the file's footer. With that, the reader
+     * loads only the batches the range falls in — and a file written without it, by another tool
+     * or an older gornew, simply reads as it did before.
+     */
+    @Override
+    public boolean pushRange(String chrom, int start, int stop) {
+        this.rangeChrom = chrom;
+        this.rangeStart = start;
+        this.rangeStop = stop;
+        return true;
     }
 
     @Override
@@ -103,7 +143,8 @@ public final class ArrowFileDataSource implements DataSource {
 
         @Override
         public CloseableBatchIterator scan(List<String> projection, RowModel model) {
-            return new BatchIterator(path, columnsFor(projection), schema, model);
+            return new BatchIterator(path, columnsFor(projection), schema, model,
+                    rangeChrom, rangeStart, rangeStop);
         }
     }
 
@@ -141,11 +182,16 @@ public final class ArrowFileDataSource implements DataSource {
         /** Whether a batch is loaded and unconsumed; null until hasNext looks. */
         private Boolean loaded;
 
+        /** The batches worth reading, when a range narrowed them down; null means all of them. */
+        private List<org.apache.arrow.vector.ipc.message.ArrowBlock> blocks;
+        private int nextBlock;
+
         /** Reused when copying text out to a model that is not Arrow-backed. */
         private final org.gorpipe.gornew.api.CharWindow window = new org.gorpipe.gornew.api.CharWindow();
         private char[] chars = new char[64];
 
-        BatchIterator(Path path, int[] cols, Schema fileSchema, RowModel model) {
+        BatchIterator(Path path, int[] cols, Schema fileSchema, RowModel model,
+                      String rangeChrom, int rangeStart, int rangeStop) {
             this.cols = cols;
             this.outSchema = fileSchema.project(cols);
             this.types = new DataType[cols.length];
@@ -174,6 +220,45 @@ public final class ArrowFileDataSource implements DataSource {
             }
             this.channel = ch;
             this.reader = rd;
+            if (rangeChrom != null) this.blocks = blocksFor(rangeChrom, rangeStart, rangeStop);
+        }
+
+        /**
+         * The batches whose recorded span overlaps the range, or null when the file carries no
+         * spans and every batch has to be read.
+         *
+         * A batch recorded as crossing a chromosome boundary is always included: the writer marks
+         * it rather than describe it, and reading one batch too many is the safe mistake.
+         */
+        private List<org.apache.arrow.vector.ipc.message.ArrowBlock> blocksFor(
+                String chrom, int start, int stop) {
+            String recorded = reader.getMetaData() == null ? null
+                    : reader.getMetaData().get(ArrowFileSink.BOUNDS_KEY);
+            if (recorded == null) return null;
+            try {
+                List<org.apache.arrow.vector.ipc.message.ArrowBlock> all = reader.getRecordBlocks();
+                String[] spans = recorded.split(";", -1);
+                if (spans.length != all.size()) return null; // written by something else; read it all
+                List<org.apache.arrow.vector.ipc.message.ArrowBlock> wanted = new ArrayList<>();
+                for (int i = 0; i < spans.length; i++) {
+                    if (overlaps(spans[i], chrom, start, stop)) wanted.add(all.get(i));
+                }
+                return wanted;
+            } catch (IOException e) {
+                throw new UncheckedIOException("Failed to read the Arrow batch index", e);
+            }
+        }
+
+        /** Whether a recorded span can hold a row of the range. */
+        private static boolean overlaps(String span, String chrom, int start, int stop) {
+            if (span.equals("*")) return true; // crosses chromosomes; not described, so read it
+            int colon = span.lastIndexOf(':');
+            int dash = span.indexOf('-', colon + 1);
+            if (colon < 0 || dash < 0) return true;
+            if (!span.regionMatches(0, chrom, 0, colon) || colon != chrom.length()) return false;
+            int first = Integer.parseInt(span, colon + 1, dash, 10);
+            int last = Integer.parseInt(span, dash + 1, span.length(), 10);
+            return first <= stop && last >= start;
         }
 
         /**
@@ -215,7 +300,17 @@ public final class ArrowFileDataSource implements DataSource {
         /** Loads the next non-empty batch; an empty one carries no rows and no information. */
         private boolean advance() {
             try {
+                if (blocks != null) {
+                    // Only the batches the range falls in; the rest are never read.
+                    while (nextBlock < blocks.size()) {
+                        reader.loadRecordBatch(blocks.get(nextBlock++));
+                        BATCHES_LOADED.increment();
+                        if (root.getRowCount() > 0) return true;
+                    }
+                    return false;
+                }
                 while (reader.loadNextBatch()) {
+                    BATCHES_LOADED.increment();
                     if (root.getRowCount() > 0) return true;
                 }
                 return false;
