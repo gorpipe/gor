@@ -249,6 +249,8 @@ public final class ArrowRowModel implements RowModel {
         private final boolean[] asText;
         /** Nulls written before the representation was decided. */
         private final NullBitmap[] pendingNulls;
+        /** How many rows of each column have been written, which a conversion has to carry over. */
+        private final int[] filled;
         private byte[] ascii;
         private boolean built;
 
@@ -258,6 +260,7 @@ public final class ArrowRowModel implements RowModel {
             this.vectors = new ArrayList<>(schema.size());
             this.asText = new boolean[schema.size()];
             this.pendingNulls = new NullBitmap[schema.size()];
+            this.filled = new int[schema.size()];
             for (int c = 0; c < schema.size(); c++) vectors.add(null);
         }
 
@@ -269,7 +272,16 @@ public final class ArrowRowModel implements RowModel {
          */
         private FieldVector vector(int col, boolean text) {
             FieldVector existing = vectors.get(col);
-            if (existing != null) return existing;
+            if (existing != null) {
+                // A value of the other kind than the column settled on: the two sides of a merge
+                // need not hold a value the same way. Text wins, because it is the only one of
+                // the two that can carry the other — a number renders into text exactly, while
+                // parsing text would lose the spelling the file had.
+                if (text && !asText[col] && schema.field(col).type() != DataType.STRING) {
+                    return convertToText(col, existing);
+                }
+                return existing;
+            }
             DataType declared = schema.field(col).type();
             boolean keepAsText = text && declared != DataType.STRING;
             FieldVector v = newVector(keepAsText ? DataType.STRING : declared,
@@ -296,6 +308,44 @@ public final class ArrowRowModel implements RowModel {
             return v;
         }
 
+        /**
+         * Replaces a column's typed vector with a text one, carrying over what it holds.
+         *
+         * Reached when a value arrives as text after the column settled on numbers. The rows
+         * already written are rendered into the new vector and the old one is released.
+         */
+        private VarCharVector convertToText(int col, FieldVector typed) {
+            DataType declared = schema.field(col).type();
+            VarCharVector text = (VarCharVector) newVector(DataType.STRING,
+                    schema.field(col).name());
+            try {
+                text.setInitialCapacity(capacity);
+                text.allocateNew();
+                for (int r = 0; r < filled[col]; r++) {
+                    if (typed.isNull(r)) {
+                        text.setNull(r);
+                        continue;
+                    }
+                    String rendered = switch (declared) {
+                        case INT -> Integer.toString(((IntVector) typed).get(r));
+                        case LONG -> java.lang.Long.toString(((BigIntVector) typed).get(r));
+                        case DOUBLE -> java.lang.Double.toString(((Float8Vector) typed).get(r));
+                        case BOOLEAN -> java.lang.Boolean.toString(((BitVector) typed).get(r) != 0);
+                        case STRING -> ((VarCharVector) typed).getObject(r).toString();
+                    };
+                    byte[] bytes = rendered.getBytes(StandardCharsets.UTF_8);
+                    text.setSafe(r, bytes, 0, bytes.length);
+                }
+            } catch (RuntimeException e) {
+                text.close();
+                throw e;
+            }
+            typed.close();
+            asText[col] = true;
+            vectors.set(col, text);
+            return text;
+        }
+
         @Override
         public void setString(int col, int row, String value) {
             if (value == null) {
@@ -306,26 +356,56 @@ public final class ArrowRowModel implements RowModel {
             byte[] buf = asciiBuffer(Utf8.maxEncodedLength(value.length()));
             int bytes = Utf8.encode(value, 0, value.length(), buf);
             ((VarCharVector) vector(col, true)).setSafe(row, buf, 0, bytes);
+            fill(col, row);
         }
 
         @Override
         public void setInt(int col, int row, int value) {
-            ((IntVector) vector(col, false)).setSafe(row, value);
+            FieldVector v = vector(col, false);
+            if (asText[col]) setRendered(col, row, Integer.toString(value));
+            else ((IntVector) v).setSafe(row, value);
+            fill(col, row);
         }
 
         @Override
         public void setLong(int col, int row, long value) {
-            ((BigIntVector) vector(col, false)).setSafe(row, value);
+            FieldVector v = vector(col, false);
+            if (asText[col]) setRendered(col, row, java.lang.Long.toString(value));
+            else ((BigIntVector) v).setSafe(row, value);
+            fill(col, row);
         }
 
         @Override
         public void setDouble(int col, int row, double value) {
-            ((Float8Vector) vector(col, false)).setSafe(row, value);
+            FieldVector v = vector(col, false);
+            if (asText[col]) setRendered(col, row, java.lang.Double.toString(value));
+            else ((Float8Vector) v).setSafe(row, value);
+            fill(col, row);
         }
 
         @Override
         public void setBoolean(int col, int row, boolean value) {
-            ((BitVector) vector(col, false)).setSafe(row, value ? 1 : 0);
+            FieldVector v = vector(col, false);
+            if (asText[col]) setRendered(col, row, java.lang.Boolean.toString(value));
+            else ((BitVector) v).setSafe(row, value ? 1 : 0);
+            fill(col, row);
+        }
+
+        /**
+         * Writes a number into a column that settled on text.
+         *
+         * The reverse of keeping a reader's text: this column holds text already, so the value
+         * is rendered to match rather than stored in a vector of the wrong type.
+         */
+        private void setRendered(int col, int row, String rendered) {
+            byte[] buf = asciiBuffer(Utf8.maxEncodedLength(rendered.length()));
+            int bytes = Utf8.encode(rendered, 0, rendered.length(), buf);
+            ((VarCharVector) vectors.get(col)).setSafe(row, buf, 0, bytes);
+        }
+
+        /** Records how far a column has been written, for a conversion that has to redo it. */
+        private void fill(int col, int row) {
+            if (row >= filled[col]) filled[col] = row + 1;
         }
 
         @Override
@@ -343,6 +423,7 @@ public final class ArrowRowModel implements RowModel {
                 return;
             }
             ArrowRowModel.setNull(v, asText[col] ? DataType.STRING : schema.field(col).type(), row);
+            fill(col, row);
         }
 
         /**
@@ -390,6 +471,7 @@ public final class ArrowRowModel implements RowModel {
             }
             VarCharVector target = (VarCharVector) vector(col, true);
             target.setSafe(row, line, from, to - from);
+            fill(col, row);
         }
 
         private void setAscii(int col, int row, CharSequence line, int from, int to) {
@@ -408,6 +490,7 @@ public final class ArrowRowModel implements RowModel {
                 buf[i] = (byte) ch;
             }
             target.setSafe(row, buf, 0, len);
+            fill(col, row);
         }
 
         private byte[] asciiBuffer(int len) {

@@ -71,6 +71,8 @@ public final class HeapRowModel implements RowModel {
         private final int[] textUsed;
         /** Set once a column's representation is settled. */
         private final boolean[] decided;
+        /** How many rows of each column have been written, which a conversion has to carry over. */
+        private final int[] filled;
 
         HeapBuilder(Schema schema, int capacity) {
             this.schema = schema;
@@ -85,6 +87,7 @@ public final class HeapRowModel implements RowModel {
             this.textStarts = new int[n][];
             this.textUsed = new int[n];
             this.decided = new boolean[n];
+            this.filled = new int[n];
             for (int c = 0; c < n; c++) {
                 nulls[c] = new NullBitmap(capacity);
                 if (types[c] == DataType.STRING) {
@@ -129,6 +132,7 @@ public final class HeapRowModel implements RowModel {
          */
         private void setText(int col, int row, CharSequence line, int from, int to) {
             decide(col, true);
+            if (!asText[col]) convertToText(col);
             int len = to - from;
             byte[] block = ensureText(col, Utf8Bytes.maxEncodedLength(len));
             int used = textUsed[col];
@@ -143,10 +147,7 @@ public final class HeapRowModel implements RowModel {
                 block[used + i] = (byte) ch;
             }
             written = ascii ? len : Utf8Bytes.encode(line, from, to, block, used);
-            int[] starts = textStarts[col];
-            starts[row] = used;
-            starts[row + 1] = used + written;
-            textUsed[col] = used + written;
+            markText(col, row, used, written);
         }
 
         private byte[] ensureText(int col, int needed) {
@@ -164,36 +165,113 @@ public final class HeapRowModel implements RowModel {
         @Override
         public void setString(int col, int row, String value) {
             if (types[col] != DataType.STRING && value != null) {
-                // A numeric column being handed text: keep the text.
+                // A numeric column being handed text: keep the text, unless the column has
+                // already settled on numbers, which setText then honours.
                 setText(col, row, value, 0, value.length());
                 return;
             }
             decide(col, false);
+            if (asText[col]) {
+                if (value == null) setNull(col, row);
+                else setText(col, row, value, 0, value.length());
+                return;
+            }
             ((String[]) buffers[col])[row] = value;
+            if (row >= filled[col]) filled[col] = row + 1;
         }
 
         @Override
         public void setInt(int col, int row, int value) {
-            decide(col, false);
-            ((int[]) buffers[col])[row] = value;
+            setLong(col, row, value);
         }
 
         @Override
         public void setLong(int col, int row, long value) {
             decide(col, false);
-            ((long[]) buffers[col])[row] = value;
+            if (asText[col]) {
+                // The column settled on text before this value arrived, so it is rendered to
+                // match rather than stored in a buffer that was never allocated.
+                byte[] block = ensureText(col, 24);
+                int used = textUsed[col];
+                markText(col, row, used, Digits.write(value, block, used));
+                return;
+            }
+            if (types[col] == DataType.INT) ((int[]) buffers[col])[row] = (int) value;
+            else ((long[]) buffers[col])[row] = value;
+            if (row >= filled[col]) filled[col] = row + 1;
         }
 
         @Override
         public void setDouble(int col, int row, double value) {
             decide(col, false);
+            if (asText[col]) {
+                setText(col, row, Double.toString(value), 0, Double.toString(value).length());
+                return;
+            }
             ((double[]) buffers[col])[row] = value;
+            if (row >= filled[col]) filled[col] = row + 1;
         }
 
         @Override
         public void setBoolean(int col, int row, boolean value) {
             decide(col, false);
+            if (asText[col]) {
+                String rendered = Boolean.toString(value);
+                setText(col, row, rendered, 0, rendered.length());
+                return;
+            }
             ((boolean[]) buffers[col])[row] = value;
+            if (row >= filled[col]) filled[col] = row + 1;
+        }
+
+        /** Records where a text cell landed. */
+        private void markText(int col, int row, int from, int written) {
+            int[] starts = textStarts[col];
+            starts[row] = from;
+            starts[row + 1] = from + written;
+            textUsed[col] = from + written;
+            if (row >= filled[col]) filled[col] = row + 1;
+        }
+
+        /**
+         * Turns a column that settled on parsed values back into text.
+         *
+         * The two sides of a merge need not hold a value the same way: one may be a reader's
+         * text and the other an operator's number, and they land in the same column. Text has to
+         * win, because it is the only one of the two that can carry the other — a number renders
+         * into text exactly, while parsing text would lose the spelling the file had, and would
+         * leave this model answering differently from the row-oriented one, which has nowhere
+         * but text to put a value. What has already been written is rendered and carried over.
+         */
+        private void convertToText(int col) {
+            Object parsed = buffers[col];
+            int rows = filled[col];
+            asText[col] = true;
+            text[col] = new byte[Math.max(64, capacity * 8)];
+            textStarts[col] = new int[capacity + 1];
+            textUsed[col] = 0;
+            buffers[col] = null;
+            for (int r = 0; r < rows; r++) {
+                if (nulls[col].isNull(r)) {
+                    markText(col, r, textUsed[col], 0);
+                    continue;
+                }
+                String rendered = switch (types[col]) {
+                    case STRING -> ((String[]) parsed)[r];
+                    case INT -> Integer.toString(((int[]) parsed)[r]);
+                    case LONG -> java.lang.Long.toString(((long[]) parsed)[r]);
+                    case DOUBLE -> java.lang.Double.toString(((double[]) parsed)[r]);
+                    case BOOLEAN -> java.lang.Boolean.toString(((boolean[]) parsed)[r]);
+                };
+                if (rendered == null) {
+                    markText(col, r, textUsed[col], 0);
+                    continue;
+                }
+                byte[] block = ensureText(col, Utf8Bytes.maxEncodedLength(rendered.length()));
+                int used = textUsed[col];
+                markText(col, r, used,
+                        Utf8Bytes.encode(rendered, 0, rendered.length(), block, used));
+            }
         }
 
         @Override
@@ -262,14 +340,12 @@ public final class HeapRowModel implements RowModel {
         /** Copies a field's bytes into its column's shared bytes, unexamined. */
         private void setTextBytes(int col, int row, byte[] line, int from, int to) {
             decide(col, true);
+            if (!asText[col]) convertToText(col);
             int len = to - from;
             byte[] block = ensureText(col, len);
             int used = textUsed[col];
             System.arraycopy(line, from, block, used, len);
-            int[] starts = textStarts[col];
-            starts[row] = used;
-            starts[row + 1] = used + len;
-            textUsed[col] = used + len;
+            markText(col, row, used, len);
         }
 
         /** True when the range spells "true", case-insensitively — what Boolean.parseBoolean accepts. */
