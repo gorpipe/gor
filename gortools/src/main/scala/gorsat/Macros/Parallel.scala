@@ -53,7 +53,7 @@ class Parallel extends MacroInfo("PARALLEL", CommandArguments("-gordfolder", "-p
                                           skipCache: Boolean): MacroParsingResult = {
 
     val cmdToModify = if (CommandParseUtilities.isNestedCommand(inputArguments(0))) {
-      CommandParseUtilities.parseNestedCommand(inputArguments(0))
+      CommandParseUtilities.parseNestedCommand(inputArguments(0), context.getSession)
     } else {
       throw new GorParsingException(s"Parallel requires a nested query as input. Current input is: ${inputArguments(0)}")
     }
@@ -63,7 +63,7 @@ class Parallel extends MacroInfo("PARALLEL", CommandArguments("-gordfolder", "-p
     }
 
     val taskExecutionLimit = CommandParseUtilities.intValueOfOptionWithDefault(options, "-limit", 10000 )
-    val parallelQuery = CommandParseUtilities.parseNestedCommand(inputArguments.head)
+    val parallelQuery = CommandParseUtilities.parseNestedCommand(inputArguments.head, context.getSession)
     val inputSource1 = SourceProvider(CommandParseUtilities.stringValueOfOption(options, "-parts"), context, executeNor = true, isNor = false)
     val partsSource = inputSource1.source
     val header = inputSource1.header
@@ -77,7 +77,11 @@ class Parallel extends MacroInfo("PARALLEL", CommandArguments("-gordfolder", "-p
     val useGordFolders: Boolean = CommandParseUtilities.hasOption(options, "-gordfolder") || hasDictFolderWrite
     if (useGordFolders) {
       cachePath = PathUtils.markAsFolder(theCachePath)
-      if (cachePath != null && cachePath.length > 1) {
+      // Only clear the gord folder when the result is not already cached for this signature;
+      // a cached result means the write is skipped at execution and the folder must survive
+      // for the dictionary build (ENGKNOW-3656).
+      if (cachePath != null && cachePath.length > 1
+          && !MacroUtilities.fileCacheLookup(context, create.signature)._2) {
         context.getSession.getProjectContext.getSystemFileReader.deleteDirectory(cachePath)
       }
     }
@@ -133,7 +137,7 @@ class Parallel extends MacroInfo("PARALLEL", CommandArguments("-gordfolder", "-p
 
     val linkMetaOptions = LinkFileUtil.extractLinkMetaOptionData(create.query)
     if (!Strings.isNullOrEmpty(linkMetaOptions)) {
-      theCommand += " -linkMeta " + linkMetaOptions
+      theCommand += String.format(" -linkMeta '%s'", linkMetaOptions)
     }
     parGorCommands.put(createKey, ExecutionBlock(create.groupName, theCommand, create.signature, theDependencies.toArray, create.batchGroupName, cachePath, isDictionary = true, hasForkWrite = hasForkWrite))
 
@@ -158,7 +162,7 @@ class Parallel extends MacroInfo("PARALLEL", CommandArguments("-gordfolder", "-p
         }
 
         var summaryCommand = "GOR"
-        val nestedQuery = CommandParseUtilities.parseNestedCommand(inputs.head)
+        val nestedQuery = CommandParseUtilities.parseNestedCommand(inputs.head, context.getSession)
         val firstCommand = CommandParseUtilities.getFirstCommand(nestedQuery)
         if (GorInputSources.isNorCommand(firstCommand)) summaryCommand = "NOR"
 

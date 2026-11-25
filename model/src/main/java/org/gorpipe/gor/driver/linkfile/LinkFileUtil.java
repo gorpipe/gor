@@ -1,10 +1,11 @@
 package org.gorpipe.gor.driver.linkfile;
 
-import gorsat.Commands.CommandParseUtilities;
 import org.apache.commons.io.FilenameUtils;
-import org.apache.commons.lang3.StringUtils;
+import org.apache.commons.lang3.RandomStringUtils;
+import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.GorDriverConfig;
 import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
+import org.gorpipe.gor.model.BaseMeta;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.table.util.PathUtils;
 import org.gorpipe.util.Strings;
@@ -21,15 +22,31 @@ public class LinkFileUtil {
     /**
      * Infer the data file name from the link file name.
      *
-     * Notes: The path returned must be idempotent as this is called
-     *        from multiple different places in the code (meaning we
-     *        can not use random or time in the path).
+     * Notes: The path returned is NOT  idempotent, so calling this multiple times has to be done with care.
      *
      * @param linkSource the link file path with the link extension
      * @param linkFileMeta additional link file meta data
      * @return the data file path
      */
     public static String inferDataFileNameFromLinkFile(StreamSource linkSource, String linkFileMeta) throws IOException {
+        return inferDataFileNameFromLinkFile(linkSource, linkFileMeta, null);
+    }
+
+    /**
+     * Infer the data file name from the link file name.
+     * When a {@code fileReader} is supplied and the link file is lifecycle-managed, this method also
+     * verifies that the inferred target path does not already exist — overwriting a managed file
+     * would silently corrupt the version history stored in the link file.
+     *
+     * Notes: The path returned is NOT  idempotent, so calling this multiple times has to be done with care.
+     *
+     * @param linkSource   the link file path with the link extension
+     * @param linkFileMeta additional link file meta data
+     * @param fileReader   file reader used to check target existence; may be {@code null} to skip the check
+     * @return the data file path
+     * @throws GorResourceException if the link is managed and the inferred target already exists
+     */
+    public static String inferDataFileNameFromLinkFile(StreamSource linkSource, String linkFileMeta, FileReader fileReader) throws IOException {
         if (linkSource == null || Strings.isNullOrEmpty(linkSource.getFullPath())) {
             throw new IllegalArgumentException("Link file path is null or empty.  Can not infer data file name.");
         }
@@ -68,16 +85,27 @@ public class LinkFileUtil {
 
         var fileName = PathUtils.getFileName(linkSource.getFullPath());
         var extraFolder = PathUtils.removeExtensions(fileName);
-        var uniqueFileName = PathUtils.injectStringIntoFileName(fileName, Integer.toString(link.getSerial() + 1));
+        var uniqueIdPart = (link.getSerial() + 1) + "-" + RandomStringUtils.insecure().nextAlphanumeric(3);
+        var uniqueFileName = PathUtils.injectStringIntoFileName(fileName, uniqueIdPart);
+        var resolvedPath = PathUtils.resolve(PathUtils.resolve(dataFileParentPath, extraFolder), uniqueFileName);
 
-        log.warn("Inferred file name for link file {} is {}", linkSource.getFullPath(),
-                PathUtils.resolve(PathUtils.resolve(dataFileParentPath, extraFolder), uniqueFileName));
+        log.debug("Inferred file name for link file {} is {}", linkSource.getFullPath(), resolvedPath);
 
-        return PathUtils.resolve(PathUtils.resolve(dataFileParentPath, extraFolder), uniqueFileName);
+        if (fileReader != null && link.getMeta().getPropertyBool(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, false)) {
+            if (fileReader.exists(resolvedPath)) {
+                throw new GorResourceException(
+                        "Managed link file target already exists, overwrite would corrupt version history: " + resolvedPath,
+                        resolvedPath);
+            }
+        }
+
+        return resolvedPath;
     }
 
     private static Pattern linkPattern = Pattern.compile(".* -link ([^\\s]*) ?.*", Pattern.CASE_INSENSITIVE);
-    private static Pattern linkMetaPattern = Pattern.compile(".* -linkMeta [\"']([^\\s]*)[\"'] ?.*", Pattern.CASE_INSENSITIVE);
+    // Quoted values may contain whitespace; unquoted values end at the first whitespace.
+    private static Pattern linkMetaPattern = Pattern.compile(
+            ".* -linkMeta (?:([\"'])(.*?)\\1|([^\\s\"']\\S*))(?:\\s.*)?", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
 
     public static String extractLinkOptionData(String options) {
         Matcher matcher = linkPattern.matcher(options);
@@ -90,7 +118,7 @@ public class LinkFileUtil {
     public static String extractLinkMetaOptionData(String options) {
         Matcher matcher = linkMetaPattern.matcher(options);
         if (matcher.matches()) {
-            return matcher.group(1);
+            return matcher.group(2) != null ? matcher.group(2) : matcher.group(3);
         }
         return "";
     }
@@ -140,12 +168,12 @@ public class LinkFileUtil {
         var linkFileInfo = "";
 
         if (!Strings.isNullOrEmpty(optLinkFileMeta)) {
-            for (String s : CommandParseUtilities.quoteSafeSplit(StringUtils.strip(optLinkFileMeta, "\"\'"), ',')) {
-                var l = s.trim();
-                if (l.startsWith(LinkFileEntryV1.ENTRY_INFO_KEY)) {
-                    linkFileInfo = StringUtils.strip(l.substring(LinkFileEntryV1.ENTRY_INFO_KEY.length() + 1), "\"\'");
+            for (var kv : BaseMeta.parseKeyValues(optLinkFileMeta)) {
+                var value = kv.getValue() != null ? kv.getValue() : "";
+                if (kv.getKey().equals(LinkFileEntryV1.ENTRY_INFO_KEY)) {
+                    linkFileInfo = value;
                 } else {
-                    linkFileMeta += "## " + l + "\n";
+                    linkFileMeta += "## " + kv.getKey() + " = " + value + "\n";
                 }
             }
         }

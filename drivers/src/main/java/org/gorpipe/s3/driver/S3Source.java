@@ -93,6 +93,38 @@ public class S3Source implements StreamSource {
     private final static int MAX_S3_CHUNKS = 10000;
     private int writeChunkSize = Integer.parseInt(System.getProperty("gor.s3.write.chunksize", String.valueOf(1 << 26)));
 
+    /** Cache entry marking a key that did not exist, until {@code expiresAtMillis}. */
+    record NegativeMetadata(long expiresAtMillis) { }
+
+    static final String NEGATIVE_TTL_PROPERTY = "gor.s3.meta.cache.negative.ttl";
+    // Bad values recur every time an S3Source is constructed; warn about each distinct one only once.
+    private static final Set<String> WARNED_NEGATIVE_TTL_VALUES = ConcurrentHashMap.newKeySet();
+
+    // Seconds to remember a 404 for; 0 = off (default). Read per instance so tests and config reloads apply.
+    private final long negativeTtlMillis = parseNegativeTtlSeconds() * 1000L;
+
+    /**
+     * Parses {@link #NEGATIVE_TTL_PROPERTY} as an integer number of seconds. A value that does not
+     * parse (e.g. a duration string like "30s") is not silently swallowed to 0 - it is logged once
+     * (never with the bucket or key, only the property name and the offending value) and treated as
+     * off (ENGKNOW-3723 follow-up).
+     */
+    private static long parseNegativeTtlSeconds() {
+        String value = System.getProperty(NEGATIVE_TTL_PROPERTY);
+        if (value == null) {
+            return 0L;
+        }
+        try {
+            return Long.parseLong(value.trim());
+        } catch (NumberFormatException e) {
+            if (WARNED_NEGATIVE_TTL_VALUES.add(value)) {
+                log.warn("Ignoring unparseable value for system property {}={}; expected an integer number of seconds, negative metadata caching stays off",
+                        NEGATIVE_TTL_PROPERTY, value);
+            }
+            return 0L;
+        }
+    }
+
     /**
      * Create source
      *
@@ -160,7 +192,22 @@ public class S3Source implements StreamSource {
                         new S3MultipartOutputStreamSync(client, bucket, key);
             }
 
-            return new LimitedOutputStream(os, maxFileSize);
+            return new LimitedOutputStream(new java.io.FilterOutputStream(os) {
+                @Override
+                public void write(byte[] b, int off, int len) throws IOException {
+                    out.write(b, off, len);
+                }
+
+                @Override
+                public void close() throws IOException {
+                    try {
+                        super.close();
+                    } finally {
+                        // A reader may have cached a miss while the upload was in flight.
+                        invalidateMeta();
+                    }
+                }
+            }, maxFileSize);
         } catch (IOException e) {
             throw new GorResourceException(getName(), getName(), e).retry();
         }
@@ -173,12 +220,44 @@ public class S3Source implements StreamSource {
 
     private InputStream open(RequestRange range) {
         var reqBuilder = GetObjectRequest.builder().bucket(bucket).key(key);
-        if (range!=null) {
-            range = range.limitTo(getSourceMetadata().getLength());
-            if (range.isEmpty()) return new ByteArrayInputStream(new byte[0]);
-            reqBuilder.range(BytesRange.startLengthtoRange(range.getFirst(), range.getLength()));
+        if (range == null) {
+            return openRequest(reqBuilder.build());
         }
-        return openRequest(reqBuilder.build());
+
+        var clamped = range.limitTo(getSourceMetadata().getLength());
+        if (clamped.isEmpty()) return new ByteArrayInputStream(new byte[0]);
+
+        try {
+            return openRequest(rangedRequest(reqBuilder, clamped));
+        } catch (GorResourceException e) {
+            if (!isRangeNotSatisfiable(e)) throw e;
+
+            // The length we clamped to is stale.  S3 has no append, so both LinkFile.save and
+            // versioned link GC replace the whole object, and a writer in another process shrinking
+            // the object leaves our cached length pointing past the new end.  Refresh the metadata
+            // and reissue the range once against the current length.
+            log.info("Range {} not satisfiable for {} - refreshing stale cached object length",
+                    BytesRange.startLengthtoRange(clamped.getFirst(), clamped.getLength()), getFullS3Url());
+            invalidateMeta();
+
+            var refreshed = range.limitTo(getSourceMetadata().getLength());
+            if (refreshed.isEmpty()) return new ByteArrayInputStream(new byte[0]);
+            return openRequest(rangedRequest(reqBuilder, refreshed));
+        }
+    }
+
+    private static GetObjectRequest rangedRequest(GetObjectRequest.Builder reqBuilder, RequestRange range) {
+        return reqBuilder.range(BytesRange.startLengthtoRange(range.getFirst(), range.getLength())).build();
+    }
+
+    /**
+     * True for HTTP 416, which S3 returns when the requested range starts at or past the end of the
+     * object.  Deterministic for a given range and object, so it is only worth reacting to by
+     * correcting our idea of the object rather than by repeating the request.
+     */
+    private static boolean isRangeNotSatisfiable(Exception e) {
+        return ExceptionUtilities.getUnderlyingCause(e) instanceof S3Exception s3Exception
+                && s3Exception.statusCode() == 416;
     }
 
     private InputStream openWithFileSystem(RequestRange range) {
@@ -212,6 +291,15 @@ public class S3Source implements StreamSource {
         return sourceReference.getUrl();
     }
 
+    /**
+     * Full, resolved S3 url ({@code s3://bucket/key}).  Use in log/error messages instead of
+     * {@link #getName()}, which returns the raw (possibly project-relative) source reference url
+     * and therefore renders as a misleading {@code s3:<relative-path>} in diagnostics.
+     */
+    public String getFullS3Url() {
+        return String.format("s3://%s/%s", bucket, key);
+    }
+
     private S3SourceMetadata loadMetadata(String bucket, String key) {
         if (USE_META_CACHE) {
             return loadMetadataFromCache(bucket, key);
@@ -236,15 +324,45 @@ public class S3Source implements StreamSource {
     }
 
     private S3SourceMetadata loadMetadataFromCache(String bucket, String key) {
+        rejectIfCachedMiss(metadataCache.getIfPresent(metaCacheKey()), bucket, key);
+        Object cached = getThroughCache(bucket, key);
+        if (cached instanceof NegativeMetadata) {
+            // Lost a race: another thread cached a miss between the check above and this get(),
+            // so Caffeine returned that entry directly without calling our loader. Rethrown as is,
+            // outside getThroughCache, so it does not write a fresh miss and extend the TTL.
+            rejectIfCachedMiss(cached, bucket, key);
+            // Not thrown above means it had just expired and was invalidated; load once more.
+            cached = getThroughCache(bucket, key);
+        }
+        return (S3SourceMetadata) cached;
+    }
+
+    private Object getThroughCache(String bucket, String key) {
         try {
             // We can not use the cache if the session is not available, as the cache needs to be cleared when the session ends.
-            return (S3SourceMetadata)metadataCache.get(bucket + key, k -> {
-                // TODO:  If the object does not exists we don't cache.  This method will throw exception and the loader will exit.
-                return createMetaData(bucket, key);
-            });
+            return metadataCache.get(metaCacheKey(), k -> createMetaData(bucket, key));
         } catch (Exception e) {
             var cause = e.getCause() != null ? e.getCause() : e;
+            if (negativeTtlMillis > 0 && ExceptionUtilities.getUnderlyingCause(e) instanceof NoSuchKeyException) {
+                // putIfAbsent: another thread may have cached the real metadata since our HEAD returned 404
+                // (e.g. an upload completed in between); never replace that with a miss.
+                metadataCache.asMap().putIfAbsent(metaCacheKey(), new NegativeMetadata(System.currentTimeMillis() + negativeTtlMillis));
+            }
             throw new GorResourceException("Failed to load metadata from cache for " + bucket + "/" + key, getPath().toString(), cause).retry();
+        }
+    }
+
+    /**
+     * Throws the cached "not found" exception if {@code cached} is a still-live {@link NegativeMetadata}
+     * entry; invalidates it (so the caller's next {@code get} reloads) if it has expired; a no-op otherwise.
+     */
+    private void rejectIfCachedMiss(Object cached, String bucket, String key) {
+        if (cached instanceof NegativeMetadata negative) {
+            if (System.currentTimeMillis() < negative.expiresAtMillis()) {
+                throw new GorResourceException("Not found (cached) " + bucket + "/" + key, getPath().toString(),
+                        NoSuchKeyException.builder().statusCode(404).message("Not Found (cached)").build());
+            }
+            metadataCache.invalidate(metaCacheKey());
         }
     }
 
@@ -277,11 +395,11 @@ public class S3Source implements StreamSource {
         } catch (Exception e) {
             Credentials cred = getCredentials(sourceReference.getSecurityContext(), "s3", bucket);
             throw new GorResourceException(String.format("Exists failed for %s, region: %s, access key: %s, secret key: %s",
-                    getName(), client.serviceClientConfiguration().region(),
+                    getFullS3Url(), client.serviceClientConfiguration().region(),
                     cred != null ? cred.getOrDefault(Credentials.Attr.KEY, "No key in creds") : "No creds",
                     cred != null ? (!StringUtils.isEmpty(cred.getOrDefault(Credentials.Attr.SECRET, "")) ? "Has secret" : "Empty secret")
                                  : "No creds"),
-                    getName(), e).retry();
+                    getFullS3Url(), e).retry();
         }
     }
 
@@ -310,6 +428,8 @@ public class S3Source implements StreamSource {
                     .contentLength(0L)
                     .build();
             client.putObject(request, RequestBody.fromBytes(new byte[0]));
+            invalidateMeta();
+            if (metadataCache != null) metadataCache.invalidate(bucket + "/" + directoryKey);
             return PathUtils.formatUri(getPath().toUri());
         } catch (Exception e) {
             throw new GorResourceException(e.getMessage(), getPath().toString(), e).retry();
@@ -405,7 +525,16 @@ public class S3Source implements StreamSource {
 
     private void invalidateMeta() {
         meta = null;
-        if (metadataCache != null) metadataCache.invalidate(bucket + key);
+        if (metadataCache != null) metadataCache.invalidate(metaCacheKey());
+    }
+
+    /**
+     * Key for the shared metadata cache.  The separator matters: without it bucket {@code ab} + key
+     * {@code c} and bucket {@code a} + key {@code bc} collide on {@code abc}, so two unrelated objects
+     * would share a cached length and invalidating one would clear the other.
+     */
+    private String metaCacheKey() {
+        return bucket + "/" + key;
     }
 
     public String copy(S3Source dest) throws IOException {
@@ -420,11 +549,11 @@ public class S3Source implements StreamSource {
         } catch (Exception e) {
             Credentials cred = getCredentials(sourceReference.getSecurityContext(), "s3", bucket);
             throw new GorResourceException(String.format("List failed for %s, region: %s, access key: %s, secret key: %s",
-                    getName(), client.serviceClientConfiguration().region(),
+                    getFullS3Url(), client.serviceClientConfiguration().region(),
                     cred != null ? cred.getOrDefault(Credentials.Attr.KEY, "No key in creds") : "No creds",
-                    cred != null ? (!StringUtils.isEmpty(cred.getOrDefault(Credentials.Attr.KEY, "")) ? "Has secret" : "Empty secret")
+                    cred != null ? (!StringUtils.isEmpty(cred.getOrDefault(Credentials.Attr.SECRET, "")) ? "Has secret" : "Empty secret")
                             : "No creds"),
-                    getName(), e).retry();
+                    getFullS3Url(), e).retry();
         }
     }
 
