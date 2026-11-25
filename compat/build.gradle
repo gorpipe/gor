@@ -27,6 +27,15 @@ project(':compat') {
         testImplementation "junit:junit:_"
     }
 
+    // The shared config gives every module slowTest/dbTest/integrationTest tasks
+    // that select JUnit categories from org.gorpipe.test, which lives in ':test'.
+    // This module must not depend on ':test', and none of its tests carries a
+    // category, so those tasks could only fail with "Can't load category class".
+    // Its whole suite runs under 'test'.
+    ['slowTest', 'dbTest', 'integrationTest'].each { name ->
+        tasks.named(name) { enabled = false }
+    }
+
     tasks.register('accept', JavaExec) {
         group = 'compat'
         description = 'Re-capture baseline outputs and rewrite the committed files'
