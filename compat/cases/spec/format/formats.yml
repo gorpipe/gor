@@ -1,0 +1,187 @@
+- id: format.bam_row_carries_every_sam_field
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Reading a BAM file yields one row per alignment. Pos is the SAM POS, End is the last reference base the CIGAR covers (r2: 201 + 2M + 1D + 2M - 1 = 205), the MD tag gets its own column and the remaining tags are joined as TAG=value. The engine also appends an RB tag the file does not hold, a reference-build guess that is empty for an unrecognised build; see FINDINGS 2.17. The column layout is not documented; it is checked here against the hand-written SAM in the fixture directory"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/formats/make.sh"]
+  query: "gor ${ROOT}/reads.bam"
+  inputs:
+    - path: "reads.bam"
+      contentFile: "formats/reads.bam"
+    - path: "reads.bam.bai"
+      contentFile: "formats/reads.bam.bai"
+  expected: |
+    Chromo	Pos	End	QName	Flag	MapQ	Cigar	MD	MRNM	MPOS	ISIZE	SEQ	QUAL	TAG_VALUES
+    chr1	101	104	r1	0	60	4M	2G1	*	0	0	ACTT	IIII	NM=1 RB=
+    chr1	201	205	r2	16	30	2M1D2M	2^G2	*	0	0	ACTA	II#I	NM=1 RB=
+    chr2	151	153	r3	0	60	3M		*	0	0	TTG	III	RB=
+
+- id: format.bam_p_selects_reads_starting_in_the_range
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-p reads only the given range; with a BAM file that is a seek through the .bai index"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -p chr1:150-300 ${ROOT}/reads.bam | select 1-4"
+  inputs:
+    - path: "reads.bam"
+      contentFile: "formats/reads.bam"
+    - path: "reads.bam.bai"
+      contentFile: "formats/reads.bam.bai"
+  expected: |
+    Chromo	Pos	End	QName
+    chr1	201	205	r2
+
+- id: format.bam_p_range_is_on_the_start_position
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GOR.rst defines -p over positions, both ends included. r1 starts at 101 and ends at 104, so a range starting at 103 overlaps it but does not contain its position"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -p chr1:103-300 ${ROOT}/reads.bam | select 1-4"
+  inputs:
+    - path: "reads.bam"
+      contentFile: "formats/reads.bam"
+    - path: "reads.bam.bai"
+      contentFile: "formats/reads.bam.bai"
+  expected: |
+    Chromo	Pos	End	QName
+    chr1	201	205	r2
+
+- id: format.cram_decodes_to_the_same_reads_as_bam
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CRAM stores the same alignments as BAM, compressed against a reference given with -ref. Every read field must decode to what the SAM said"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/formats/make.sh"]
+  query: "gor -ref ${ROOT}/ref.fa ${ROOT}/reads.cram | select Chromo,Pos,End,QName,Flag,MapQ,Cigar,SEQ,QUAL"
+  inputs:
+    - path: "reads.cram"
+      contentFile: "formats/reads.cram"
+    - path: "reads.cram.crai"
+      contentFile: "formats/reads.cram.crai"
+    - path: "ref.fa"
+      contentFile: "formats/ref.fa"
+    - path: "ref.fa.fai"
+      contentFile: "formats/ref.fa.fai"
+  expected: |
+    Chromo	Pos	End	QName	Flag	MapQ	Cigar	SEQ	QUAL
+    chr1	101	104	r1	0	60	4M	ACTT	IIII
+    chr1	201	205	r2	16	30	2M1D2M	ACTA	II#I
+    chr2	151	153	r3	0	60	3M	TTG	III
+
+- id: format.cram_p_seeks_with_the_crai_index
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-p on a CRAM file reads only the given range"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -ref ${ROOT}/ref.fa -p chr2 ${ROOT}/reads.cram | select 1-4"
+  inputs:
+    - path: "reads.cram"
+      contentFile: "formats/reads.cram"
+    - path: "reads.cram.crai"
+      contentFile: "formats/reads.cram.crai"
+    - path: "ref.fa"
+      contentFile: "formats/ref.fa"
+    - path: "ref.fa.fai"
+      contentFile: "formats/ref.fa.fai"
+  expected: |
+    Chromo	Pos	End	QName
+    chr2	151	153	r3
+
+- id: format.vcf_columns_follow_the_header_line
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A VCF file reads as one row per record, with the column names taken from the #CHROM line (leading # dropped), multi-allelic ALT and missing values kept verbatim, and one column per sample"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/formats/make.sh"]
+  query: "gor ${ROOT}/vars.vcf"
+  inputs:
+    - path: "vars.vcf"
+      contentFile: "formats/vars.vcf"
+  expected: |
+    CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	S1	S2
+    chr1	103	rs1	G	T	50	PASS	.	GT	0/1	0/0
+    chr1	300	.	C	A,G	20	LowQ	.	GT	1/2	0/1
+    chr2	153	rs3	G	GA	.	.	.	GT	1/1	./.
+
+- id: format.vcf_gz_reads_the_same_rows_as_plain_vcf
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GOR.rst lists Tabix files among the genomic ordered formats; bgzip compression must not change the rows"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/vars.vcf.gz"
+  inputs:
+    - path: "vars.vcf.gz"
+      contentFile: "formats/vars.vcf.gz"
+    - path: "vars.vcf.gz.tbi"
+      contentFile: "formats/vars.vcf.gz.tbi"
+  expected: |
+    CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO	FORMAT	S1	S2
+    chr1	103	rs1	G	T	50	PASS	.	GT	0/1	0/0
+    chr1	300	.	C	A,G	20	LowQ	.	GT	1/2	0/1
+    chr2	153	rs3	G	GA	.	.	.	GT	1/1	./.
+
+- id: format.vcf_gz_p_seeks_with_the_tabix_index
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-p on a bgzipped VCF reads only the given range"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -p chr1:200-400 ${ROOT}/vars.vcf.gz | select 1-5"
+  inputs:
+    - path: "vars.vcf.gz"
+      contentFile: "formats/vars.vcf.gz"
+    - path: "vars.vcf.gz.tbi"
+      contentFile: "formats/vars.vcf.gz.tbi"
+  expected: |
+    CHROM	POS	ID	REF	ALT
+    chr1	300	.	C	A,G
+
+- id: format.gorz_reads_back_the_rows_it_was_written_from
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GORZ is GOR's block-compressed format. The fixture was written from vars.gor in the same directory, so reading it must give back exactly those rows"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/formats/make.sh"]
+  query: "gor ${ROOT}/vars.gorz"
+  inputs:
+    - path: "vars.gorz"
+      contentFile: "formats/vars.gorz"
+  expected: |
+    Chrom	Pos	Ref	Alt	AF
+    chr1	103	G	T	0.25
+    chr1	300	C	A	0.5
+    chr2	153	G	GA	1.0
+
+- id: format.gorz_p_seeks_to_a_chromosome
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-p on a GORZ file reads only the given range"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -p chr2 ${ROOT}/vars.gorz"
+  inputs:
+    - path: "vars.gorz"
+      contentFile: "formats/vars.gorz"
+  expected: |
+    Chrom	Pos	Ref	Alt	AF
+    chr2	153	G	GA	1.0
+
+- id: format.gorz_reads_under_nor
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "NOR reads a genomic file as a plain table: ChromNOR and PosNOR are prepended and the file's own columns follow"
+  cites: ["documentation/src/command/NOR.rst"]
+  query: "nor ${ROOT}/vars.gorz"
+  inputs:
+    - path: "vars.gorz"
+      contentFile: "formats/vars.gorz"
+  expected: |
+    ChromNOR	PosNOR	Chrom	Pos	Ref	Alt	AF
+    chrN	0	chr1	103	G	T	0.25
+    chrN	0	chr1	300	C	A	0.5
+    chrN	0	chr2	153	G	GA	1.0

@@ -241,6 +241,20 @@ public final class Fixtures {
         return in;
     }
 
+    /** Locates a shared fixture under compat/data by relative path. */
+    public static Path sharedDataPath(String name, String caseId) {
+        if (name == null) {
+            throw new IllegalStateException("Case " + caseId
+                    + " declares an input with neither content nor contentFile");
+        }
+        Path path = CaseLoader.moduleRoot().resolve("data").resolve(name);
+        if (!Files.isRegularFile(path)) {
+            throw new UncheckedIOException(new IOException(
+                    "Missing shared fixture " + path + " referenced by case " + caseId));
+        }
+        return path;
+    }
+
     /** Reads a shared fixture from compat/data by relative path. */
     public static String readSharedData(String name, String caseId) {
         if (name == null) {

@@ -32,6 +32,8 @@ public final class CoverageReport {
     private final Set<String> coveredFunctions = new TreeSet<>();
     private final Set<String> coveredInputSources = new TreeSet<>();
     private final Set<String> coveredMacros = new TreeSet<>();
+    private final Set<String> specCommands = new TreeSet<>();
+    private final Set<String> specFunctions = new TreeSet<>();
     private final Set<String> coveredInputSourceFlags = new TreeSet<>();
     private final Set<String> coveredNorCommands = new TreeSet<>();
     private final int excluded;
@@ -53,12 +55,9 @@ public final class CoverageReport {
             // A command covered in GOR is not thereby covered in NOR: the contexts
             // differ in which commands are allowed and in what they take.
             boolean isNorQuery = c.query.trim().toLowerCase(Locale.ROOT).startsWith("nor ");
+            boolean isSpec = "spec".equals(c.tier);
 
-            for (String stage : c.query.split("\\|")) {
-                String trimmed = stage.trim();
-                if (trimmed.isEmpty()) {
-                    continue;
-                }
+            for (String trimmed : stages(c.query)) {
                 String first = trimmed.split("\\s+")[0].toUpperCase(Locale.ROOT);
 
                 // A name can belong to more than one registry, so each is checked
@@ -82,6 +81,9 @@ public final class CoverageReport {
                     continue;
                 }
                 coveredCommands.add(first);
+                if (isSpec) {
+                    specCommands.add(first);
+                }
                 if (isNorQuery) {
                     coveredNorCommands.add(first);
                 }
@@ -95,9 +97,44 @@ public final class CoverageReport {
             for (String fn : inventory.functionNames()) {
                 if (upper.contains(fn.toUpperCase(Locale.ROOT) + "(")) {
                     coveredFunctions.add(fn);
+                    if (isSpec) {
+                        specFunctions.add(fn);
+                    }
                 }
             }
         }
+    }
+
+    private static final java.util.regex.Pattern STATEMENT_HEAD =
+            java.util.regex.Pattern.compile("(?i)^(create|def)\\s+\\S+\\s*=\\s*");
+
+    /**
+     * The pipe stages of a query, each starting at its command word: statements
+     * of a script are split on ';', the "create x =" or "def x =" head is
+     * dropped, and a nested query "<(...)" starts stages of its own.
+     */
+    static List<String> stages(String query) {
+        List<String> out = new ArrayList<>();
+        for (String statement : query.split(";")) {
+            String body = STATEMENT_HEAD.matcher(statement.trim()).replaceFirst("");
+            for (String stage : body.split("\\||<\\(")) {
+                String trimmed = stage.trim();
+                if (!trimmed.isEmpty()) {
+                    out.add(trimmed);
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Commands with at least one spec case: correctness, not just change, is checked. */
+    public Set<String> specCommands() {
+        return java.util.Collections.unmodifiableSet(specCommands);
+    }
+
+    /** Functions with at least one spec case. */
+    public Set<String> specFunctions() {
+        return java.util.Collections.unmodifiableSet(specFunctions);
     }
 
     /** Word-boundary match, so that -s does not count as -snpsnp. */
@@ -303,6 +340,15 @@ public final class CoverageReport {
         sb.append(String.format(Locale.ROOT, "    src flags  %4d/%-4d  %d gaps%n",
                 inputSourceFlagsCovered(), totalSourceFlags,
                 totalSourceFlags - inputSourceFlagsCovered()));
+        // Coverage above counts both tiers. This line counts only spec cases,
+        // whose expected output was derived independently of the engine.
+        Set<String> excludedCmds = excludedElements("cmd.");
+        long reachableCommands = inventory.commands().keySet().stream()
+                .filter(name -> !excludedCmds.contains(name)).count();
+        sb.append(String.format(Locale.ROOT,
+                "  CORRECT   commands %d/%d, functions %d/%d have a spec case%n",
+                specCommands.size(), reachableCommands,
+                specFunctions.size(), totalFunctions));
         sb.append(String.format(Locale.ROOT, "  EXCLUDED  %d element(s)"
                 + " (see inventory/exclusions.yml)%n", excluded));
         return sb.toString();

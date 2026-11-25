@@ -244,10 +244,13 @@ public final class CaseRunner {
                 if (target.getParent() != null) {
                     Files.createDirectories(target.getParent());
                 }
-                String content = in.content != null
-                        ? in.content
-                        : Fixtures.readSharedData(in.contentFile, c.id);
-                Files.writeString(target, content, StandardCharsets.UTF_8);
+                if (in.content != null) {
+                    Files.writeString(target, in.content, StandardCharsets.UTF_8);
+                } else {
+                    // Copied as bytes: shared fixtures include BAM, CRAM, .gorz
+                    // and bgzipped VCF, which a text round trip would corrupt.
+                    Files.copy(Fixtures.sharedDataPath(in.contentFile, c.id), target);
+                }
             } catch (IOException e) {
                 throw new UncheckedIOException(
                         "Cannot write fixture " + in.path + " for case " + c.id, e);

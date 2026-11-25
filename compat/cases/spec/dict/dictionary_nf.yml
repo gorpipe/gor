@@ -1,0 +1,79 @@
+- id: dict.f_filters_the_rows_of_a_file_holding_several_tags
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A dictionary entry may hold several tags in one file. -f selects that file and also filters its rows to the requested tag, so P2's row is dropped. The -s description says an entry with no alias is named by its file name; the engine drops the extension (multi, not multi.gor). Pinned as the engine behaves; see FINDINGS 2.14"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -f P1 ${ROOT}/t.gord"
+  inputs:
+    - path: "t.gord"
+      content: "multi.gor						P1,P2\nsolo.gor	P3\n"
+    - path: "multi.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	100	A	G	P1\nchr1	200	C	T	P2\nchr2	50	G	A	P1\n"
+    - path: "solo.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	150	T	C	P3\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	PN	Source
+    chr1	100	A	G	P1	multi
+    chr2	50	G	A	P1	multi
+
+- id: dict.nf_keeps_rows_of_other_tags_in_a_selected_file
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-nf: filter tags select files from the dictionary but do not filter rows. multi.gor is selected by P1, and its P2 row is kept; solo.gor (P3) is not selected"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -f P1 -nf ${ROOT}/t.gord"
+  inputs:
+    - path: "t.gord"
+      content: "multi.gor						P1,P2\nsolo.gor	P3\n"
+    - path: "multi.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	100	A	G	P1\nchr1	200	C	T	P2\nchr2	50	G	A	P1\n"
+    - path: "solo.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	150	T	C	P3\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	PN
+    chr1	100	A	G	P1
+    chr1	200	C	T	P2
+    chr2	50	G	A	P1
+
+- id: dict.nf_selects_every_file_named_by_a_tag
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-nf with two tags selects both files and returns all their rows"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -f P2,P3 -nf ${ROOT}/t.gord"
+  inputs:
+    - path: "t.gord"
+      content: "multi.gor						P1,P2\nsolo.gor	P3\n"
+    - path: "multi.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	100	A	G	P1\nchr1	200	C	T	P2\nchr2	50	G	A	P1\n"
+    - path: "solo.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	150	T	C	P3\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	PN
+    chr1	100	A	G	P1
+    chr1	150	T	C	P3
+    chr1	200	C	T	P2
+    chr2	50	G	A	P1
+
+- id: dict.nf_with_ff_selects_files_from_a_tag_file
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-nf applies to -ff as it does to -f"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -ff ${ROOT}/tags.tsv -nf ${ROOT}/t.gord"
+  inputs:
+    - path: "t.gord"
+      content: "multi.gor						P1,P2\nsolo.gor	P3\n"
+    - path: "multi.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	100	A	G	P1\nchr1	200	C	T	P2\nchr2	50	G	A	P1\n"
+    - path: "solo.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	150	T	C	P3\n"
+    - path: "tags.tsv"
+      content: "P3\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	PN
+    chr1	150	T	C	P3

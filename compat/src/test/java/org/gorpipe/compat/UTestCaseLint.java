@@ -106,6 +106,28 @@ public class UTestCaseLint {
     }
 
     @Test
+    public void indexBesideAReachedInputIsReferenced() {
+        // The engine finds reads.bam.bai, vars.vcf.gz.tbi and ref.fa.fai by
+        // naming convention; no query ever spells them out.
+        CompatCase x = c("is.gor.indexed", "gor ${ROOT}/reads.bam");
+        x.inputs.add(input("reads.bam", "x"));
+        x.inputs.add(input("reads.bam.bai", "x"));
+
+        List<String> v = CaseLint.check(Collections.singletonList(x));
+        Assert.assertTrue(v.toString(), v.isEmpty());
+    }
+
+    @Test
+    public void indexOfAnUnreachedInputIsStillAViolation() {
+        CompatCase x = c("is.gor.orphanindex", "gor ${ROOT}/other.gor");
+        x.inputs.add(input("other.gor", "Chrom\tPos\nchr1\t1\n"));
+        x.inputs.add(input("reads.bam.bai", "x"));
+
+        List<String> v = CaseLint.check(Collections.singletonList(x));
+        Assert.assertEquals(v.toString(), 1, v.size());
+    }
+
+    @Test
     public void inputNamedOnlyByAnOrphanIsStillAViolation() {
         // Reachability starts at the query: a file named only by an unused input
         // is as unused as the input that names it.

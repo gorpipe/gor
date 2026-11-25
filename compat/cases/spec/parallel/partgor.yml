@@ -1,0 +1,137 @@
+- id: partgor.parts_together_hold_every_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "PARTGOR runs the expression once per tag partition with #{tags} bound to that partition. Reading the result back combines the partitions, so a plain read of each partition gives back every row of the dictionary, in genomic order"
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -partsize 2 <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  expected: |
+    Chrom	Pos	PN
+    chr1	100	P1
+    chr1	120	P3
+    chr1	150	P2
+    chr2	10	P4
+    chr2	50	P1
+
+- id: partgor.partsize_caps_the_tags_in_each_part
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-partsize 2 over four tags gives two partitions of two tags. Which tags share a part is not documented; dictionary order is assumed"
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -partsize 2 <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN | calc part '#{tags}'); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  expected: |
+    Chrom	Pos	PN	part
+    chr1	100	P1	P1,P2
+    chr1	120	P3	P3,P4
+    chr1	150	P2	P1,P2
+    chr2	10	P4	P3,P4
+    chr2	50	P1	P1,P2
+
+- id: partgor.f_restricts_the_tags_partitioned
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-f limits the tags PARTGOR partitions over, so only their rows come back"
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -f P2,P3 <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  expected: |
+    Chrom	Pos	PN
+    chr1	120	P3
+    chr1	150	P2
+
+- id: partgor.pgor_is_allowed_inside_the_expression
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "parallelGOR.rst: PGOR in a nested query is allowed inside a PARTGOR expression. Counting per chromosome in each partition and summing the partitions gives the whole-dictionary count: chr1 has 3 rows, chr2 has 2"
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -partsize 2 <(pgor ${ROOT}/vars.gord -f #{tags} | group chrom -count); gor [#t#] | group chrom -sum -ic allcount | select 1,2,sum_allcount"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  expected: |
+    Chrom	bpStart	sum_allCount
+    chr1	0	3
+    chr2	0	2
+
+- id: partgor.without_the_tags_variable_fails
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "PARTGOR.rst: if #{tags} is not provided, the query will fail"
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord <(gor ${ROOT}/vars.gord | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  errorContains: "sub-queries must include the"
+
+- id: partgor.is_rejected_inside_a_nested_query
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "PARTGOR.rst: like PGOR, PARTGOR cannot appear in a regular nested query. Refused with the misleading message of FINDINGS 2.15, which names either partgor or the inner expression, varying between runs"
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "gor ${ROOT}/a.gor | join -snpsnp <(partgor -dict ${ROOT}/vars.gord <(gor ${ROOT}/vars.gord -f #{tags}))"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  errorContains: "Input source does not exist"

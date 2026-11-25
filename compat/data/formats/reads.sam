@@ -1,0 +1,6 @@
+@HD	VN:1.6	SO:coordinate
+@SQ	SN:chr1	LN:1000
+@SQ	SN:chr2	LN:1000
+r1	0	chr1	101	60	4M	*	0	0	ACTT	IIII	MD:Z:2G1	NM:i:1
+r2	16	chr1	201	30	2M1D2M	*	0	0	ACTA	II#I	MD:Z:2^G2	NM:i:1
+r3	0	chr2	151	60	3M	*	0	0	TTG	III

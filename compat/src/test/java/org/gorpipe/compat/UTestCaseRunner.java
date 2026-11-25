@@ -83,6 +83,27 @@ public class UTestCaseRunner {
     }
 
     @Test
+    public void binaryContentFileIsCopiedByteForByte() {
+        // BAM, CRAM, .gorz and bgzipped VCF are binary. Copying them through a
+        // String decode would corrupt them, so the case could only ever fail on
+        // a broken file and never on the engine.
+        CompatCase c = specCase("is.gor.bam_rows", "exact",
+                "gor ${ROOT}/reads.bam | select 1-4",
+                "Chromo\tPos\tEnd\tQName\n"
+                        + "chr1\t101\t104\tr1\n"
+                        + "chr1\t201\t205\tr2\n"
+                        + "chr2\t151\t153\tr3\n");
+        for (String name : new String[]{"reads.bam", "reads.bam.bai"}) {
+            CompatInput in = new CompatInput();
+            in.path = name;
+            in.contentFile = "formats/" + name;
+            c.inputs.add(in);
+        }
+
+        CaseRunner.assertSpec(c);
+    }
+
+    @Test
     public void outputIsCanonicalisedSoTheTempRootNeverLeaksIn() {
         // The project root is a fresh temp directory per run, so any output that
         // echoes a path — engine error messages routinely do — would differ on

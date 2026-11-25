@@ -139,6 +139,11 @@ public final class CaseLint {
                 if (reached.contains(in)) {
                     continue;
                 }
+                if (isIndexOfReached(in, reached)) {
+                    reached.add(in);
+                    grew = true;
+                    continue;
+                }
                 for (String text : texts) {
                     if (text.contains(in.path)) {
                         reached.add(in);
@@ -157,6 +162,21 @@ public final class CaseLint {
                         + "' which the query never references");
             }
         }
+    }
+
+    /** Index files the engine finds beside their data file by naming convention. */
+    private static final List<String> INDEX_SUFFIXES =
+            List.of(".bai", ".crai", ".tbi", ".csi", ".fai", ".gori");
+
+    private static boolean isIndexOfReached(CompatInput in, Set<CompatInput> reached) {
+        for (CompatInput r : reached) {
+            for (String suffix : INDEX_SUFFIXES) {
+                if (in.path.equals(r.path + suffix)) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     private static void checkDuplicateBody(CompatCase c, Map<String, String> bodies,

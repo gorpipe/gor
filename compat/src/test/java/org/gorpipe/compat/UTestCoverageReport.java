@@ -38,6 +38,35 @@ public class UTestCoverageReport {
     }
 
     @Test
+    public void attributesStatementsOfAScriptAndNestedQueries() {
+        // PARTGOR and PARALLEL only ever appear after "create x =", and their
+        // expression is a nested query. Reading only the first word of each
+        // pipe stage left both looking uncovered however many cases used them.
+        List<CompatCase> cases = new ArrayList<>();
+        cases.add(c("partgor.a", "spec",
+                "create #t# = partgor -dict d.gord <(gor d.gord -f #{tags} | calc x 1); nor [#t#]"));
+
+        CoverageReport report = CoverageReport.of(cases, SurfaceInventory.read());
+        Assert.assertEquals(1, report.macrosCovered());
+        Assert.assertTrue(report.specCommands().contains("CALC"));
+    }
+
+    @Test
+    public void correctnessCoverageCountsSpecCasesOnly() {
+        // A baseline vouches that output did not change, not that it is right;
+        // the correctness line must not be inflated by it.
+        List<CompatCase> cases = new ArrayList<>();
+        cases.add(c("cmd.calc.a", "spec", "norrows 1 | calc X abs(-1)"));
+        cases.add(c("cmd.join.a", "baseline", "gor a.gor | join -snpsnp b.gor | calc Y sqrt(4)"));
+
+        CoverageReport report = CoverageReport.of(cases, SurfaceInventory.read());
+        Assert.assertTrue(report.specCommands().contains("CALC"));
+        Assert.assertFalse(report.specCommands().contains("JOIN"));
+        Assert.assertTrue(report.specFunctions().contains("ABS"));
+        Assert.assertFalse(report.specFunctions().contains("SQRT"));
+    }
+
+    @Test
     public void bothTiersCountTowardCoverage() {
         // A baseline case does exercise the code; it just does not vouch for
         // correctness. Coverage is a diagnostic, so it counts both.

@@ -1,0 +1,61 @@
+- id: parallel.each_part_row_drives_one_query
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "PARALLEL runs the expression once per row of -parts, substituting #{col:name} from that row. Each part reads its own file and keeps only its own PN, so X and the stray P1 row in p2.tsv are dropped"
+  cites: ["documentation/src/command/PARALLEL.rst", "documentation/src/parallelGOR.rst"]
+  query: "create pnlist = nor ${ROOT}/pns.tsv; create #t# = parallel -parts [pnlist] <(nor ${ROOT}/#{col:pn_file} | where pn = '#{col:pn}'); nor [#t#] | sort -c pn"
+  inputs:
+    - path: "pns.tsv"
+      content: "#pn	pn_file\nP1	p1.tsv\nP2	p2.tsv\n"
+    - path: "p1.tsv"
+      content: "#pn	val\nP1	1\nX	9\n"
+    - path: "p2.tsv"
+      content: "#pn	val\nP2	2\nP1	7\n"
+  expected: |
+    ChromNOR	PosNOR	pn	val
+    chrN	0	P1	1
+    chrN	0	P2	2
+
+- id: parallel.custom_split_regions
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The parallelGOR.rst example: one part per region row, each counting the rows its -p range covers (ends included). chr1:100-200 covers 100, 150 and 200; chr2:1-100 covers 60"
+  cites: ["documentation/src/command/PARALLEL.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #splits# = gor ${ROOT}/genes.gor; parallel -parts [#splits#] <(gor -p #{col:chrom}:#{col:start}-#{col:stop} ${ROOT}/snps.gor | group chrom -count) | select 1,2,allCount"
+  inputs:
+    - path: "genes.gor"
+      content: "chrom	start	stop	gene\nchr1	100	200	G1\nchr2	1	100	G2\n"
+    - path: "snps.gor"
+      content: "Chrom	Pos\nchr1	50\nchr1	100\nchr1	150\nchr1	200\nchr1	250\nchr2	60\nchr2	150\n"
+  expected: |
+    Chrom	bpStart	allCount
+    chr1	0	3
+    chr2	0	1
+
+- id: parallel.without_parts_fails
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "PARALLEL.rst: -parts is a required option"
+  cites: ["documentation/src/command/PARALLEL.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = parallel <(nor ${ROOT}/pns.tsv); nor [#t#]"
+  inputs:
+    - path: "pns.tsv"
+      content: "#pn	pn_file\nP1	p1.tsv\nP2	p2.tsv\n"
+  errorContains: "requires -parts option"
+
+- id: parallel.is_rejected_inside_a_nested_query
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "PARALLEL.rst: like PGOR, PARALLEL cannot appear in a regular nested query. The message names the inner expression rather than saying PARALLEL is not allowed there; see FINDINGS 2.15"
+  cites: ["documentation/src/command/PARALLEL.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #splits# = gor ${ROOT}/genes.gor; gor ${ROOT}/snps.gor | join -snpsnp <(parallel -parts [#splits#] <(gor -p #{col:chrom}:#{col:start}-#{col:stop} ${ROOT}/snps.gor))"
+  inputs:
+    - path: "genes.gor"
+      content: "chrom	start	stop	gene\nchr1	100	200	G1\nchr2	1	100	G2\n"
+    - path: "snps.gor"
+      content: "Chrom	Pos\nchr1	50\nchr1	100\nchr1	150\nchr1	200\nchr1	250\nchr2	60\nchr2	150\n"
+  errorContains: "Input source does not exist"

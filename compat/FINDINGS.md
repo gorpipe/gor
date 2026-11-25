@@ -218,9 +218,19 @@ no column. The engine names a default for it
 where it is switched on was not traced. Either way, a query written from the
 documentation gets a column it did not expect.
 
+Two more details of the same column, from a file that holds several tags:
+
+- For an entry with no alias, `-s` is documented to write the *filename*. The column
+  holds the file name without its extension (`multi`, not `multi.gor`).
+- With `-nf` the column is not added at all, although `-nf` is documented only as
+  switching off row filtering. That happens to match the documentation's reading of
+  `-s`, and is the one place where it does.
+
 Cases: `dict.combines_its_files_in_genomic_order`, `dict.f_selects_files_by_tag`,
 `dict.ff_reads_tags_from_a_file`, `dict.ff_accepts_a_nested_query`,
-`dict.fs_tolerates_an_unknown_tag`.
+`dict.fs_tolerates_an_unknown_tag`,
+`dict.f_filters_the_rows_of_a_file_holding_several_tags`, and the `-nf` cases in
+`cases/spec/dict/dictionary_nf.yml`.
 
 ### 2.15 PGOR inside a nested query is refused with a misleading message
 
@@ -233,7 +243,14 @@ gor <(pgor a.gor)  ->  Input source does not exist: pgor
 
 Same family as 1.6: the rejection is right, the message sends the user the wrong way.
 
-Case: `pgor.is_rejected_inside_a_nested_query`.
+PARTGOR and PARALLEL, which the documentation puts under the same rule, are refused
+the same way. For those two the message is not even stable: the same PARTGOR query
+named `partgor` on one run and the inner `<(gor ...)` expression on the next, so the
+cases pin only `Input source does not exist`.
+
+Cases: `pgor.is_rejected_inside_a_nested_query`,
+`partgor.is_rejected_inside_a_nested_query`,
+`parallel.is_rejected_inside_a_nested_query`.
 
 ### 2.16 `PGOR -split` cuts chromosomes under GROUP, giving wrong counts
 
@@ -262,6 +279,17 @@ chromosome.
 
 Case: `pgor.split_cuts_a_chromosome_even_under_group`.
 
+### 2.17 BAM rows carry an `RB` tag the file does not hold
+
+`TAG_VALUES` lists a read's optional SAM fields as `TAG=value`. The engine also
+appends `RB=<build>`, a reference-build guess made from the header's `AS` field or,
+failing that, from the length of chr1 (`BamIterator.prepareAttributes`). For a build
+it does not recognise the value is empty, so every row ends in `RB=` — including
+reads that have no tags at all. Nothing in the documentation mentions it, and a
+query that compares `TAG_VALUES` with the source file sees a tag that is not there.
+
+Case: `format.bam_row_carries_every_sam_field`.
+
 ---
 
 ## 3. Not reached, and why
@@ -275,8 +303,6 @@ Not defects. Recorded so nobody re-derives the reason.
 | `PLINKREGRESSION` | Shells out to the external `plink2` binary |
 | `CMD`, `SQL`, `GORSQL`, `NORSQL`, `EXEC` and the input sources of the same names | Shell out or need a live database |
 | `WRITE`, `BINARYWRITE`, `TEE`, `TSVAPPEND` | Write outside the result stream; the output is not the row set |
-| `PARTGOR`, `PARALLEL` | Need a dictionary table with `#{tags}`, or a nested gorpipe command. Dictionaries are now covered (`dict.*`), so PARTGOR is reachable next; PARALLEL still needs its parts query |
-| `-nf`, bucketed dictionaries | `-nf` only differs from `-f` when one file holds several tags, which needs a bucketed dictionary fixture |
 | 12 input-source flags | Read as strings with no documented argument name — a value would be a guess. Listed in `inventory/gaps.txt` |
 | `SIGNATURE -timeres`, `KING -sym` | Clock-derived and order-unstable respectively; excluded by name, their commands otherwise covered |
 | 24 functions | Report the clock, machine, JVM or build identity; screened by `CaseLint` |

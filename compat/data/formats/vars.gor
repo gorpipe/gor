@@ -1,0 +1,4 @@
+Chrom	Pos	Ref	Alt	AF
+chr1	103	G	T	0.25
+chr1	300	C	A	0.5
+chr2	153	G	GA	1.0
