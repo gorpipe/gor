@@ -1,0 +1,43 @@
+- id: cmd.first.defaults_to_one_row
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "FIRST has no documentation page; it is TOP with a default of one row"
+  cites: ["gortools/src/main/scala/gorsat/Commands/First.scala", "documentation/src/command/TOP.rst"]
+  query: "gor ${ROOT}/a.gor | FIRST"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	R\nchr1	100	a\nchr1	200	b\nchr2	50	c\n"
+  expected: |
+    Chrom	Pos	R
+    chr1	100	a
+
+- id: cmd.first.n_rows
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "FIRST 2 returns the first two rows, as TOP 2 would"
+  cites: ["gortools/src/main/scala/gorsat/Commands/First.scala", "documentation/src/command/TOP.rst"]
+  query: "gor ${ROOT}/a.gor | FIRST 2"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	R\nchr1	100	a\nchr1	200	b\nchr2	50	c\n"
+  expected: |
+    Chrom	Pos	R
+    chr1	100	a
+    chr1	200	b
+
+- id: cmd.first.in_nor
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "FIRST also runs in NOR"
+  cites: ["gortools/src/main/scala/gorsat/Commands/First.scala", "documentation/src/command/TOP.rst"]
+  query: "nor ${ROOT}/a.tsv | FIRST 2"
+  inputs:
+    - path: "a.tsv"
+      content: "#X\na\nb\nc\n"
+  expected: |
+    ChromNOR	PosNOR	X
+    chrN	0	a
+    chrN	0	b

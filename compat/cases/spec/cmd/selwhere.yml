@@ -1,0 +1,44 @@
+- id: cmd.selwhere.documented_example_keeps_chrom_pos_and_low_numbered_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: keep columns 1 and 2, and every column whose last four characters read as a number below 300. v0100 and v0299 qualify, v0300 (not below 300) and v1000 do not. Column order is kept"
+  cites: ["documentation/src/command/SELWHERE.rst"]
+  query: "gor ${ROOT}/sw.gor | SELWHERE colnum <= 2 or int(right(colname,4)) < 300"
+  inputs:
+    - path: "sw.gor"
+      content: "Chrom	Pos	v0100	v0299	v0300	v1000\nchr1	10	a	b	c	d\nchr2	20	e	f	g	h\n"
+  expected: |
+    Chrom	Pos	v0100	v0299
+    chr1	10	a	b
+    chr2	20	e	f
+
+- id: cmd.selwhere.nor_selects_by_name_in_source_order
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "In NOR any columns may be chosen. The expression names d before b, but SELWHERE evaluates the expression per column, so the columns come out in their source order: b then d. NOR output normally carries the internal ChromNOR/PosNOR columns (the harness shows them for every other NOR command); SELWHERE evaluates its expression over those two as well, and since they are not named here they are dropped from the stream. Correct would be ChromNOR PosNOR b d; pinned as the engine behaves (the CLI hides the difference because it never prints those columns)"
+  cites: ["documentation/src/command/SELWHERE.rst"]
+  query: "nor ${ROOT}/sw.tsv | SELWHERE colname = 'd' or colname = 'b'"
+  inputs:
+    - path: "sw.tsv"
+      content: "#a	b	c	d\n1	2	3	4\n5	6	7	8\n"
+  expected: |
+    b	d
+    2	4
+    6	8
+
+- id: cmd.selwhere.nor_colnum_counts_the_internal_columns
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The page numbers columns from 1. In NOR the first column of the file, a, is column 1 and b column 2, so colnum <= 2 should give a and b (shown with the harness's ChromNOR/PosNOR). The engine counts the internal ChromNOR and PosNOR as columns 1 and 2, so colnum <= 2 selects only those and every data column is dropped (the CLI prints empty rows). Pinned as the engine behaves; the documented answer is a and b"
+  cites: ["documentation/src/command/SELWHERE.rst"]
+  query: "nor ${ROOT}/sw.tsv | SELWHERE colnum <= 2"
+  inputs:
+    - path: "sw.tsv"
+      content: "#a	b	c	d\n1	2	3	4\n5	6	7	8\n"
+  expected: |
+    ChromNOR	PosNOR
+    chrN	0
+    chrN	0

@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function PRPRPR2CHARS"
-  query: "norrows 1 | calc X PRPRPR2CHARS('a')"
+  query: "norrows 1 | calc X PRPRPR2CHARS('0.2;0.5;0.3')"

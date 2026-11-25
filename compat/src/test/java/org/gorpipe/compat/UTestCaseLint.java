@@ -16,7 +16,7 @@ public class UTestCaseLint {
         x.mode = "exact";
         x.source = "review";
         x.query = query;
-        x.expected = "h\n";
+        x.expected = "h\nv\n";
         x.cites.add("documentation/src/command/CALC.rst");
         return x;
     }
@@ -147,6 +147,42 @@ public class UTestCaseLint {
     }
 
     @Test
+    public void errorTextThatTheQueryAlsoContainsIsAViolation() {
+        // An error message usually echoes the query, so errorContains "INVSTUDENT"
+        // passes for any failure of a query that calls INVSTUDENT — including
+        // one that fails for an unrelated reason.
+        CompatCase x = c("fn.a.echo", "norrows 1 | calc X INVSTUDENT(1.5,1.5)");
+        x.mode = "error";
+        x.expected = null;
+        x.errorContains = "INVSTUDENT";
+        CompatCase ok = c("fn.a.real", "norrows 1 | calc X INVSTUDENT(2.5,1.5)");
+        ok.mode = "error";
+        ok.expected = null;
+        ok.errorContains = "must be in (0,1]";
+        CompatCase rows = c("fn.a.rows", "norrows 1 | calc X 2");
+
+        List<String> v = CaseLint.check(java.util.Arrays.asList(x, ok, rows));
+        Assert.assertEquals(v.toString(), 1, v.size());
+        Assert.assertTrue(v.get(0), v.get(0).contains("fn.a.echo"));
+    }
+
+    @Test
+    public void aFeatureWhoseSpecCasesCheckNoRowsIsAViolation() {
+        // Errors and empty results are worth pinning, but a feature checked only
+        // by them never shows the engine computing anything right.
+        CompatCase empty = c("cmd.b.empty", "norrows 1 | where 1=0");
+        empty.expected = "ChromNOR\tPosNOR\tRowNum\n";
+        CompatCase err = c("cmd.b.err", "norrows 1 | where");
+        err.mode = "error";
+        err.expected = null;
+        CompatCase elsewhere = c("cmd.c.rows", "norrows 1 | calc X 2");
+
+        List<String> v = CaseLint.check(java.util.Arrays.asList(empty, err, elsewhere));
+        Assert.assertEquals(v.toString(), 1, v.size());
+        Assert.assertTrue(v.get(0), v.get(0).contains("cmd.b"));
+    }
+
+    @Test
     public void specCaseWithoutCitationIsAViolation() {
         CompatCase x = c("cmd.a.nocite", "norrows 1");
         x.cites.clear();
@@ -173,8 +209,9 @@ public class UTestCaseLint {
     public void exactSpecCaseWithoutExpectedIsAViolation() {
         CompatCase x = c("cmd.a.noexpected", "norrows 1");
         x.expected = null;
+        CompatCase rows = c("cmd.a.rows", "norrows 1 | calc X 2");
 
-        List<String> v = CaseLint.check(Collections.singletonList(x));
+        List<String> v = CaseLint.check(java.util.Arrays.asList(x, rows));
         Assert.assertEquals(v.toString(), 1, v.size());
         Assert.assertTrue(v.get(0), v.get(0).contains("no expected output"));
     }

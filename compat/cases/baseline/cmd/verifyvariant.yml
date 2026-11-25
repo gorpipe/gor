@@ -14,7 +14,7 @@
   mode: exact
   needsReference: true
   behavior: "Generated: VERIFYVARIANT with -alt"
-  query: "gor ${ROOT}/refvariants.gor | VERIFYVARIANT -alt Pos | top 5"
+  query: "gor ${ROOT}/refvariants.gor | VERIFYVARIANT -alt Alt | top 5"
   inputs:
     - path: "refvariants.gor"
       content: "Chrom\tPos\tRef\tAlt\nchr1\t1\tA\tG\nchr1\t100\tT\tC\nchr2\t150\tA\tG\n"
@@ -32,7 +32,7 @@
   mode: exact
   needsReference: true
   behavior: "Generated: VERIFYVARIANT with -ref"
-  query: "gor ${ROOT}/refvariants.gor | VERIFYVARIANT -ref Pos | top 5"
+  query: "gor ${ROOT}/refvariants.gor | VERIFYVARIANT -ref Ref | top 5"
   inputs:
     - path: "refvariants.gor"
       content: "Chrom\tPos\tRef\tAlt\nchr1\t1\tA\tG\nchr1\t100\tT\tC\nchr2\t150\tA\tG\n"

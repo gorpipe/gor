@@ -67,6 +67,14 @@ public final class FunctionMatrixGenerator {
         ARGUMENT_VALUES.put("bv", "1=1");
     }
 
+    /**
+     * Functions computed with java.lang.Math routines that the JDK lets differ by
+     * one ulp between platforms. fn.sin.call recorded on macOS failed on Linux
+     * x86 in CI, so their results are recorded to twelve decimals.
+     */
+    private static final java.util.Set<String> PLATFORM_ROUNDED =
+            java.util.Set.of("SIN", "COS", "TAN", "ASIN", "ACOS", "ATAN");
+
     private FunctionMatrixGenerator() {
     }
 
@@ -76,6 +84,33 @@ public final class FunctionMatrixGenerator {
 
     public static GenerationResult generate(SurfaceInventory inventory,
                                             Exclusions exclusions) {
+        return generate(inventory, exclusions, loadCuratedArguments(
+                org.gorpipe.compat.CaseLoader.moduleRoot().resolve("inventory/function-args.yml")));
+    }
+
+    /** Reads inventory/function-args.yml: function name to argument text. */
+    static Map<String, String> loadCuratedArguments(java.nio.file.Path file) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (!java.nio.file.Files.exists(file)) {
+            return out;
+        }
+        try (java.io.InputStream in = java.nio.file.Files.newInputStream(file)) {
+            Object raw = new org.yaml.snakeyaml.Yaml().load(in);
+            if (raw instanceof Map) {
+                for (Map.Entry<?, ?> e : ((Map<?, ?>) raw).entrySet()) {
+                    out.put(String.valueOf(e.getKey()).toUpperCase(Locale.ROOT),
+                            String.valueOf(e.getValue()));
+                }
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException("Cannot read " + file, e);
+        }
+        return out;
+    }
+
+    public static GenerationResult generate(SurfaceInventory inventory,
+                                            Exclusions exclusions,
+                                            Map<String, String> curated) {
         List<CompatCase> cases = new ArrayList<>();
         List<String> unsupported = new ArrayList<>();
         List<String> nonDeterministic = new ArrayList<>();
@@ -88,11 +123,14 @@ public final class FunctionMatrixGenerator {
             if (exclusions.excludesFunction(name)) {
                 continue;
             }
-            String call = null;
+            String call = curated.containsKey(name) ? name + "(" + curated.get(name) + ")" : null;
+            // CALC rejects a bare boolean ("Invalid String variable name"), so a
+            // predicate such as CONTAINS is called inside IF to reach it at all.
+            boolean predicate = entry.getValue().stream().allMatch(FunctionMatrixGenerator::returnsBoolean);
 
             // The simplest signature the sample values can satisfy: a function
             // overloaded on types needs only one call to be reached.
-            for (String signature : entry.getValue()) {
+            for (String signature : call != null ? List.<String>of() : entry.getValue()) {
                 String args = argumentsFor(signature);
                 if (args != null) {
                     call = name + "(" + args + ")";
@@ -105,7 +143,10 @@ public final class FunctionMatrixGenerator {
                 continue;
             }
 
-            String query = "norrows 1 | calc X " + call;
+            String expr = predicate ? "IF(" + call + ",1,0)"
+                    : PLATFORM_ROUNDED.contains(name) ? "FORM(" + call + ",1,12)"
+                    : call;
+            String query = "norrows 1 | calc X " + expr;
 
             // MAXMEM and OPENFILES report JVM state, CURRENTDATE the clock. Each is
             // stable within one process, so the runtime reproducibility probe — which
@@ -126,6 +167,12 @@ public final class FunctionMatrixGenerator {
             cases.add(c);
         }
         return new GenerationResult(cases, unsupported, nonDeterministic);
+    }
+
+    static boolean returnsBoolean(String signature) {
+        int returnAt = signature.lastIndexOf('2');
+        String ret = returnAt < 0 ? "" : signature.substring(returnAt + 1);
+        return ret.equals("Boolean") || ret.equals("bv");
     }
 
     /**

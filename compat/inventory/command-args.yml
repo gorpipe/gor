@@ -15,9 +15,10 @@
 #
 # A command with no entry gets the default: no required flags, and the canonical
 # right-hand source as its positional argument when the registry says it needs
-# one. Values here are chosen to make a
-# case exercise the flag rather than to make it succeed; a command that still
-# errors records that error as its behaviour.
+# one. Values here are chosen so that a case runs the flag under test and records
+# what it computes. A case left recording only an argument or fixture error is a
+# gap to close here, not coverage; an error is worth recording only when it is
+# the documented answer, such as two flags that exclude each other.
 
 JOIN:
   requiredFlags: "-snpsnp"
@@ -28,9 +29,12 @@ JOIN:
 VARJOIN:
   positional: "${ROOT}/left.gor"
 
+# -segseg/-segsnp/-snpseg need a numeric stop column on both sides; left/right.gor
+# have none. With segments.gor every LEFTJOIN flag runs except real conflicts.
 LEFTJOIN:
+  source: "${ROOT}/segments.gor"
   requiredFlags: "-snpsnp"
-  positional: "${ROOT}/right.gor"
+  positional: "${ROOT}/segments.gor"
 
 MAP:
   requiredFlags: "-c Chrom"
@@ -54,13 +58,19 @@ DAGMAP:
 
 # Documented as 'GROUP binsize [ attributes ]' in gor and 'GROUP [ attributes ]'
 # in nor, so the bin size must not be passed in a NOR query.
+# GROUP's aggregation flags (-avg, -dis, -lis, ...) need columns to aggregate;
+# without -ic/-sc each case recorded only "No columns selected for aggregation".
 GROUP:
   positional: "1000"
   norPositional: ""
+  requiredFlags: "-ic Pos -sc Ref"
 
+# GRANNO errors unless it adds an output column, so -gc/-ic/-ac alone all
+# failed. -count gives a column; -set -ic Pos makes -ac/-sc/-s/-len observable.
 GRANNO:
   positional: "1000"
   norPositional: ""
+  requiredFlags: "-count -set -ic Pos"
 
 SORT:
   positional: "1000"
@@ -105,7 +115,8 @@ BAMFLAG:
 # column of p values.
 ADJUST:
   source: "${ROOT}/pvalues.gor"
-  requiredFlags: "-pc PVal"
+  # ADJUST also refuses to run without a correction method.
+  requiredFlags: "-pc PVal -bonf"
 
 # ---------------------------------------------------------------------------
 # Commands taking two or three positional arguments, none of them a file. The
@@ -175,9 +186,11 @@ QUEEN:
 
 # KING also demands that af be named in -gc: "There must be a AF column in the
 # -gc column list."
+# KING emits pairs from a parallel stream, so more than one pair comes out in a
+# run-dependent order (FINDINGS 2.5). Sorting after it keeps every case stable.
 KING:
   source: "${ROOT}/buckets.gor"
-  positional: "${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv"
+  positional: "${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | sort genome -c PN1,PN2"
   requiredFlags: "-s , -gc af"
 
 # KING2 takes a file of tag pairs rather than a tag list.
@@ -195,6 +208,7 @@ GTGEN:
 PEDPIVOT:
   source: "${ROOT}/genotypes.gor"
   positional: "PN ${ROOT}/pedigree.tsv"
+  norPositional: "Ref ${ROOT}/pedigree.tsv"
 
 # GTTRANSPOSE tagBucketSource pnSource markerSource; its input must carry Ref and
 # Alt as well as bucket and values.
@@ -265,7 +279,7 @@ THROWIF:
 # These read segment bounds and choke on a base in the third column, which is
 # what left.gor has there.
 SEGPROJ:
-  source: "${ROOT}/segments.gor"
+  source: "${ROOT}/segments.gor | CALC n 1"
 
 SEGSPAN:
   source: "${ROOT}/segments.gor"
@@ -275,13 +289,17 @@ SPAN:
 
 # VARGROUP requires a values column holding genotypes and a column starting with
 # "ref", so it needs the marker-bearing bucket fixture rather than the plain one.
+# VARGROUP reads one hardcall character per sample; markerbuckets holds them
+# comma-separated, which it rejects as "Inconsistent genotypes".
 VARGROUP:
-  source: "${ROOT}/markerbuckets.gor"
+  source: "<(gor ${ROOT}/markerbuckets.gor | replace values replace(values,',',''))"
 
 # RELREMOVE refuses to run in a GOR query, and takes a relation of related pairs.
+# pheno.tsv has no '#' header, so NOR reads its header as data and RELREMOVE
+# changes nothing; pheno-cc.tsv has one, plus a weight column here.
 RELREMOVE:
   nor: true
-  source: "${ROOT}/pheno.tsv"
+  source: "${ROOT}/pheno-cc.tsv | CALC w if(PN='PN001',100,0)"
   positional: "${ROOT}/tagpairs.tsv"
 
 # PRGTGEN tagbucketrelation coverage, over a stream carrying pn and a genotype
@@ -297,3 +315,65 @@ PRGTGEN:
 PIPESTEPS:
   positional: "${ROOT}/steps.yml(stepentry)"
 
+
+# SELWHERE takes an expression evaluated per column. A colname test, not colnum:
+# in NOR colnum counts ChromNOR/PosNOR as 1 and 2 (FINDINGS 2.21).
+SELWHERE:
+  positional: "colname != 'Alt'"
+
+# SETCOLTYPE takes a column list and a type list; Chrom/Pos are refused in GOR.
+SETCOLTYPE:
+  positional: "Ref,Alt String,S"
+
+# A list with one column that does not exist, which TRYSELECT should ignore. A
+# list with only missing columns crashes; the spec case pins that.
+TRYSELECT:
+  positional: "Chrom,Pos,Nope,Ref"
+
+UNTIL:
+  positional: "Pos > 150"
+
+# UPTO takes a chr:pos stop position.
+UPTO:
+  positional: "chr1:150"
+
+# The build comes first; the harness writes the synthetic build at ${ROOT}/chromSeq.
+VARNORM_WITH_BUILD:
+  positional: "${ROOT}/chromSeq Ref Alt"
+  needsReference: true
+
+# Without the build every SEQ output is N's.
+SEQ:
+  needsReference: true
+
+# CALCIFMISSING takes a column name and an expression, not a file.
+CALCIFMISSING:
+  positional: "Extra Pos+1"
+
+# INFLATECOLUMN takes a column, not a file.
+INFLATECOLUMN:
+  positional: "Ref"
+
+# A liftover chain built from segments.gor as a nested query: the same blocks
+# moved 1000 bases on the + strand. The source carries Ref/Alt so -var runs.
+LIFTOVER:
+  source: "${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G'"
+  positional: "<(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100)"
+
+LIFTOVER_ANNOTATE:
+  source: "${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G'"
+  positional: "<(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100)"
+  norPositional: "-snp -chrom Chrom -pos Pos <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100)"
+
+LIFTOVER_LEGACY:
+  source: "${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G'"
+  positional: "<(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100)"
+
+# REGSEL newColumns sourceColumn expression.
+REGSEL:
+  positional: "p,q Chrom '(chr)(.*)'"
+
+# SEGHIST reads bins with a count in column 4, as GROUP -count writes them.
+SEGHIST:
+  source: "${ROOT}/left.gor | GROUP 100 -count"
+  positional: "2"

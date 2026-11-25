@@ -1,0 +1,41 @@
+- id: cmd.tryhide.hides_present_columns_and_ignores_missing_ones
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "TRYHIDE removes Ref and ignores Nope, which does not exist (HIDE would fail on it)"
+  cites: ["documentation/src/command/TRYHIDE.rst"]
+  query: "gor ${ROOT}/th.gor | TRYHIDE Ref,Nope"
+  inputs:
+    - path: "th.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\n"
+  expected: |
+    Chrom	Pos	Alt
+    chr1	100	G
+
+- id: cmd.tryhide.documented_ranges_past_the_last_column_are_ignored
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented usage TRYHIDE 3-5,7- on six columns: 3-5 hides c3, c4 and c5; 7- starts past the last column and is ignored, so c6 stays"
+  cites: ["documentation/src/command/TRYHIDE.rst"]
+  query: "gor ${ROOT}/th6.gor | TRYHIDE 3-5,7-"
+  inputs:
+    - path: "th6.gor"
+      content: "Chrom	Pos	c3	c4	c5	c6\nchr1	1	3	4	5	6\n"
+  expected: |
+    Chrom	Pos	c6
+    chr1	1	6
+
+- id: cmd.tryhide.nor_can_hide_the_first_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The restriction on columns 1 and 2 is for GOR queries; in NOR the first column a can be hidden, and the missing zz is ignored"
+  cites: ["documentation/src/command/TRYHIDE.rst"]
+  query: "nor ${ROOT}/th.tsv | TRYHIDE a,zz"
+  inputs:
+    - path: "th.tsv"
+      content: "#a	b	c\n1	2	3\n"
+  expected: |
+    ChromNOR	PosNOR	b	c
+    chrN	0	2	3

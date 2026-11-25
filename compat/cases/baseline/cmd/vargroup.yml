@@ -4,7 +4,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: VARGROUP with no flags"
-  query: "gor ${ROOT}/markerbuckets.gor | VARGROUP | top 5"
+  query: "gor <(gor ${ROOT}/markerbuckets.gor | replace values replace(values,',','')) | VARGROUP | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"
@@ -14,7 +14,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: VARGROUP with -gc"
-  query: "gor ${ROOT}/markerbuckets.gor | VARGROUP -gc Chrom | top 5"
+  query: "gor <(gor ${ROOT}/markerbuckets.gor | replace values replace(values,',','')) | VARGROUP -gc Chrom | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"
@@ -24,7 +24,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: VARGROUP with -sep"
-  query: "gor ${ROOT}/markerbuckets.gor | VARGROUP -sep , | top 5"
+  query: "gor <(gor ${ROOT}/markerbuckets.gor | replace values replace(values,',','')) | VARGROUP -sep , | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"

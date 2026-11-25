@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function CSCONTAINSANY"
-  query: "norrows 1 | calc X CSCONTAINSANY('a','a')"
+  query: "norrows 1 | calc X IF(CSCONTAINSANY('a','a'),1,0)"

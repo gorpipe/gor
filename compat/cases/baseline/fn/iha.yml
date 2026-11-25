@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function IHA"
-  query: "norrows 1 | calc X IHA('a','a')"
+  query: "norrows 1 | calc X IHA('R','G')"

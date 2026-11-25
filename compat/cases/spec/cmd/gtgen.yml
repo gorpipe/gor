@@ -1,0 +1,39 @@
+- id: cmd.gtgen.coverage_turns_missing_into_hom_ref
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "One row per variant and bucket, one character per tag in bucket order. chr1:100: PN001=1, PN002=2, PN003 has no call and its coverage segment (150,250] does not reach 100, so 3 (unknown). chr1:200: PN001=1; PN002 and PN003 have no call but are covered, so 0. GTGEN.rst names the output columns bucket and values; the engine writes them as Bucket and Values (column names are case-insensitive in GOR)"
+  cites: ["documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/g.gor | GTGEN -gc Ref,Alt ${ROOT}/tb.tsv ${ROOT}/cov.gor"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	Ref	Alt	PN	GT\nchr1	100	A	G	PN001	1\nchr1	100	A	G	PN002	2\nchr1	200	C	T	PN001	1\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "cov.gor"
+      content: "Chrom	bpStart	bpStop	PN\nchr1	50	250	PN001\nchr1	50	250	PN002\nchr1	150	250	PN003\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	100	A	G	b1	123
+    chr1	200	C	T	b1	100
+
+- id: cmd.gtgen.one_row_per_bucket
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "With PN003 in its own bucket b2 each variant gets a row per bucket: b1 holds PN001,PN002 and b2 holds PN003. The engine names the columns Bucket and Values where GTGEN.rst writes bucket and values"
+  cites: ["documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/g.gor | GTGEN -gc Ref,Alt ${ROOT}/tb.tsv ${ROOT}/cov.gor"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	Ref	Alt	PN	GT\nchr1	100	A	G	PN001	1\nchr1	100	A	G	PN002	2\nchr1	200	C	T	PN001	1\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\n"
+    - path: "cov.gor"
+      content: "Chrom	bpStart	bpStop	PN\nchr1	50	250	PN001\nchr1	50	250	PN002\nchr1	150	250	PN003\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	100	A	G	b1	12
+    chr1	100	A	G	b2	3
+    chr1	200	C	T	b1	10
+    chr1	200	C	T	b2	0

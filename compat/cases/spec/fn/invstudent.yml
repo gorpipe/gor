@@ -5,7 +5,7 @@
   behavior: "INVSTUDENT rejects a probability outside (0,1] instead of looping forever"
   cites: ["gortools/src/main/scala/gorsat/parser/StatisticalFunctions.scala"]
   query: "norrows 1 | calc X INVSTUDENT(1.5,1.5)"
-  errorContains: "INVSTUDENT"
+  errorContains: "the probability must be in (0,1]"
 
 - id: fn.invstudent.two_tailed_quantile
   tier: spec

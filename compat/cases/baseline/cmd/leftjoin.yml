@@ -4,319 +4,255 @@
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -c"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -c ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -c ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_e
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -e"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -e 0 ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -e 0 ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_f
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -f"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -f 1 ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -f 1 ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_h
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -h"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -h ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -h ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_i
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -i"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -i ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -i ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_ic
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -ic"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -ic ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -ic ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_ir
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -ir"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -ir ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -ir ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_l
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -l"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -l ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -l ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_lstop
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -lstop"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -lstop 0 ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -lstop 3 ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_m
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -m"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -m ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -m ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_maxseg
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -maxseg"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -maxseg 1000 ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -maxseg 1000 ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_n
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -n"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -n ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -n ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_o
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -o"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -o 1 ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -o 1 ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_p
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -p"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -p chr1:1-1000 ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -p chr1:1-1000 ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_r
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -r"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -r ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -r ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_ref
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -ref"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -ref Ref ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -ref Name ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_refl
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -refl"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -refl Ref ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -refl Name ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_refr
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -refr"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -refr Ref ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -refr Name ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_rprefix
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -rprefix"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -rprefix r ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -rprefix r ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_rstop
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -rstop"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -rstop 0 ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -rstop 3 ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_s
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -s"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -s Gene ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -s Gene ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_segseg
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -segseg"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -segseg ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -segseg ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_segsnp
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -segsnp"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -segsnp ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -segsnp ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_segvar
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -segvar"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -segvar ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -segvar ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_snpseg
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -snpseg"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -snpseg ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -snpseg ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_snpsnp
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -snpsnp"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_stdin
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -stdin"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -stdin ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -stdin ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_t
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -t"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -t ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -t ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_varseg
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -varseg"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -varseg ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -varseg ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_xcis
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -xcis"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -xcis ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -xcis ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_xl
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -xl"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -xl Chrom ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -xl Chrom ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.leftjoin.flag_xr
   tier: baseline
   mode: exact
   behavior: "Generated: LEFTJOIN with -xr"
-  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -xr Chrom ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | LEFTJOIN -snpsnp -xr Chrom ${ROOT}/segments.gor | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"

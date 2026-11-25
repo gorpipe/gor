@@ -32,7 +32,7 @@ GROUP:
   "-sc": "Ref"
   "-fc": "Pos"
   "-ic": "Pos"
-  "-len": "1"
+  "-len": "10"   # 1 is below the minimum the command accepts
   "-steps": "1"
   "-ac": "Ref"   # a column list; -ac is the deprecated spelling of -sc
 
@@ -55,14 +55,15 @@ GROUP:
 # ---------------------------------------------------------------------------
 
 BUCKETSPLIT:
-  "-vs": "1000"
+  "-vs": "1"   # Ref is one character; 1000 cannot divide it
   "-s": ","
 COLSPLIT:
   "-m": "NA"
 
 CSVCC:
+  "-s": ","   # the "*" default Gene is rejected: a separator is one character
   "-threshold": "1"
-  "-u": "NA"
+  "-u": "3"   # NA is documented but rejected; see cmd.csvcc.u_na_is_rejected
   "-vs": "1000"
 
 CSVSEL:
@@ -98,8 +99,9 @@ GAVA:
 GRANNO:
   "-fc": "Pos"
   "-ic": "Pos"
-  "-len": "1"
+  "-len": "10"   # documented minimum; 1 is rejected
   "-ac": "Ref"   # a column list; -ac is the deprecated spelling of -sc
+  "-sc": "Ref"   # the "*" default is Chrom
 
 GTGEN:
   "-maxseg": "1000"
@@ -111,17 +113,21 @@ KING:
   "-pi0thr": "1"
   "-thetathr": "1"
   "-vs": "1000"
+  "-gc": "Chrom,af"   # KING requires af among the -gc columns
+  "-s": ","   # the "*" default Gene is not one character
 
 KING2:
   "-phithr": "1"
   "-pi0thr": "1"
   "-thetathr": "1"
   "-vs": "1000"
+  "-gc": "Chrom,af"   # as KING
+  "-s": ","   # as KING
 
 LIFTOVER:
-  "-alt": "Pos"
+  "-alt": "Alt"   # the alt column
   "-build": "1"
-  "-ref": "Pos"
+  "-ref": "Ref"   # the reference column
 
 MAP:
   "-m": "NA"
@@ -162,13 +168,14 @@ PRGTGEN:
   "-pl": "PL"
   "-gl": "PL"
   "-gp": "PL"
-  "-psep": ";"
+  "-psep": "';'"   # unquoted, ; ends the statement
   "-osep": ","
   "-rd": "1"
 
 QUEEN:
   "-vs": "1000"
   "-minSharing": "0.5"   # doubleValueOfOption; a sharing fraction
+  "-s": ","   # as KING
 
 RANK:
   # Documented as asc/desc. Only a value beginning "ASC" selects ascending; every
@@ -177,12 +184,12 @@ RANK:
   "-rmax": "1"
 
 RELREMOVE:
-  "-rsymb": "1"
-  "-weightcol": "Pos"
+  "-rsymb": "elim"   # "1" is indistinguishable from a control
+  "-weightcol": "w"   # the weight column the source computes
 
 SEGPROJ:
   "-maxseg": "1000"
-  "-sumcol": "Pos"
+  "-sumcol": "n"   # -sumcol bpStart gave a negative row for an uncovered gap
 
 SEGSPAN:
   "-maxseg": "1000"
@@ -192,6 +199,8 @@ SEGWHERE:
 
 SEQ:
   "-l": "1"
+  # documented as the column holding the position to read the sequence at
+  "-c": "Pos"
 
 VARIANTS:
   "-bpmergedist": "1000"
@@ -211,8 +220,8 @@ VARJOIN:
   "-rprefix": "r"   # JOIN documents -rprefix as a prefix added to the right-source columns; VARJOIN takes it the same way
 
 VERIFYVARIANT:
-  "-alt": "Pos"
-  "-ref": "Pos"
+  "-alt": "Alt"
+  "-ref": "Ref"
   "-maxlen": "100"   # intValueOfOption; a length in bases
 
 # ---------------------------------------------------------------------------
@@ -314,16 +323,17 @@ COLS2LIST:
   "-map": "upper(x)"   # documented as a mapping expression referring to the added column as x
 
 LEFTJOIN:
-  "-lstop": "0"   # as JOIN
+  "-lstop": "3"   # bpStop of segments.gor
   "-maxseg": "1000"   # as JOIN
   "-o": "1"   # as JOIN
   "-rprefix": "r"   # as JOIN
-  "-rstop": "0"   # as JOIN
+  "-rstop": "3"   # bpStop of segments.gor
   "-xl": "Chrom"   # as JOIN
   "-xr": "Chrom"   # as JOIN
-  "-ref": "Ref"   # documented as the column denoting the reference sequence
-  "-refl": "Ref"   # the reference column in the left source
-  "-refr": "Ref"   # the reference column in the right source
+  "-ref": "Name"   # segments.gor has no Ref
+  "-refl": "Name"   # as -ref
+  "-refr": "Name"   # as -ref
 
 REGRESSION:
   "-covar": "${ROOT}/pheno-cc.tsv"   # documented in the usage line as -covar covariates, a file
+  "-s": ","   # values are comma-separated; the "*" default Gene is not one character

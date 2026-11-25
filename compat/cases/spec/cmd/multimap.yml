@@ -1,0 +1,72 @@
+- id: cmd.multimap.one_to_many_emits_a_row_per_mapping
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "MULTIMAP allows a one-to-many map: Ref A has two map rows and gives two output rows, C one; G has no map row and, as in MAP without -m, is dropped. -h names the column from the map header"
+  cites: ["documentation/src/command/MULTIMAP.rst", "documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | MULTIMAP -c Ref -h ${ROOT}/map.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "map.tsv"
+      content: "#Ref	Annot\nA	x1\nA	x2\nC	y1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Annot
+    chr1	100	A	G	x1
+    chr1	100	A	G	x2
+    chr1	200	C	T	y1
+
+- id: cmd.multimap.m_keeps_unmapped_rows_with_the_missing_value
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-m gives the value used where the lookup is unsuccessful, so G is kept with none while A still fans out to two rows"
+  cites: ["documentation/src/command/MULTIMAP.rst", "documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | MULTIMAP -c Ref -h -m none ${ROOT}/map.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "map.tsv"
+      content: "#Ref	Annot\nA	x1\nA	x2\nC	y1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Annot
+    chr1	100	A	G	x1
+    chr1	100	A	G	x2
+    chr1	200	C	T	y1
+    chr2	150	G	A	none
+
+- id: cmd.multimap.without_h_still_names_columns_from_the_header
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "MAP.rst says that without -n or -h the map columns not used for lookup are named mVal1, mVal2, ... The engine never produces those names: a map file with a #-header gives the header names (V1, V2) even without -h (a header line without # gives col2, col3). Pinned as the engine behaves"
+  cites: ["documentation/src/command/MULTIMAP.rst", "documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | MULTIMAP -c Ref ${ROOT}/map2.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "map2.tsv"
+      content: "#Ref	V1	V2\nA	x1	p\nA	x2	q\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	V1	V2
+    chr1	100	A	G	x1	p
+    chr1	100	A	G	x2	q
+
+- id: cmd.multimap.cartesian_pairs_every_row_with_every_map_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-cartesian joins every input row with every map row, 2 x 2 = 4 rows. The map column keeps its header name, with an x appended because PN is already taken, as the KING.rst example relies on (multimap -cartesian ... | rename PNx id2)"
+  cites: ["documentation/src/command/MULTIMAP.rst", "documentation/src/command/MAP.rst", "documentation/src/command/KING.rst"]
+  query: "nor ${ROOT}/a.tsv | MULTIMAP -cartesian ${ROOT}/b.tsv"
+  inputs:
+    - path: "a.tsv"
+      content: "#PN\nP1\nP2\n"
+    - path: "b.tsv"
+      content: "#PN\nQ1\nQ2\n"
+  expected: |
+    ChromNOR	PosNOR	PN	PNx
+    chrN	0	P1	Q1
+    chrN	0	P1	Q2
+    chrN	0	P2	Q1
+    chrN	0	P2	Q2

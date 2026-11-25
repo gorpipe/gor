@@ -1,0 +1,32 @@
+- id: fn.student.lower_tail_of_the_t_distribution
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "STUDENT(df, t) is the Student t distribution function: the probability below t. Hand values: df=1 is the Cauchy distribution, 0.5 + atan(1)/pi = 0.75 at t=1; df=2 has the closed form 0.5 + t/(2*sqrt(2+t^2)) = 0.5 + 2/(2*sqrt(6)) = 0.908248 at t=2; t=0 is 0.5 for any df. Rounded to 6 decimals"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc a FORM(STUDENT(1,1),1,6) | calc b FORM(STUDENT(2,2),1,6) | calc c FORM(STUDENT(5,0),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	0.750000	0.908248	0.500000
+
+- id: fn.student.inverts_invstudent
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "INVSTUDENT(alpha, df) is the two-tailed quantile, so the probability below it is 1 - alpha/2: STUDENT(10, INVSTUDENT(0.5,10)) = 0.75"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc a FORM(STUDENT(10,INVSTUDENT(0.5,10)),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a
+    chrN	0	0	0.750000
+
+- id: fn.str.number_becomes_text
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "STR converts its argument to a string: the result concatenates as text with +, rather than adding"
+  cites: ["documentation/src/functions/str.rst"]
+  query: "norrows 1 | calc a str(2)+'x' | calc b str(1.5)+str(2) | calc c len(str(100))"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	2x	1.52	3

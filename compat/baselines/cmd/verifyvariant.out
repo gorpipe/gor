@@ -18,8 +18,8 @@ chr1	100	T	C
 chr2	150	A	G
 <<<
 >>> cmd.verifyvariant.flag_ref
-ERROR: Ref does not match the build
-Header: Chrom	Pos	Ref	Alt
-Row: chr1	1	A	G
-Column: 1
+Chrom	Pos	Ref	Alt
+chr1	1	A	G
+chr1	100	T	C
+chr2	150	A	G
 <<<

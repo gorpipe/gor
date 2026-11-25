@@ -12,14 +12,26 @@ ERROR: Specify exactly one of -snp, -var, -seg, -seg1
 ERROR: Specify exactly one of -snp, -var, -seg, -seg1
 <<<
 >>> cmd.liftover_annotate.flag_seg
-ERROR: Liftover chain ${ROOT}/right.gor has no tEnd column, header: Chrom,Pos,Gene
+Chrom	bpStart	bpStop	Name	Ref	Alt	liftover_status	liftover_chrom	liftover_start	liftover_stop	liftover_strand	liftover_chain_blocks
+chr1	50	150	regionA	A	G	mapped	chr1	1050	1150	+	1
+chr1	180	260	regionB	A	G	mapped	chr1	1180	1260	+	1
+chr2	100	200	regionC	A	G	mapped	chr2	1100	1200	+	1
 <<<
 >>> cmd.liftover_annotate.flag_seg1
-ERROR: Liftover chain ${ROOT}/right.gor has no tEnd column, header: Chrom,Pos,Gene
+Chrom	bpStart	bpStop	Name	Ref	Alt	liftover_status	liftover_chrom	liftover_start	liftover_stop	liftover_strand	liftover_chain_blocks
+chr1	50	150	regionA	A	G	start_unmapped		0	0		1
+chr1	180	260	regionB	A	G	mapped	chr1	1180	1260	+	2
+chr2	100	200	regionC	A	G	start_unmapped		0	0		1
 <<<
 >>> cmd.liftover_annotate.flag_snp
-ERROR: Liftover chain ${ROOT}/right.gor has no tEnd column, header: Chrom,Pos,Gene
+Chrom	bpStart	bpStop	Name	Ref	Alt	liftover_status	liftover_chrom	liftover_pos	liftover_strand
+chr1	50	150	regionA	A	G	unmapped		0	
+chr1	180	260	regionB	A	G	mapped	chr1	1180	+
+chr2	100	200	regionC	A	G	unmapped		0	
 <<<
 >>> cmd.liftover_annotate.flag_var
-ERROR: Liftover chain ${ROOT}/right.gor has no tEnd column, header: Chrom,Pos,Gene
+Chrom	bpStart	bpStop	Name	Ref	Alt	liftover_status	liftover_chrom	liftover_pos	liftover_ref	liftover_alt	liftover_strand
+chr1	50	150	regionA	A	G	unmapped		0			
+chr1	180	260	regionB	A	G	mapped	chr1	1180	A	G	+
+chr2	100	200	regionC	A	G	unmapped		0			
 <<<

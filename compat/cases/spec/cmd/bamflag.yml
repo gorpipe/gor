@@ -1,0 +1,30 @@
+- id: cmd.bamflag.expands_each_bit
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Each FLAG bit becomes a 1/0 column in the order of the documented table. 16 = reverse strand; 83 = 1+2+16+64 (paired, proper pair, reverse, first in pair); 4012 = 4+8+32+128+256+512+1024+2048 (unmapped, mate unmapped, mate reverse, second in pair, not primary, fails QC, duplicate, supplementary). The documentation lists 12 bits; the engine emits 11 columns and has none for 0x800 supplementary, which is checked as it behaves. Column names are undocumented"
+  cites: ["documentation/src/command/BAMFLAG.rst"]
+  query: "gor ${ROOT}/r.gor | BAMFLAG"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	Flag\nchr1	100	0\nchr1	200	16\nchr1	300	83\nchr1	400	4012\n"
+  expected: |
+    Chrom	Pos	Flag	rPair	pairMapp	sUnmapp	mUnmapp	qStrand	mStrand	fInPair	sInPair	alNotPri	fQC	dupl
+    chr1	100	0	0	0	0	0	0	0	0	0	0	0	0
+    chr1	200	16	0	0	0	0	1	0	0	0	0	0	0
+    chr1	300	83	1	1	0	0	1	0	1	0	0	0	0
+    chr1	400	4012	0	0	1	1	0	1	0	1	1	1	1
+
+- id: cmd.bamflag.v_uses_verbose_names
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-v gives the same bits under verbose column names. 83 = paired, proper pair, reverse, first in pair"
+  cites: ["documentation/src/command/BAMFLAG.rst"]
+  query: "gor ${ROOT}/r.gor | BAMFLAG -v | where Flag = 83"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	Flag\nchr1	100	0\nchr1	200	16\nchr1	300	83\nchr1	400	4012\n"
+  expected: |
+    Chrom	Pos	Flag	readIsPaired	pairIsMapped	seqIsUnmapped	mateIsUnmapped	qStrand	mStrand	firstInPair	secondInPair	alignNotPrim	failsQC	pcrOrOptDupl
+    chr1	300	83	1	1	0	0	1	0	1	0	0	0	0

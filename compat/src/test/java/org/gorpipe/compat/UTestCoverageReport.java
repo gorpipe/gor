@@ -67,6 +67,19 @@ public class UTestCoverageReport {
     }
 
     @Test
+    public void aFunctionNameInsideAnotherDoesNotCountAsCovered() {
+        // SUBSTR( contains STR( and INVSTUDENT( contains STUDENT(; matching the
+        // bare substring credited STR and STUDENT with cases they never had.
+        List<CompatCase> cases = new ArrayList<>();
+        cases.add(c("fn.substr.a", "spec", "norrows 1 | calc X substr('abc',1,2) | calc Y invstudent(0.5,10)"));
+
+        CoverageReport report = CoverageReport.of(cases, SurfaceInventory.read());
+        Assert.assertTrue(report.specFunctions().contains("SUBSTR"));
+        Assert.assertFalse(report.specFunctions().contains("STR"));
+        Assert.assertFalse(report.specFunctions().contains("STUDENT"));
+    }
+
+    @Test
     public void bothTiersCountTowardCoverage() {
         // A baseline case does exercise the code; it just does not vouch for
         // correctness. Coverage is a diagnostic, so it counts both.

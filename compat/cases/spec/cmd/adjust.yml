@@ -1,0 +1,93 @@
+- id: cmd.adjust.bonferroni_and_holm
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "m=6 p-values. Bonferroni p*m capped at 1: 0.01->0.06, 0.04->0.24, 0.03->0.18, 0.005->0.03, 0.5->3 capped to 1. Holm on the sorted p (0.005,0.01,0.03,0.03,0.04,0.5) multiplies by m-rank+1 (6,5,4,3,2,1): 0.03,0.05,0.12,0.09,0.08,0.5, then a running maximum makes it monotone: 0.03,0.05,0.12,0.12,0.12,0.5. The two tied 0.03 values get the same Holm value whichever is ranked first"
+  cites: ["documentation/src/command/ADJUST.rst"]
+  query: "gor ${ROOT}/p.gor | ADJUST -pc P -bonf -holm"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	G	P\nchr1	100	A	0.01\nchr1	200	B	0.04\nchr1	300	A	0.03\nchr1	400	B	0.005\nchr2	100	A	0.5\nchr2	200	B	0.03\n"
+  expected: |
+    Chrom	Pos	G	P	BONF	HOLM
+    chr1	100	A	0.01	0.060000	0.050000
+    chr1	200	B	0.04	0.24000	0.12000
+    chr1	300	A	0.03	0.18000	0.12000
+    chr1	400	B	0.005	0.030000	0.030000
+    chr2	100	A	0.5	1.0000	0.50000
+    chr2	200	B	0.03	0.18000	0.12000
+
+- id: cmd.adjust.benjamini_hochberg_and_yekutieli
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "BH: sorted p times m/rank (0.005*6=0.03, 0.01*3=0.03, 0.03*2=0.06, 0.03*1.5=0.045, 0.04*1.2=0.048, 0.5*1=0.5), then a running minimum from the largest rank down: 0.03,0.03,0.045,0.045,0.048,0.5. BY multiplies the BH raw values by c(6)=1+1/2+1/3+1/4+1/5+1/6=2.45 before the running minimum and caps at 1: 0.0735,0.0735,0.11025,0.11025,0.1176,1"
+  cites: ["documentation/src/command/ADJUST.rst"]
+  query: "gor ${ROOT}/p.gor | ADJUST -pc P -bh -by"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	G	P\nchr1	100	A	0.01\nchr1	200	B	0.04\nchr1	300	A	0.03\nchr1	400	B	0.005\nchr2	100	A	0.5\nchr2	200	B	0.03\n"
+  expected: |
+    Chrom	Pos	G	P	BH	BY
+    chr1	100	A	0.01	0.030000	0.073500
+    chr1	200	B	0.04	0.048000	0.11760
+    chr1	300	A	0.03	0.045000	0.11025
+    chr1	400	B	0.005	0.030000	0.073500
+    chr2	100	A	0.5	0.50000	1.0000
+    chr2	200	B	0.03	0.045000	0.11025
+
+- id: cmd.adjust.sidak_single_step_and_step_down
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Sidak single step: 1-(1-p)^m with m=6: 0.01->0.0585199, 0.04->0.217242, 0.03->0.167028, 0.005->0.0296275, 0.5->0.984375. Step down uses exponent m-rank+1 on the sorted p with a running maximum: 0.005->1-0.995^6=0.0296275, 0.01->1-0.99^5=0.0490099, 0.03->1-0.97^4=0.114707, the second 0.03->1-0.97^3=0.0873 raised to 0.114707, 0.04->1-0.96^2=0.0784 raised to 0.114707, 0.5->0.5"
+  cites: ["documentation/src/command/ADJUST.rst"]
+  query: "gor ${ROOT}/p.gor | ADJUST -pc P -ss -sd"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	G	P\nchr1	100	A	0.01\nchr1	200	B	0.04\nchr1	300	A	0.03\nchr1	400	B	0.005\nchr2	100	A	0.5\nchr2	200	B	0.03\n"
+  expected: |
+    Chrom	Pos	G	P	SS	SD
+    chr1	100	A	0.01	0.058520	0.049010
+    chr1	200	B	0.04	0.21724	0.11471
+    chr1	300	A	0.03	0.16703	0.11471
+    chr1	400	B	0.005	0.029627	0.029627
+    chr2	100	A	0.5	0.98438	0.50000
+    chr2	200	B	0.03	0.16703	0.11471
+
+- id: cmd.adjust.gc_adjusts_each_group_separately
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gc G makes m the size of each group (3), not 6. Group A p=(0.01,0.03,0.5): Bonferroni 0.03,0.09,1; BH 0.03,0.045,0.5. Group B p=(0.04,0.005,0.03): Bonferroni 0.12,0.015,0.09; BH raw 0.04*3/3=0.04, 0.03*3/2=0.045 lowered to 0.04 by the running minimum, 0.005*3=0.015"
+  cites: ["documentation/src/command/ADJUST.rst"]
+  query: "gor ${ROOT}/p.gor | ADJUST -pc P -gc G -bonf -bh"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	G	P\nchr1	100	A	0.01\nchr1	200	B	0.04\nchr1	300	A	0.03\nchr1	400	B	0.005\nchr2	100	A	0.5\nchr2	200	B	0.03\n"
+  expected: |
+    Chrom	Pos	G	P	BONF	BH
+    chr1	100	A	0.01	0.030000	0.030000
+    chr1	200	B	0.04	0.12000	0.040000
+    chr1	300	A	0.03	0.090000	0.045000
+    chr1	400	B	0.005	0.015000	0.015000
+    chr2	100	A	0.5	1.0000	0.50000
+    chr2	200	B	0.03	0.090000	0.040000
+
+- id: cmd.adjust.genomic_control_and_qq
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-gcc: each p becomes a 1-df chi-square statistic chi=qchisq(1-p,1); lambda = median(chi)/qchisq(0.5,1) = 3.841459/0.454936 = 8.443947 (the median p is 0.05); the corrected p is P(chi2_1 > chi/lambda): 0.2->0.659195, 0.01->0.375386, 0.6->0.856788, 0.05->0.5, 0.001->0.257474. -qq: the x coordinate for a qq plot is the expected uniform quantile (rank-0.5)/m: ranks 4,2,5,3,1 of m=5 give 0.7,0.3,0.9,0.5,0.1. The documentation names both options without giving formulas; both are textbook definitions"
+  cites: ["documentation/src/command/ADJUST.rst"]
+  query: "gor ${ROOT}/p5.gor | ADJUST -pc P -gcc -qq"
+  inputs:
+    - path: "p5.gor"
+      content: "Chrom	Pos	P\nchr1	100	0.2\nchr1	200	0.01\nchr1	300	0.6\nchr1	400	0.05\nchr1	500	0.001\n"
+  expected: |
+    Chrom	Pos	P	GC	QQ
+    chr1	100	0.2	0.65919	0.70000
+    chr1	200	0.01	0.37539	0.30000
+    chr1	300	0.6	0.85679	0.90000
+    chr1	400	0.05	0.50000	0.50000
+    chr1	500	0.001	0.25747	0.10000

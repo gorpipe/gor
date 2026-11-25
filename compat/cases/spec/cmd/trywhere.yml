@@ -1,0 +1,42 @@
+- id: cmd.trywhere.filters_like_where
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Without exceptions TRYWHERE is WHERE: rows with Pos above 150 are kept"
+  cites: ["documentation/src/command/TRYWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/tw.gor | TRYWHERE Pos > 150"
+  inputs:
+    - path: "tw.gor"
+      content: "Chrom	Pos	V\nchr1	100	1\nchr1	200	2\nchr2	160	3\n"
+  expected: |
+    Chrom	Pos	V
+    chr1	200	2
+    chr2	160	3
+
+- id: cmd.trywhere.error_while_evaluating_a_row_is_not_ignored
+  tier: spec
+  mode: error
+  source: review
+  behavior: "The page says TRYWHERE works like WHERE except that it ignores any exception. int(V) throws on the row holding abc; ignoring it would drop that row (or keep it) and go on to the 7. The engine instead fails the query with a NumberFormatException after the first row: WhereAnalysis only ignores errors raised while compiling the condition, not while evaluating it. Pinned as the engine behaves; the documented behaviour is that the query completes"
+  cites: ["documentation/src/command/TRYWHERE.rst"]
+  query: "gor ${ROOT}/tw2.gor | TRYWHERE int(V) > 4"
+  inputs:
+    - path: "tw2.gor"
+      content: "Chrom	Pos	V\nchr1	1	5\nchr1	2	abc\nchr1	3	7\nchr1	4	2\n"
+  errorContains: "For input string"
+
+- id: cmd.trywhere.condition_on_a_missing_column_passes_every_row
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WHERE on a column that does not exist fails to parse; TRYWHERE ignores that error. The page does not say what happens to the rows then. Taken here as: with no condition to apply nothing is filtered, so every row passes (this reading comes from WhereAnalysis.scala, not from running the query)"
+  cites: ["documentation/src/command/TRYWHERE.rst", "gortools/src/main/scala/gorsat/Analysis/WhereAnalysis.scala"]
+  query: "gor ${ROOT}/tw.gor | TRYWHERE Nope > 150"
+  inputs:
+    - path: "tw.gor"
+      content: "Chrom	Pos	V\nchr1	100	1\nchr1	200	2\nchr2	160	3\n"
+  expected: |
+    Chrom	Pos	V
+    chr1	100	1
+    chr1	200	2
+    chr2	160	3

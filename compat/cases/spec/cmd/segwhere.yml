@@ -1,0 +1,67 @@
+- id: cmd.segwhere.minseg_is_required_despite_its_documented_default
+  tier: spec
+  mode: error
+  source: review
+  behavior: "SEGWHERE.rst documents -minseg as optional with an unlimited default. The engine refuses a query without it, reading the missing value as -1"
+  cites: ["documentation/src/command/SEGWHERE.rst"]
+  query: "gor ${ROOT}/p.gor | SEGWHERE v = 1"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	v\nchr1	10	0\nchr1	20	1\nchr1	30	1\nchr1	40	0\nchr1	50	1\n"
+  errorContains: "cannot be lower than 1"
+
+- id: cmd.segwhere.runs_of_true_rows_become_segments
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "SEGWHERE turns each run of consecutive rows meeting the condition into a segment from the first to the last such row: 20-30. A run of one row (50) is given one base, 50-51, rather than the zero-length 50-50, so it passes -minseg 1. That widening is not documented and is pinned as the engine behaves"
+  cites: ["documentation/src/command/SEGWHERE.rst"]
+  query: "gor ${ROOT}/p.gor | SEGWHERE -minseg 1 v = 1"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	v\nchr1	10	0\nchr1	20	1\nchr1	30	1\nchr1	40	0\nchr1	50	1\n"
+  expected: |
+    Chrom	bpStart	bpStop
+    chr1	20	30
+    chr1	50	51
+
+- id: cmd.segwhere.sh_and_eh_extend_halfway_to_the_neighbours
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-sh starts a segment halfway from the previous false row (10 and 20 give 15; 40 and 50 give 45), -eh ends it halfway to the next false row (30 and 40 give 35); the last row is true, so its segment ends at its own position 50"
+  cites: ["documentation/src/command/SEGWHERE.rst"]
+  query: "gor ${ROOT}/p.gor | SEGWHERE -minseg 1 -sh -eh v = 1"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	v\nchr1	10	0\nchr1	20	1\nchr1	30	1\nchr1	40	0\nchr1	50	1\n"
+  expected: |
+    Chrom	bpStart	bpStop
+    chr1	15	35
+    chr1	45	50
+
+- id: cmd.segwhere.minseg_drops_short_segments
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-minseg 10 keeps only segments at least 10 long: 15-35 (20) stays, 45-50 (5) is dropped"
+  cites: ["documentation/src/command/SEGWHERE.rst"]
+  query: "gor ${ROOT}/p.gor | SEGWHERE -minseg 10 -sh -eh v = 1"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	v\nchr1	10	0\nchr1	20	1\nchr1	30	1\nchr1	40	0\nchr1	50	1\n"
+  expected: |
+    Chrom	bpStart	bpStop
+    chr1	15	35
+
+- id: cmd.segwhere.sh_crashes_when_the_first_row_is_true
+  tier: spec
+  mode: error
+  source: review
+  behavior: "SEGWHERE.rst: with -sh, if the first available row meets the condition the segment starts at that row's position. Rows 10 and 20 are true and 30 false, so the documented result is 10-20, then 35-40 for the true row 40 after the false 30. The engine instead fails with a NullPointerException (there is no previous row to start halfway from). Without -sh the same input works. Pinned as the engine behaves; it is a defect"
+  cites: ["documentation/src/command/SEGWHERE.rst"]
+  query: "gor ${ROOT}/s.gor | SEGWHERE -minseg 1 -sh v = 1"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	Pos	v\nchr1	10	1\nchr1	20	1\nchr1	30	0\nchr1	40	1\n"
+  errorContains: "SegWhereAnalysis.lastRow()"

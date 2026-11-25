@@ -1,0 +1,46 @@
+- id: cmd.bucketsplit.vs_cuts_fixed_width_values_into_buckets
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "bucketSize 3 with -vs 1: seven one-character values become buckets of 3,3,1 values. The other columns are kept and a bucket column named with the default prefix b_ and a 1-based index is added; the index base and column position are not documented"
+  cites: ["documentation/src/command/BUCKETSPLIT.rst"]
+  query: "gor ${ROOT}/v.gor | BUCKETSPLIT values 3 -vs 1"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	id	values\nchr1	100	r1	0123456\nchr1	200	r2	6543210\n"
+  expected: |
+    Chrom	Pos	id	values	bucket
+    chr1	100	r1	012	b_1
+    chr1	100	r1	345	b_2
+    chr1	100	r1	6	b_3
+    chr1	200	r2	654	b_1
+    chr1	200	r2	321	b_2
+    chr1	200	r2	0	b_3
+
+- id: cmd.bucketsplit.s_and_b_prefix
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-s ':' splits on the separator and the output buckets keep it; -b names the buckets with the given prefix. Five values in buckets of 2 give a:b, c:d, e"
+  cites: ["documentation/src/command/BUCKETSPLIT.rst"]
+  query: "gor ${ROOT}/v.gor | BUCKETSPLIT values 2 -s ':' -b bk"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	values\nchr1	100	a:b:c:d:e\n"
+  expected: |
+    Chrom	Pos	values	bucket
+    chr1	100	a:b	bk1
+    chr1	100	c:d	bk2
+    chr1	100	e	bk3
+
+- id: cmd.bucketsplit.vs_must_divide_the_column
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "BUCKETSPLIT.rst: if the column length is not a multiple of the value size an error is thrown (5 characters, -vs 2)"
+  cites: ["documentation/src/command/BUCKETSPLIT.rst"]
+  query: "gor ${ROOT}/v.gor | BUCKETSPLIT values 2 -vs 2"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	values\nchr1	100	01234\n"
+  errorContains: "must be multiple"

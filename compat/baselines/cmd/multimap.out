@@ -15,12 +15,6 @@ chr1	200	C	T	100	BRCA1
 chr1	200	C	T	250	TP53
 chr2	150	G	A	150	EGFR
 <<<
->>> cmd.multimap.flag_cartesian
-ERROR: The number of columns in the lookup file are too few:
-First line in lookup file:Chrom,Pos,Gene
-lookup cols: 
-output cols: Chrom,Pos,Gene
-<<<
 >>> cmd.multimap.flag_cis
 Chrom	Pos	Ref	Alt	Posx	Gene
 chr1	100	A	G	100	BRCA1

@@ -1,0 +1,61 @@
+# Curated argument lists for CALC functions, used by the function matrix
+# generator in place of the per-type samples ('a', 1, 1.5).
+#
+# The per-type samples reach every function, but for many they are not a valid
+# input: a date function given 'a', a list function given 'a', a distribution
+# given 1.5 for a probability. The case then records only the error, which says
+# nothing about the function. An entry here gives the arguments the function's
+# documentation uses, so the baseline records a real result.
+#
+# Keys are function names as registered; values are the text inside the
+# parentheses, written exactly as in a CALC expression.
+ADDDAYS: "'yyyy-MM-dd','2024-01-31',1"
+EPOCH: "'1970-01-02 00:00:00 +0000','yyyy-MM-dd HH:mm:ss Z'"
+FILEPATH: "a"
+FSVMAP: "'123456',2,'INT(x)+1',';'"
+IHA: "'R','G'"
+INVCHISQUARE: "0.95,1"
+INVNORMAL: "0.975"
+IUPAC2GT: "'R'"
+IUPACFA: "'M','A','C'"
+IUPACGTSTAT: "'M','A','C'"
+IUPACMA: "'M','A','C'"
+LISTFILTER: "'3,6,9,12','INT(x)>6'"
+LISTMAP: "'1,2,3','INT(x)*2'"
+LISTNUMAVG: "'1,2,3,4'"
+LISTNUMMAX: "'9,10,8'"
+LISTNUMMIN: "'9,10,8'"
+LISTNUMSORTASC: "'10,9,-1,2.5'"
+LISTNUMSORTDESC: "'10,9,-1,2.5'"
+LISTNUMSTD: "'2,4,4,4,5,5,7,9'"
+LISTNUMSUM: "'1.5,2.5,-1'"
+LISTZIPFILTER: "'a,b,c,d','1,0,1,0','INT(x)>0'"
+ADDMONTHS: "'yyyy-MM-dd','2024-01-31',1"
+ADDYEARS: "'yyyy-MM-dd','2024-02-29',1"
+BETA: "2,3,0.25"
+BETAC: "2,3,0.25"
+BINOMIAL: "1,4,0.25"
+BINOMIALC: "1,4,0.25"
+CHAR: "'ACGT',2"
+CHARS2DOSE: "'_@'"
+CHARS2GT: "'_@',0.5"
+CHARS2PRHET: "'_@'"
+CHARS2PRPR: "'_@'"
+CHARS2PRPRPR: "'_@'"
+CHARSPHASED2GT: "'_@',0.5"
+COLS2LIST: "'Row*'"
+COLS2LISTMAP: "'Row*','x'"
+DAYDIFF: "'yyyy-MM-dd','2024-02-27','2024-03-01'"
+DAYOFMONTH: "'yyyy-MM-dd','2024-02-29'"
+DAYOFWEEK: "'yyyy-MM-dd','2024-02-29'"
+DAYOFYEAR: "'yyyy-MM-dd','2024-02-29'"
+DECODE: "'chr2','chr1,1,chr2,2,0'"
+MONTH: "'dd/MM/yyyy','16/06/2017'"
+MONTHDIFF: "'dd/MM/yyyy','16/06/2017','18/08/2017'"
+NEGBINOMIAL: "1,3,0.5"
+NEGBINOMIALC: "1,3,0.5"
+PRPR2CHARS: "'1.0;0.0'"
+PRPRPR2CHARS: "'0.2;0.5;0.3'"
+VCFGTITEM: "'0/1','10,20,30'"
+YEAR: "'dd/MM/yyyy','16/06/2017'"
+YEARDIFF: "'dd/MM/yyyy','16/06/2014','18/06/2017'"

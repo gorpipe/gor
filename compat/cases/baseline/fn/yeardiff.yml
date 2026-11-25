@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function YEARDIFF"
-  query: "norrows 1 | calc X YEARDIFF('a','a','a')"
+  query: "norrows 1 | calc X YEARDIFF('dd/MM/yyyy','16/06/2014','18/06/2017')"

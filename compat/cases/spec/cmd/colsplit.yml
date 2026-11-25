@@ -1,0 +1,31 @@
+- id: cmd.colsplit.s_and_m_fill_short_lists
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Split on ':' into p_1..p_3 (one-based names); a list shorter than 3 is padded with the -m value '?'. The split column itself is kept"
+  cites: ["documentation/src/command/COLSPLIT.rst"]
+  query: "gor ${ROOT}/a.gor | COLSPLIT L 3 p -s ':' -m '?'"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	L	M\nchr1	100	a:b:c	1,2\nchr1	200	d	3\nchr1	300	e:f	4,5\n"
+  expected: |
+    Chrom	Pos	L	M	p_1	p_2	p_3
+    chr1	100	a:b:c	1,2	a	b	c
+    chr1	200	d	3	d	?	?
+    chr1	300	e:f	4,5	e	f	?
+
+- id: cmd.colsplit.o_counts_and_default_comma
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Default separator is a comma. -o adds the number of elements in the list (2,1,2), as q_Cols ahead of the split columns. With no -m the missing element is left empty; that default is not documented"
+  cites: ["documentation/src/command/COLSPLIT.rst"]
+  query: "gor ${ROOT}/a.gor | COLSPLIT M 2 q -o"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	L	M\nchr1	100	a:b:c	1,2\nchr1	200	d	3\nchr1	300	e:f	4,5\n"
+  expected: |
+    Chrom	Pos	L	M	q_Cols	q_1	q_2
+    chr1	100	a:b:c	1,2	2	1	2
+    chr1	200	d	3	1	3	
+    chr1	300	e:f	4,5	2	4	5

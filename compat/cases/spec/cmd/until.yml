@@ -1,0 +1,44 @@
+- id: cmd.until.stops_at_the_first_match_and_drops_everything_after
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "UNTIL terminates the stream when the condition first holds: the matching row (stop) is not output, and neither is any later row, even those that do not match. That is what separates it from WHERE NOT"
+  cites: ["documentation/src/command/UNTIL.rst"]
+  query: "gor ${ROOT}/ut.gor | UNTIL Tag = 'stop'"
+  inputs:
+    - path: "ut.gor"
+      content: "Chrom	Pos	Tag\nchr1	1	go\nchr1	2	go\nchr1	3	stop\nchr1	4	go\nchr1	5	go\n"
+  expected: |
+    Chrom	Pos	Tag
+    chr1	1	go
+    chr1	2	go
+
+- id: cmd.until.documented_example_returns_only_chr10
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: in GOR order chr10 and chr11 sort between chr1 and chr2. WHERE #1 > 'chr1' drops chr1; UNTIL #1 > 'chr10' stops at chr11, so only chr10 remains, and chr2 is never reached"
+  cites: ["documentation/src/command/UNTIL.rst"]
+  query: "gor ${ROOT}/uc.gor | WHERE #1 > 'chr1' | UNTIL #1 > 'chr10'"
+  inputs:
+    - path: "uc.gor"
+      content: "Chrom	Pos\nchr1	5\nchr10	1\nchr10	9\nchr11	3\nchr2	4\n"
+  expected: |
+    Chrom	Pos
+    chr10	1
+    chr10	9
+
+- id: cmd.until.works_in_nor
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "UNTIL is used in NOR too: the rows before the first with x >= 3 pass; the later x = 1 does not"
+  cites: ["documentation/src/command/UNTIL.rst"]
+  query: "nor ${ROOT}/ut.tsv | UNTIL x >= 3"
+  inputs:
+    - path: "ut.tsv"
+      content: "#x\n1\n2\n3\n1\n"
+  expected: |
+    ChromNOR	PosNOR	x
+    chrN	0	1
+    chrN	0	2

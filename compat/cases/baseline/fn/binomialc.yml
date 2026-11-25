@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function BINOMIALC"
-  query: "norrows 1 | calc X BINOMIALC(1.5,1.5,1.5)"
+  query: "norrows 1 | calc X BINOMIALC(1,4,0.25)"

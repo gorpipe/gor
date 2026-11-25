@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function ADDDAYS"
-  query: "norrows 1 | calc X ADDDAYS('a','a',1)"
+  query: "norrows 1 | calc X ADDDAYS('yyyy-MM-dd','2024-01-31',1)"

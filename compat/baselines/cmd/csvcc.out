@@ -22,7 +22,12 @@ in row with
 
 <<<
 >>> cmd.csvcc.flag_s
-ERROR: Separator must be a single character or empty char for fixed value size
+Chrom	Pos	CC	GT	GTcount
+chr1	100	1	0	1
+chr1	100	1	2	1
+chr1	100	2	1	1
+chr1	200	1	0	1
+chr1	200	1	1	1
 <<<
 >>> cmd.csvcc.flag_threshold
 Chrom	Pos	CC	GT	GTcount
@@ -33,7 +38,12 @@ chr1	200	1	0	1
 chr1	200	1	1	1
 <<<
 >>> cmd.csvcc.flag_u
-ERROR: Missing data value must be either 0 (hzr), 3 (unk), 4 (other) or '  ' (double spaces).
+Chrom	Pos	CC	GT	GTcount
+chr1	100	1	0	1
+chr1	100	1	2	1
+chr1	100	2	1	1
+chr1	200	1	0	1
+chr1	200	1	1	1
 <<<
 >>> cmd.csvcc.flag_vs
 ERROR: Missing values in bucket  in searching for tag PN002

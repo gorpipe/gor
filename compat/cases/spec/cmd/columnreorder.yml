@@ -1,0 +1,27 @@
+- id: cmd.columnreorder.moves_listed_columns_first
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "C and A move to the front of the columns, in the order listed, after Chrom and Pos which a GOR stream must keep first; B and D follow in their original order"
+  cites: ["documentation/src/command/COLUMNREORDER.rst"]
+  query: "gor ${ROOT}/a.gor | COLUMNREORDER Chrom,Pos,C,A"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	A	B	C	D\nchr1	100	1	2	3	4\n"
+  expected: |
+    Chrom	Pos	C	A	B	D
+    chr1	100	3	1	2	4
+
+- id: cmd.columnreorder.nor_moves_to_the_front
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "In NOR the listed columns go to the front of the file's columns, after the synthetic ChromNOR and PosNOR"
+  cites: ["documentation/src/command/COLUMNREORDER.rst"]
+  query: "nor ${ROOT}/a.tsv | COLUMNREORDER D,B"
+  inputs:
+    - path: "a.tsv"
+      content: "#A	B	C	D\n1	2	3	4\n"
+  expected: |
+    ChromNOR	PosNOR	D	B	A	C
+    chrN	0	4	2	1	3

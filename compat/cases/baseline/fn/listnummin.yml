@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function LISTNUMMIN"
-  query: "norrows 1 | calc X LISTNUMMIN('a')"
+  query: "norrows 1 | calc X LISTNUMMIN('9,10,8')"

@@ -1,0 +1,58 @@
+- id: cmd.varnorm_with_build.left_is_the_default_and_shifts_indels_in_a_run
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Normalised against the chromSeq build named as the first argument; left is the default. chr2 is TTGCA repeated, so chr2:6-7 and 11-12 are TT runs between A and G. Deleting a T written at 6 as TT>T moves left to the A before the run, 5 AT>A; inserting a T written at 12 as T>TT moves to 10 A>AT. The SNV at 3 has nothing to shift"
+  cites: ["documentation/src/command/VARNORM_WITH_BUILD.rst", "documentation/src/command/VARNORM.rst"]
+  query: "gor ${ROOT}/vw.gor | VARNORM_WITH_BUILD ${ROOT}/chromSeq Ref Alt"
+  inputs:
+    - path: "vw.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	3	G	A\nchr2	6	TT	T\nchr2	12	T	TT\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr2	3	G	A
+    chr2	5	AT	A
+    chr2	10	A	AT
+
+- id: cmd.varnorm_with_build.right_moves_a_deletion_to_the_end_of_the_run
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-right: the T deletion written at the left, 5 AT>A, moves to the last T of the chr2:6-7 run, keeping the base before it: 6 TT>T"
+  cites: ["documentation/src/command/VARNORM_WITH_BUILD.rst", "documentation/src/command/VARNORM.rst"]
+  query: "gor ${ROOT}/vwr.gor | VARNORM_WITH_BUILD ${ROOT}/chromSeq Ref Alt -right"
+  inputs:
+    - path: "vwr.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	5	AT	A\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr2	6	TT	T
+
+- id: cmd.varnorm_with_build.trim_leaves_an_empty_alt_at_the_first_base_of_the_run
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-trim with the default left normalisation: 6 TT>T moves to 5 AT>A, and the shared A is trimmed, leaving the deleted T at 6 against an empty alt (the page: deletions are represented by empty cells)"
+  cites: ["documentation/src/command/VARNORM_WITH_BUILD.rst", "documentation/src/command/VARNORM.rst"]
+  query: "gor ${ROOT}/vwt.gor | VARNORM_WITH_BUILD ${ROOT}/chromSeq Ref Alt -trim"
+  inputs:
+    - path: "vwt.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	6	TT	T\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr2	6	T	
+
+- id: cmd.varnorm_with_build.build_without_chromosome_files_fails
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "The page: the query fails if the build holds neither chr1.txt nor 1.txt. The folder named here does not exist"
+  cites: ["documentation/src/command/VARNORM_WITH_BUILD.rst", "documentation/src/command/VARNORM.rst"]
+  query: "gor ${ROOT}/vwt.gor | VARNORM_WITH_BUILD ${ROOT}/nobuild Ref Alt"
+  inputs:
+    - path: "vwt.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	6	TT	T\n"
+  errorContains: "no chromosome files"

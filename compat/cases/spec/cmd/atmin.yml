@@ -1,0 +1,61 @@
+- id: cmd.atmin.one_row_per_bin_first_of_tied_minimums
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Bins of 1000bp: chr1 [0,1000) holds 4,2,2 and the first minimum (chr1:200) is returned; chr1 [1000,2000) holds 10,9 and numerically 9 is smaller; chr2 has one row"
+  cites: ["documentation/src/command/ATMIN.rst"]
+  query: "gor ${ROOT}/v.gor | ATMIN 1000 V"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V	L\nchr1	100	4	a\nchr1	200	2	b\nchr1	300	2	c\nchr1	1200	10	d\nchr1	1500	9	e\nchr2	100	7	f\n"
+  expected: |
+    Chrom	Pos	V	L
+    chr1	200	2	b
+    chr1	1500	9	e
+    chr2	100	7	f
+
+- id: cmd.atmin.last_returns_the_last_tied_minimum
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-last: the tied minimums 2 at chr1:200 and chr1:300 resolve to the last one"
+  cites: ["documentation/src/command/ATMIN.rst"]
+  query: "gor ${ROOT}/v.gor | ATMIN 1000 V -last"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V	L\nchr1	100	4	a\nchr1	200	2	b\nchr1	300	2	c\nchr1	1200	10	d\nchr1	1500	9	e\nchr2	100	7	f\n"
+  expected: |
+    Chrom	Pos	V	L
+    chr1	300	2	c
+    chr1	1500	9	e
+    chr2	100	7	f
+
+- id: cmd.atmin.s_compares_as_strings
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s compares as text, so '10' is smaller than '9' in the second chr1 bin"
+  cites: ["documentation/src/command/ATMIN.rst"]
+  query: "gor ${ROOT}/v.gor | ATMIN 1000 V -s"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V	L\nchr1	100	4	a\nchr1	200	2	b\nchr1	300	2	c\nchr1	1200	10	d\nchr1	1500	9	e\nchr2	100	7	f\n"
+  expected: |
+    Chrom	Pos	V	L
+    chr1	200	2	b
+    chr1	1200	10	d
+    chr2	100	7	f
+
+- id: cmd.atmin.genome_bin_spans_chromosomes
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "binsize genome aggregates over the entire genome: one row, the overall minimum 2 (first of the tie)"
+  cites: ["documentation/src/command/ATMIN.rst"]
+  query: "gor ${ROOT}/v.gor | ATMIN genome V"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V	L\nchr1	100	4	a\nchr1	200	2	b\nchr1	300	2	c\nchr1	1200	10	d\nchr1	1500	9	e\nchr2	100	7	f\n"
+  expected: |
+    Chrom	Pos	V	L
+    chr1	200	2	b

@@ -1,0 +1,83 @@
+- id: cmd.gttranspose.values_in_marker_order
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "One row per selected tag, holding its genotypes at the markers in the marker file's order (chr2:50 then chr1:100), joined with the -sep separator: PN001 has 2 and 0, PN003 has 1 and 2. The output is a NOR-style table; its CHROM and POS columns hold the placeholders chrA and 1 (not documented)"
+  cites: ["documentation/src/command/GTTRANSPOSE.rst"]
+  query: "gor ${ROOT}/h.gor | GTTRANSPOSE -sep , ${ROOT}/tb.tsv ${ROOT}/pn.tsv ${ROOT}/mk.gor"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	Ref	Alt	Bucket	Values\nchr1	100	A	G	b1	0,1,2\nchr1	200	C	T	b1	1,1,0\nchr2	50	G	A	b1	2,0,1\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "pn.tsv"
+      content: "#PN\nPN001\nPN003\n"
+    - path: "mk.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	50	G	A\nchr1	100	A	G\n"
+  expected: |
+    CHROM	POS	PN	VALUES
+    chrA	1	PN001	2,0
+    chrA	1	PN003	1,2
+
+- id: cmd.gttranspose.sep_drops_tags_listed_out_of_bucket_order
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The same selection listed as PN003, PN001 should give PN003 1,2 and PN001 2,0 (the documentation puts no order on the pn source, and -vs gets it right, see vs_reads_fixed_width_values). With -sep the engine gives the first listed tag its values and every later tag that sits earlier in the bucket an empty list (','). Pinned as the engine behaves; correct is PN001 2,0"
+  cites: ["documentation/src/command/GTTRANSPOSE.rst"]
+  query: "gor ${ROOT}/h.gor | GTTRANSPOSE -sep , ${ROOT}/tb.tsv ${ROOT}/pn.tsv ${ROOT}/mk.gor"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	Ref	Alt	Bucket	Values\nchr1	100	A	G	b1	0,1,2\nchr1	200	C	T	b1	1,1,0\nchr2	50	G	A	b1	2,0,1\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "pn.tsv"
+      content: "#PN\nPN003\nPN001\n"
+    - path: "mk.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	50	G	A\nchr1	100	A	G\n"
+  expected: |
+    CHROM	POS	PN	VALUES
+    chrA	1	PN003	1,2
+    chrA	1	PN001	,
+
+- id: cmd.gttranspose.cols_gives_a_column_per_marker
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-cols puts each marker in its own column, named from the marker columns joined with _ (not documented), instead of one VALUES column"
+  cites: ["documentation/src/command/GTTRANSPOSE.rst"]
+  query: "gor ${ROOT}/h.gor | GTTRANSPOSE -sep , -cols ${ROOT}/tb.tsv ${ROOT}/pn.tsv ${ROOT}/mk.gor"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	Ref	Alt	Bucket	Values\nchr1	100	A	G	b1	0,1,2\nchr1	200	C	T	b1	1,1,0\nchr2	50	G	A	b1	2,0,1\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "pn.tsv"
+      content: "#PN\nPN001\nPN003\n"
+    - path: "mk.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	50	G	A\nchr1	100	A	G\n"
+  expected: |
+    CHROM	POS	PN	chr2_50_G_A	chr1_100_A_G
+    chrA	1	PN001	2	0
+    chrA	1	PN003	1	2
+
+- id: cmd.gttranspose.vs_reads_fixed_width_values
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-vs 1 reads one character per tag; with no separator the output genotypes are concatenated. Tags come out in the order of the pn source (not documented): PN003 12, PN001 20"
+  cites: ["documentation/src/command/GTTRANSPOSE.rst"]
+  query: "gor ${ROOT}/h.gor | GTTRANSPOSE -vs 1 ${ROOT}/tb.tsv ${ROOT}/pn.tsv ${ROOT}/mk.gor"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	Ref	Alt	Bucket	Values\nchr1	100	A	G	b1	012\nchr1	200	C	T	b1	110\nchr2	50	G	A	b1	201\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "pn.tsv"
+      content: "#PN\nPN003\nPN001\n"
+    - path: "mk.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	50	G	A\nchr1	100	A	G\n"
+  expected: |
+    CHROM	POS	PN	VALUES
+    chrA	1	PN003	12
+    chrA	1	PN001	20

@@ -1,0 +1,31 @@
+- id: cmd.upto.includes_rows_at_the_stop_position
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "UPTO is undocumented; UpTo.scala reads a chr:pos stop position and stops the stream after it. Up to is taken as inclusive: both rows at chr1:200 pass, chr1:201 and everything after it do not"
+  cites: ["gortools/src/main/scala/gorsat/Commands/UpTo.scala"]
+  query: "gor ${ROOT}/up.gor | UPTO chr1:200"
+  inputs:
+    - path: "up.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	a\nchr1	200	b\nchr1	200	c\nchr1	201	d\nchr2	1	e\n"
+  expected: |
+    Chrom	Pos	Tag
+    chr1	100	a
+    chr1	200	b
+    chr1	200	c
+
+- id: cmd.upto.stop_on_a_later_chromosome_passes_earlier_ones
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The stop position is compared in genomic order: every chr1 row is before chr2:10, chr2:5 is too, chr2:11 is past it. The position may be written with a thousands separator (UpTo.scala drops commas)"
+  cites: ["gortools/src/main/scala/gorsat/Commands/UpTo.scala"]
+  query: "gor ${ROOT}/up2.gor | UPTO chr2:1,000"
+  inputs:
+    - path: "up2.gor"
+      content: "Chrom	Pos\nchr1	5000\nchr2	999\nchr2	1000\nchr2	1001\n"
+  expected: |
+    Chrom	Pos
+    chr1	5000
+    chr2	999
+    chr2	1000

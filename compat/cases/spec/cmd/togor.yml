@@ -1,0 +1,32 @@
+- id: cmd.togor.reordered_nor_rows_can_be_joined_as_gor
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented pattern: a NOR file whose chrom and pos are columns 3 and 4 is rearranged with SELECT, switched to GOR with TOGOR, and joined. JOIN -snpsnp -ic adds the count of right rows at the same position: chr1:100 and chr2:50 have one, chr1:200 none. The output is GOR, so there are no ChromNOR/PosNOR columns"
+  cites: ["documentation/src/command/TOGOR.rst", "documentation/src/command/JOIN.rst"]
+  query: "nor ${ROOT}/tg.tsv | select #3,#4,#1,#2 | togor | join -snpsnp -ic ${ROOT}/tgr.gor"
+  inputs:
+    - path: "tg.tsv"
+      content: "#id	val	chrom	pos\nA	1	chr1	100\nB	2	chr1	200\nC	3	chr2	50\n"
+    - path: "tgr.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	G1\nchr2	50	G2\nchr2	60	G3\n"
+  expected: |
+    chrom	pos	id	val	OverlapCount
+    chr1	100	A	1	1
+    chr1	200	B	2	0
+    chr2	50	C	3	1
+
+- id: cmd.togor.drops_the_nor_position_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "TOGOR switches from NOR to GOR mode: the file's own first two columns become chrom and pos, and the ChromNOR/PosNOR columns of NOR output are gone"
+  cites: ["documentation/src/command/TOGOR.rst"]
+  query: "nor ${ROOT}/tg2.tsv | togor"
+  inputs:
+    - path: "tg2.tsv"
+      content: "#chrom	pos	id\nchr1	100	A\nchr2	5	B\n"
+  expected: |
+    chrom	pos	id
+    chr1	100	A
+    chr2	5	B

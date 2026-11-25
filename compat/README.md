@@ -62,7 +62,23 @@ Add an entry to `cases/spec/<category>/<feature>.yml`:
 ```
 
 Expected blocks use real tab characters. `./gradlew :compat:report` prints which
-surface has no case yet — that is the worklist.
+surface has no case yet — that is the worklist — and, on its `CORRECT` line, how
+many commands and functions have a spec case at all.
+
+Lint rejects two kinds of spec case that look like checks but are not:
+
+- an `errorContains` that the query itself contains. Engine messages quote the
+  failing step, so `errorContains: "INVSTUDENT"` matches any failure of a query
+  calling INVSTUDENT. Pin the part of the message that explains the error.
+- a feature (`cmd.join`, `fn.abs`, `pgor`) whose spec cases all expect an error or
+  an empty result. Those are worth pinning, but next to at least one case that
+  shows the engine computing something.
+
+Binary inputs (BAM, CRAM, bgzipped VCF, GORZ) cannot be written inline. Put them
+under `data/` and name them with `contentFile` instead of `content`; they are
+copied byte for byte. `data/formats/make.sh` rebuilds the current ones from the
+synthetic text sources beside them. An index beside an input the query names
+(`.bai`, `.crai`, `.tbi`, `.fai`) counts as referenced.
 
 **Write the expectation before you run the query.** Derive it from what the
 documentation says the command does, then run it. If the two agree you have a
@@ -89,7 +105,12 @@ surface either way; it just is not a claim the documentation supports.
 - **Flag matrix** — one case per command flag, plus a bare invocation per command
   so the 32 commands that declare no flags are covered too.
 - **Function matrix** — one case per registered CALC function, with arguments built
-  from the function's signature (`String:Int2String` becomes `FN('a',1)`).
+  from the function's signature (`String:Int2String` becomes `FN('a',1)`), unless
+  `inventory/function-args.yml` gives arguments the function can actually use (a
+  date function given `'a'` only records a parse error). A predicate is called as
+  `IF(f(...),1,0)`, since CALC cannot hold a bare boolean, and trigonometric
+  results are recorded through `FORM(…,1,12)`, since they differ by platform in
+  the last bit.
 - **Input source matrix** — a bare invocation plus one case per flag for each input
   source. Every query begins with one, and `GOR` alone declares 23 flags.
 - **Macro matrix** — a bare invocation plus one case per flag for each macro. A
@@ -121,6 +142,8 @@ the rest. Each is curated deliberately; nothing here is guessed.
 - `inventory/input-source-args.yml` — the same, for input sources, whose arguments
   vary more: `GOR` wants a file, `GORROW` a position, `NORROWS` a row count.
 - `inventory/macro-args.yml` — the same, for macros.
+- `inventory/function-args.yml` — argument lists for CALC functions whose
+  per-type samples are not valid input.
 - `inventory/exclusions.yml` — surface deliberately left uncovered, each entry with
   a reason. Every generator reads this file, so leaving out a command (`cmd.CMD`),
   a function (`fn.SYSTEM`), an input source (`is.SQL`) or a macro

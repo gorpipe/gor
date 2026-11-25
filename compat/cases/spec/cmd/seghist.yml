@@ -1,0 +1,32 @@
+- id: cmd.seghist.one_segment_per_chromosome_under_the_max
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "SEGHIST reads the count from the fourth column, as GROUP -count writes it in the documented usage. With max 10 no chromosome reaches the max, so each becomes a single segment from 0 to the end of the chromosome (1000 in the test build) holding its whole count: 6 on chr1, 1 on chr2"
+  cites: ["documentation/src/command/SEGHIST.rst"]
+  query: "gor ${ROOT}/p.gor | GROUP 100 -count | SEGHIST 10"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos\nchr1	10\nchr1	20\nchr1	110\nchr1	120\nchr1	210\nchr1	220\nchr2	50\n"
+  needsReference: true
+  expected: |
+    Chrom	bpStart	bpStop	Count
+    chr1	0	1000	6
+    chr2	0	1000	1
+
+- id: cmd.seghist.closes_a_segment_when_the_max_is_reached
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Bins 0-100, 100-200 and 200-300 on chr1 hold 2 rows each. With max 4 the first two bins fill a segment with 4; the third bin would exceed 4, so its 2 rows start a new segment that runs to the end of chr1 (1000); chr2 is a segment of its own. The split point is placed proportionally inside the overflowing bin and at least one base into it, so it falls at 201 rather than on the bin edge 200; the counts are unaffected (the rows of the third bin are at 210 and 220). The split rule is not documented and is pinned as the engine behaves"
+  cites: ["documentation/src/command/SEGHIST.rst"]
+  query: "gor ${ROOT}/p.gor | GROUP 100 -count | SEGHIST 4"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos\nchr1	10\nchr1	20\nchr1	110\nchr1	120\nchr1	210\nchr1	220\nchr2	50\n"
+  needsReference: true
+  expected: |
+    Chrom	bpStart	bpStop	Count
+    chr1	0	201	4
+    chr1	201	1000	2
+    chr2	0	1000	1

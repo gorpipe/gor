@@ -22,5 +22,10 @@ chr1	200	b1	0.2	cc	Genotype
 chr2	150	b1	0.3	cc	Intercept			
 <<<
 >>> cmd.regression.flag_s
-ERROR: class java.lang.NumberFormatException: For input string: "0,1,2"
+Chrom	Pos	bucket	af	Phenotype	Covariate	beta	Z_stat	P_value
+chr1	100	b1	0.1	cc	Intercept	-0.69315	-0.35794	0.72039
+chr1	100	b1	0.1	cc	Genotype	0.0000	0.0000	1.0000
+chr1	200	b1	0.2	cc	Intercept			
+chr1	200	b1	0.2	cc	Genotype			
+chr2	150	b1	0.3	cc	Intercept			
 <<<

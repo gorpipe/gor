@@ -290,6 +290,118 @@ query that compares `TAG_VALUES` with the source file sees a tag that is not the
 
 Case: `format.bam_row_carries_every_sam_field`.
 
+### 2.18 Statistics that return wrong numbers
+
+Found by writing a hand-derived expectation for every command and function, then
+running it. Each is pinned as the engine behaves with `source: review`; the case's
+`behavior` gives the correct value. None of these fails or warns: the output is
+well-formed and looks right.
+
+The correct values for GAVA, BETAC, GTLD's D′, COLLECT `-var` and the REGRESSION
+intercept were derived twice, by the case's author and again separately (by
+enumeration, the closed-form incomplete beta, Lewontin's formula, a direct
+variance and a least-squares fit). The GTLD partition row and the REGRESSION
+p-value rest on one derivation plus a reading of the code.
+
+| Surface | Correct | Engine | Case |
+|---|---|---|---|
+| `GAVA` permutation `pVal` | 3/70 = 0.042857 | 38/70 = 0.542857 — a permutation in which no variant qualifies scores p=0 (`chiSquareComplemented` with df<1) and counts as a hit, so p-values are inflated | `cmd.gava.exhaustive_permutation_pvalue` |
+| `BETAC(a,b,x)` | 1 − I_x(a,b), e.g. 0.73828125 | I_x(b,a), 0.05078125: BETA + BETAC ≠ 1 | `fn.betac.is_the_upper_tail_of_beta` |
+| `GTLD -calc` D′ when D<0 | Lewontin: −0.6111 | −0.3437: `GTLD.rst` writes max(…) without the signs, and the code follows the page | `cmd.gtld.calc_d_dprime_r_from_unambiguous_haplotypes` |
+| `GTLD -calc` over `-sum` rows from several parts | one row per pair, counts summed (the documented PARTGOR recipe) | one row per part: LD_g00…g11 end up in the group key | `cmd.gtld.calc_sums_partition_counts_before_calculating` |
+| `COLLECT -var` once the window is full | 1.25, 9.6875 | 0.0, 8.4375: the row that fills the window also removes a value that was never added | `cmd.collect.var_is_wrong_once_the_window_fills` |
+| `COLLECT -std -var` | columns as headed | values swapped against the header | `cmd.collect.std_and_var_columns_are_swapped` |
+| `REGRESSION` on character-coded values (the default) | intercept 1.0 | −71.0: each value is read as its character code ('0' = 48); logistic likewise | `cmd.regression.default_values_are_read_as_character_codes` |
+| `REGRESSION -linear` p-values | t with n−k df: 0.10557 | normal: 0.0046777. The column is named `Z_stat`, so possibly deliberate, but anti-conservative at small n | `cmd.regression.covar_adds_a_coefficient_per_covariate` |
+
+For GAVA: of the 70 labellings, 3 put 6 alleles in cases and 35 have pA ≤ pU;
+3 + 35 = 38. For GTLD, D = −22/196 and the engine divides by max(p1q1,
+(1−p1)(1−q1)) = 64/196 where Lewontin takes the min, 36/196.
+
+### 2.19 Other wrong results
+
+| Surface | What happens | Case |
+|---|---|---|
+| `VCFGTITEM` | Multi-allelic genotypes pick the wrong PL/GL item: `0/2` gives index 2 (c), VCF order says 3 (d) | `fn.vcfgtitem.triallelic_genotype_follows_vcf_order` |
+| `CHARS2PRHOM`, `CHARS2PRHET` | Swapped: each reads the other's character, against the docs and `CHARS2DOSE`/`CHARS2GT` | `fn.chars2prhom.reads_the_hom_character`, `fn.chars2prhet.reads_the_het_character` |
+| `MONTHDIFF`, `YEARDIFF` | Days ÷ 30 and ÷ 365: 1 Jan → 1 Mar 2017 is 1 month, 1 Jan 2000 → 31 Dec 2003 is 4 years | `fn.monthdiff.two_calendar_months_of_59_days`, `fn.yeardiff.three_years_spanning_a_leap_day` |
+| `DAYDIFF` and the two above | Count days between local-time instants, so the answer depends on the machine's time zone: 1 Mar → 1 Apr 2017 is 31 in UTC and 30 in New York. The cases avoid DST changes and pass in UTC, New York, London and Sydney | — |
+| `SELFJOIN -f` | Distance one short for positive differences (2 where `JOIN -snpsnp -f` gives 3) | `cmd.selfjoin.fuzz_window_is_inclusive_and_x_requires_equal_columns` |
+| `SEQ -l` | At a chromosome start the flank is cut rather than padded: 6 bases, not the documented 2l+1 | `cmd.seq.flank_at_the_chromosome_start_is_cut_short` |
+| `GTTRANSPOSE -sep` | A tag list not in bucket order gives empty values for the out-of-order tags; `-cols` likewise | `cmd.gttranspose.sep_drops_tags_listed_out_of_bucket_order` |
+| `MD5` | Printed in base 26, not hex; for a digest with the top bit set the value printed is 2^128 − D, so it cannot be compared with any other MD5 tool | `fn.md5.digest_with_the_high_bit_set` |
+| `LOG` | ln(x)/ln(10): `LOG(1000)` is 2.9999999999999996 on macOS ARM, so `where log(1000)=3` is false. The last bit may differ on other platforms; not yet confirmed in CI | `fn.log.of_a_power_of_ten_is_not_exact` |
+| `BASEPN` | Converts n−1: the documented example starting at 0 gives `AAAAA@B` | `fn.basepn.documented_example_starts_at_zero` |
+| `CATCH` | An integer value comes back as a double (`3.0`) | `fn.catch.returns_the_value_or_the_fallback` |
+| `LEFTJOIN` with two join types | Header built for the first type, rows for the second, so rows are wider than the header (recorded by baselines `cmd.leftjoin.flag_varseg`/`flag_segvar`) | — |
+
+### 2.20 Crashes and error handling
+
+| Surface | What happens | Case |
+|---|---|---|
+| `SEGWHERE -sh` | NullPointerException when the first row meets the condition | `cmd.segwhere.sh_crashes_when_the_first_row_is_true` |
+| `TRYSELECT` | Only missing columns: Scala's "head of empty list" instead of the documented "ignored" | `cmd.tryselect.only_missing_columns_fails_with_an_internal_error` |
+| `TRYWHERE` | Documented to ignore any exception; ignores only errors compiling the condition, and fails on a row it cannot evaluate | `cmd.trywhere.error_while_evaluating_a_row_is_not_ignored` |
+| `IOTEST` | NullPointerException at `IOTestAnalyser.java:89`, with and without `-p` | excluded, see 3 |
+| `GTTRANSPOSE -cols` | Empty marker file: NoSuchElementException | — |
+| `KING -maxvars` | Message garbled by a Scala interpolation slip: `variant at (chrA 0 .chrom,chrA 0 .pos)` | baseline `cmd.king.flag_maxvars` |
+
+### 2.21 The engine and its documentation disagree about options
+
+Neither side is obviously wrong; each case pins the engine.
+
+- `SEGWHERE -minseg` is required, though documented "Default is unlimited".
+- `KING`/`KING2 -s` has no default, though documented "Default to comma"; the
+  dummy chromosome is `chrA`, documented `ChrA`.
+- `QUEEN` outputs `avgSharing Share Count`, not the KING columns its page promises.
+- `CSVCC -u NA` is documented and rejected; the page gives the default as both 4 and
+  3 (the engine uses 3).
+- `COLLECT` requires one of `-ave/-sum/-std/-var`, though the usage shows them as
+  optional.
+- `LISTSORTASC` is documented with a separator argument that is not registered.
+- `SELWHERE` in NOR counts ChromNOR/PosNOR as columns 1 and 2, and drops them when
+  they are not selected; every other NOR command keeps them.
+- `REGSEL`: the documented double backslash matches nothing in the command, though
+  it works in the `regsel()` function.
+- `MULTIMAP` names its columns after the map file's header, not `mVal1, mVal2`.
+- The `GOR` and `GORIF` input sources declare `-c`, `-g`, `-q` and `-w`, and then
+  reject each with "Argument(s) -c not a part of this command" (baselines
+  `is.gor.flag_c` and friends).
+- `BAMFLAG` has no column for 0x800 (supplementary), which its table lists.
+- `GTGEN` writes `Bucket`/`Values`, documented `bucket`/`values`.
+- `SPAN` and `SEGSPAN` merge abutting segments (100–200 and 200–300), while `JOIN
+  -segseg` treats touching segments as not overlapping. An open question.
+- A quoted option value keeps its quotes in `VARGROUP -sep ';'` but not in
+  `THROWIF -m`.
+- `CONTAINSANY` is documented as interchangeable with `LISTHASANY`; it matches
+  substrings and splits a single literal at its comma, so the two differ.
+
+### 2.22 Documentation errors
+
+The engine is defensible; the page is wrong. Each has a case pinning the engine.
+
+- `EFORM` prints `3.14e+00`, documented `3.14e0`; `GFORM(…,2)` prints `3.1`,
+  documented `3.14` (`%g` precision counts significant digits).
+- `PRPRPR2CHARS`'s example row is copied from `PRPR2CHARS`.
+- `CHI` is the likelihood-ratio G statistic, not Pearson's chi-squared.
+- `BASE26` uses lower case; documented A–P.
+- `GTSTAT`, `GTFA`, `GTMA` take the chromosome first (10 arguments, documented 9);
+  `IUPACGTSTAT` takes 3 (functions.rst lists 2).
+- `CSCONTAINSALL`/`CSCONTAINSANY` are case-sensitive; functions.rst says not.
+- `ISINT`, `ISFLOAT`, `ISLONG` and `LISTHASANY` work only inside `IF`.
+- Copy errors: `chisquare.rst` is the CEIL page; the ACOS example calls `asin`; the
+  COS usage says `sin`; `ln.rst` says LOG; `max.rst` usage says MIN; `sqr.rst` says
+  square root; the `yeardiff.rst` example calls `daydiff`; the `listadd.rst`
+  separator example calls LISTREVERSE; the `listsortasc.rst` example drops a value;
+  DUNQUOTE's prose says single quotes; SIN and TAN examples claim exactly 1.0;
+  `BUCKETSPLIT.rst` gives the default prefix as `b/_` (the engine uses `b_`).
+- Empty pages: `pval.rst`, `revcompl.rst`. No page at all: ERF, ERFC, GAMMA,
+  GAMMAC, GFFTAG, ISLONG, FILEPATH, FILECONTENT, INVCHISQUARE, BETA, BETAC,
+  BINOMIAL, BINOMIALC, CATCH, CHAR, CODONS2AMINOS, CODONS2SHORTAMINOS, LONG, ONCE,
+  STR2LIST, VCFGTITEM, NEGBINOMIAL(C), COUNTROWS, FIRST, SELFJOIN, UPTO,
+  VALIDATECOLUMNS, IHE. Cases for these cite the source file and are marked
+  `review`: they show the engine is consistent with itself, not that it is right.
+
 ---
 
 ## 3. Not reached, and why
@@ -298,11 +410,15 @@ Not defects. Recorded so nobody re-derives the reason.
 
 | Surface | Reason |
 |---|---|
-| `LIFTOVER` | Needs a chain-file shape the fixtures do not build |
-| `VARGROUP` | Rejects the bucket fixture's genotypes as "Inconsistent genotypes" |
 | `PLINKREGRESSION` | Shells out to the external `plink2` binary |
 | `CMD`, `SQL`, `GORSQL`, `NORSQL`, `EXEC` and the input sources of the same names | Shell out or need a live database |
 | `WRITE`, `BINARYWRITE`, `TEE`, `TSVAPPEND` | Write outside the result stream; the output is not the row set |
+| `RANGE` | Registered with no options, so refused in both GOR and NOR; no documentation page. Excluded |
+| `PLINKADJUSTMENT` | Shells out to `plink2` for any input row. Excluded |
+| `IOTEST` | Undocumented, reports bytes and elapsed time, and crashes (2.20). Excluded |
+| `IHE` | No documentation; needs 33 trio-pileup columns and a likelihood model nobody can derive by hand |
+| `GAVA` randomised branch | Uses an unseeded `new Random()`; only the exhaustive branch (C(n, controls) ≤ the iteration cap) is deterministic, and the cases are sized for it |
+| `GTLD` double heterozygotes | Need the EM phasing, whose convergence is undocumented; fixtures avoid them |
 | 12 input-source flags | Read as strings with no documented argument name — a value would be a guess. Listed in `inventory/gaps.txt` |
 | `SIGNATURE -timeres`, `KING -sym` | Clock-derived and order-unstable respectively; excluded by name, their commands otherwise covered |
 | 24 functions | Report the clock, machine, JVM or build identity; screened by `CaseLint` |
@@ -312,6 +428,14 @@ Not defects. Recorded so nobody re-derives the reason.
 ## 4. Notes on the suite itself
 
 Limitations of the harness, worth knowing before trusting a number from it.
+
+- **Some functions differ by platform in the last bit.** `java.lang.Math` lets
+  `sin`, `cos` and the like be one ulp off, and the result differs between macOS on
+  ARM and Linux on x86: `fn.sin.call`, recorded on a Mac, failed in CI. The
+  trigonometric functions are therefore recorded through `FORM(…,1,12)`, in the
+  generator and in the spec cases. Other `Math`-based results matched across both
+  platforms so far; a new mismatch of that kind belongs on the same list rather
+  than being re-accepted.
 
 - **The stability probe is probabilistic.** It runs a case three times, varying the
   project root's path length. That reliably catches output containing a path, but a

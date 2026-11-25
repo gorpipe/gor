@@ -1,0 +1,36 @@
+- id: cmd.selfjoin.rows_at_one_position_pair_with_each_other_and_themselves
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "SELFJOIN is undocumented; SelfJoin.scala makes it a snp-snp join of the stream with itself (fuzz -f, default 0), adding a distance column and the right row's Pos and other columns, renamed with an x suffix because the names repeat. With no fuzz every row joins itself and every other row at the same position: a and b at 100 give the four ordered pairs, c at 200 only itself. Expectation reasoned from the join semantics, not from running it"
+  cites: ["gortools/src/main/scala/gorsat/Commands/SelfJoin.scala", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/sj.gor | SELFJOIN"
+  inputs:
+    - path: "sj.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	a\nchr1	100	b\nchr1	200	c\n"
+  expected: |
+    Chrom	Pos	Tag	distance	Posx	Tagx
+    chr1	100	a	0	100	a
+    chr1	100	a	0	100	b
+    chr1	100	b	0	100	a
+    chr1	100	b	0	100	b
+    chr1	200	c	0	200	c
+
+- id: cmd.selfjoin.fuzz_window_is_inclusive_and_x_requires_equal_columns
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-f 3 joins rows whose positions differ by at most 3, both ends included as JOIN -snpsnp -f documents (snpB.pos-fuzz <= snpA.pos <= snpB.pos+fuzz); -x Tag additionally requires equal Tag. 100a and 103a (3 apart) pair both ways; 103a and 107a (4 apart) do not; 104b is within reach of both a rows but has a different Tag, so it only joins itself. Correct distance is right Pos minus left Pos, +3 for (100,103) and -3 for (103,100), which is what JOIN -snpsnp -f 3 of the file with itself gives. SELFJOIN gives 2 for the pair where the right row is further on (and -3 the other way): SelfJoinAnalysis subtracts 1 from a positive difference. Pinned as the engine behaves; the correct value is 3"
+  cites: ["gortools/src/main/scala/gorsat/Commands/SelfJoin.scala", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/sjx.gor | SELFJOIN -f 3 -x Tag"
+  inputs:
+    - path: "sjx.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	a\nchr1	103	a\nchr1	104	b\nchr1	107	a\n"
+  expected: |
+    Chrom	Pos	Tag	distance	Posx	Tagx
+    chr1	100	a	0	100	a
+    chr1	100	a	2	103	a
+    chr1	103	a	-3	100	a
+    chr1	103	a	0	103	a
+    chr1	104	b	0	104	b
+    chr1	107	a	0	107	a

@@ -10,7 +10,9 @@ chrA	0	PN001	PN002	0.5	1	2
 chrA	0	PN003	PN002	0.5	1	2
 <<<
 >>> cmd.queen.flag_s
-ERROR: Separator must be a single character or empty char for fixed value size
+Chrom	Pos	PN1	PN2	avgSharing	Share	Count
+chrA	0	PN001	PN002	0.5	1	2
+chrA	0	PN003	PN002	0.5	1	2
 <<<
 >>> cmd.queen.flag_vs
 ERROR: Either a separator (-s) or a fixed value size (-vs) must be specified, but not both

@@ -1,0 +1,59 @@
+- id: cmd.signature.does_not_change_a_standard_query
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SIGNATURE only adds an invalidation criterion to a CREATE's cache; the page says it does not affect standard gor queries, so the rows pass through unchanged"
+  cites: ["documentation/src/command/SIGNATURE.rst"]
+  query: "gor ${ROOT}/sg.gor | signature -file ${ROOT}/trigger.txt"
+  inputs:
+    - path: "sg.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	a\nchr1	200	b\nchr2	50	c\n"
+    - path: "trigger.txt"
+      content: "version 1\n"
+  expected: |
+    Chrom	Pos	Tag
+    chr1	100	a
+    chr1	200	b
+    chr2	50	c
+
+- id: cmd.signature.filecontent_inside_create_leaves_the_result_unchanged
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Inside a CREATE, SIGNATURE -filecontent only controls when the cached result is recomputed; the result itself is the rows of the rest of the pipeline, here the two with Pos above 100"
+  cites: ["documentation/src/command/SIGNATURE.rst"]
+  query: "create x = gor ${ROOT}/sg.gor | signature -filecontent ${ROOT}/trigger.txt | where Pos > 100; gor [x]"
+  inputs:
+    - path: "sg.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	a\nchr1	200	b\nchr2	50	c\n"
+    - path: "trigger.txt"
+      content: "version 1\n"
+  expected: |
+    Chrom	Pos	Tag
+    chr1	200	b
+
+- id: cmd.signature.inside_create_requires_one_of_its_options
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "The page states that -timeres, -file or -filecontent is required; a CREATE whose SIGNATURE has none of them must fail"
+  cites: ["documentation/src/command/SIGNATURE.rst"]
+  query: "create x = gor ${ROOT}/sg.gor | signature | where Pos > 100; gor [x]"
+  inputs:
+    - path: "sg.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	a\nchr1	200	b\nchr2	50	c\n"
+  errorContains: "exactly one of"
+
+- id: cmd.signature.inside_create_rejects_two_criteria
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "The page states that the command fails with an error if more than one criterion is present; here both -file and -filecontent are given"
+  cites: ["documentation/src/command/SIGNATURE.rst"]
+  query: "create x = gor ${ROOT}/sg.gor | signature -file ${ROOT}/trigger.txt -filecontent ${ROOT}/trigger.txt | where Pos > 100; gor [x]"
+  inputs:
+    - path: "sg.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	a\nchr1	200	b\nchr2	50	c\n"
+    - path: "trigger.txt"
+      content: "version 1\n"
+  errorContains: "exactly one of"

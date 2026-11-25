@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function NEGBINOMIAL"
-  query: "norrows 1 | calc X NEGBINOMIAL(1.5,1.5,1.5)"
+  query: "norrows 1 | calc X NEGBINOMIAL(1,3,0.5)"

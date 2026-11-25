@@ -95,7 +95,7 @@ public final class CoverageReport {
             }
 
             for (String fn : inventory.functionNames()) {
-                if (upper.contains(fn.toUpperCase(Locale.ROOT) + "(")) {
+                if (callsFunction(upper, fn.toUpperCase(Locale.ROOT))) {
                     coveredFunctions.add(fn);
                     if (isSpec) {
                         specFunctions.add(fn);
@@ -135,6 +135,22 @@ public final class CoverageReport {
     /** Functions with at least one spec case. */
     public Set<String> specFunctions() {
         return java.util.Collections.unmodifiableSet(specFunctions);
+    }
+
+    /** A call of fn, not of a longer name ending in it: SUBSTR( is not STR(. */
+    static boolean callsFunction(String upperQuery, String fn) {
+        int from = 0;
+        while (true) {
+            int at = upperQuery.indexOf(fn + "(", from);
+            if (at < 0) {
+                return false;
+            }
+            char before = at == 0 ? ' ' : upperQuery.charAt(at - 1);
+            if (!Character.isLetterOrDigit(before) && before != '_') {
+                return true;
+            }
+            from = at + 1;
+        }
     }
 
     /** Word-boundary match, so that -s does not count as -snpsnp. */

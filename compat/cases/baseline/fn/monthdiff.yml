@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function MONTHDIFF"
-  query: "norrows 1 | calc X MONTHDIFF('a','a','a')"
+  query: "norrows 1 | calc X MONTHDIFF('dd/MM/yyyy','16/06/2017','18/08/2017')"

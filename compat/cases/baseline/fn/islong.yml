@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function ISLONG"
-  query: "norrows 1 | calc X ISLONG('a')"
+  query: "norrows 1 | calc X IF(ISLONG('a'),1,0)"

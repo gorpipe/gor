@@ -1,0 +1,54 @@
+- id: cmd.leftjoin.keeps_left_rows_without_a_match
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LEFTJOIN is JOIN -l: every left row is kept. chr1:200 has no right row at that position, so it is output once with the right column empty (the default -e). -r drops the distance and the right position columns, leaving Gene"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -r ${ROOT}/right.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "right.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\nchr1	250	TP53\nchr2	150	EGFR\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Gene
+    chr1	100	A	G	BRCA1
+    chr1	200	C	T	
+    chr2	150	G	A	EGFR
+
+- id: cmd.leftjoin.snpseg_repeats_a_row_per_overlap_and_fills_misses
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-snpseg overlap is seg.start < pos <= seg.stop. chr1:100 lies in A (50-150) and D (90-300) but not B (120-160), so it is output twice; chr1:200 lies only in D; chr2:150 is before C (160-200) and is kept with -e NA in the right column"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpseg -r -e NA ${ROOT}/segs.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Name\nchr1	50	150	A\nchr1	90	300	D\nchr1	120	160	B\nchr2	160	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Name
+    chr1	100	A	G	A
+    chr1	100	A	G	D
+    chr1	200	C	T	D
+    chr2	150	G	A	NA
+
+- id: cmd.leftjoin.equijoin_miss_keeps_the_left_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-xl/-xr add an equi-join on Ref. chr1:200 has a right row at the same position but with Ref G against C, so it does not match and is kept with -e '.'; chr2:150 has no right row at all"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -r -xl Ref -xr Ref -e . ${ROOT}/scores.gor | select 1-4,Score"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "scores.gor"
+      content: "Chrom	Pos	Ref	Score\nchr1	100	A	0.9\nchr1	200	G	0.5\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Score
+    chr1	100	A	G	0.9
+    chr1	200	C	T	.
+    chr2	150	G	A	.

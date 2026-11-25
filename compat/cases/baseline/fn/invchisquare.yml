@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function INVCHISQUARE"
-  query: "norrows 1 | calc X INVCHISQUARE(1.5,1)"
+  query: "norrows 1 | calc X INVCHISQUARE(0.95,1)"

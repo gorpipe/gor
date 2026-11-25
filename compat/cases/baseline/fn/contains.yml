@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function CONTAINS"
-  query: "norrows 1 | calc X CONTAINS('a','a')"
+  query: "norrows 1 | calc X IF(CONTAINS('a','a'),1,0)"

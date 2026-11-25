@@ -308,7 +308,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: PRGTGEN with -psep"
-  query: "gor ${ROOT}/prgenotypes.gor | PRGTGEN -psep ; ${ROOT}/tagbuckets.tsv ${ROOT}/prcoverage.gor | top 5"
+  query: "gor ${ROOT}/prgenotypes.gor | PRGTGEN -psep ';' ${ROOT}/tagbuckets.tsv ${ROOT}/prcoverage.gor | top 5"
   inputs:
     - path: "tagbuckets.tsv"
       content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n"

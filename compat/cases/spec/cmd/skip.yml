@@ -1,0 +1,48 @@
+- id: cmd.skip.documented_example_drops_the_first_two_rows
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: five rows, SKIP 2 leaves the last three"
+  cites: ["documentation/src/command/SKIP.rst"]
+  query: "gor ${ROOT}/example.gor | skip 2"
+  inputs:
+    - path: "example.gor"
+      content: "CHROM	POS	reference	alternate\nchr1	10020	AA	A\nchr1	10039	A	C\nchr1	10043	T	A\nchr1	10051	A	G\nchr1	10055	T	A\n"
+  expected: |
+    CHROM	POS	reference	alternate
+    chr1	10043	T	A
+    chr1	10051	A	G
+    chr1	10055	T	A
+
+- id: cmd.skip.nor_counts_data_rows_not_the_header
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "In NOR the header line is not a row: SKIP 1 drops the first data row only"
+  cites: ["documentation/src/command/SKIP.rst"]
+  query: "nor ${ROOT}/sk.tsv | skip 1"
+  inputs:
+    - path: "sk.tsv"
+      content: "#k	v\nr1	1\nr2	2\nr3	3\n"
+  expected: |
+    ChromNOR	PosNOR	k	v
+    chrN	0	r2	2
+    chrN	0	r3	3
+
+- id: cmd.skip.zero_passes_every_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SKIP 0 blocks no rows"
+  cites: ["documentation/src/command/SKIP.rst"]
+  query: "gor ${ROOT}/example.gor | skip 0"
+  inputs:
+    - path: "example.gor"
+      content: "CHROM	POS	reference	alternate\nchr1	10020	AA	A\nchr1	10039	A	C\nchr1	10043	T	A\nchr1	10051	A	G\nchr1	10055	T	A\n"
+  expected: |
+    CHROM	POS	reference	alternate
+    chr1	10020	AA	A
+    chr1	10039	A	C
+    chr1	10043	T	A
+    chr1	10051	A	G
+    chr1	10055	T	A

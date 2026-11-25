@@ -1,0 +1,29 @@
+- id: cmd.cols2list.collapses_a_column_range
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The range a-c collapses into one column with the default ',' separator. Columns that are neither collapsed nor named in -gc are not kept (Name is dropped); Chrom and Pos stay"
+  cites: ["documentation/src/command/COLS2LIST.rst"]
+  query: "gor ${ROOT}/a.gor | COLS2LIST a-c vals"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Name	a	b	c\nchr1	100	n1	X	y	Z\nchr1	200	n2	1	2	3\n"
+  expected: |
+    Chrom	Pos	vals
+    chr1	100	X,y,Z
+    chr1	200	1,2,3
+
+- id: cmd.cols2list.gc_sep_and_map
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gc Name keeps Name, -sep ':' separates the values and -map lower(x) maps each value before it is listed"
+  cites: ["documentation/src/command/COLS2LIST.rst"]
+  query: "gor ${ROOT}/a.gor | COLS2LIST a-c vals -gc Name -sep ':' -map lower(x)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Name	a	b	c\nchr1	100	n1	X	y	Z\nchr1	200	n2	1	2	3\n"
+  expected: |
+    Chrom	Pos	Name	vals
+    chr1	100	n1	x:y:z
+    chr1	200	n2	1:2:3

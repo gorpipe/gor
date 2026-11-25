@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function ADDMONTHS"
-  query: "norrows 1 | calc X ADDMONTHS('a','a',1)"
+  query: "norrows 1 | calc X ADDMONTHS('yyyy-MM-dd','2024-01-31',1)"

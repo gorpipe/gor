@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function ATAN"
-  query: "norrows 1 | calc X ATAN(1.5)"
+  query: "norrows 1 | calc X FORM(ATAN(1.5),1,12)"

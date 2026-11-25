@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function CONTAINSANY"
-  query: "norrows 1 | calc X CONTAINSANY('a','a')"
+  query: "norrows 1 | calc X IF(CONTAINSANY('a','a'),1,0)"

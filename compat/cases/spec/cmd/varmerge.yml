@@ -1,0 +1,42 @@
+- id: cmd.varmerge.nonorm_counts_the_documented_pair_at_the_wider_span
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The worked example in variantData.rst: (chr1,9,GA,GC) and (chr1,10,A,C) are the same change. With -nonorm both take the widest reference span, and GROUP counts (chr1,9,GA,GC,2)"
+  cites: ["documentation/src/command/VARMERGE.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/vm.gor | VARMERGE Ref Alt -nonorm | GROUP 1 -gc Ref,Alt -count"
+  inputs:
+    - path: "vm.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	9	GA	GC	PN2\nchr1	10	A	C	PN1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	allCount
+    chr1	9	GA	GC	2
+
+- id: cmd.varmerge.default_normalises_the_documented_pair_to_one_base
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The same example without -nonorm: the variant is minimised, and GROUP counts (chr1,10,A,C,2)"
+  cites: ["documentation/src/command/VARMERGE.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/vm.gor | VARMERGE Ref Alt | GROUP 1 -gc Ref,Alt -count"
+  inputs:
+    - path: "vm.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	9	GA	GC	PN2\nchr1	10	A	C	PN1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	allCount
+    chr1	10	A	C	2
+
+- id: cmd.varmerge.seg_moves_the_segment_start
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "With -seg the variants are segments (Chrom,bpStart,bpStop,Ref,Alt). The documented pair as segments, 8-10 GA>GC and 9-10 A>C, both normalise to 9-10 A>C, so the start of the first moves and its other columns stay"
+  cites: ["documentation/src/command/VARMERGE.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/vms.gor | VARMERGE Ref Alt -seg"
+  inputs:
+    - path: "vms.gor"
+      content: "Chrom	bpStart	bpStop	Ref	Alt	PN\nchr1	8	10	GA	GC	PNa\nchr1	9	10	A	C	PNb\n"
+  expected: |
+    Chrom	bpStart	bpStop	Ref	Alt	PN
+    chr1	9	10	A	C	PNa
+    chr1	9	10	A	C	PNb

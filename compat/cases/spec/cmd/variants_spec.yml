@@ -1,0 +1,46 @@
+- id: cmd.variants.reports_each_mismatch_with_its_base_quality
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Both reads carry G->T at chr1:103 against the reference (chr1:101-105 is ACGTA); r3 matches chr2 and gives nothing. The quality is the Phred value of the read's base there: r1's 'C' is 67-33 = 34, r2's 'I' is 40. ReadPos is the 0-based offset of the base in the read (2 and 1) and ID numbers the reads in input order; neither column is documented. Rows at one position come out ordered by their remaining columns, so r2's (ReadPos 1) before r1's (ReadPos 2)"
+  cites: ["documentation/src/command/VARIANTS.rst"]
+  query: "gor ${ROOT}/rd.gor | VARIANTS -bpmergedist 0"
+  inputs:
+    - path: "rd.gor"
+      content: "Chrom	Pos	QName	Cigar	SEQ	QUAL\nchr1	101	r1	4M	ACTT	ABCD\nchr1	102	r2	4M	CTTA	IIII\nchr2	151	r3	3M	TTG	III\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	ReadPos	BaseQual	ID
+    chr1	103	G	T	1	40	2
+    chr1	103	G	T	2	34	1
+
+- id: cmd.variants.count_groups_identical_variants
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-count is documented as GROUP 1 -count -gc Ref,Alt renamed to varCount: the two reads' G->T at chr1:103 count as 2"
+  cites: ["documentation/src/command/VARIANTS.rst"]
+  query: "gor ${ROOT}/rd.gor | VARIANTS -count"
+  inputs:
+    - path: "rd.gor"
+      content: "Chrom	Pos	QName	Cigar	SEQ	QUAL\nchr1	101	r1	4M	ACTT	ABCD\nchr1	102	r2	4M	CTTA	IIII\nchr2	151	r3	3M	TTG	III\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	varCount
+    chr1	103	G	T	2
+
+- id: cmd.variants.gc_carries_a_read_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gc QName carries the read's QName onto each variant it gives, after the standard columns. r1 (chr1:101 ACTT) differs from the reference ACGT at 103 (G>T); r2 (chr1:104 TTCG) differs from TACG at 105 (A>T)"
+  cites: ["documentation/src/command/VARIANTS.rst"]
+  query: "gor ${ROOT}/rd2.gor | VARIANTS -bpmergedist 0 -gc QName | select Chrom,Pos,Ref,Alt,QName"
+  inputs:
+    - path: "rd2.gor"
+      content: "Chrom	Pos	QName	Cigar	SEQ	QUAL\nchr1	101	r1	4M	ACTT	ABCD\nchr1	104	r2	4M	TTCG	IIII\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	QName
+    chr1	103	G	T	r1
+    chr1	105	A	T	r2

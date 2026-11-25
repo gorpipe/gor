@@ -1,0 +1,69 @@
+- id: cmd.cigarsegs.splits_reads_at_n_and_i
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Each read becomes reference segments in GOR's zero-based start convention. 4M at 100 covers 100-103 -> (99,103). 3M10N2M at 300 covers 300-302, skips 303-312 and covers 313-314 -> (299,302) and (312,314). A soft clip consumes no reference: 2S3M at 400 -> (399,402). An insertion consumes no reference but still ends a segment: 2M1I2M at 500 -> (499,501) and (501,503). ID counts CIGAR operations across the whole stream (4M=1; 3M,10N,2M=2,3,4; 2S,3M=5,6; 2M,1I,2M=7,8,9) and is the number of the operation that produced the segment, so the two segments of one read do not share an ID. Neither the splitting rule nor ID is documented"
+  cites: ["documentation/src/command/CIGARSEGS.rst"]
+  query: "gor ${ROOT}/r.gor | CIGARSEGS"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	CIGAR	SEQ	Q\nchr1	100	4M	ACGT	q1\nchr1	300	3M10N2M	AAACC	q2\nchr1	400	2S3M	GGTTT	q3\nchr1	500	2M1I2M	ACGTA	q4\n"
+  expected: |
+    Chrom	bpStart	bpStop	ID
+    chr1	99	103	1
+    chr1	299	302	2
+    chr1	312	314	4
+    chr1	399	402	6
+    chr1	499	501	7
+    chr1	501	503	9
+
+- id: cmd.cigarsegs.gc_annotates_segments
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-gc Q annotates each segment with the Q column of its read; both segments of the spliced read carry q2 and both sides of the insertion carry q4. The segment boundaries follow the undocumented split rule of splits_reads_at_n_and_i"
+  cites: ["documentation/src/command/CIGARSEGS.rst"]
+  query: "gor ${ROOT}/r.gor | CIGARSEGS -gc Q | select 1-3,Q"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	CIGAR	SEQ	Q\nchr1	100	4M	ACGT	q1\nchr1	300	3M10N2M	AAACC	q2\nchr1	400	2S3M	GGTTT	q3\nchr1	500	2M1I2M	ACGTA	q4\n"
+  expected: |
+    Chrom	bpStart	bpStop	Q
+    chr1	99	103	q1
+    chr1	299	302	q2
+    chr1	312	314	q2
+    chr1	399	402	q3
+    chr1	499	501	q4
+    chr1	501	503	q4
+
+- id: cmd.cigarsegs.d_splits_a_read
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A deletion consumes reference but ends a segment like N does: 2M1D2M at 600 covers 600-601, deletes 602, covers 603-604 -> (599,601) and (602,604), with operation numbers 1 and 3. Not documented"
+  cites: ["documentation/src/command/CIGARSEGS.rst"]
+  query: "gor ${ROOT}/r.gor | CIGARSEGS"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	CIGAR	SEQ\nchr1	600	2M1D2M	ACGT\n"
+  expected: |
+    Chrom	bpStart	bpStop	ID
+    chr1	599	601	1
+    chr1	602	604	3
+
+- id: cmd.cigarsegs.seq_outputs_segment_sequences
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-seq outputs each aligned segment's start position and its bases from SEQ instead of the segment bounds: 4M at 100 gives ACGT; 3M10N2M at 300 gives AAA at 300 and CC at 313; 2S3M at 400 skips the clipped GG and gives TTT at 400. The output layout is not documented"
+  cites: ["documentation/src/command/CIGARSEGS.rst"]
+  query: "gor ${ROOT}/r.gor | where Pos < 500 | CIGARSEGS -seq | select Chrom,Pos,Seq"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	CIGAR	SEQ	Q\nchr1	100	4M	ACGT	q1\nchr1	300	3M10N2M	AAACC	q2\nchr1	400	2S3M	GGTTT	q3\nchr1	500	2M1I2M	ACGTA	q4\n"
+  expected: |
+    Chrom	Pos	Seq
+    chr1	100	ACGT
+    chr1	300	AAA
+    chr1	313	CC
+    chr1	400	TTT

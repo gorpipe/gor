@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function IUPAC2GT"
-  query: "norrows 1 | calc X IUPAC2GT('a')"
+  query: "norrows 1 | calc X IUPAC2GT('R')"

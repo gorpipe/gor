@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function LISTZIPFILTER"
-  query: "norrows 1 | calc X LISTZIPFILTER('a','a','a')"
+  query: "norrows 1 | calc X LISTZIPFILTER('a,b,c,d','1,0,1,0','INT(x)>0')"

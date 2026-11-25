@@ -1,0 +1,96 @@
+- id: cmd.rank.chrom_ranks_within_each_chromosome_descending
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "RANK chrom v ranks v within each chromosome, descending by default, in a column rank_v. chr1 holds 5,9,5: 9 is rank 1 and the tied 5s share rank 2; chr2 holds 1,7. RANK.rst does not say how ties rank"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/rk.gor | RANK chrom v"
+  inputs:
+    - path: "rk.gor"
+      content: "Chrom	Pos	v\nchr1	100	5\nchr1	200	9\nchr1	300	5\nchr2	100	1\nchr2	200	7\n"
+  expected: |
+    Chrom	Pos	v	rank_v
+    chr1	100	5	2
+    chr1	200	9	1
+    chr1	300	5	2
+    chr2	100	1	2
+    chr2	200	7	1
+
+- id: cmd.rank.ties_share_a_rank_and_the_next_rank_follows
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "RANK genome -o asc ranks all five values together, smallest first. RANK.rst does not say how ties rank; the engine ranks densely: 1 is rank 1, the two 5s share rank 2, 7 is rank 3 (not 4) and 9 rank 4"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/rk.gor | RANK genome v -o asc"
+  inputs:
+    - path: "rk.gor"
+      content: "Chrom	Pos	v\nchr1	100	5\nchr1	200	9\nchr1	300	5\nchr2	100	1\nchr2	200	7\n"
+  expected: |
+    Chrom	Pos	v	rank_v
+    chr1	100	5	2
+    chr1	200	9	4
+    chr1	300	5	2
+    chr2	100	1	1
+    chr2	200	7	3
+
+- id: cmd.rank.numeric_binsize_ranks_within_each_bin
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "A numeric binsize ranks within bins of that many bases: with 250, chr1:100 and chr1:200 share a bin (9 rank 1, 5 rank 2), chr1:300 is alone in the next bin (rank 1), and chr2:100,200 share the first chr2 bin (7 rank 1, 1 rank 2)"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/rk.gor | RANK 250 v"
+  inputs:
+    - path: "rk.gor"
+      content: "Chrom	Pos	v\nchr1	100	5\nchr1	200	9\nchr1	300	5\nchr2	100	1\nchr2	200	7\n"
+  expected: |
+    Chrom	Pos	v	rank_v
+    chr1	100	5	2
+    chr1	200	9	1
+    chr1	300	5	1
+    chr2	100	1	2
+    chr2	200	7	1
+
+- id: cmd.rank.rmax_keeps_only_the_top_ranks
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-rmax 1 reports only rows whose rank is at most 1: the largest value on each chromosome"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/rk.gor | RANK chrom v -rmax 1"
+  inputs:
+    - path: "rk.gor"
+      content: "Chrom	Pos	v\nchr1	100	5\nchr1	200	9\nchr1	300	5\nchr2	100	1\nchr2	200	7\n"
+  expected: |
+    Chrom	Pos	v	rank_v
+    chr1	200	9	1
+    chr2	200	7	1
+
+- id: cmd.rank.nor_ranks_the_whole_table
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "In NOR RANK takes no binsize and ranks the whole table: 8 is rank 1, the two 3s share rank 2"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "nor ${ROOT}/rk.tsv | RANK v"
+  inputs:
+    - path: "rk.tsv"
+      content: "#id	v\na	3\nb	8\nc	3\n"
+  expected: |
+    ChromNOR	PosNOR	id	v	rank_v
+    chrN	0	a	3	2
+    chrN	0	b	8	1
+    chrN	0	c	3	2
+
+- id: cmd.rank.nor_rejects_a_binsize
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "RANK.rst: using RANK in a nor query gives an error if the binsize parameter is used"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "nor ${ROOT}/rk.tsv | RANK genome v"
+  inputs:
+    - path: "rk.tsv"
+      content: "#id	v\na	3\nb	8\nc	3\n"
+  errorContains: "Cannot have binSize option when running a nor query"

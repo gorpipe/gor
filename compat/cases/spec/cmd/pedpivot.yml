@@ -1,0 +1,36 @@
+- id: cmd.pedpivot.puts_the_parents_beside_the_index_person
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "PEDPIVOT pivots each index person's row together with the father's and mother's rows at the same position into P_, F_ and M_ prefixed columns. Only K1 is an index person in the pedigree. At chr1:200 the father has no row and his columns get the default empty marker ?"
+  cites: ["documentation/src/command/PEDPIVOT.rst", "documentation/src/command/PIVOT.rst"]
+  query: "gor ${ROOT}/gt.gor | PEDPIVOT PN ${ROOT}/ped.tsv"
+  inputs:
+    - path: "gt.gor"
+      content: "Chrom	Pos	PN	GT\nchr1	100	F1	0/0\nchr1	100	K1	0/1\nchr1	100	M1	1/1\nchr1	200	K1	0/0\nchr1	200	M1	0/1\n"
+    - path: "ped.tsv"
+      content: "#PN	Father	Mother\nK1	F1	M1\n"
+  expected: |
+    Chrom	Pos	P_PN	P_GT	F_PN	F_GT	M_PN	M_GT
+    chr1	100	K1	0/1	F1	0/0	M1	1/1
+    chr1	200	K1	0/0	?	?	M1	0/1
+
+- id: cmd.pedpivot.a_adds_the_parents_as_index_persons
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-a expands the pedigree so the parents F1 and M1 become index persons too, with unknown parents of their own; -v uses Person_/Father_/Mother_ prefixes and -e . the empty marker. F1 has no row at chr1:200, so that position has no F1 row. Row order within a position is not documented, so the query sorts on Person_PN"
+  cites: ["documentation/src/command/PEDPIVOT.rst"]
+  query: "gor ${ROOT}/gt.gor | PEDPIVOT PN ${ROOT}/ped.tsv -a -v -e . | sort 1 -c Person_PN"
+  inputs:
+    - path: "gt.gor"
+      content: "Chrom	Pos	PN	GT\nchr1	100	F1	0/0\nchr1	100	K1	0/1\nchr1	100	M1	1/1\nchr1	200	K1	0/0\nchr1	200	M1	0/1\n"
+    - path: "ped.tsv"
+      content: "#PN	Father	Mother\nK1	F1	M1\n"
+  expected: |
+    Chrom	Pos	Person_PN	Person_GT	Father_PN	Father_GT	Mother_PN	Mother_GT
+    chr1	100	F1	0/0	.	.	.	.
+    chr1	100	K1	0/1	F1	0/0	M1	1/1
+    chr1	100	M1	1/1	.	.	.	.
+    chr1	200	K1	0/0	.	.	M1	0/1
+    chr1	200	M1	0/1	.	.	.	.

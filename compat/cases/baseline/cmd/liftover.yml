@@ -4,109 +4,87 @@
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with no flags"
-  query: "gor ${ROOT}/left.gor | LIFTOVER ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.liftover.flag_aligned
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with -aligned"
-  query: "gor ${ROOT}/left.gor | LIFTOVER -aligned ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER -aligned <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.liftover.flag_all
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with -all"
-  query: "gor ${ROOT}/left.gor | LIFTOVER -all ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER -all <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.liftover.flag_alt
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with -alt"
-  query: "gor ${ROOT}/left.gor | LIFTOVER -alt Pos ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER -alt Alt <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.liftover.flag_bam
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with -bam"
-  query: "gor ${ROOT}/left.gor | LIFTOVER -bam ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER -bam <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.liftover.flag_build
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with -build"
-  query: "gor ${ROOT}/left.gor | LIFTOVER -build 1 ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER -build 1 <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.liftover.flag_nogapfill
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with -nogapfill"
-  query: "gor ${ROOT}/left.gor | LIFTOVER -nogapfill ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER -nogapfill <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.liftover.flag_ref
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with -ref"
-  query: "gor ${ROOT}/left.gor | LIFTOVER -ref Pos ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER -ref Ref <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.liftover.flag_seg
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with -seg"
-  query: "gor ${ROOT}/left.gor | LIFTOVER -seg ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER -seg <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.liftover.flag_snp
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with -snp"
-  query: "gor ${ROOT}/left.gor | LIFTOVER -snp ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER -snp <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"
 - id: cmd.liftover.flag_var
   tier: baseline
   mode: exact
   behavior: "Generated: LIFTOVER with -var"
-  query: "gor ${ROOT}/left.gor | LIFTOVER -var ${ROOT}/right.gor | top 5"
+  query: "gor ${ROOT}/segments.gor | CALC Ref 'A' | CALC Alt 'G' | LIFTOVER -var <(gor ${ROOT}/segments.gor | select 1-3 | rename #2 tStart | rename #3 tEnd | calc qChrom chrom | calc qStart tStart+1000 | calc qEnd tEnd+1000 | calc qStrand '+' | calc qScore 100) | top 5"
   inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
+    - path: "segments.gor"
+      content: "Chrom\tbpStart\tbpStop\tName\nchr1\t50\t150\tregionA\nchr1\t180\t260\tregionB\nchr2\t100\t200\tregionC\n"

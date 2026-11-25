@@ -60,14 +60,27 @@ currently scheduled** in any CI workflow.
 
 ## Current state and open work
 
-- The spec tier covers a minority of commands. Most of the surface is reached
-  only by baselines, which record behaviour without claiming it is right.
-- Some baselines record only an error, because the command needs a fixture or
-  argument the generators do not yet supply (the LIFTOVER family needs a chain
-  file, for example). Such a baseline marks a gap, not coverage.
-- Behaviour the suite has pinned but nobody has decided is correct is listed in
-  [FINDINGS.md §2](../compat/FINDINGS.md). Those entries need decisions, not more
-  cases.
+- Every reachable command but one (`IHE`), and every function except those that
+  read the clock or the machine, has at least one spec case; `:compat:report`
+  prints this as the `CORRECT` line. About 60% of spec cases are `source: docs`:
+  the expectation follows from the documentation. The rest are `source: review`:
+  derived by hand where the documentation is silent, or read from the source where
+  a command or function has no page at all. A `review` case taken from the source
+  shows the engine is consistent with itself, not that it is right. Most
+  expectations were written before the query was run; the exceptions are cases
+  split out of a disagreement after the fact, and error messages, which are pinned
+  from the engine once the error itself was expected.
+- About 80 baselines record only an error. About half are the documented answer
+  (flags that exclude each other, a bare invocation of a command that requires
+  arguments). The rest are fixture gaps still open: JOIN's segment and stop flags
+  on point fixtures, CSVSEL/CSVCC options that need a VCF-style bucket fixture,
+  four flags GOR declares and then rejects (`-c`, `-g`, `-q`, `-w`), and a few
+  others.
+- Writing those spec cases found engine output that is wrong without failing —
+  permutation p-values in GAVA, BETAC, GTLD's D′, COLLECT's variance, REGRESSION
+  on its default input encoding, among others — and many documentation errors.
+  They are pinned and listed in [FINDINGS.md §2](../compat/FINDINGS.md), and need
+  decisions, not more cases.
 
 Run `./gradlew :compat:report` for current counts rather than trusting any number
 written into a document.

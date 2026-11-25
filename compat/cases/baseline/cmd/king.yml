@@ -4,7 +4,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: KING with -gc"
-  query: "gor ${ROOT}/buckets.gor | KING -s , -gc Chrom ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | top 5"
+  query: "gor ${ROOT}/buckets.gor | KING -s , -gc Chrom,af ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | sort genome -c PN1,PN2 | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"
@@ -18,7 +18,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: KING with -maxvars"
-  query: "gor ${ROOT}/buckets.gor | KING -s , -gc af -maxvars 1 ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | top 5"
+  query: "gor ${ROOT}/buckets.gor | KING -s , -gc af -maxvars 1 ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | sort genome -c PN1,PN2 | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"
@@ -32,7 +32,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: KING with -phithr"
-  query: "gor ${ROOT}/buckets.gor | KING -s , -gc af -phithr 1 ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | top 5"
+  query: "gor ${ROOT}/buckets.gor | KING -s , -gc af -phithr 1 ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | sort genome -c PN1,PN2 | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"
@@ -46,7 +46,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: KING with -pi0thr"
-  query: "gor ${ROOT}/buckets.gor | KING -s , -gc af -pi0thr 1 ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | top 5"
+  query: "gor ${ROOT}/buckets.gor | KING -s , -gc af -pi0thr 1 ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | sort genome -c PN1,PN2 | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"
@@ -60,7 +60,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: KING with -s"
-  query: "gor ${ROOT}/buckets.gor | KING -gc af -s Gene ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | top 5"
+  query: "gor ${ROOT}/buckets.gor | KING -gc af -s , ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | sort genome -c PN1,PN2 | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"
@@ -74,7 +74,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: KING with -thetathr"
-  query: "gor ${ROOT}/buckets.gor | KING -s , -gc af -thetathr 1 ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | top 5"
+  query: "gor ${ROOT}/buckets.gor | KING -s , -gc af -thetathr 1 ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | sort genome -c PN1,PN2 | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"
@@ -88,7 +88,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: KING with -vs"
-  query: "gor ${ROOT}/buckets.gor | KING -s , -gc af -vs 1000 ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | top 5"
+  query: "gor ${ROOT}/buckets.gor | KING -s , -gc af -vs 1000 ${ROOT}/tagbuckets.tsv ${ROOT}/tagsel.tsv ${ROOT}/tagsel2.tsv | sort genome -c PN1,PN2 | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"

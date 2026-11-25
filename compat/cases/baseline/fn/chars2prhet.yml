@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function CHARS2PRHET"
-  query: "norrows 1 | calc X CHARS2PRHET('a')"
+  query: "norrows 1 | calc X CHARS2PRHET('_@')"

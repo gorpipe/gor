@@ -24,10 +24,8 @@ chr1	180	260	1
 chr2	100	200	1
 <<<
 >>> cmd.segproj.flag_sumcol
-ERROR: Column POS is not in header
-
-1: CHROM
-2: BPSTART
-3: BPSTOP
-4: NAME
+Chrom	bpStart	bpStop	segCount
+chr1	50	150	1
+chr1	180	260	1
+chr2	100	200	1
 <<<

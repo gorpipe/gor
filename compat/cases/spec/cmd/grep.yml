@@ -1,0 +1,73 @@
+- id: cmd.grep.case_insensitive_over_all_columns_by_default
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Without -c every column is searched and matching is case-insensitive by default: brca matches BRCA1, brca2 and the Note nearBRCA"
+  cites: ["documentation/src/command/GREP.rst"]
+  query: "gor ${ROOT}/a.gor | GREP brca"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Gene	Note\nchr1	100	BRCA1	ok\nchr1	200	brca2	ok\nchr1	300	TP53	nearBRCA\nchr2	100	EGFR	none\n"
+  expected: |
+    Chrom	Pos	Gene	Note
+    chr1	100	BRCA1	ok
+    chr1	200	brca2	ok
+    chr1	300	TP53	nearBRCA
+
+- id: cmd.grep.s_is_case_sensitive
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s makes the match case-sensitive, so BRCA no longer matches brca2"
+  cites: ["documentation/src/command/GREP.rst"]
+  query: "gor ${ROOT}/a.gor | GREP BRCA -s"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Gene	Note\nchr1	100	BRCA1	ok\nchr1	200	brca2	ok\nchr1	300	TP53	nearBRCA\nchr2	100	EGFR	none\n"
+  expected: |
+    Chrom	Pos	Gene	Note
+    chr1	100	BRCA1	ok
+    chr1	300	TP53	nearBRCA
+
+- id: cmd.grep.c_restricts_columns_and_regex_anchors
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-c Gene searches Gene only, and ^brca is anchored at the start, so nearBRCA in Note does not count"
+  cites: ["documentation/src/command/GREP.rst"]
+  query: "gor ${ROOT}/a.gor | GREP ^brca -c Gene"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Gene	Note\nchr1	100	BRCA1	ok\nchr1	200	brca2	ok\nchr1	300	TP53	nearBRCA\nchr2	100	EGFR	none\n"
+  expected: |
+    Chrom	Pos	Gene	Note
+    chr1	100	BRCA1	ok
+    chr1	200	brca2	ok
+
+- id: cmd.grep.v_inverts
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-v lets through the rows that do not match"
+  cites: ["documentation/src/command/GREP.rst"]
+  query: "gor ${ROOT}/a.gor | GREP brca -v"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Gene	Note\nchr1	100	BRCA1	ok\nchr1	200	brca2	ok\nchr1	300	TP53	nearBRCA\nchr2	100	EGFR	none\n"
+  expected: |
+    Chrom	Pos	Gene	Note
+    chr2	100	EGFR	none
+
+- id: cmd.grep.all_columns_include_chrom
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ALL columns includes Chrom: chr2 matches only the row on chr2"
+  cites: ["documentation/src/command/GREP.rst"]
+  query: "gor ${ROOT}/a.gor | GREP chr2"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Gene	Note\nchr1	100	BRCA1	ok\nchr1	200	brca2	ok\nchr1	300	TP53	nearBRCA\nchr2	100	EGFR	none\n"
+  expected: |
+    Chrom	Pos	Gene	Note
+    chr2	100	EGFR	none

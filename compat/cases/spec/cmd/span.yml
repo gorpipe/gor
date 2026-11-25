@@ -1,0 +1,44 @@
+- id: cmd.span.merges_a_chain_of_overlaps_and_counts_them
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SPAN is the deprecated name of SEGSPAN. 0-10, 5-15 and 12-20 overlap in a chain, so they become one segment 0-20 with segCount 3; 30-40 and chr2 0-5 overlap nothing and keep segCount 1"
+  cites: ["documentation/src/command/SEGSPAN.rst"]
+  query: "gor ${ROOT}/seg.gor | SPAN"
+  inputs:
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop\nchr1	0	10\nchr1	5	15\nchr1	12	20\nchr1	30	40\nchr2	0	5\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount
+    chr1	0	20	3
+    chr1	30	40	1
+    chr2	0	5	1
+
+- id: cmd.span.abutting_segments_are_merged
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GOR segments are zero-based, so 30-40 and 40-50 share no base, and JOIN -segseg documents that segments which merely touch do not overlap (see cmd.join.segseg_touching_segments_do_not_overlap). By that definition SPAN should keep them apart, each with segCount 1. The engine merges them into 30-50 with segCount 2. Defensible as contiguous coverage, but inconsistent with the overlap definition the rest of GOR uses; pinned as the engine behaves"
+  cites: ["documentation/src/command/SEGSPAN.rst"]
+  query: "gor ${ROOT}/seg2.gor | SPAN"
+  inputs:
+    - path: "seg2.gor"
+      content: "Chrom	bpStart	bpStop\nchr1	30	40\nchr1	40	50\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount
+    chr1	30	50	2
+
+- id: cmd.span.gc_spans_each_group_separately
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gc G computes the span per group: g1's 0-10 and 8-20 merge to 0-20 (2 segments), while g2's 5-15 overlaps them but belongs to another group and stays 5-15 (1). The group column is added after segCount"
+  cites: ["documentation/src/command/SEGSPAN.rst"]
+  query: "gor ${ROOT}/seg3.gor | SPAN -gc G"
+  inputs:
+    - path: "seg3.gor"
+      content: "Chrom	bpStart	bpStop	G\nchr1	0	10	g1\nchr1	5	15	g2\nchr1	8	20	g1\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount	G
+    chr1	0	20	2	g1
+    chr1	5	15	1	g2

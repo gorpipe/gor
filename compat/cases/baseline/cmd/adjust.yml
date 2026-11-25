@@ -4,7 +4,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: ADJUST with -bh"
-  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -bh | top 5"
+  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -bonf -bh | top 5"
   inputs:
     - path: "pvalues.gor"
       content: "Chrom\tPos\tPVal\nchr1\t100\t0.001\nchr1\t200\t0.04\nchr2\t150\t0.6\n"
@@ -20,7 +20,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: ADJUST with -by"
-  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -by | top 5"
+  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -bonf -by | top 5"
   inputs:
     - path: "pvalues.gor"
       content: "Chrom\tPos\tPVal\nchr1\t100\t0.001\nchr1\t200\t0.04\nchr2\t150\t0.6\n"
@@ -28,7 +28,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: ADJUST with -gc"
-  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -gc Chrom | top 5"
+  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -bonf -gc Chrom | top 5"
   inputs:
     - path: "pvalues.gor"
       content: "Chrom\tPos\tPVal\nchr1\t100\t0.001\nchr1\t200\t0.04\nchr2\t150\t0.6\n"
@@ -36,7 +36,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: ADJUST with -gcc"
-  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -gcc | top 5"
+  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -bonf -gcc | top 5"
   inputs:
     - path: "pvalues.gor"
       content: "Chrom\tPos\tPVal\nchr1\t100\t0.001\nchr1\t200\t0.04\nchr2\t150\t0.6\n"
@@ -44,7 +44,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: ADJUST with -holm"
-  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -holm | top 5"
+  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -bonf -holm | top 5"
   inputs:
     - path: "pvalues.gor"
       content: "Chrom\tPos\tPVal\nchr1\t100\t0.001\nchr1\t200\t0.04\nchr2\t150\t0.6\n"
@@ -52,7 +52,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: ADJUST with -pc"
-  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal | top 5"
+  query: "gor ${ROOT}/pvalues.gor | ADJUST -bonf -pc PVal | top 5"
   inputs:
     - path: "pvalues.gor"
       content: "Chrom\tPos\tPVal\nchr1\t100\t0.001\nchr1\t200\t0.04\nchr2\t150\t0.6\n"
@@ -60,7 +60,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: ADJUST with -qq"
-  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -qq | top 5"
+  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -bonf -qq | top 5"
   inputs:
     - path: "pvalues.gor"
       content: "Chrom\tPos\tPVal\nchr1\t100\t0.001\nchr1\t200\t0.04\nchr2\t150\t0.6\n"
@@ -68,7 +68,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: ADJUST with -sd"
-  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -sd | top 5"
+  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -bonf -sd | top 5"
   inputs:
     - path: "pvalues.gor"
       content: "Chrom\tPos\tPVal\nchr1\t100\t0.001\nchr1\t200\t0.04\nchr2\t150\t0.6\n"
@@ -76,7 +76,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: ADJUST with -ss"
-  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -ss | top 5"
+  query: "gor ${ROOT}/pvalues.gor | ADJUST -pc PVal -bonf -ss | top 5"
   inputs:
     - path: "pvalues.gor"
       content: "Chrom\tPos\tPVal\nchr1\t100\t0.001\nchr1\t200\t0.04\nchr2\t150\t0.6\n"

@@ -1,0 +1,32 @@
+- id: cmd.distloc.counts_loci_not_rows
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "DISTLOC 2 lets through every row of the first two loci: the three reads at chr1:100 and the one at chr1:200"
+  cites: ["documentation/src/command/DISTLOC.rst"]
+  query: "gor ${ROOT}/a.gor | DISTLOC 2"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	R\nchr1	100	a\nchr1	100	b\nchr1	100	c\nchr1	200	d\nchr1	300	e\nchr2	100	f\n"
+  expected: |
+    Chrom	Pos	R
+    chr1	100	a
+    chr1	100	b
+    chr1	100	c
+    chr1	200	d
+
+- id: cmd.distloc.same_position_on_another_chromosome_is_a_new_locus
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "A locus is chromosome and position: chr2:300 follows chr1:300 but is a different locus, so DISTLOC 2 stops after the rows at chr1:100 and chr1:300"
+  cites: ["documentation/src/command/DISTLOC.rst"]
+  query: "gor ${ROOT}/a.gor | DISTLOC 2"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	R\nchr1	100	a\nchr1	100	b\nchr1	300	c\nchr2	300	d\nchr2	300	e\nchr2	400	f\n"
+  expected: |
+    Chrom	Pos	R
+    chr1	100	a
+    chr1	100	b
+    chr1	300	c

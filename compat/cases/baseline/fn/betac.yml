@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function BETAC"
-  query: "norrows 1 | calc X BETAC(1.5,1.5,1.5)"
+  query: "norrows 1 | calc X BETAC(2,3,0.25)"

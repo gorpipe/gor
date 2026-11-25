@@ -1,0 +1,54 @@
+- id: cmd.regsel.capture_groups_fill_the_new_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "REGSEL.rst example: the three capture groups of (.*)_(.*)_(.*) fill abc, def and ghi in order"
+  cites: ["documentation/src/command/REGSEL.rst", "documentation/src/command/GORROW.rst"]
+  query: "gorrow chr1,1,1 | CALC source '41000_1_1' | REGSEL abc,def,ghi source '(.*)_(.*)_(.*)'"
+  expected: |
+    chrom	bpStart	bpStop	source	abc	def	ghi
+    chr1	1	1	41000_1_1	41000	1	1
+
+- id: cmd.regsel.e_fills_every_column_when_nothing_matches
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "REGSEL.rst example: 41000_1 has only one underscore, so the expression does not match and -e 0 fills all three columns"
+  cites: ["documentation/src/command/REGSEL.rst"]
+  query: "gorrow chr1,1,1 | CALC source '41000_1' | REGSEL abc,def,ghi source '(.*)_(.*)_(.*)' -e 0"
+  expected: |
+    chrom	bpStart	bpStop	source	abc	def	ghi
+    chr1	1	1	41000_1	0	0	0
+
+- id: cmd.regsel.no_match_defaults_to_the_empty_string
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Without -e the empty value is the empty string of length 0"
+  cites: ["documentation/src/command/REGSEL.rst"]
+  query: "gorrow chr1,1,1 | CALC source 'x' | REGSEL abc,def,ghi source '(.*)_(.*)_(.*)'"
+  expected: |
+    chrom	bpStart	bpStop	source	abc	def	ghi
+    chr1	1	1	x			
+
+- id: cmd.regsel.groups_are_greedy_in_nor
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The expression is a Java regular expression and (.*) is greedy, so on a_b_c the first group takes a_b and the second c. Run in NOR, where REGSEL is also valid"
+  cites: ["documentation/src/command/REGSEL.rst"]
+  query: "norrows 1 | CALC s 'a_b_c' | REGSEL x,y s '(.*)_(.*)'"
+  expected: |
+    ChromNOR	PosNOR	RowNum	s	x	y
+    chrN	0	0	a_b_c	a_b	c
+
+- id: cmd.regsel.double_backslash_does_not_escape_in_the_command
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "REGSEL.rst (Expressions) says a metacharacter is matched literally when preceded in the query by two backslashes, e.g. \\\\+, so (.*)\\\\+(.*) should split a+b+c into a+b and c. In the REGSEL command the two backslashes reach the regex as an escaped backslash followed by +, nothing matches and both columns are empty; a single backslash works. The documented example that does work uses the regsel() function in CALC. Pinned as the engine behaves"
+  cites: ["documentation/src/command/REGSEL.rst"]
+  query: "norrows 1 | CALC s 'a+b+c' | REGSEL x,y s '(.*)\\\\+(.*)'"
+  expected: |
+    ChromNOR	PosNOR	RowNum	s	x	y
+    chrN	0	0	a+b+c		

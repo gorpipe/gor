@@ -44,7 +44,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: REGRESSION with -s"
-  query: "gor ${ROOT}/buckets.gor | REGRESSION -logistic -s Gene ${ROOT}/pheno-cc.tsv | top 5"
+  query: "gor ${ROOT}/buckets.gor | REGRESSION -logistic -s , ${ROOT}/pheno-cc.tsv | top 5"
   inputs:
     - path: "buckets.gor"
       content: "Chrom\tPos\tbucket\tvalues\taf\nchr1\t100\tb1\t0,1,2\t0.1\nchr1\t200\tb1\t1,1,0\t0.2\nchr2\t150\tb1\t2,0,1\t0.3\n"

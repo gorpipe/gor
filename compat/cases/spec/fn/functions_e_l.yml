@@ -1,0 +1,752 @@
+- id: fn.form.fixed_decimals_and_width
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "FORM is C-style %x.yf: FORM(3.14159,1,2) is 3.14 (the documented example); a width of 8 with 3 decimals pads 3.142 on the left to 8 characters"
+  cites: ["documentation/src/functions/form.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A FORM(3.14159,1,2) | calc B FORM(3.14159,8,3) | calc C FORM(-2,1,1)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	3.14	   3.142	-2.0
+
+- id: fn.form.exact_half_rounds_up
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "0.125 is exactly representable, so FORM(0.125,1,2) is a true tie. The engine formats with Java's Formatter, which rounds half up to 0.13; C printf would round half to even and give 0.12. The documentation says only C-style, so this pins the tie rule"
+  cites: ["documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc X FORM(0.125,1,2)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0.13
+
+- id: fn.eform.scientific_notation
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "EFORM is %x.ye. The documentation example says EFORM(3.14159,1,2) gives 3.14e0; the engine prints 3.14e+00, which is what %e means in both Java and C (a signed exponent of at least two digits), so the documentation example is wrong, not the engine. 12345.678 with 3 decimals is 1.235e+04 (1.2345678 rounded to 3 places)"
+  cites: ["documentation/src/functions/eform.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A EFORM(3.14159,1,2) | calc B EFORM(12345.678,1,3)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	3.14e+00	1.235e+04
+
+- id: fn.gform.picks_fixed_or_scientific
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GFORM is %x.yg, where the precision counts significant digits, not decimals: GFORM(3.14159,1,2) is 3.1, as the engine gives and as C's %.2g also gives; the documentation example claims 3.14, which is wrong. 12345.678 with 3 significant digits needs an exponent (1.23e+04); 0.5 with 3 significant digits is 0.500 (Java's %g keeps trailing zeros, unlike C's)"
+  cites: ["documentation/src/functions/gform.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A GFORM(3.14159,1,2) | calc B GFORM(12345.678,1,3) | calc C GFORM(0.5,1,3)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	3.1	1.23e+04	0.500
+
+- id: fn.exp.natural_exponent
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "EXP(x) is e^x: EXP(0)=1, EXP(1)=2.718281828459..., EXP(-1)=0.367879441171... (the last two shown to 12 decimals with FORM)"
+  cites: ["documentation/src/functions/exp.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A EXP(0) | calc B FORM(EXP(1),1,12) | calc C FORM(EXP(-1),1,12)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	1.0	2.718281828459	0.367879441171
+
+- id: fn.erf.error_function_is_odd
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ERF is the Gauss error function (undocumented; Colt Probability.errorFunction). erf(0)=0, erf(0.5)=0.5204998778 and erf is odd, so erf(-0.5)=-0.5204998778"
+  cites: ["gortools/src/main/scala/gorsat/parser/StatisticalFunctions.scala"]
+  query: "norrows 1 | calc A ERF(0) | calc B FORM(ERF(0.5),1,10) | calc C FORM(ERF(-0.5),1,10)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	0.0	0.5204998778	-0.5204998778
+
+- id: fn.erfc.complement_of_erf
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ERFC is the complementary error function 1-erf(x) (undocumented; Colt). erfc(0)=1, erfc(0.5)=0.4795001222, erfc(-0.5)=1.5204998778"
+  cites: ["gortools/src/main/scala/gorsat/parser/StatisticalFunctions.scala"]
+  query: "norrows 1 | calc A ERFC(0) | calc B FORM(ERFC(0.5),1,10) | calc C FORM(ERFC(-0.5),1,10)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	1.0	0.4795001222	1.5204998778
+
+- id: fn.gamma.cdf_rate_then_shape
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GAMMA(a,b,x) is undocumented; it is Colt's Probability.gamma, the integral from 0 to x of the gamma density with rate a and shape b. With shape 1 that is the exponential CDF 1-e^(-a*x): GAMMA(1,1,1)=1-e^-1=0.6321205588, GAMMA(2,1,1)=1-e^-2=0.8646647168. Swapping the roles would give 1-2e^-1=0.2642411177 for the second"
+  cites: ["gortools/src/main/scala/gorsat/parser/StatisticalFunctions.scala"]
+  query: "norrows 1 | calc A FORM(GAMMA(1,1,1),1,10) | calc B FORM(GAMMA(2,1,1),1,10)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	0.6321205588	0.8646647168
+
+- id: fn.gammac.upper_tail
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GAMMAC(a,b,x) is the complement of GAMMA: the integral from x to infinity. With shape 1 it is e^(-a*x): GAMMAC(1,1,1)=0.3678794412, GAMMAC(2,1,1)=e^-2=0.1353352832"
+  cites: ["gortools/src/main/scala/gorsat/parser/StatisticalFunctions.scala"]
+  query: "norrows 1 | calc A FORM(GAMMAC(1,1,1),1,10) | calc B FORM(GAMMAC(2,1,1),1,10)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	0.3678794412	0.1353352832
+
+- id: fn.invnormal.standard_normal_quantiles
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "INVNORMAL is the inverse standard normal CDF: the median 0.5 maps to 0, 0.975 to 1.959964 and, by symmetry, 0.025 to -1.959964"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A FORM(INVNORMAL(0.5),1,6) | calc B FORM(INVNORMAL(0.975),1,6) | calc C FORM(INVNORMAL(0.025),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	0.000000	1.959964	-1.959964
+
+- id: fn.invchisquare.quantile_by_degrees_of_freedom
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "INVCHISQUARE(p,df) is undocumented; it is the chi-square quantile. With df=2 the chi-square CDF is 1-e^(-x/2), so p=0.75 gives -2*ln(0.25)=2.772589; with df=1, p=0.95 is the familiar 3.841459"
+  cites: ["gortools/src/main/scala/gorsat/parser/StatisticalFunctions.scala"]
+  query: "norrows 1 | calc A FORM(INVCHISQUARE(0.75,2),1,6) | calc B FORM(INVCHISQUARE(0.95,1),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	2.772589	3.841459
+
+- id: fn.float.string_to_float_and_default
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "FLOAT converts a string to a float; the two-argument form returns the default when the string is not a number"
+  cites: ["documentation/src/functions/float.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A FLOAT('2.5') | calc B FLOAT('7') | calc C FLOAT('abc',-1.5) | calc D FLOAT('3',-1.5)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C	D
+    chrN	0	0	2.5	7.0	-1.5	3.0
+
+- id: fn.int.truncates_toward_zero
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "INT converts a string or a float to an integer. The documentation does not say how a fraction is dropped; the engine truncates toward zero, so 5.7 gives 5 and -5.7 gives -5, and the string '2.9' gives 2"
+  cites: ["documentation/src/functions/int.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A INT('42') | calc B INT(5.7) | calc C INT(-5.7) | calc D INT('2.9')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C	D
+    chrN	0	0	42	5	-5	2
+
+- id: fn.isint.only_32_bit_integers
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ISINT is true for a value that parses as an int: 12, -7 and 7. 1.5, abc and 1e3 are not integers; 3000000000 is an integer but exceeds the 32-bit int range, which is what separates ISINT from ISLONG"
+  cites: ["documentation/src/functions/isint.rst", "documentation/src/functions.rst"]
+  query: "nor ${ROOT}/typed.tsv | calc I IF(ISINT(v),1,0)"
+  inputs:
+    - path: "typed.tsv"
+      content: "#v\n12\n-7\n1.5\nabc\n3000000000\n1e3\n7\n"
+  expected: |
+    ChromNOR	PosNOR	v	I
+    chrN	0	12	1
+    chrN	0	-7	1
+    chrN	0	1.5	0
+    chrN	0	abc	0
+    chrN	0	3000000000	0
+    chrN	0	1e3	0
+    chrN	0	7	1
+
+- id: fn.islong.accepts_64_bit_integers
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ISLONG is undocumented; it is ISINT with a 64-bit range, so 3000000000 is a long while 1.5, abc and 1e3 are not"
+  cites: ["gortools/src/main/scala/gorsat/parser/TypeConversionFunctions.scala"]
+  query: "nor ${ROOT}/typed.tsv | calc L IF(ISLONG(v),1,0)"
+  inputs:
+    - path: "typed.tsv"
+      content: "#v\n12\n-7\n1.5\nabc\n3000000000\n1e3\n7\n"
+  expected: |
+    ChromNOR	PosNOR	v	L
+    chrN	0	12	1
+    chrN	0	-7	1
+    chrN	0	1.5	0
+    chrN	0	abc	0
+    chrN	0	3000000000	1
+    chrN	0	1e3	0
+    chrN	0	7	1
+
+- id: fn.isfloat.any_number_parses
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ISFLOAT tests whether a value parses as a floating point number. Integers parse as floats too (the documented example applies it to FLOAT(5)), 1e3 is scientific notation for 1000, and abc is not a number"
+  cites: ["documentation/src/functions/isfloat.rst", "documentation/src/functions.rst"]
+  query: "nor ${ROOT}/typed.tsv | calc F IF(ISFLOAT(v),1,0)"
+  inputs:
+    - path: "typed.tsv"
+      content: "#v\n12\n-7\n1.5\nabc\n3000000000\n1e3\n7\n"
+  expected: |
+    ChromNOR	PosNOR	v	F
+    chrN	0	12	1
+    chrN	0	-7	1
+    chrN	0	1.5	1
+    chrN	0	abc	0
+    chrN	0	3000000000	1
+    chrN	0	1e3	1
+    chrN	0	7	1
+
+- id: fn.iooa.numbers_values_by_first_appearance
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "IOOA numbers values in the order they first appear: b is 1, a is 2, and a repeat gets its first number back (b,a,b,c,a gives 1,2,1,3,2)"
+  cites: ["documentation/src/functions/iooa.rst", "documentation/src/functions.rst"]
+  query: "nor ${ROOT}/vals.tsv | calc N IOOA(v)"
+  inputs:
+    - path: "vals.tsv"
+      content: "#v\nb\na\nb\nc\na\n"
+  expected: |
+    ChromNOR	PosNOR	v	N
+    chrN	0	b	1
+    chrN	0	a	2
+    chrN	0	b	1
+    chrN	0	c	3
+    chrN	0	a	2
+
+- id: fn.epoch.milliseconds_since_1970
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "EPOCH(date,format) parses the date with the format and returns the timestamp. The documentation does not give the unit; it is milliseconds since 1970-01-01 UTC: one day later is 86400000 and 2017-06-16 is 17333 days, 1497571200000 ms. An explicit +0000 zone keeps the answer independent of the machine's timezone"
+  cites: ["documentation/src/functions.rst", "gortools/src/main/scala/gorsat/parser/TimeAndDateFunctions.scala"]
+  query: "norrows 1 | calc A EPOCH('1970-01-02 00:00:00 +0000','yyyy-MM-dd HH:mm:ss Z') | calc B EPOCH('16/06/2017 +0000','dd/MM/yyyy Z')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	86400000	1497571200000
+
+- id: fn.filepath.returns_the_unquoted_path_argument
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "FILEPATH is undocumented. It takes a bare path (the parser quotes it) and returns it as a string without reading the file"
+  cites: ["gortools/src/main/scala/gorsat/parser/DiagnosticsFunctions.scala"]
+  query: "norrows 1 | calc X FILEPATH(${ROOT}/note.txt)"
+  inputs:
+    - path: "note.txt"
+      content: "first\nsecond\n"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	${ROOT}/note.txt
+
+- id: fn.filecontent.reads_the_line_after_the_first
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "FILECONTENT is undocumented. It reads the file at a bare path and returns its second line: the first line is skipped as a header, and later lines are ignored"
+  cites: ["gortools/src/main/scala/gorsat/parser/DiagnosticsFunctions.scala"]
+  query: "norrows 1 | calc X FILECONTENT(${ROOT}/note.txt)"
+  inputs:
+    - path: "note.txt"
+      content: "#header\nvalue one\nvalue two\n"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	value one
+
+- id: fn.gfftag.value_of_a_semicolon_separated_tag
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GFFTAG(attributes,tag) is undocumented; it is TAG with ';' as the separator, as in a GFF attribute column. 'id' must match the whole key, so it skips gene_id=G1 and returns X2; a missing tag gives NOT_FOUND"
+  cites: ["gortools/src/main/scala/gorsat/parser/ParseUtilities.scala", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A GFFTAG('gene_id=G1;id=X2;name=ABC','id') | calc B GFFTAG('gene_id=G1;id=X2;name=ABC','gene_id') | calc C GFFTAG('gene_id=G1;id=X2','name')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	X2	G1	NOT_FOUND
+
+- id: fn.hapldiff.mismatches_plus_length_difference
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "HAPLDIFF is the Hamming-like distance between two haplotype strings: ACGT vs AGGA differ at positions 2 and 4 (2); identical strings give 0. How unequal lengths count is undocumented: each extra character counts as one difference, so ACG vs ACGTT is 2"
+  cites: ["documentation/src/functions.rst", "gortools/src/main/scala/gorsat/parser/GenomeFunctions.scala"]
+  query: "norrows 1 | calc A HAPLDIFF('ACGT','AGGA') | calc B HAPLDIFF('ACGT','ACGT') | calc C HAPLDIFF('ACG','ACGTT')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	2	0	2
+
+- id: fn.iupac2gt.code_to_allele_pair
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "IUPAC2GT converts an IUPAC genotype code to A1/A2: R is A/G, M is A/C, a plain base is homozygous (T is T/T)"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A IUPAC2GT('R') | calc B IUPAC2GT('M') | calc C IUPAC2GT('T')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	A/G	A/C	T/T
+
+- id: fn.iha.allele_in_iupac_genotype
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "IHA is 1 when the IUPAC genotype contains the allele: R (A/G) contains G but not C; K (G/T) contains T"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A IHA('R','G') | calc B IHA('R','C') | calc C IHA('K','T')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	1	0	1
+
+- id: fn.iupacgtstat.ihe_ok_and_phaseable
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "IUPACGTSTAT(child,father,mother) is 0 for an inheritance error, 1 when consistent, 2 when consistent and phase-able. Child M (A/C) from father A (A/A) and mother C (C/C) is phase-able (2); from two M parents it is consistent but the phase is unknown (1); from two G (G/G) parents it is an inheritance error (0). The function takes three arguments as its description says, though its signature in the table lists two"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A IUPACGTSTAT('M','A','C') | calc B IUPACGTSTAT('M','M','M') | calc C IUPACGTSTAT('M','G','G')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	2	1	0
+
+- id: fn.iupacfa.allele_from_the_father
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "IUPACFA(child,father,mother) is the allele the child got from the father: child M (A/C) with father A and mother C got A from the father; with the parents swapped, C"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A IUPACFA('M','A','C') | calc B IUPACFA('M','C','A')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	A	C
+
+- id: fn.iupacma.allele_from_the_mother
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "IUPACMA(child,father,mother) is the allele the child got from the mother: child M (A/C) with father A and mother C got C from the mother; with the parents swapped, A"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A IUPACMA('M','A','C') | calc B IUPACMA('M','C','A')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	C	A
+
+- id: fn.gtshare.counts_shared_alleles
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GTSHARE(chr,pos1,ref1,alleles1,pos2,ref2,alleles2) counts the alleles of the first genotype found in the second, comparing all pairs. At one position with ref G: A/C vs C,A shares both (2), A,C vs C|T shares C (1), A,C vs G,T shares none (0)"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A GTSHARE('chr1',100,'G','A/C',100,'G','C,A') | calc B GTSHARE('chr1',100,'G','A,C',100,'G','C|T') | calc C GTSHARE('chr1',100,'G','A,C',100,'G','G,T')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	2	1	0
+
+- id: fn.gtstat.ihe_ok_and_phaseable
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GTSTAT takes (pos,ref,alleles) for child, father and mother and returns 0 for an inheritance error, 1 for consistent, 2 for consistent and phase-able. The documented signature has 9 arguments; the engine also takes the chromosome first (as GTSHARE's documentation says). Child A/C with father A/A and mother C/C is phase-able (2); with both parents A/C it is consistent but not phase-able (1); with both parents A/A the C came from nowhere (0)"
+  cites: ["documentation/src/functions.rst", "gortools/src/main/scala/gorsat/parser/GenomeFunctions.scala"]
+  query: "norrows 1 | calc A GTSTAT('chr1',100,'G','A/C',100,'G','A/A',100,'G','C/C') | calc B GTSTAT('chr1',100,'G','A/C',100,'G','A/C',100,'G','A/C') | calc C GTSTAT('chr1',100,'G','A/C',100,'G','A/A',100,'G','A/A')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	2	1	0
+
+- id: fn.gtfa.alt_allele_from_the_father
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GTFA returns the child's allele that came from the father (valid when GTSTAT is 2). Child A/C, father A/A, mother C/C: A; with the parents' genotypes swapped: C. Chromosome first, as for GTSTAT"
+  cites: ["documentation/src/functions.rst", "gortools/src/main/scala/gorsat/parser/GenomeFunctions.scala"]
+  query: "norrows 1 | calc A GTFA('chr1',100,'G','A/C',100,'G','A/A',100,'G','C/C') | calc B GTFA('chr1',100,'G','A/C',100,'G','C/C',100,'G','A/A')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	A	C
+
+- id: fn.gtma.alt_allele_from_the_mother
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GTMA returns the child's allele that came from the mother (valid when GTSTAT is 2). Child A/C, father A/A, mother C/C: C; with the parents' genotypes swapped: A. Chromosome first, as for GTSTAT"
+  cites: ["documentation/src/functions.rst", "gortools/src/main/scala/gorsat/parser/GenomeFunctions.scala"]
+  query: "norrows 1 | calc A GTMA('chr1',100,'G','A/C',100,'G','A/A',100,'G','C/C') | calc B GTMA('chr1',100,'G','A/C',100,'G','C/C',100,'G','A/A')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	C	A
+
+- id: fn.listadd.appends_with_optional_separator
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTADD appends an item to the end of the list: 'a,b,c,d' plus e is a,b,c,d,e; with separator ':' 'a:b:c:d' plus e is a:b:c:d:e"
+  cites: ["documentation/src/functions/listadd.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTADD('a,b,c,d','e') | calc B LISTADD('a:b:c:d','e',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	a,b,c,d,e	a:b:c:d:e
+
+- id: fn.listadd.to_an_empty_list_has_no_leading_separator
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Adding to an empty list gives just the item, not ',x'"
+  cites: ["documentation/src/functions/listadd.rst"]
+  query: "norrows 1 | calc X LISTADD('','x')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	x
+
+- id: fn.listcomb.combinations_longest_first
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTCOMB('a,b,c',1,2) returns 'a,b;a,c;b,c;a;b;c' (the documented example: pairs first, then singles); with one integer only combinations of exactly that length, so LISTCOMB('a,b,c',2) is 'a,b;a,c;b,c' and LISTCOMB('a,b,c',3) is 'a,b,c'"
+  cites: ["documentation/src/functions/listcomb.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTCOMB('a,b,c',1,2) | calc B LISTCOMB('a,b,c',2) | calc C LISTCOMB('a,b,c',3)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	a,b;a,c;b,c;a;b;c	a,b;a,c;b,c	a,b,c
+
+- id: fn.listcount.element_frequencies
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "LISTCOUNT returns element;count pairs. The documentation does not give the order; the engine sorts by element, so b,a,b,c,b is a;1,b;3,c;1. With separator ':' the pairs are joined with ':'"
+  cites: ["documentation/src/functions.rst", "gortools/src/main/scala/gorsat/parser/ListFunctions.scala"]
+  query: "norrows 1 | calc A LISTCOUNT('b,a,b,c,b') | calc B LISTCOUNT('y:x:y',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	a;1,b;3,c;1	x;1:y;2
+
+- id: fn.listdist.distinct_in_first_appearance_order
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "LISTDIST gives the distinct elements; the documentation calls it the corresponding set without giving an order. The engine keeps first appearances in order: b,a,b,c,a gives b,a,c"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X LISTDIST('b,a,b,c,a')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	b,a,c
+
+- id: fn.listfilter.by_element_and_by_index
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTFILTER keeps the elements for which the expression holds; x is the element and i its 1-based index. The documented examples: INT(x)>6 on 3,6,9,12 gives 9,12; i>2 on five fruits keeps the last three; x!=\"apples\" drops apples"
+  cites: ["documentation/src/functions/listfilter.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTFILTER('3,6,9,12','INT(x)>6') | calc B LISTFILTER('apples,bananas,pears,peaches,apricots','i>2') | calc C LISTFILTER('apples,bananas,pears','x!=\"apples\"')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	9,12	pears,peaches,apricots	bananas,pears
+
+- id: fn.listfilter.custom_separator_and_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTFILTER takes an optional separator, and the expression may compare the element with another column (the documented column_1 example): 1:2:3:4 without the value of c1 (4) is 1:2:3"
+  cites: ["documentation/src/functions/listfilter.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc c1 '4' | calc X LISTFILTER('1:2:3:4','x!=c1',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	c1	X
+    chrN	0	0	4	1:2:3
+
+- id: fn.listhasany.true_when_any_literal_matches
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTHASANY is true when the list has any of the literals: apple,banana has banana (orange does not matter), but not orange or pineapple. Used through IF, as documented"
+  cites: ["documentation/src/functions/listhasany.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A IF(LISTHASANY('apple,banana','orange','banana'),'true','false') | calc B IF(LISTHASANY('apple,banana','orange','pineapple'),'true','false') | calc C IF(LISTHASANY('apple,banana','apple'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	true	false	true
+
+- id: fn.listhascount.counts_literals_found
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTHASCOUNT counts literals found in the list, once per literal: orange and banana give 2 though banana occurs twice in the list; listing banana twice gives 3 (both documented examples)"
+  cites: ["documentation/src/functions/listhascount.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTHASCOUNT('apple,banana,banana,orange,pineapple','orange','banana') | calc B LISTHASCOUNT('apple,banana,banana,orange,pineapple','orange','banana','banana')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	2	3
+
+- id: fn.listindex.first_one_based_index
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTINDEX is the 1-based index of the first occurrence: b in a,b,c,b is 2; with separator ':' c in a:b:c is 3"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTINDEX('a,b,c,b','b') | calc B LISTINDEX('a:b:c','c',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	2	3
+
+- id: fn.listindex.absent_target_is_minus_one
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A target that is not in the list gives -1; the documentation does not say what LISTINDEX returns then"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X LISTINDEX('a,b','z')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	-1
+
+- id: fn.listsortasc.documented_separator_argument_is_rejected
+  tier: spec
+  mode: error
+  source: review
+  behavior: "listsortasc.rst documents an optional separator, listsortasc('a:b:c:d', ':'), so LISTSORTASC('d:a:c:b',':') should give a:b:c:d. The engine registers only the one-argument form (functions.rst agrees: LISTSORTASC(str)) and rejects the call as a parse error. Pinned as the engine behaves; the documentation page and the engine disagree"
+  cites: ["documentation/src/functions/listsortasc.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc X LISTSORTASC('d:a:c:b',':')"
+  errorContains: "')' expected but ',' found"
+
+- id: fn.listlast.last_element
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTLAST is the last element, with an optional separator (both documented examples give d)"
+  cites: ["documentation/src/functions/listlast.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTLAST('a,b,c,d') | calc B LISTLAST('a:b:c:e',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	d	e
+
+- id: fn.listmap.applies_expression_to_each_element
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTMAP applies the expression to every element x: appending text, doubling numbers (cast with INT), and with a custom separator"
+  cites: ["documentation/src/functions/listmap.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTMAP('a,b,c','x+\\'_s\\'') | calc B LISTMAP('1,2,3','INT(x)*2') | calc C LISTMAP('a:b','UPPER(x)',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	a_s,b_s,c_s	2,4,6	A:B
+
+- id: fn.listmax.string_order
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTMAX takes the maximum element as a string, so 9 beats 10 (\"9\" > \"10\" lexically), and c is the maximum of b,c,a"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTMAX('b,c,a') | calc B LISTMAX('9,10,8')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	c	9
+
+- id: fn.listmin.string_order
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTMIN takes the minimum element as a string, so 10 is below 8 and 9 (\"1\" < \"8\")"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTMIN('b,c,a') | calc B LISTMIN('9,10,8')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	a	10
+
+- id: fn.listnth.one_based_element
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTNTH takes the 1-based nth element: 2 of a,b,c,d is b; with separator ':' 3 of a:b:c:d is c (documented examples)"
+  cites: ["documentation/src/functions/listnth.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTNTH('a,b,c,d',2) | calc B LISTNTH('a:b:c:d',3,':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	b	c
+
+- id: fn.listnummax.numeric_order
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTNUMMAX compares the elements as numbers: 10 is the maximum of 9,10,8 (contrast LISTMAX) and -1 the maximum of -3,-1,-2"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTNUMMAX('9,10,8') | calc B LISTNUMMAX('-3,-1,-2')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	10.0	-1.0
+
+- id: fn.listnummin.numeric_order
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTNUMMIN compares the elements as numbers: 8 is the minimum of 9,10,8 and -8 the minimum of 9,10,-8"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTNUMMIN('9,10,8') | calc B LISTNUMMIN('9,10,-8')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	8.0	-8.0
+
+- id: fn.listnumsum.sum_of_elements
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTNUMSUM adds the elements as numbers: 1.5+2.5-1 = 3"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X LISTNUMSUM('1.5,2.5,-1')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	3.0
+
+- id: fn.listnumavg.mean_of_elements
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTNUMAVG is the mean: (1+2+3+4)/4 = 2.5 and (-2+2)/2 = 0"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTNUMAVG('1,2,3,4') | calc B LISTNUMAVG('-2,2')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	2.5	0.0
+
+- id: fn.listnumstd.unbiased_standard_deviation
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTNUMSTD is the unbiased (n-1) standard deviation. For 2,4,4,4,5,5,7,9 the mean is 5 and the squared deviations sum to 32, so sqrt(32/7) = 2.138089935299395 (the population formula would give 2). A single element has deviation 0"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTNUMSTD('2,4,4,4,5,5,7,9') | calc B LISTNUMSTD('5')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	2.138089935299395	0.0
+
+- id: fn.listnumsortasc.numeric_ascending
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTNUMSORTASC sorts numerically, keeping each element's text: 10,9,-1,2.5 becomes -1,2.5,9,10 (a string sort would put 10 before 2.5)"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X LISTNUMSORTASC('10,9,-1,2.5')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	-1,2.5,9,10
+
+- id: fn.listnumsortdesc.numeric_descending
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTNUMSORTDESC sorts numerically descending: 10,9,-1,2.5 becomes 10,9,2.5,-1"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X LISTNUMSORTDESC('10,9,-1,2.5')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	10,9,2.5,-1
+
+- id: fn.listreverse.reverses_with_optional_separator
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTREVERSE reverses the list: a,b,c,d becomes d,c,b,a, and with separator ':' a:b:c:d becomes d:c:b:a"
+  cites: ["documentation/src/functions/listreverse.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTREVERSE('a,b,c,d') | calc B LISTREVERSE('a:b:c:d',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	d,c,b,a	d:c:b:a
+
+- id: fn.listsecond.second_element
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTSECOND is the second element, with an optional separator"
+  cites: ["documentation/src/functions/listsecond.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTSECOND('a,b,c,d') | calc B LISTSECOND('a:x:c',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	b	x
+
+- id: fn.listsize.number_of_elements
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTSIZE is the number of elements, with an optional separator"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTSIZE('a,b,c') | calc B LISTSIZE('a:b',':') | calc C LISTSIZE('a:b')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	3	2	1
+
+- id: fn.listsortasc.string_ascending
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTSORTASC sorts alphabetically ascending: a,d,c,b becomes a,b,c,d (the documentation's example drops the a, a typo). As strings, 10 sorts before 9"
+  cites: ["documentation/src/functions/listsortasc.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTSORTASC('a,d,c,b') | calc B LISTSORTASC('9,10')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	a,b,c,d	10,9
+
+- id: fn.listsortasc.uppercase_before_lowercase
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The alphabetical sort is by character code, so upper case sorts before lower case: b,B,a becomes B,a,b"
+  cites: ["documentation/src/functions/listsortasc.rst"]
+  query: "norrows 1 | calc X LISTSORTASC('b,B,a')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	B,a,b
+
+- id: fn.listsortdesc.string_descending
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTSORTDESC sorts alphabetically descending: a,d,c,b becomes d,c,b,a; as strings 9 is above 10"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTSORTDESC('a,d,c,b') | calc B LISTSORTDESC('10,9')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	d,c,b,a	9,10
+
+- id: fn.listtail.all_but_the_first
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTTAIL is the list minus its first element, with an optional separator"
+  cites: ["documentation/src/functions/listtail.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTTAIL('a,b,c,d') | calc B LISTTAIL('a:b:c:d',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	b,c,d	b:c:d
+
+- id: fn.listtrim.strips_whitespace_around_elements
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTTRIM trims white space from each element: ' a , b,c ' becomes a,b,c"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X LISTTRIM(' a , b,c ')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	a,b,c
+
+- id: fn.listzipfilter.keeps_elements_where_second_list_passes
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTZIPFILTER walks two lists in step and keeps the first list's element where the expression, evaluated on the second list's element x, holds: a,b,c,d with flags 1,0,1,0 and x='1' gives a,c; with ':' as separator and INT(x)>5 on 3:9:7, b:c"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A LISTZIPFILTER('a,b,c,d','1,0,1,0','x=\"1\"') | calc B LISTZIPFILTER('a:b:c','3:9:7','INT(x)>5',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	a,c	b:c
+
+- id: fn.fsvmap.fixed_size_chunks
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "FSVMAP splits the string into values of a fixed size (second argument), applies the expression to each value x, and joins the results with the fourth argument: 123456 in chunks of 2 is 12,34,56, plus one is 13;35;57"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A FSVMAP('123456',2,'INT(x)+1',';') | calc B FSVMAP('abcdef',3,'UPPER(x)',',')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	13;35;57	ABC,DEF

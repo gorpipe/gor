@@ -1,0 +1,820 @@
+- id: fn.ln.natural_logarithm_of_ten
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LN is the natural logarithm: ln(10) = 2.302585093..., shown to six decimals with FORM so the last binary digit does not matter. A base-10 log would give 1"
+  cites: ["documentation/src/functions/ln.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc X FORM(LN(10),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	2.302585
+
+- id: fn.ln.of_one_is_zero
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ln(1) = 0, printed as the double 0.0"
+  cites: ["documentation/src/functions/ln.rst"]
+  query: "norrows 1 | calc X LN(1)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0.0
+
+- id: fn.log.is_base_ten
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LOG is the base-10 logarithm: log10(1000) = 3 and log10(0.01) = -2 (a natural log would give 6.907... and -4.605...). Shown to six decimals"
+  cites: ["documentation/src/functions/log.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc A FORM(LOG(1000),1,6) | calc B FORM(LOG(0.01),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	3.000000	-2.000000
+
+- id: fn.log.of_a_power_of_ten_is_not_exact
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "log10 of an exact power of ten is an integer, and Java Math.log10 returns it exactly (3.0 and -2.0). The engine prints 2.9999999999999996 and -1.9999999999999996: it computes ln(x)/ln(10), which loses the last bit, so a test such as where log(1000) = 3 is false. Pinned as the engine behaves, as measured on macOS on ARM; ln is allowed an ulp of platform difference, so confirm on Linux before relying on the exact digits (FINDINGS 2.19)"
+  cites: ["documentation/src/functions/log.rst"]
+  query: "norrows 1 | calc A LOG(1000) | calc B LOG(0.01)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	2.9999999999999996	-1.9999999999999996
+
+- id: fn.long.holds_values_beyond_the_int_range
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "LONG converts to a 64-bit integer. 9999999999 is above the 32-bit int maximum 2147483647; adding 1 must give 10000000000 exactly, with no overflow or decimal point. LONG has no documentation at all (not even a row in functions.rst, which lists the other conversion functions); that it is a 64-bit conversion is taken from the implementation"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X LONG('9999999999')+1"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	10000000000
+
+- id: fn.lower.converts_to_lower_case
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LOWER converts letters to lower case and leaves digits and punctuation alone"
+  cites: ["documentation/src/functions/lower.rst"]
+  query: "norrows 1 | calc X LOWER('AbC-1xY')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	abc-1xy
+
+- id: fn.matchlen.length_of_the_common_prefix
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "MATCHLEN counts the characters from the start on which both strings agree. A: the documented example CCATGGA vs CCAGC shares CCA, so 3. B: no common first character gives 0. C: when one string is a prefix of the other the count is its whole length, 2"
+  cites: ["documentation/src/functions/matchlen.rst"]
+  query: "norrows 1 | calc A MATCHLEN('CCATGGA','CCAGC') | calc B MATCHLEN('ACG','CCG') | calc C MATCHLEN('AC','ACGT')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	3	0	2
+
+- id: fn.max.nested_max_of_three
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: max(4,max(3,5)) = 5, shown as 5"
+  cites: ["documentation/src/functions/max.rst"]
+  query: "norrows 1 | calc X max(4,max(3,5))"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	5
+
+- id: fn.max.of_negatives_and_doubles
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "MAX picks the larger value: of -2 and -7 that is -2 (the one closer to zero, not the larger magnitude); of the doubles 2.5 and -1.5 it is 2.5"
+  cites: ["documentation/src/functions/max.rst"]
+  query: "norrows 1 | calc A MAX(-2,-7) | calc B MAX(2.5,-1.5)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	-2	2.5
+
+- id: fn.min.nested_min_of_three
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: min(4,min(3,5)) = 3"
+  cites: ["documentation/src/functions/min.rst"]
+  query: "norrows 1 | calc X min(4,min(3,5))"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	3
+
+- id: fn.min.of_negatives_and_doubles
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "MIN picks the smaller value: of -2 and -7 that is -7; of the doubles 2.5 and -1.5 it is -1.5"
+  cites: ["documentation/src/functions/min.rst"]
+  query: "norrows 1 | calc A MIN(-2,-7) | calc B MIN(2.5,-1.5)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	-7	-1.5
+
+- id: fn.md5.digest_of_the_documented_input
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "md5.rst: MD5 produces the 128-bit md5 message digest. Of the documented input 0123456789 that digest is 781e5e245d69b566979b86e28d23f2c7 (Python hashlib), conventionally written as those 32 hex digits, which is what md5sum and every MD5 library print. The engine prints the same 128-bit number in base 26 instead (base-26 of 0x781e5e...c7 is exactly po8ing7jdl8kfp8k7g5am82cl83), so its value cannot be compared with an MD5 computed anywhere else. Pinned as the engine behaves; the documentation does not name an encoding"
+  cites: ["documentation/src/functions/md5.rst"]
+  query: "norrows 1 | calc X md5('0123456789')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	po8ing7jdl8kfp8k7g5am82cl83
+
+- id: fn.mid.zero_based_start_and_length
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "MID takes a zero-based start and a length. On ABCDE, mid(x,1,4) drops the first character (BCDE) and mid(x,2,1) is the middle character (C), the two documented examples"
+  cites: ["documentation/src/functions/mid.rst"]
+  query: "norrows 1 | calc A mid('ABCDE',1,4) | calc B mid('ABCDE',2,1)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	BCDE	C
+
+- id: fn.mod.documented_remainder
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "mod(10,3) = 1, the documented example"
+  cites: ["documentation/src/functions/mod.rst"]
+  query: "norrows 1 | calc X mod(10,3)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	1
+
+- id: fn.mod.negative_numerator_keeps_its_sign
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "MOD is the remainder of integer division. With truncating division (the convention of integer division in Java and C) -7 = 3*(-2) + (-1), so the remainder is -1, not the mathematical modulo 2. The documentation does not cover negative operands, so this pins the truncating convention; 7 mod -3 is +1 for the same reason"
+  cites: ["documentation/src/functions/mod.rst"]
+  query: "norrows 1 | calc A mod(-7,3) | calc B mod(7,-3)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	-1	1
+
+- id: fn.month.month_number_of_a_date
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "MONTH returns the month 1-12 of a date read with the given pattern: 16/06/2017 in dd/MM/yyyy is June, 6; 31/12/1999 is 12"
+  cites: ["documentation/src/functions/month.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc A month('dd/MM/yyyy','16/06/2017') | calc B month('dd/MM/yyyy','31/12/1999')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	6	12
+
+- id: fn.year.year_of_a_date
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "YEAR returns the year of a date read with the given pattern: 16/06/2017 gives 2017; with yyyy-MM-dd, 1999-12-31 gives 1999"
+  cites: ["documentation/src/functions/year.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc A year('dd/MM/yyyy','16/06/2017') | calc B year('yyyy-MM-dd','1999-12-31')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	2017	1999
+
+- id: fn.monthdiff.documented_example
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "monthdiff of 16/06/2017 and 18/08/2017 is 2, the documented example"
+  cites: ["documentation/src/functions/monthdiff.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc X monthdiff('dd/MM/yyyy','16/06/2017','18/08/2017')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	2
+
+- id: fn.monthdiff.one_day_short_of_two_months
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The documentation does not say whether a partial month counts. 16/06/2017 to 15/08/2017 is one day short of two whole months, which would be 1; the engine gives 2 because it divides the day count by 30 (60 days / 30 = 2) rather than counting months; see fn.monthdiff.two_calendar_months_of_59_days. Pinned as the engine behaves"
+  cites: ["documentation/src/functions/monthdiff.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc X monthdiff('dd/MM/yyyy','16/06/2017','15/08/2017')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	2
+
+- id: fn.yeardiff.documented_example
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "yeardiff of 16/06/2014 and 18/06/2017 is 3, the value the documentation states (its code block calls daydiff by mistake; yeardiff is meant)"
+  cites: ["documentation/src/functions/yeardiff.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc X yeardiff('dd/MM/yyyy','16/06/2014','18/06/2017')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	3
+
+- id: fn.yeardiff.one_day_short_of_three_years
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The documentation does not say whether a partial year counts. 16/06/2014 to 15/06/2017 is one day short of three whole years, which would be 2; the engine gives 3 because it divides the day count by 365 (1095 / 365 = 3) rather than counting years; see fn.yeardiff.three_years_spanning_a_leap_day. Pinned as the engine behaves"
+  cites: ["documentation/src/functions/yeardiff.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc X yeardiff('dd/MM/yyyy','16/06/2014','15/06/2017')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	3
+
+- id: fn.negbinomial.cumulative_terms_up_to_k
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "NEGBINOMIAL(k,n,p) and NEGBINOMIALC are not documented in GOR; the implementation calls the Colt Probability class that functions.rst links for POISSONC (the argument order is taken from there), where negativeBinomial(k,n,p) is the sum of terms 0..k: sum_j C(n+j-1,j) p^n (1-p)^j, and the complement is the sum of terms k+1..infinity. For k=1, n=3, p=0.5: 0.125 + 3*0.125*0.5 = 0.3125, shown to six decimals with FORM"
+  cites: ["documentation/src/functions.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc X FORM(NEGBINOMIAL(1,3,0.5),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0.312500
+
+- id: fn.negbinomialc.complement_terms_above_k
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "NEGBINOMIAL(k,n,p) and NEGBINOMIALC are not documented in GOR; the implementation calls the Colt Probability class that functions.rst links for POISSONC (the argument order is taken from there), where negativeBinomial(k,n,p) is the sum of terms 0..k: sum_j C(n+j-1,j) p^n (1-p)^j, and the complement is the sum of terms k+1..infinity. For k=1, n=3, p=0.5 the complement is 1 - 0.3125 = 0.6875, shown to six decimals with FORM"
+  cites: ["documentation/src/functions.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc X FORM(NEGBINOMIALC(1,3,0.5),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0.687500
+
+- id: fn.normal.standard_normal_cdf
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "NORMAL is the standard normal distribution function: Phi(0) = 0.5, Phi(1.96) = 0.975002 and Phi(-1) = 0.158655 (Python math.erf), shown to six decimals"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc A FORM(NORMAL(0),1,6) | calc B FORM(NORMAL(1.96),1,6) | calc C FORM(NORMAL(-1),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	0.500000	0.975002	0.158655
+
+- id: fn.number.parses_a_string_as_a_float
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "NUMBER is the same as FLOAT: the string 2.5 becomes the number 2.5, so adding 1 gives 3.5, and -1e3 parses as -1000.0"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst", "documentation/src/functions/float.rst"]
+  query: "norrows 1 | calc A NUMBER('2.5')+1 | calc B NUMBER('-1e3')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	3.5	-1000.0
+
+- id: fn.string.converts_a_number_to_text
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "STRING is the same as STR: it turns a number into a string, so + concatenates instead of adding. STRING(42)+7 is the text 427, not 49; a double keeps its decimal: 2.5 becomes 2.5!"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst", "documentation/src/functions/str.rst"]
+  query: "norrows 1 | calc A STRING(42)+'7' | calc B STRING(2.5)+'!'"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	427	2.5!
+
+- id: fn.once.evaluates_on_the_first_row_only
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ONCE is not documented. Its contract, taken from the implementation, is that the expression is evaluated once, on the first row, and that value is reused for every later row. Over three rows RowNum+5 is 5, 6, 7, but ONCE(RowNum+5) stays 5"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/CALC.rst"]
+  query: "norrows 3 | calc X ONCE(RowNum+5)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	5
+    chrN	0	1	5
+    chrN	0	2	5
+
+- id: fn.poisson.cumulative_terms_up_to_k
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "POISSON(k,mean) is the cumulative Poisson distribution, terms 0..k (functions.rst points to the Colt Probability API for these). For k=2, mean=1: e^-1 (1 + 1 + 1/2) = 0.919699"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc X FORM(POISSON(2,1.0),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0.919699
+
+- id: fn.poissonc.complement_terms_above_k
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "POISSONC(k,mean) is the Poisson complement, terms k+1..infinity. For k=2, mean=1: 1 - 0.919699 = 0.080301"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc X FORM(POISSONC(2,1.0),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0.080301
+
+- id: fn.pow.raises_to_a_power
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "POW raises the first to the power of the second and always yields a float: pow(4,2) = 16.0 (documented), 2^-1 = 0.5, 9^0.5 = 3.0"
+  cites: ["documentation/src/functions/pow.rst"]
+  query: "norrows 1 | calc A pow(4,2) | calc B pow(2,-1) | calc C pow(9,0.5)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	16.0	0.5	3.0
+
+- id: fn.sqr.squares_as_a_float
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SQR is the square, cast to a float: sqr(4) = 16.0 (documented), sqr(-3) = 9.0, sqr(1.5) = 2.25"
+  cites: ["documentation/src/functions/sqr.rst"]
+  query: "norrows 1 | calc A sqr(4) | calc B sqr(-3) | calc C sqr(1.5)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	16.0	9.0	2.25
+
+- id: fn.sqrt.square_root_as_a_float
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SQRT is the square root, as a float: sqrt(4) = 2.0 (documented) and sqrt(2.25) = 1.5"
+  cites: ["documentation/src/functions/sqrt.rst"]
+  query: "norrows 1 | calc A sqrt(4) | calc B sqrt(2.25)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	2.0	1.5
+
+- id: fn.pr2char.probability_to_phred_like_char
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "PR2CHAR is the inverse of the chars encoding round((1-pr)*93)+33: pr 1.0 -> 33 (!), pr 0.0 -> 126 (~), pr 0.5 -> round(46.5)+33. Half-way rounds up (Math.round), giving 47+33 = 80 (P)"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A PR2CHAR(1.0) | calc B PR2CHAR(0.0) | calc C PR2CHAR(0.5)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	!	~	P
+
+- id: fn.prpr2chars.documented_pair
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "functions.rst: PRPR2CHAR('1.0;0.0') = '!~'. Each probability maps to round((1-pr)*93)+33"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X PRPR2CHARS('1.0;0.0')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	!~
+
+- id: fn.prpr2chars.custom_separator
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The two-argument form takes the separator: '0.0,1.0' split on comma gives ~ then !"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X PRPR2CHARS('0.0,1.0',',')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	~!
+
+- id: fn.prprpr2chars.documented_triplet
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "functions.rst states PRPRPR2CHAR('1.0;0.0;0.0') = '!~', the same text as the PRPR2CHARS row above it. The engine gives ~~: it encodes Pr(gt=1) and Pr(gt=2), the two values the chars carry in CHARS2PRPRPR, and both are 0 here, so each maps to ~. The round trip in fn.prprpr2chars.round_trips_through_chars2prprpr shows the engine is consistent with CHARS2PRPRPR, so the documented example looks like a copy of the PRPR2CHARS one. Pinned as the engine behaves"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X PRPRPR2CHARS('1.0;0.0;0.0')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	~~
+
+- id: fn.prprpr2chars.all_zero_triplet_is_two_spaces
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CHARS2PRPRPR maps two spaces to the unknown triplet 0;0;0, so the inverse maps 0;0;0 to two spaces (shown between brackets)"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc X '['+PRPRPR2CHARS('0;0;0')+']'"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	[  ]
+
+- id: fn.prprpr2chars.round_trips_through_chars2prprpr
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CHARS2PRPRPR decodes two chars into the triplet (Pr(gt=0),Pr(gt=1),Pr(gt=2)); PRPRPR2CHARS should be its inverse (the documentation's own example for PRPRPR2CHARS contradicts this; see fn.prprpr2chars.documented_triplet). 0.0;1.0;0.0 must decode back to a triplet with Pr(gt=1) = 1: the chars are those for Pr(gt=1)=1 and Pr(gt=2)=0, i.e. ! and ~. Shown as the chars and as the decoded triplet's second item, which CHARS2PRPRPR writes as 1"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A PRPRPR2CHARS('0.0;1.0;0.0') | calc B LISTNTH(CHARS2PRPRPR(PRPRPR2CHARS('0.0;1.0;0.0')),2,';')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	!~	1
+
+- id: fn.pval.fisher_exact_two_sided_small_table
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "PVAL is the two-sided Fisher exact (or chi-square based) p-value of a 2x2 table. Table 3,1 / 1,3: margins 4,4,4,4, N=8; P(x) = C(4,x)C(4,4-x)/70 gives 1,16,36,16,1 (/70) for x=0..4. Observed x=3 (16/70); the tables at most as likely are x=0,1,3,4: 34/70 = 0.485714"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc X FORM(PVAL(3,1,1,3),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0.485714
+
+- id: fn.pvalone.fisher_exact_one_sided_small_table
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "PVALONE is the one-sided version. For 3,1 / 1,3 the tail in the observed direction is x >= 3: (16+1)/70 = 0.242857. Which tail is taken is not documented; the observed direction is assumed"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc X FORM(PVALONE(3,1,1,3),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0.242857
+
+- id: fn.pval.chi_square_for_large_counts
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "With all cells large the p-value is chi-square based. For 20,10 / 10,20 (N=60, expected 15 in each cell) the likelihood-ratio statistic G = 2*sum(o*ln(o/e)) = 6.79596 gives p = 0.009136 at 1 df, and PVALONE is half of that, 0.004568. Pearson chi-square (6.6667) would give 0.009823 instead; the documentation does not say which statistic is meant, so this pins the likelihood-ratio form"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc A FORM(PVAL(20,10,10,20),1,6) | calc B FORM(PVALONE(20,10,10,20),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	0.009136	0.004568
+
+- id: fn.revcompl.reverse_complement
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "REVCOMPL reverses and complements a DNA string: AACGTTG reversed is GTTGCAA, complemented CAACGTT. A non-palindromic input, so reversing alone or complementing alone would both differ"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc X REVCOMPL('AACGTTG')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	CAACGTT
+
+- id: fn.rc.is_shorthand_for_revcompl
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "RC is shorthand for REVCOMPL: RC(AACG) = CGTT"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc X RC('AACG')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	CGTT
+
+- id: fn.reverse.reverses_a_string
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: reverse of 0123456789 is 9876543210"
+  cites: ["documentation/src/functions/reverse.rst"]
+  query: "norrows 1 | calc X reverse('0123456789')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	9876543210
+
+- id: fn.revcigar.reverses_the_operation_order
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "REVCIGAR gives the CIGAR of the reverse-complemented read: the same operations in reverse order, each count staying with its operation. 4S10M2I3M1D5M becomes 5M1D3M2I10M4S (a multi-digit count, 10M, must not be reversed digit by digit)"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc X REVCIGAR('4S10M2I3M1D5M')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	5M1D3M2I10M4S
+
+- id: fn.refbases.inclusive_one_based_range
+  tier: spec
+  mode: exact
+  source: docs
+  needsReference: true
+  behavior: "REFBASES(chrom,start,stop) returns the reference bases over a 1-based range with both ends included (documentation notebooks use refbases(chrom,pos,pos+len(ref)-1) to fetch a len(ref)-long allele). Synthetic reference: chr1 = ACGT repeated, so 3..8 is GTACGT; chr2 = TTGCA repeated, so 4..8 is CATTG"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst", "documentation/src/notebooks/GDX/AF-compare.html"]
+  query: "norrows 1 | calc A REFBASES('chr1',3,8) | calc B REFBASES('chr2',4,8)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	GTACGT	CATTG
+
+- id: fn.refbases_with_build.reads_the_named_build
+  tier: spec
+  mode: exact
+  source: review
+  needsReference: true
+  behavior: "REFBASES_WITH_BUILD takes the build to read as its last argument instead of the configured one. The documentation does not say what form the build argument takes; a chromSeq build directory is used here. Pointed at the synthetic build, chr2 2..6 is TGCAT and chr1 5..5 is A"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc A REFBASES_WITH_BUILD('chr2',2,6,'${ROOT}/chromSeq') | calc B REFBASES_WITH_BUILD('chr1',5,5,'${ROOT}/chromSeq')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	TGCAT	A
+
+- id: fn.regsel.returns_the_bracketed_group
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: regsel('41000_1_1','(.*)_.*_.*') extracts the part in brackets, 41000"
+  cites: ["documentation/src/functions/regsel.rst"]
+  query: "norrows 1 | calc X regsel('41000_1_1','(.*)_.*_.*')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	41000
+
+- id: fn.regsel.group_in_the_middle
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Only the bracketed part is returned, wherever it sits in the pattern: from ab12cd the digits between letters are 12"
+  cites: ["documentation/src/functions/regsel.rst"]
+  query: "norrows 1 | calc X regsel('ab12cd','[a-z]+([0-9]+)[a-z]+')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	12
+
+- id: fn.replace.documented_example
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: Apples replaced by Peaches in Apples,Bananas,Pears"
+  cites: ["documentation/src/functions/replace.rst"]
+  query: "norrows 1 | calc X replace('Apples,Bananas,Pears','Apples','Peaches')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	Peaches,Bananas,Pears
+
+- id: fn.replace.replaces_every_occurrence
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "REPLACE replaces all occurrences, not just the first: a-b-a-c with a -> xy gives xy-b-xy-c"
+  cites: ["documentation/src/functions/replace.rst"]
+  query: "norrows 1 | calc X replace('a-b-a-c','a','xy')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	xy-b-xy-c
+
+- id: fn.segdist.documented_distance_both_orders
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "segdist.rst: for 10-20 and 25-35 the distance, inclusive of the end and start points, is 6, and the result is the same when the segments are given in the other order"
+  cites: ["documentation/src/functions/segdist.rst"]
+  query: "norrows 1 | calc A segdist(10,20,25,35) | calc B segdist(25,35,10,20)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	6	6
+
+- id: fn.segdist.overlapping_segments_are_zero
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "segdist.rst: overlapping segments 10-20 and 15-25 have distance 0"
+  cites: ["documentation/src/functions/segdist.rst"]
+  query: "norrows 1 | calc X segdist(10,20,15,25)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0
+
+- id: fn.segoverlap.documented_examples
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "segoverlap.rst: 10-20 and 25-35 do not overlap (0); 10-20 and 15-25 do (1)"
+  cites: ["documentation/src/functions/segoverlap.rst"]
+  query: "norrows 1 | calc A segoverlap(10,20,25,35) | calc B segoverlap(10,20,15,25)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	0	1
+
+- id: fn.sin.sine_in_radians
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SIN takes radians. sin(3.14159/2) is 0.99999999999912 (3.14159 is not exactly pi; the documentation rounds this to 1.0), 1.000000 at six decimals; sin(1) = 0.841471 (Python math.sin)"
+  cites: ["documentation/src/functions/sine.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc A FORM(sin(3.14159/2),1,6) | calc B FORM(sin(1),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	1.000000	0.841471
+
+- id: fn.tan.tangent_in_radians
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "TAN takes radians: tan(3.14159/4) = 0.9999987 (the documentation rounds to 1.0), 1.000 at three decimals; tan(1) = 1.557408"
+  cites: ["documentation/src/functions/tangent.rst", "documentation/src/functions/form.rst"]
+  query: "norrows 1 | calc A FORM(tan(3.14159/4),1,3) | calc B FORM(tan(1),1,6)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	1.000	1.557408
+
+- id: fn.squote.quotes_each_list_item
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: listmap over a,b,c,d with squote(x) puts single quotes around each item"
+  cites: ["documentation/src/functions/squote.rst"]
+  query: "norrows 1 | calc X listmap('a,b,c,d','squote(x)')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	'a','b','c','d'
+
+- id: fn.sunquote.unquotes_each_list_item
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: listmap over 'a','b','c','d' with sunquote(x) removes the quotes from each item"
+  cites: ["documentation/src/functions/sunquote.rst"]
+  query: "norrows 1 | calc list \"'a','b','c','d'\" | calc X listmap(list,'sunquote(x)') | select RowNum,X"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	a,b,c,d
+
+- id: fn.sunquote.leaves_half_quoted_strings_alone
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "A string that does not both start and end with a single quote is returned unchanged: 'abc keeps its leading quote"
+  cites: ["documentation/src/functions/sunquote.rst"]
+  query: "norrows 1 | calc X sunquote(\"'abc\")"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	'abc
+
+- id: fn.unbracket.removes_surrounding_brackets_only
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "unbracket.rst: (fooblat) loses its brackets; xx(fooblat)xx is unchanged because the brackets are not at both ends"
+  cites: ["documentation/src/functions/unbracket.rst"]
+  query: "norrows 1 | calc A unbracket('(fooblat)') | calc B unbracket('xx(fooblat)xx')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	fooblat	xx(fooblat)xx
+
+- id: fn.trim.trims_both_ends_not_the_middle
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "TRIM removes whitespace from the beginning and end: the documented example gives [0123456789]; inner spaces are kept, so \"  a b  \" becomes [a b]"
+  cites: ["documentation/src/functions/trim.rst"]
+  query: "norrows 1 | calc A '['+trim('          0123456789          ')+']' | calc B '['+trim('  a b  ')+']'"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	[0123456789]	[a b]
+
+- id: fn.str2list.splits_into_fixed_size_words
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "STR2LIST is not documented. Its contract, taken from the implementation (string, word size[, separator]), is to cut the string into consecutive words of the given size joined by the separator, comma by default, with a shorter last word: ACGTACG in 3s is ACG,TAC,G; ACGTAC in 2s with ; is AC;GT;AC"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A STR2LIST('ACGTACG',3) | calc B STR2LIST('ACGTAC',2,';')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	ACG,TAC,G	AC;GT;AC
+
+- id: fn.tag.value_of_a_named_attribute
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "TAG extracts the value of one attribute from a separator-delimited attribute field (as in VCF INFO with ;). From NS=3;DP=14;AF=0.5: NS (first) is 3, DP (middle) is 14, AF (last) is 0.5"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc A TAG('NS=3;DP=14;AF=0.5','NS',';') | calc B TAG('NS=3;DP=14;AF=0.5','DP',';') | calc C TAG('NS=3;DP=14;AF=0.5','AF',';')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	3	14	0.5
+
+- id: fn.tag.does_not_match_a_longer_tag_name
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The tag name must match a whole attribute name: in XDP=1;DP=2 the tag DP is 2, not the value of XDP"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc X TAG('XDP=1;DP=2','DP',';')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	2
+
+- id: fn.varsig.base_count_difference_alt_minus_ref
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "VARSIG(ref,alt) is documented only as \"Variant signature\". The signature is the per-base count difference alt minus ref, written A<n>C<n>G<n>T<n>; that layout is not documented and is taken from the implementation. Insertion A>AGG adds two G: A0C0G2T0. Deletion CT>C removes a T: A0C0G0T-1"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc A VARSIG('A','AGG') | calc B VARSIG('CT','C')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	A0C0G2T0	A0C0G0T-1
+
+- id: fn.vcfformattag.documented_examples
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "vcfformattag.rst: for the documented record, HQ of NA00002 is 51,51 and DP of NA00003 is 5. GT of NA00001 (the first FORMAT key) is 0|0"
+  cites: ["documentation/src/functions/vcfformattag.rst"]
+  query: "gor ${ROOT}/v.gor | calc HQ2 vcfformattag(FORMAT,NA00002,'HQ') | calc DP3 vcfformattag(FORMAT,NA00003,'DP') | calc GT1 vcfformattag(FORMAT,NA00001,'GT') | select Chrom,Pos,HQ2,DP3,GT1"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	FORMAT	NA00001	NA00002	NA00003\nchr20	14370	GT:GQ:DP:HQ	0|0:48:1:51,51	1|0:48:8:51,51	1/1:43:5:.,.\n"
+  expected: |
+    Chrom	Pos	HQ2	DP3	GT1
+    chr20	14370	51,51	5	0|0
+
+- id: fn.vcfgtitem.biallelic_genotype_index
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "VCFGTITEM is not documented. It picks the value for a genotype from a VCF Number=G list (e.g. PL), whose order the VCF specification fixes as: genotype j/k (j <= k) at index k(k+1)/2 + j, i.e. 0/0, 0/1, 1/1, 0/2, 1/2, 2/2. With PL 10,20,30: 0/1 -> 20 and 1/1 -> 30"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A VCFGTITEM('0/1','10,20,30') | calc B VCFGTITEM('1/1','10,20,30')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	20	30
+
+- id: fn.vcfgtitem.triallelic_genotype_follows_vcf_order
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "For three alleles the VCF specification orders Number=G values 0/0, 0/1, 1/1, 0/2, 1/2, 2/2 (index k(k+1)/2 + j for genotype j/k, j <= k). Over the list a,b,c,d,e,f that makes 0/2 -> d, 1/2 -> e, 2/2 -> f. The engine returns c, d, f: it computes g0(g0+1)/2 + g1 from the genotype as written, which is right only when the first allele is the larger one, so 0/2 returns the 1/1 value and 1/2 the 0/2 value. VCF writes unphased genotypes with the smaller allele first, so multi-allelic sites get the wrong item. Pinned as the engine behaves; see the report"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc A VCFGTITEM('0/2','a,b,c,d,e,f') | calc B VCFGTITEM('1/2','a,b,c,d,e,f') | calc C VCFGTITEM('2/2','a,b,c,d,e,f')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B	C
+    chrN	0	0	c	d	f
+
+- id: fn.monthdiff.counts_across_years
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The difference in months must include whole years: 16/06/2016 to 18/08/2017 is 12 + 2 = 14 months (not 2, the difference of the month fields alone)"
+  cites: ["documentation/src/functions/monthdiff.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc X monthdiff('dd/MM/yyyy','16/06/2016','18/08/2017')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	14
+
+- id: fn.md5.digest_with_the_high_bit_set
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "MD5 of b is 92eb5ffee6ae2fec3ad71c777531578f (Python hashlib), whose first bit is 1. Written faithfully in the engine's base 26 (see fn.md5.digest_of_the_documented_input) it would be 15ikg3j7ko8l65ppboi538ej4aaj. The engine prints ne9faj9nje9d6illkm6pbod4ph3, which is base 26 of 2^128 - D: the digest is read as a signed two's-complement number and its absolute value printed. So a digest D and the digest 2^128 - D print the same, and the output is not a faithful encoding of the MD5. Pinned as the engine behaves"
+  cites: ["documentation/src/functions/md5.rst"]
+  query: "norrows 1 | calc X md5('b')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	ne9faj9nje9d6illkm6pbod4ph3
+
+- id: fn.monthdiff.month_boundary_one_day_apart_is_zero
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "30/06/2017 to 01/07/2017 is one day: 0 whole months, although it crosses a calendar-month boundary. The difference is not a difference of the month fields"
+  cites: ["documentation/src/functions/monthdiff.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc X monthdiff('dd/MM/yyyy','30/06/2017','01/07/2017')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0
+
+- id: fn.yeardiff.year_boundary_one_day_apart_is_zero
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "31/12/2016 to 01/01/2017 is one day: 0 whole years, although it crosses a calendar-year boundary. The difference is not a difference of the year fields"
+  cites: ["documentation/src/functions/yeardiff.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc X yeardiff('dd/MM/yyyy','31/12/2016','01/01/2017')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	0
+
+- id: fn.monthdiff.two_calendar_months_of_59_days
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "01/01/2017 to 01/03/2017 is exactly two months by any reading (whole months or calendar months), so the documented \"difference, in months\" is 2. The engine gives 1: it computes the day count divided by 30, and January plus February 2017 is 59 days, 59 / 30 = 1. Pinned as the engine behaves; see the report"
+  cites: ["documentation/src/functions/monthdiff.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc X monthdiff('dd/MM/yyyy','01/01/2017','01/03/2017')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	1
+
+- id: fn.yeardiff.three_years_spanning_a_leap_day
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "01/01/2000 to 31/12/2003 is one day short of four years: 3 whole years, and 3 by the difference of the years. The engine gives 4: it computes the day count divided by 365, and the span holds 1460 days because 2000 is a leap year, 1460 / 365 = 4. Pinned as the engine behaves; see the report"
+  cites: ["documentation/src/functions/yeardiff.rst", "documentation/src/functions/date.rst"]
+  query: "norrows 1 | calc X yeardiff('dd/MM/yyyy','01/01/2000','31/12/2003')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	X
+    chrN	0	0	4

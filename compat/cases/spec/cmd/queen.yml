@@ -1,0 +1,40 @@
+- id: cmd.queen.reports_sharing_not_the_documented_king_columns
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "QUEEN.rst gives QUEEN the same output as KING: a row per tag pair with PN1, PN2, IBS0, XX, tpq, kpq, Nhet, Nhom, NAai, NAaj, count, pi0, phi and theta. The engine reports Chrom, Pos, PN1, PN2, avgSharing, Share and Count instead, which is a rare-variant sharing measure: over the variants where PN1 carries the alt allele (1 or 2), Share counts those where PN2 also carries it, Count those where PN2 is not missing (3), and avgSharing = Share/Count as a float. Pinned as the engine behaves. Fixture as in king.yml: genotypes (PNa,PNb,PNc) v1 (0,2,1), v2 (1,1,0), v3 (2,0,2), v4 (1,3,1). PNa carries at v2, v3, v4. PNb: carries at v2, not at v3, missing at v4, so 1/2 = 0.5. PNc: not at v2, carries at v3 and v4, so 2/3 = 0.6666667"
+  cites: ["documentation/src/command/QUEEN.rst"]
+  query: "gor ${ROOT}/vars.gor | QUEEN -gc af -s , ${ROOT}/tagbuckets.tsv ${ROOT}/pns1.tsv ${ROOT}/pns2.tsv | sort genome -c PN1,PN2"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	bucket	values	af\nchr1	100	b1	0,2,1	0.5\nchr1	200	b1	1,1,0	0.25\nchr1	300	b1	2,0,2	0.5\nchr1	400	b1	1,3,1	0.25\n"
+    - path: "tagbuckets.tsv"
+      content: "#PN	bucket\nPNa	b1\nPNb	b1\nPNc	b1\n"
+    - path: "pns1.tsv"
+      content: "#PN\nPNa\n"
+    - path: "pns2.tsv"
+      content: "#PN\nPNb\nPNc\n"
+  expected: |
+    Chrom	Pos	PN1	PN2	avgSharing	Share	Count
+    chrA	0	PNa	PNb	0.5	1	2
+    chrA	0	PNa	PNc	0.6666667	2	3
+
+- id: cmd.queen.minsharing_drops_pairs_below_the_threshold
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-minSharing appears only in the QUEEN.rst examples (-minSharing 0.02), not in its options table. Read as a lower bound on avgSharing, 0.6 drops PNa-PNb (0.5) and keeps PNa-PNc (2/3). -vs 1 reads the values one character per tag. QUEEN.rst gives QUEEN the same output as KING: a row per tag pair with PN1, PN2, IBS0, XX, tpq, kpq, Nhet, Nhom, NAai, NAaj, count, pi0, phi and theta. The engine reports Chrom, Pos, PN1, PN2, avgSharing, Share and Count instead, which is a rare-variant sharing measure: over the variants where PN1 carries the alt allele (1 or 2), Share counts those where PN2 also carries it, Count those where PN2 is not missing (3), and avgSharing = Share/Count as a float. Pinned as the engine behaves. Fixture as in king.yml: genotypes (PNa,PNb,PNc) v1 (0,2,1), v2 (1,1,0), v3 (2,0,2), v4 (1,3,1). PNa carries at v2, v3, v4. PNb: carries at v2, not at v3, missing at v4, so 1/2 = 0.5. PNc: not at v2, carries at v3 and v4, so 2/3 = 0.6666667"
+  cites: ["documentation/src/command/QUEEN.rst"]
+  query: "gor ${ROOT}/vars1.gor | QUEEN -gc af -vs 1 -minSharing 0.6 ${ROOT}/tagbuckets.tsv ${ROOT}/pns1.tsv ${ROOT}/pns2.tsv | sort genome -c PN1,PN2"
+  inputs:
+    - path: "vars1.gor"
+      content: "Chrom	Pos	bucket	values	af\nchr1	100	b1	021	0.5\nchr1	200	b1	110	0.25\nchr1	300	b1	202	0.5\nchr1	400	b1	131	0.25\n"
+    - path: "tagbuckets.tsv"
+      content: "#PN	bucket\nPNa	b1\nPNb	b1\nPNc	b1\n"
+    - path: "pns1.tsv"
+      content: "#PN\nPNa\n"
+    - path: "pns2.tsv"
+      content: "#PN\nPNb\nPNc\n"
+  expected: |
+    Chrom	Pos	PN1	PN2	avgSharing	Share	Count
+    chrA	0	PNa	PNc	0.6666667	2	3

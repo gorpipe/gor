@@ -1,0 +1,86 @@
+- id: cmd.liftover.snp_moves_rows_to_the_lifted_position_and_sorts
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LIFTOVER moves each row to its lifted location and re-sorts: s1 150 -> 1150 +, s3 401 -> 5100 and s4 450 -> 5051 on the - block (so s4 now sorts before s3), s5 650 -> chr2 2150. s2 350 is in no block: unmapped, placed at (chr1, 0) with an empty strand, sorting first. The source location is kept as hgold_Chrom and hgold_Pos. Chain from LIFTOVER_ANNOTATE.rst: chr1 100-200 -> chr1 1100-1200 +, chr1 200-300 -> 1200-1300 + (abutting, same chain), chr1 400-500 -> chr1 5000-5100 -, chr1 600-700 -> chr2 2100-2200 +, chr1 800-900 and 850-950 overlapping with equal score 500, chrM 300-3100 -> 298-3098. A 1-based position p is the base [p-1,p); on a - block base x lifts to qEnd-1-(x-tStart). "
+  cites: ["documentation/src/command/LIFTOVER.rst", "documentation/src/command/LIFTOVER_ANNOTATE.rst"]
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\nchr1	350	s2\nchr1	401	s3\nchr1	450	s4\nchr1	650	s5\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	1000\nchr1	200	300	chr1	1200	1300	+	1000\nchr1	400	500	chr1	5000	5100	-	900\nchr1	600	700	chr2	2100	2200	+	800\nchr1	800	900	chr1	8800	8900	+	500\nchr1	850	950	chr1	9850	9950	+	500\nchrM	300	3100	chrM	298	3098	+	100\n"
+  expected: |
+    Chrom	Pos	Name	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus
+    chr1	0	s2	chr1	350		unmapped
+    chr1	1150	s1	chr1	150	+	mapped
+    chr1	5051	s4	chr1	450	-	mapped
+    chr1	5100	s3	chr1	401	-	mapped
+    chr2	2150	s5	chr1	650	+	mapped
+
+- id: cmd.liftover.var_complements_alleles_and_names_columns_by_build
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-var -build hg19: the added columns take the hg19_ prefix. 451 AC/G,T on the - block lifts to 5049 with REF GT and ALT C,A (each allele reverse complemented, order kept); the symbolic <DEL> is left as it is. Chain from LIFTOVER_ANNOTATE.rst: chr1 100-200 -> chr1 1100-1200 +, chr1 200-300 -> 1200-1300 + (abutting, same chain), chr1 400-500 -> chr1 5000-5100 -, chr1 600-700 -> chr2 2100-2200 +, chr1 800-900 and 850-950 overlapping with equal score 500, chrM 300-3100 -> 298-3098. A 1-based position p is the base [p-1,p); on a - block base x lifts to qEnd-1-(x-tStart). "
+  cites: ["documentation/src/command/LIFTOVER.rst", "documentation/src/command/LIFTOVER_ANNOTATE.rst"]
+  query: "gor ${ROOT}/vars.gor | LIFTOVER ${ROOT}/chain.gor -var -build hg19"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	150	A	<DEL>\nchr1	451	AC	G,T\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	1000\nchr1	200	300	chr1	1200	1300	+	1000\nchr1	400	500	chr1	5000	5100	-	900\nchr1	600	700	chr2	2100	2200	+	800\nchr1	800	900	chr1	8800	8900	+	500\nchr1	850	950	chr1	9850	9950	+	500\nchrM	300	3100	chrM	298	3098	+	100\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	hg19_Chrom	hg19_Pos	hg19_qStrand	hg19_liftoverStatus
+    chr1	1150	A	<DEL>	chr1	150	+	mapped
+    chr1	5049	GT	C,A	chr1	451	-	mapped
+
+- id: cmd.liftover.seg_reports_everything_not_contained_as_unmapped
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-seg without -mapped, -passthrough or -failon has only the statuses mapped, ambiguous and unmapped. g01 is contained and moves to 1120-1180; g02 (across two abutting blocks) and g03 (into the - block) are unmapped and placed at (chr1, 0) with end 1. Chain from LIFTOVER_ANNOTATE.rst: chr1 100-200 -> chr1 1100-1200 +, chr1 200-300 -> 1200-1300 + (abutting, same chain), chr1 400-500 -> chr1 5000-5100 -, chr1 600-700 -> chr2 2100-2200 +, chr1 800-900 and 850-950 overlapping with equal score 500, chrM 300-3100 -> 298-3098. A 1-based position p is the base [p-1,p); on a - block base x lifts to qEnd-1-(x-tStart). "
+  cites: ["documentation/src/command/LIFTOVER.rst", "documentation/src/command/LIFTOVER_ANNOTATE.rst"]
+  query: "gor ${ROOT}/segs.gor | LIFTOVER ${ROOT}/chain.gor -seg"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	Start	End	Name\nchr1	120	180	g01\nchr1	150	250	g02\nchr1	250	450	g03\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	1000\nchr1	200	300	chr1	1200	1300	+	1000\nchr1	400	500	chr1	5000	5100	-	900\nchr1	600	700	chr2	2100	2200	+	800\nchr1	800	900	chr1	8800	8900	+	500\nchr1	850	950	chr1	9850	9950	+	500\nchrM	300	3100	chrM	298	3098	+	100\n"
+  expected: |
+    Chrom	Start	End	Name	hgold_Chrom	hgold_Start	hgold_End	hgold_qStrand	hgold_liftoverStatus
+    chr1	0	1	g02	chr1	150	250		unmapped
+    chr1	0	1	g03	chr1	250	450		unmapped
+    chr1	1120	1180	g01	chr1	120	180	+	mapped
+
+- id: cmd.liftover.passthrough_none_reports_the_full_statuses
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-passthrough none is enough to switch to the full LIFTOVER_ANNOTATE statuses: g02 is now mapped_across_gap and, for -seg, moved to 1150-1250; g03 is inverted and stays at (chr1, 0, 1). Chain from LIFTOVER_ANNOTATE.rst: chr1 100-200 -> chr1 1100-1200 +, chr1 200-300 -> 1200-1300 + (abutting, same chain), chr1 400-500 -> chr1 5000-5100 -, chr1 600-700 -> chr2 2100-2200 +, chr1 800-900 and 850-950 overlapping with equal score 500, chrM 300-3100 -> 298-3098. A 1-based position p is the base [p-1,p); on a - block base x lifts to qEnd-1-(x-tStart). "
+  cites: ["documentation/src/command/LIFTOVER.rst", "documentation/src/command/LIFTOVER_ANNOTATE.rst"]
+  query: "gor ${ROOT}/segs.gor | LIFTOVER ${ROOT}/chain.gor -seg -passthrough none"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	Start	End	Name\nchr1	120	180	g01\nchr1	150	250	g02\nchr1	250	450	g03\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	1000\nchr1	200	300	chr1	1200	1300	+	1000\nchr1	400	500	chr1	5000	5100	-	900\nchr1	600	700	chr2	2100	2200	+	800\nchr1	800	900	chr1	8800	8900	+	500\nchr1	850	950	chr1	9850	9950	+	500\nchrM	300	3100	chrM	298	3098	+	100\n"
+  expected: |
+    Chrom	Start	End	Name	hgold_Chrom	hgold_Start	hgold_End	hgold_qStrand	hgold_liftoverStatus
+    chr1	0	1	g03	chr1	250	450		inverted
+    chr1	1120	1180	g01	chr1	120	180	+	mapped
+    chr1	1150	1250	g02	chr1	150	250	+	mapped_across_gap
+
+- id: cmd.liftover.failon_names_the_status_and_location
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "LIFTOVER.rst: with -failon the query fails on the first row with a listed status, with LIFTOVER: status '<s>' at <chrom>:<pos>"
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp -failon unmapped"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\nchr1	350	s2\nchr1	401	s3\nchr1	450	s4\nchr1	650	s5\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	1000\nchr1	200	300	chr1	1200	1300	+	1000\nchr1	400	500	chr1	5000	5100	-	900\nchr1	600	700	chr2	2100	2200	+	800\nchr1	800	900	chr1	8800	8900	+	500\nchr1	850	950	chr1	9850	9950	+	500\nchrM	300	3100	chrM	298	3098	+	100\n"
+  errorContains: "LIFTOVER: status 'unmapped' at chr1:350"

@@ -1,0 +1,35 @@
+- id: cmd.throwif.false_condition_passes_every_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "THROWIF only throws when its condition is true; no row has Pos above 1000, so all rows pass unchanged"
+  cites: ["documentation/src/command/THROWIF.rst"]
+  query: "gor ${ROOT}/ti.gor | THROWIF Pos > 1000"
+  inputs:
+    - path: "ti.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	a\nchr1	200	b\n"
+  expected: |
+    Chrom	Pos	Tag
+    chr1	100	a
+    chr1	200	b
+
+- id: cmd.throwif.default_message_names_the_condition
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "Without -m the error message is 'Gor throw on: <condition>'; the second row has Pos 200"
+  cites: ["documentation/src/command/THROWIF.rst"]
+  query: "gor ${ROOT}/ti.gor | THROWIF Pos = 200"
+  inputs:
+    - path: "ti.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	a\nchr1	200	b\n"
+  errorContains: "Gor throw on"
+
+- id: cmd.throwif.m_replaces_the_message_and_the_report_shows_the_row
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "The documented example: -m gives the error message instead of the default. The message is assembled through a def so that the text pinned here (liftover failed) does not appear verbatim in the query, which the corpus lint requires. The header and row of the report are carried in separate exception fields, not in the message the harness sees, so they are not checked here"
+  cites: ["documentation/src/command/THROWIF.rst"]
+  query: "def #what# = liftover; gorrow chr1,1 | calc status 'unmapped' | THROWIF -m '#what# failed' status != 'mapped'"
+  errorContains: "liftover failed"

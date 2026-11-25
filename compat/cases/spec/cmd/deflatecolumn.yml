@@ -1,0 +1,56 @@
+- id: cmd.deflatecolumn.marks_compressed_cells_with_zip
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "With -m 10 the 40-character cell is compressed and starts with zip::, while the 5-character cell is under the minimum and is left as it is"
+  cites: ["documentation/src/command/DEFLATECOLUMN.rst"]
+  query: "gor ${ROOT}/d.gor | DEFLATECOLUMN data -m 10 | CALC head substr(data,0,5) | select 1,2,head"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	data\nchr1	100	ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT\nchr1	200	short\n"
+  expected: |
+    Chrom	Pos	head
+    chr1	100	zip::
+    chr1	200	short
+
+- id: cmd.deflatecolumn.default_minimum_is_100
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The default minimum size is 100, so a 40-character cell is not compressed"
+  cites: ["documentation/src/command/DEFLATECOLUMN.rst"]
+  query: "gor ${ROOT}/d.gor | DEFLATECOLUMN data"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	data\nchr1	100	ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT\nchr1	200	short\n"
+  expected: |
+    Chrom	Pos	data
+    chr1	100	ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT
+    chr1	200	short
+
+- id: cmd.deflatecolumn.round_trips_through_inflatecolumn
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "INFLATECOLUMN restores what DEFLATECOLUMN compressed, and deflating an already compressed cell returns it unchanged, so deflate twice then inflate once gives back the original"
+  cites: ["documentation/src/command/DEFLATECOLUMN.rst", "documentation/src/command/INFLATECOLUMN.rst"]
+  query: "gor ${ROOT}/d.gor | DEFLATECOLUMN data -m 10 | DEFLATECOLUMN data -m 10 | INFLATECOLUMN data"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	data\nchr1	100	ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT\nchr1	200	short\n"
+  expected: |
+    Chrom	Pos	data
+    chr1	100	ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT
+    chr1	200	short
+
+- id: cmd.deflatecolumn.m_below_ten_is_rejected
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "DEFLATECOLUMN.rst: the minimum size for -m is 10"
+  cites: ["documentation/src/command/DEFLATECOLUMN.rst"]
+  query: "gor ${ROOT}/d.gor | DEFLATECOLUMN data -m 5"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	data\nchr1	100	ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT\nchr1	200	short\n"
+  errorContains: "cannot be lower than 10"

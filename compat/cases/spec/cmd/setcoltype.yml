@@ -1,0 +1,21 @@
+- id: cmd.setcoltype.documented_example_turns_numbers_into_strings
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented example: x, y and z are computed as numbers, and SETCOLTYPE with string, STRING and s (any case, or the first letter) makes all three string columns, which COLTYPE shows as S(...). z = 42 + 3.14 = 45.14. GORROW writes chromosome 1 as chr1"
+  cites: ["documentation/src/command/SETCOLTYPE.rst", "documentation/src/command/COLTYPE.rst"]
+  query: "gorrow 1,1 | calc x 42 | calc y 3.14 | calc z x+y | setcoltype x,y,z string,STRING,s | coltype"
+  expected: |
+    chrom	pos	x	y	z
+    chr1	1	S(42)	S(3.14)	S(45.14)
+
+- id: cmd.setcoltype.integer_type_changes_how_a_comparison_is_made
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "'10' and '9' are string literals, so before SETCOLTYPE a > b compares text and '10' sorts before '9' (lex). After setting both to Integer (once spelled out, once by its first letter) the same expression compares numbers and 10 > 9 (num)"
+  cites: ["documentation/src/command/SETCOLTYPE.rst"]
+  query: "gorrow chr1,1 | calc a '10' | calc b '9' | calc s if(a > b,'lex_gt','lex_le') | setcoltype a,b Integer,i | calc n if(a > b,'num_gt','num_le')"
+  expected: |
+    chrom	pos	a	b	s	n
+    chr1	1	10	9	lex_le	num_gt

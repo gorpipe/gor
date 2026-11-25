@@ -1,0 +1,51 @@
+- id: cmd.collect.sum_and_average_over_trailing_window
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Window 4 is the current row and up to three before it. Sums 1,3,6,10,19 (2+3+4+10); averages 1,1.5,2,2.5,4.75. That the window counts rows and that a partial window at the start is averaged over the rows it has is not documented"
+  cites: ["documentation/src/command/COLLECT.rst"]
+  query: "gor ${ROOT}/v.gor | COLLECT V 4 -sum -ave"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V\nchr1	100	1\nchr1	200	2\nchr1	300	3\nchr1	400	4\nchr1	500	10\n"
+  expected: |
+    Chrom	Pos	V	V_sum	V_average
+    chr1	100	1	1.0	1.0
+    chr1	200	2	3.0	1.5
+    chr1	300	3	6.0	2.0
+    chr1	400	4	10.0	2.5
+    chr1	500	10	19.0	4.75
+
+- id: cmd.collect.var_is_wrong_once_the_window_fills
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The (population) variance over the windows (1),(1,2),(1,2,3),(1,2,3,4),(2,3,4,10) is 0, 0.25, 0.666667, 1.25, 9.6875 (mean 4.75, squared deviations 7.5625+3.0625+0.5625+27.5625=38.75, /4). The engine is right while the window is filling but gives 0 for the row that fills it and 8.4375 for the next: on the filling row it switches to the sliding update with a removed value of 0 that was never in the window, and the error carries forward. Pinned as the engine behaves; correct values are 1.25 and 9.6875"
+  cites: ["documentation/src/command/COLLECT.rst"]
+  query: "gor ${ROOT}/v.gor | COLLECT V 4 -var"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V\nchr1	100	1\nchr1	200	2\nchr1	300	3\nchr1	400	4\nchr1	500	10\n"
+  expected: |
+    Chrom	Pos	V	V_variance
+    chr1	100	1	0.0
+    chr1	200	2	0.25
+    chr1	300	3	0.6666666666666666
+    chr1	400	4	0.0
+    chr1	500	10	8.4375
+
+- id: cmd.collect.std_and_var_columns_are_swapped
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Within a window that has not filled, variance of (1),(1,2),(1,2,3) is 0, 0.25, 0.666667 and std 0, 0.5, 0.816497. With both -std and -var the header names V_std then V_variance, but the values come out in the opposite order: V_std holds the variance and V_variance the standard deviation. Pinned as the engine behaves"
+  cites: ["documentation/src/command/COLLECT.rst"]
+  query: "gor ${ROOT}/v.gor | COLLECT V 4 -std -var"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V\nchr1	100	1\nchr1	200	2\nchr1	300	3\n"
+  expected: |
+    Chrom	Pos	V	V_std	V_variance
+    chr1	100	1	0.0	0.0
+    chr1	200	2	0.25	0.5
+    chr1	300	3	0.6666666666666666	0.816496580927726

@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function CONTAINSALL"
-  query: "norrows 1 | calc X CONTAINSALL('a','a,b')"
+  query: "norrows 1 | calc X IF(CONTAINSALL('a','a,b'),1,0)"

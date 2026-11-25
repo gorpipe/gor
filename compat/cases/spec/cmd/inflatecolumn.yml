@@ -1,0 +1,29 @@
+- id: cmd.inflatecolumn.plain_cells_are_unchanged
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Inflating a column that is not compressed returns the original data"
+  cites: ["documentation/src/command/INFLATECOLUMN.rst"]
+  query: "gor ${ROOT}/d.gor | INFLATECOLUMN data"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	data\nchr1	100	ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT\nchr1	200	short\n"
+  expected: |
+    Chrom	Pos	data
+    chr1	100	ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT
+    chr1	200	short
+
+- id: cmd.inflatecolumn.restores_deflated_cells
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "A cell compressed by DEFLATECOLUMN (zip:: prefix) is restored to its original 40 characters, next to an uncompressed one"
+  cites: ["documentation/src/command/INFLATECOLUMN.rst", "documentation/src/command/DEFLATECOLUMN.rst"]
+  query: "gor ${ROOT}/d.gor | DEFLATECOLUMN data -m 10 | INFLATECOLUMN data | CALC n len(data)"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	data\nchr1	100	ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT\nchr1	200	short\n"
+  expected: |
+    Chrom	Pos	data	n
+    chr1	100	ACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT	40
+    chr1	200	short	5

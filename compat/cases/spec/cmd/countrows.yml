@@ -1,0 +1,15 @@
+- id: cmd.countrows.passes_rows_through
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "COUNTROWS has no documentation page. It is a NOR command that logs per-chromosome and total row counts and passes every row through unchanged"
+  cites: ["gortools/src/main/scala/gorsat/Analysis/CountRows.scala"]
+  query: "nor ${ROOT}/a.tsv | COUNTROWS"
+  inputs:
+    - path: "a.tsv"
+      content: "#X	Y\na	1\nb	2\nc	3\n"
+  expected: |
+    ChromNOR	PosNOR	X	Y
+    chrN	0	a	1
+    chrN	0	b	2
+    chrN	0	c	3

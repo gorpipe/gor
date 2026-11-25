@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function COLS2LISTMAP"
-  query: "norrows 1 | calc X COLS2LISTMAP('a','a')"
+  query: "norrows 1 | calc X COLS2LISTMAP('Row*','x')"

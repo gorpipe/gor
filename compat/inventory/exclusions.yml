@@ -4,11 +4,11 @@
 # is the only way a command is left out. The count is printed on every run and
 # additions are reviewable diffs, so it cannot quietly become a dumping ground.
 #
-# Commands whose generated cases all error for a *fixture* reason are NOT listed
-# here — PILEUP wanting BAM columns or ADJUST wanting a p-value column is
-# recorded behaviour like any other, and a change in that message is still a
-# compatibility change worth catching. Only surface that cannot run hermetically
-# at all belongs here.
+# A command whose generated cases error for a *fixture* reason does not belong
+# here either: give it the fixture or arguments it needs in command-args.yml or
+# flag-values.yml, so its baseline records what it computes. A baseline that
+# records only "wrong input" says nothing about the command. Only surface that
+# cannot run hermetically at all belongs here.
 
 - element: cmd.CMD
   reason: "Shells out to an external process; not hermetic"
@@ -119,3 +119,17 @@
   reason: "KING -sym emits its pair rows in a nondeterministic order — identical values, different order between runs. The reproducibility probe catches it only sometimes, since two runs agree on the order about half the time, so it is named here rather than left to fail intermittently"
   ticket: null
 
+
+# Added while writing spec cases for every command (FINDINGS 3).
+- element: cmd.RANGE
+  reason: "Registered with no options and refused in both GOR and NOR; no documentation page"
+  ticket: null
+- element: cmd.PLINKADJUSTMENT
+  reason: "Shells out to the external plink2 binary for any input row, as PLINKREGRESSION does"
+  ticket: null
+- element: cmd.IOTEST
+  reason: "Undocumented diagnostic reporting bytes and elapsed time; also throws a NullPointerException (FINDINGS 2)"
+  ticket: null
+- element: case.cmd.multimap.flag_cartesian
+  reason: "-cartesian conflicts with the -c every other MULTIMAP case requires; covered by cmd.multimap spec cases"
+  ticket: null

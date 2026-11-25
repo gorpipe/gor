@@ -1,0 +1,44 @@
+- id: cmd.vargroup.single_row_maps_hardcalls_to_genotypes
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A position with one alt allele: each hardcall (CSVCC.rst: 0 homozygous reference, 1 heterozygous, 2 homozygous, 3 unknown) becomes a genotype 0/0, 0/1, 1/1, ./., comma separated by default. The VCF-style output form is not on the VARGROUP page"
+  cites: ["documentation/src/command/VARGROUP.rst", "documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/vg1.gor | VARGROUP"
+  inputs:
+    - path: "vg1.gor"
+      content: "Chrom	Pos	Ref	Alt	Values\nchr1	100	A	C	0123\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Values
+    chr1	100	A	C	0/0,0/1,1/1,./.
+
+- id: cmd.vargroup.two_alts_at_one_position_merge_into_multiallelic_genotypes
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "At chr1:200 two rows share the reference A, with alts C and G. They become one row with Alt C,G and per-sample genotypes numbering C as 1 and G as 2: s1 (0,0) 0/0; s2 het C only 0/1; s3 het in both 1/2; s4 hom G 2/2; s5 unknown in both ./.  The single-row positions around it are unaffected"
+  cites: ["documentation/src/command/VARGROUP.rst", "documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/vg2.gor | VARGROUP"
+  inputs:
+    - path: "vg2.gor"
+      content: "Chrom	Pos	Ref	Alt	Values\nchr1	100	T	A	00000\nchr1	200	A	C	01103\nchr1	200	A	G	00123\nchr1	300	G	T	22220\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Values
+    chr1	100	T	A	0/0,0/0,0/0,0/0,0/0
+    chr1	200	A	C,G	0/0,0/1,1/2,2/2,./.
+    chr1	300	G	T	1/1,1/1,1/1,1/1,0/0
+
+- id: cmd.vargroup.gc_groups_separately_and_sep_sets_the_separator
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-gc Batch groups only rows with the same Batch: b1's C and G merge (s1 0/1, s2 0/2) while b2's T stays biallelic (1/1, 0/0). -sep : separates the genotypes (unquoted: a quoted ';' keeps its quotes in the output, and a bare ; would end the statement). The group column comes after Alt, and groups at one position come out in Batch order"
+  cites: ["documentation/src/command/VARGROUP.rst", "documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/vg3.gor | VARGROUP -gc Batch -sep :"
+  inputs:
+    - path: "vg3.gor"
+      content: "Chrom	Pos	Ref	Alt	Batch	Values\nchr1	100	A	C	b1	10\nchr1	100	A	G	b1	01\nchr1	100	A	T	b2	20\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Batch	Values
+    chr1	100	A	C,G	b1	0/1:0/2
+    chr1	100	A	T	b2	1/1:0/0

@@ -20,16 +20,6 @@
       content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
     - path: "right.gor"
       content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
-- id: cmd.multimap.flag_cartesian
-  tier: baseline
-  mode: exact
-  behavior: "Generated: MULTIMAP with -cartesian"
-  query: "gor ${ROOT}/left.gor | MULTIMAP -c Chrom -cartesian ${ROOT}/right.gor | top 5"
-  inputs:
-    - path: "left.gor"
-      content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
-    - path: "right.gor"
-      content: "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t250\tTP53\nchr2\t150\tEGFR\n"
 - id: cmd.multimap.flag_cis
   tier: baseline
   mode: exact

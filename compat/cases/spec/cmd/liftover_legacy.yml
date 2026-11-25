@@ -1,0 +1,35 @@
+- id: cmd.liftover_legacy.snp_lifts_like_liftover_on_a_simple_chain
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "LIFTOVER.rst: the previous implementation is available as LIFTOVER_LEGACY with the same arguments. On a chain without overlaps, filled gaps or reads, none of the listed 5.17.0 changes applies, so the lift must equal LIFTOVER's: 150 -> 1150 +, 450 -> 5051 on the - block (5100-1-49, 1-based), 650 -> chr2 2150, and 350, in no block, unmapped at (chr1, 0)"
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/snps.gor | LIFTOVER_LEGACY ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\nchr1	350	s2\nchr1	450	s4\nchr1	650	s5\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	1000\nchr1	400	500	chr1	5000	5100	-	900\nchr1	600	700	chr2	2100	2200	+	800\n"
+  expected: |
+    Chrom	Pos	Name	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus
+    chr1	0	s2	chr1	350		unmapped
+    chr1	1150	s1	chr1	150	+	mapped
+    chr1	5051	s4	chr1	450	-	mapped
+    chr2	2150	s5	chr1	650	+	mapped
+
+- id: cmd.liftover_legacy.seg_lifts_contained_segments_on_both_strands
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "As for LIFTOVER -seg: g01 120-180 in the + block moves to 1120-1180; g04 410-450 in the - block covers bases 410..449, which lift to 5089..5050, so the lifted segment is 5050-5090 on the - strand"
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/segs.gor | LIFTOVER_LEGACY ${ROOT}/chain.gor -seg"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	Start	End	Name\nchr1	120	180	g01\nchr1	410	450	g04\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	1000\nchr1	400	500	chr1	5000	5100	-	900\nchr1	600	700	chr2	2100	2200	+	800\n"
+  expected: |
+    Chrom	Start	End	Name	hgold_Chrom	hgold_Start	hgold_End	hgold_qStrand	hgold_liftoverStatus
+    chr1	1120	1180	g01	chr1	120	180	+	mapped
+    chr1	5050	5090	g04	chr1	410	450	-	mapped

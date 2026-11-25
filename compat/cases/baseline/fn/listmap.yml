@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function LISTMAP"
-  query: "norrows 1 | calc X LISTMAP('a','a')"
+  query: "norrows 1 | calc X LISTMAP('1,2,3','INT(x)*2')"

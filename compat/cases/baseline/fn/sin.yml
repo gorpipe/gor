@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function SIN"
-  query: "norrows 1 | calc X SIN(1.5)"
+  query: "norrows 1 | calc X FORM(SIN(1.5),1,12)"

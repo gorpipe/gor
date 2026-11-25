@@ -1,0 +1,39 @@
+- id: cmd.bases.one_row_per_base_with_quality
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "One row per read base at its reference position. Ref is the reference base (chr1 is ACGT repeated so 101..104 are A,C,G,T; chr2 is TTGCA repeated so 3,4 are G,C), Base the read base, ReadPos the zero-based position in the read, BaseQual the Phred value of the QUAL character (I=40, 5=20, #=2, +=10), MDI M for a match section. The layout, including the zero-based ReadPos, is undocumented"
+  cites: ["documentation/src/command/BASES.rst"]
+  query: "gor ${ROOT}/r.gor | BASES"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	Flag	MAPQ	CIGAR	SEQ	QUAL\nchr1	101	0	60	4M	ACTT	I5I#\nchr2	3	0	20	2M	GA	+5\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Base	ReadPos	BaseQual	MDI
+    chr1	101	A	A	0	40	M
+    chr1	102	C	C	1	20	M
+    chr1	103	G	T	2	40	M
+    chr1	104	T	T	3	2	M
+    chr2	3	G	G	0	10	M
+    chr2	4	C	A	1	20	M
+
+- id: cmd.bases.gc_carries_read_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gc MAPQ carries the read's mapping quality onto every base row"
+  cites: ["documentation/src/command/BASES.rst"]
+  query: "gor ${ROOT}/r.gor | BASES -gc MAPQ | select Chrom,Pos,Base,MAPQ"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	Flag	MAPQ	CIGAR	SEQ	QUAL\nchr1	101	0	60	4M	ACTT	I5I#\nchr2	3	0	20	2M	GA	+5\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Base	MAPQ
+    chr1	101	A	60
+    chr1	102	C	60
+    chr1	103	T	60
+    chr1	104	T	60
+    chr2	3	G	20
+    chr2	4	A	20

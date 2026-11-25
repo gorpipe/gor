@@ -37,6 +37,39 @@ public class UTestFunctionMatrixGenerator {
     }
 
     @Test
+    public void curatedArgumentsReplaceTheTypeSamples() {
+        // ADDDAYS('a','a',1) can only fail on its date; a curated call records
+        // what the function computes.
+        CompatCase adddays = result.cases.stream()
+                .filter(c -> c.id.equals("fn.adddays.call"))
+                .findFirst().orElseThrow(() -> new AssertionError("no case for ADDDAYS"));
+        Assert.assertEquals("norrows 1 | calc X ADDDAYS('yyyy-MM-dd','2024-01-31',1)",
+                adddays.query);
+    }
+
+    @Test
+    public void aPredicateIsCalledInsideIf() {
+        // calc X CONTAINS(...) is refused whatever the arguments, because CALC
+        // cannot hold a bare boolean; the case would only ever record that.
+        CompatCase contains = result.cases.stream()
+                .filter(c -> c.id.equals("fn.contains.call"))
+                .findFirst().orElseThrow(() -> new AssertionError("no case for CONTAINS"));
+        Assert.assertTrue(contains.query, contains.query.startsWith("norrows 1 | calc X IF(CONTAINS("));
+        Assert.assertTrue(contains.query, contains.query.endsWith("),1,0)"));
+    }
+
+    @Test
+    public void trigonometricResultsAreRoundedBeforeTheyAreRecorded() {
+        // Math.sin and friends may be off by one ulp, and are on Linux x86 against
+        // the macOS value the baseline was recorded with. Twelve decimals keeps the
+        // case meaningful and the same on every platform.
+        CompatCase sin = result.cases.stream()
+                .filter(c -> c.id.equals("fn.sin.call"))
+                .findFirst().orElseThrow(() -> new AssertionError("no case for SIN"));
+        Assert.assertEquals("norrows 1 | calc X FORM(SIN(1.5),1,12)", sin.query);
+    }
+
+    @Test
     public void usesNoArgumentsForAZeroArityFunction() {
         // A signature of "e2..." takes nothing at all.
         Assert.assertTrue(result.cases.stream()

@@ -1,0 +1,55 @@
+- id: cmd.tryselect.skips_a_missing_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "TRYSELECT works like SELECT but ignores a column that does not exist: 1,2,Nope,Alt gives Chrom, Pos and Alt"
+  cites: ["documentation/src/command/TRYSELECT.rst", "documentation/src/command/SELECT.rst"]
+  query: "gor ${ROOT}/ts.gor | TRYSELECT 1,2,Nope,Alt"
+  inputs:
+    - path: "ts.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr2	5	C	T\n"
+  expected: |
+    Chrom	Pos	Alt
+    chr1	100	G
+    chr2	5	T
+
+- id: cmd.tryselect.wildcard_matching_nothing_is_ignored
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Info* matches InfoA and InfoB; Miss* matches no column and is ignored rather than an error"
+  cites: ["documentation/src/command/TRYSELECT.rst"]
+  query: "gor ${ROOT}/ts2.gor | TRYSELECT 1,2,Info*,Miss*"
+  inputs:
+    - path: "ts2.gor"
+      content: "Chrom	Pos	X	InfoA	InfoB\nchr1	1	x	a	b\n"
+  expected: |
+    Chrom	Pos	InfoA	InfoB
+    chr1	1	a	b
+
+- id: cmd.tryselect.nor_keeps_the_listed_order
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "In NOR any columns may be selected, in the order listed as with SELECT: c then a; zz is missing and ignored"
+  cites: ["documentation/src/command/TRYSELECT.rst", "documentation/src/command/SELECT.rst"]
+  query: "nor ${ROOT}/ts.tsv | TRYSELECT c,zz,a"
+  inputs:
+    - path: "ts.tsv"
+      content: "#a	b	c\n1	2	3\n4	5	6\n"
+  expected: |
+    ChromNOR	PosNOR	c	a
+    chrN	0	3	1
+    chrN	0	6	4
+
+- id: cmd.tryselect.only_missing_columns_fails_with_an_internal_error
+  tier: spec
+  mode: error
+  source: review
+  behavior: "The page says TRYSELECT ignores errors on non-existing columns. When none of the listed columns exist the engine does not ignore them: the query fails with the internal Scala error 'head of empty list' (an empty column list reaching code that assumes one). Correct would be a clean result or a clear message; pinned as the engine behaves"
+  cites: ["documentation/src/command/TRYSELECT.rst"]
+  query: "gor ${ROOT}/ts.gor | TRYSELECT Nope,Nada"
+  inputs:
+    - path: "ts.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr2	5	C	T\n"
+  errorContains: "head of empty list"

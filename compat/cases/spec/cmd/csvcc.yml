@@ -1,0 +1,167 @@
+- id: cmd.csvcc.counts_genotypes_per_status
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Genotype counts per case-control status, non-zero counts only. chr1:100: cases PN001=0, PN003=2, control PN002=1. chr1:200: cases 1,0, control 1. chr2:150: cases 2,1, control 0. Rows within a position are taken in (status, GT) order"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -s , ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	0,1,2\nchr1	200	b1	1,1,0\nchr2	150	b1	2,0,1\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "ph.tsv"
+      content: "#PN	cc\nPN001	CASE\nPN002	CTRL\nPN003	CASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	100	CASE	0	1
+    chr1	100	CASE	2	1
+    chr1	100	CTRL	1	1
+    chr1	200	CASE	0	1
+    chr1	200	CASE	1	1
+    chr1	200	CTRL	1	1
+    chr2	150	CASE	1	1
+    chr2	150	CASE	2	1
+    chr2	150	CTRL	0	1
+
+- id: cmd.csvcc.u_fills_a_missing_bucket
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-vs 1: one character per tag. PN003 is in bucket b2, which has no row at chr1:200, so -u 3 counts it as genotype 3 there. chr1:100: cases PN001=0 (b1) and PN003=2 (b2), control PN002=1. chr1:200: cases PN001=1 and PN003=3, control 1"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -vs 1 -u 3 ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	01\nchr1	100	b2	2\nchr1	200	b1	11\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\n"
+    - path: "ph.tsv"
+      content: "#PN	cc\nPN001	CASE\nPN002	CTRL\nPN003	CASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	100	CASE	0	1
+    chr1	100	CASE	2	1
+    chr1	100	CTRL	1	1
+    chr1	200	CASE	1	1
+    chr1	200	CASE	3	1
+    chr1	200	CTRL	1	1
+
+- id: cmd.csvcc.pheno_column_splits_the_counts
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "A (tag, pheno, status) relation counts per phenotype as well: PN001 and PN002 are cases for PhA, PN003 a control for PhA; PN001 is a control for PhB. chr1:100 values 0,1,2: PhA CASE GT0 1 and GT1 1, PhA CTRL GT2 1, PhB CTRL GT0 1"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -s , ${ROOT}/tb.tsv ${ROOT}/ph3.tsv | where Pos = 100"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	0,1,2\nchr1	200	b1	1,1,0\nchr2	150	b1	2,0,1\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "ph3.tsv"
+      content: "#PN	pheno	cc\nPN001	PhA	CASE\nPN002	PhA	CASE\nPN003	PhA	CTRL\nPN001	PhB	CTRL\n"
+  expected: |
+    Chrom	Pos	Pheno	CC	GT	GTcount
+    chr1	100	PhA	CASE	0	1
+    chr1	100	PhA	CASE	1	1
+    chr1	100	PhA	CTRL	2	1
+    chr1	100	PhB	CTRL	0	1
+
+- id: cmd.csvcc.probunphased_sums_probabilities
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-probunphased with -vs 2: two Phred-like characters per tag for Pr(gt=1) and Pr(gt=2), '!' meaning 1 and '~' meaning 0. PN001 '~~' is gt 0, PN002 '!~' gt 1, PN003 '~!' gt 2, each with probability 1; GTcount is the sum of the probabilities, printed as 1 for a whole number"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -vs 2 -probunphased ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	~~!~~!\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "ph.tsv"
+      content: "#PN	cc\nPN001	CASE\nPN002	CTRL\nPN003	CASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	100	CASE	0	1
+    chr1	100	CASE	2	1
+    chr1	100	CTRL	1	1
+
+- id: cmd.csvcc.probunphased_fractional_probabilities
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "PN002's pair is 'P~': 'P' is 80, so Pr(gt=1) = 1-(80-33)/93 = 46/93 = 0.494624, Pr(gt=2) = 0 and Pr(gt=0) = 47/93 = 0.505376. The control GTcount values are those probabilities (printed to three decimals), not a discretised genotype"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -vs 2 -probunphased ${ROOT}/tb.tsv ${ROOT}/ph.tsv | where CC = 'CTRL'"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	~~P~~!\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "ph.tsv"
+      content: "#PN	cc\nPN001	CASE\nPN002	CTRL\nPN003	CASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	100	CTRL	0	0.505
+    chr1	100	CTRL	1	0.495
+
+- id: cmd.csvcc.gc_counts_each_allele_separately
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gc Ref,Alt groups by allele as well as position: at chr1:100 A>G has cases 0,2 and control 1; A>T has cases 2,0 and control 2"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -s , -gc Ref,Alt ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	Ref	Alt	bucket	values\nchr1	100	A	G	b1	0,1,2\nchr1	100	A	T	b1	2,2,0\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "ph.tsv"
+      content: "#PN	cc\nPN001	CASE\nPN002	CTRL\nPN003	CASE\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	CC	GT	GTcount
+    chr1	100	A	G	CASE	0	1
+    chr1	100	A	G	CASE	2	1
+    chr1	100	A	G	CTRL	1	1
+    chr1	100	A	T	CASE	0	1
+    chr1	100	A	T	CASE	2	1
+    chr1	100	A	T	CTRL	2	1
+
+- id: cmd.csvcc.u_defaults_to_3
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Without -u, PN003's missing bucket at chr1:200 is counted under the default undefined symbol. CSVCC.rst contradicts itself (Default value is 4 ... Defaults to 3); the last statement, 3, is assumed"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -vs 1 ${ROOT}/tb.tsv ${ROOT}/ph.tsv | where Pos = 200"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	01\nchr1	100	b2	2\nchr1	200	b1	11\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\n"
+    - path: "ph.tsv"
+      content: "#PN	cc\nPN001	CASE\nPN002	CTRL\nPN003	CASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	200	CASE	1	1
+    chr1	200	CASE	3	1
+    chr1	200	CTRL	1	1
+
+- id: cmd.csvcc.u_na_is_rejected
+  tier: spec
+  mode: error
+  source: review
+  behavior: "CSVCC.rst names NA among the typical -u values, but the engine accepts only 0, 3, 4 or two spaces and rejects NA. Pinned as the engine behaves"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -s , -u NA ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	0,1,2\nchr1	200	b1	1,1,0\nchr2	150	b1	2,0,1\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "ph.tsv"
+      content: "#PN	cc\nPN001	CASE\nPN002	CTRL\nPN003	CASE\n"
+  errorContains: "Missing data value must be"

@@ -1,0 +1,19 @@
+- id: cmd.verifycoltype.values_matching_their_types_pass
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Every value matches its column type: x is an Integer 42, y a Double 2.5 and w a Long 3000000000 (beyond the int range), so the row passes unchanged"
+  cites: ["documentation/src/command/VERIFYCOLTYPE.rst", "documentation/src/command/SETCOLTYPE.rst"]
+  query: "gorrow chr1,1 | calc x '42' | calc y '2.5' | calc w '3000000000' | setcoltype x,y,w i,d,l | verifycoltype"
+  expected: |
+    chrom	pos	x	y	w
+    chr1	1	42	2.5	3000000000
+
+- id: cmd.verifycoltype.text_in_an_integer_column_fails
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "SETCOLTYPE declares x an Integer while its value is abc; VERIFYCOLTYPE must reject the row"
+  cites: ["documentation/src/command/VERIFYCOLTYPE.rst", "documentation/src/command/SETCOLTYPE.rst"]
+  query: "gorrow chr1,1 | calc x 'abc' | setcoltype x i | verifycoltype"
+  errorContains: "Invalid integer"

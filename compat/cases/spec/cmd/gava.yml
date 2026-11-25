@@ -17,7 +17,36 @@
   behavior: "GAVA falls back to fixed column positions when a column is not named; with an input too narrow for them it must say so rather than fail with a bare ArrayIndexOutOfBoundsException"
   cites: ["gortools/src/main/scala/gorsat/Commands/Gava.scala"]
   query: "gor ${ROOT}/left.gor | GAVA 10 -caselist PN001 -ctrllist PN002"
-  errorContains: "GAVA"
+  errorContains: "has no pn or subject column"
   inputs:
     - path: "left.gor"
       content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\n"
+
+- id: cmd.gava.exhaustive_permutation_pvalue
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "4 cases, 4 controls, one variant: case alleles 6/8 (pA=.75), control 1/8 (pU=.125), pooled 7/16. VAAST CLR lambda=2[6ln.75+2ln.25+1ln.125+7ln.875-7ln(7/16)-9ln(9/16)]=6.90437 -> chi-square df=1 p=erfc(sqrt(lambda/2))=0.0085985. With C(8,4)=70 labellings <= maxiterations the randomization test is deterministic: every labelling is tried once. A labelling is at least as extreme only if it also puts 6 alleles in cases ({CASE1,CASE2}+two of {CASE3,CASE4,CTRL1}): 3 of 70 -> correct pVal=3/70=0.042857; labellings with pA<=pU contribute no variant (lambda=0, p=1) and are not hits. ENGINE DISAGREEMENT (pinned): a labelling in which no variant qualifies yields an empty test (df=0) that the engine scores p=0 (chiSquareComplemented with df<1 returns 0) instead of p=1, so it counts as at least as extreme. Here 35 of 70 labellings put <=3 alleles in cases (pA<=pU): 3+35=38 hits, pVal=38/70=0.542857. chiPVal and Iterations=70 agree with the hand values. -maxAf 0.9 keeps the (undocumented) control-frequency cap out of play."
+  cites: ["documentation/src/command/GAVA.rst"]
+  query: "gor ${ROOT}/gava.gor | GAVA 1000 -caselist CASE1,CASE2,CASE3,CASE4 -ctrllist CTRL1,CTRL2,CTRL3,CTRL4 -maxAf 0.9 | calc chi6 form(chiPVal,1,6) | calc p6 form(pVal,1,6) | hide chiPVal,pVal"
+  inputs:
+    - path: "gava.gor"
+      content: "Chrom	gene_start	gene_end	gene_symbol	Pos	Ref	Alt	PN	CallCopies	Phase	Score\nchr1	100	200	GA	150	A	G	CASE1	2	0	1\nchr1	100	200	GA	150	A	G	CASE2	2	0	1\nchr1	100	200	GA	150	A	G	CASE3	1	0	1\nchr1	100	200	GA	150	A	G	CASE4	1	0	1\nchr1	100	200	GA	150	A	G	CTRL1	1	0	1\n"
+  expected: |
+    Chrom	gene_start	gene_end	gene_symbol	Iterations	chi6	p6
+    chr1	100	200	GA	70	0.008599	0.542857
+
+- id: cmd.gava.no_permutation_for_uninteresting_features
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "One row per feature (gene). GB: case 2/8, control 1/8, pooled 3/16: lambda=2[2ln.25+6ln.75+1ln.125+7ln.875-3ln(3/16)-13ln(13/16)]=0.41680, chi-square df=1 p=0.51854 > 0.05, so no permutations are spent (Iterations 0) and pVal is the chi-square p. GC: the only variant is protective (case 1/8 < control 2/8) and without -protective it is dropped, leaving no evidence: p=1 for both, Iterations 0."
+  cites: ["documentation/src/command/GAVA.rst"]
+  query: "gor ${ROOT}/gava.gor | GAVA 1000 -caselist CASE1,CASE2,CASE3,CASE4 -ctrllist CTRL1,CTRL2,CTRL3,CTRL4 -maxAf 0.9 | calc chi6 form(chiPVal,1,6) | calc p6 form(pVal,1,6) | hide chiPVal,pVal"
+  inputs:
+    - path: "gava.gor"
+      content: "Chrom	gene_start	gene_end	gene_symbol	Pos	Ref	Alt	PN	CallCopies	Phase	Score\nchr1	300	400	GB	350	C	T	CASE1	1	0	1\nchr1	300	400	GB	350	C	T	CASE2	1	0	1\nchr1	300	400	GB	350	C	T	CTRL2	1	0	1\nchr1	500	600	GC	550	G	A	CASE1	1	0	1\nchr1	500	600	GC	550	G	A	CTRL1	1	0	1\nchr1	500	600	GC	550	G	A	CTRL2	1	0	1\n"
+  expected: |
+    Chrom	gene_start	gene_end	gene_symbol	Iterations	chi6	p6
+    chr1	300	400	GB	0	0.518540	0.518540
+    chr1	500	600	GC	0	1.000000	1.000000

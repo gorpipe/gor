@@ -1,0 +1,47 @@
+- id: cmd.pivot.spreads_values_into_value_prefixed_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "PIVOT Type -v A,B turns the rows at each position into one row with a column per listed value, named <value>_<column> as the RELREMOVE.rst examples rely on (pivot col_name -v ... | rename (.*)_allcount). Type C is not listed and is ignored; a listed value with no row gets the default empty marker ?"
+  cites: ["documentation/src/command/PIVOT.rst", "documentation/src/command/RELREMOVE.rst"]
+  query: "gor ${ROOT}/pv.gor | PIVOT Type -v A,B"
+  inputs:
+    - path: "pv.gor"
+      content: "Chrom	Pos	Type	Val\nchr1	100	A	1\nchr1	100	B	2\nchr1	200	B	3\nchr1	200	C	9\nchr2	50	A	4\n"
+  expected: |
+    Chrom	Pos	A_Val	B_Val
+    chr1	100	1	2
+    chr1	200	?	3
+    chr2	50	4	?
+
+- id: cmd.pivot.gc_pivots_each_group_separately
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gc PN pivots each PN at a position on its own row; p2 has no B row, filled with -e NA"
+  cites: ["documentation/src/command/PIVOT.rst"]
+  query: "gor ${ROOT}/pv2.gor | PIVOT Type -v A,B -gc PN -e NA"
+  inputs:
+    - path: "pv2.gor"
+      content: "Chrom	Pos	PN	Type	Val\nchr1	100	p1	A	1\nchr1	100	p1	B	2\nchr1	100	p2	A	5\n"
+  expected: |
+    Chrom	Pos	PN	A_Val	B_Val
+    chr1	100	p1	1	2
+    chr1	100	p2	5	NA
+
+- id: cmd.pivot.vf_reads_the_values_from_a_file_in_nor
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-vf reads the pivot values from a file; the columns follow the file's order (B before A). In NOR every row has the same position, so -gc G gives one row per G"
+  cites: ["documentation/src/command/PIVOT.rst"]
+  query: "nor ${ROOT}/pv.tsv | PIVOT Type -vf ${ROOT}/vals.tsv -gc G"
+  inputs:
+    - path: "pv.tsv"
+      content: "#G	Type	Val\ng1	A	1\ng1	B	2\ng2	B	3\n"
+    - path: "vals.tsv"
+      content: "#Type\nB\nA\n"
+  expected: |
+    ChromNOR	PosNOR	G	B_Val	A_Val
+    chrN	0	g1	2	1
+    chrN	0	g2	3	?

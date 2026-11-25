@@ -1,0 +1,29 @@
+- id: cmd.filterinvalidrows.drops_short_rows
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The chr1:200 row has three columns where the header has four and is filtered out; the valid rows pass"
+  cites: ["documentation/src/command/FILTERINVALIDROWS.rst"]
+  query: "gor ${ROOT}/a.gor | FILTERINVALIDROWS"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	A	B\nchr1	100	x	y\nchr1	200	x\nchr1	300	u	v\n"
+  expected: |
+    Chrom	Pos	A	B
+    chr1	100	x	y
+    chr1	300	u	v
+
+- id: cmd.filterinvalidrows.drops_long_rows
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A row with more columns than the header is invalid as well and is filtered out. The documentation gives too few columns only as an example"
+  cites: ["documentation/src/command/FILTERINVALIDROWS.rst"]
+  query: "gor ${ROOT}/a.gor | FILTERINVALIDROWS"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	A	B\nchr1	100	x	y\nchr1	200	x	y	z\nchr1	300	u	v\n"
+  expected: |
+    Chrom	Pos	A	B
+    chr1	100	x	y
+    chr1	300	u	v

@@ -1,0 +1,77 @@
+- id: cmd.atmax.one_row_per_bin_first_of_tied_maximums
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Bins of 1000bp: chr1 [0,1000) holds 5,9,9 and the first of the two maximums (chr1:200) is returned; chr1 [1000,2000) holds 3,10 and numeric comparison picks 10; chr2 has one row"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "gor ${ROOT}/v.gor | ATMAX 1000 V"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V	L	G\nchr1	100	5	a	X\nchr1	200	9	b	Y\nchr1	300	9	c	X\nchr1	1200	3	d	Y\nchr1	1500	10	e	X\nchr2	100	7	f	X\n"
+  expected: |
+    Chrom	Pos	V	L	G
+    chr1	200	9	b	Y
+    chr1	1500	10	e	X
+    chr2	100	7	f	X
+
+- id: cmd.atmax.last_returns_the_last_tied_maximum
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-last: of the tied maximums 9 at chr1:200 and chr1:300, the last one found is returned"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "gor ${ROOT}/v.gor | ATMAX 1000 V -last"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V	L	G\nchr1	100	5	a	X\nchr1	200	9	b	Y\nchr1	300	9	c	X\nchr1	1200	3	d	Y\nchr1	1500	10	e	X\nchr2	100	7	f	X\n"
+  expected: |
+    Chrom	Pos	V	L	G
+    chr1	300	9	c	X
+    chr1	1500	10	e	X
+    chr2	100	7	f	X
+
+- id: cmd.atmax.s_compares_as_strings
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s compares the column as text, so in the second chr1 bin '3' beats '10'"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "gor ${ROOT}/v.gor | ATMAX 1000 V -s"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V	L	G\nchr1	100	5	a	X\nchr1	200	9	b	Y\nchr1	300	9	c	X\nchr1	1200	3	d	Y\nchr1	1500	10	e	X\nchr2	100	7	f	X\n"
+  expected: |
+    Chrom	Pos	V	L	G
+    chr1	200	9	b	Y
+    chr1	1200	3	d	Y
+    chr2	100	7	f	X
+
+- id: cmd.atmax.chrom_bin_with_grouping_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "binsize chrom with -gc G: one row per chromosome and G value. chr1/X holds 5,9,10 -> chr1:1500; chr1/Y holds 9,3 -> chr1:200; chr2/X -> chr2:100. Output is in genomic order"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "gor ${ROOT}/v.gor | ATMAX chrom V -gc G"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	V	L	G\nchr1	100	5	a	X\nchr1	200	9	b	Y\nchr1	300	9	c	X\nchr1	1200	3	d	Y\nchr1	1500	10	e	X\nchr2	100	7	f	X\n"
+  expected: |
+    Chrom	Pos	V	L	G
+    chr1	200	9	b	Y
+    chr1	1500	10	e	X
+    chr2	100	7	f	X
+
+- id: cmd.atmax.nor_takes_no_binsize
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "In NOR the bin size is omitted and the whole stream is one group: the maximum 10 is the row labelled e"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "nor ${ROOT}/v.tsv | ATMAX V"
+  inputs:
+    - path: "v.tsv"
+      content: "#Pos	V	L	G\n100	5	a	X\n200	9	b	Y\n300	9	c	X\n1200	3	d	Y\n1500	10	e	X\n100	7	f	X\n"
+  expected: |
+    ChromNOR	PosNOR	Pos	V	L	G
+    chrN	0	1500	10	e	X

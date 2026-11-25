@@ -4,39 +4,39 @@
   tier: baseline
   mode: exact
   behavior: "Generated: RELREMOVE with no flags"
-  query: "nor ${ROOT}/pheno.tsv | RELREMOVE ${ROOT}/tagpairs.tsv | top 5"
+  query: "nor ${ROOT}/pheno-cc.tsv | CALC w if(PN='PN001',100,0) | RELREMOVE ${ROOT}/tagpairs.tsv | top 5"
   inputs:
     - path: "tagpairs.tsv"
       content: "#PN1\tPN2\nPN001\tPN002\n"
-    - path: "pheno.tsv"
-      content: "PN\tSex\tAge\nPN001\tM\t42\nPN002\tF\t37\n"
+    - path: "pheno-cc.tsv"
+      content: "#PN\tcc\nPN001\t1\nPN002\t2\nPN003\t1\n"
 - id: cmd.relremove.flag_rsymb
   tier: baseline
   mode: exact
   behavior: "Generated: RELREMOVE with -rsymb"
-  query: "nor ${ROOT}/pheno.tsv | RELREMOVE -rsymb 1 ${ROOT}/tagpairs.tsv | top 5"
+  query: "nor ${ROOT}/pheno-cc.tsv | CALC w if(PN='PN001',100,0) | RELREMOVE -rsymb elim ${ROOT}/tagpairs.tsv | top 5"
   inputs:
     - path: "tagpairs.tsv"
       content: "#PN1\tPN2\nPN001\tPN002\n"
-    - path: "pheno.tsv"
-      content: "PN\tSex\tAge\nPN001\tM\t42\nPN002\tF\t37\n"
+    - path: "pheno-cc.tsv"
+      content: "#PN\tcc\nPN001\t1\nPN002\t2\nPN003\t1\n"
 - id: cmd.relremove.flag_sepcc
   tier: baseline
   mode: exact
   behavior: "Generated: RELREMOVE with -sepcc"
-  query: "nor ${ROOT}/pheno.tsv | RELREMOVE -sepcc ${ROOT}/tagpairs.tsv | top 5"
+  query: "nor ${ROOT}/pheno-cc.tsv | CALC w if(PN='PN001',100,0) | RELREMOVE -sepcc ${ROOT}/tagpairs.tsv | top 5"
   inputs:
     - path: "tagpairs.tsv"
       content: "#PN1\tPN2\nPN001\tPN002\n"
-    - path: "pheno.tsv"
-      content: "PN\tSex\tAge\nPN001\tM\t42\nPN002\tF\t37\n"
+    - path: "pheno-cc.tsv"
+      content: "#PN\tcc\nPN001\t1\nPN002\t2\nPN003\t1\n"
 - id: cmd.relremove.flag_weightcol
   tier: baseline
   mode: exact
   behavior: "Generated: RELREMOVE with -weightcol"
-  query: "nor ${ROOT}/pheno.tsv | RELREMOVE -weightcol Pos ${ROOT}/tagpairs.tsv | top 5"
+  query: "nor ${ROOT}/pheno-cc.tsv | CALC w if(PN='PN001',100,0) | RELREMOVE -weightcol w ${ROOT}/tagpairs.tsv | top 5"
   inputs:
     - path: "tagpairs.tsv"
       content: "#PN1\tPN2\nPN001\tPN002\n"
-    - path: "pheno.tsv"
-      content: "PN\tSex\tAge\nPN001\tM\t42\nPN002\tF\t37\n"
+    - path: "pheno-cc.tsv"
+      content: "#PN\tcc\nPN001\t1\nPN002\t2\nPN003\t1\n"

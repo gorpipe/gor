@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function DAYOFMONTH"
-  query: "norrows 1 | calc X DAYOFMONTH('a','a')"
+  query: "norrows 1 | calc X DAYOFMONTH('yyyy-MM-dd','2024-02-29')"

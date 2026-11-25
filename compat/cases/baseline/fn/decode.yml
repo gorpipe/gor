@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function DECODE"
-  query: "norrows 1 | calc X DECODE('a','a')"
+  query: "norrows 1 | calc X DECODE('chr2','chr1,1,chr2,2,0')"

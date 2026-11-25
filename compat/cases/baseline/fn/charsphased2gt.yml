@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function CHARSPHASED2GT"
-  query: "norrows 1 | calc X CHARSPHASED2GT('a',1.5)"
+  query: "norrows 1 | calc X CHARSPHASED2GT('_@',0.5)"

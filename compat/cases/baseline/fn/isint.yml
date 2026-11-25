@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function ISINT"
-  query: "norrows 1 | calc X ISINT('a')"
+  query: "norrows 1 | calc X IF(ISINT('a'),1,0)"

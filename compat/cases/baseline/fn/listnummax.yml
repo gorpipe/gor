@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function LISTNUMMAX"
-  query: "norrows 1 | calc X LISTNUMMAX('a')"
+  query: "norrows 1 | calc X LISTNUMMAX('9,10,8')"

@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function IUPACMA"
-  query: "norrows 1 | calc X IUPACMA('a','a','a')"
+  query: "norrows 1 | calc X IUPACMA('M','A','C')"

@@ -1,0 +1,43 @@
+- id: cmd.verifyorder.ordered_stream_passes_unchanged
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The stream is in genomic order, so VERIFYORDER passes every row"
+  cites: ["documentation/src/command/VERIFYORDER.rst"]
+  query: "gor ${ROOT}/vo.gor | VERIFYORDER"
+  inputs:
+    - path: "vo.gor"
+      content: "Chrom	Pos	Pos2\nchr1	100	300\nchr1	200	150\nchr2	50	60\n"
+  expected: |
+    Chrom	Pos	Pos2
+    chr1	100	300
+    chr1	200	150
+    chr2	50	60
+
+- id: cmd.verifyorder.second_column_out_of_order_fails
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "Selecting Pos2 as the position gives chr1 300 then chr1 150, which violates genomic order; VERIFYORDER raises an exception"
+  cites: ["documentation/src/command/VERIFYORDER.rst"]
+  query: "gor ${ROOT}/vo.gor | select Chrom,Pos2,Pos | VERIFYORDER"
+  inputs:
+    - path: "vo.gor"
+      content: "Chrom	Pos	Pos2\nchr1	100	300\nchr1	200	150\nchr2	50	60\n"
+  errorContains: "Wrong order"
+
+- id: cmd.verifyorder.documented_sort_then_verify_passes
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The documented pattern: reorder by the second position, SORT with a large enough bin, then VERIFYORDER, which now passes"
+  cites: ["documentation/src/command/VERIFYORDER.rst"]
+  query: "gor ${ROOT}/vo.gor | select Chrom,Pos2,Pos | sort 1000000 | VERIFYORDER"
+  inputs:
+    - path: "vo.gor"
+      content: "Chrom	Pos	Pos2\nchr1	100	300\nchr1	200	150\nchr2	50	60\n"
+  expected: |
+    Chrom	Pos2	Pos
+    chr1	150	200
+    chr1	300	100
+    chr2	60	50

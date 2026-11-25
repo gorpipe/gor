@@ -1,0 +1,45 @@
+- id: cmd.seq.default_flank_is_ten_bases_each_side
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SEQ adds the reference around column 2, 10 bases each side by default (2*10+1 = 21 bases), the position's own base in parentheses. chr1 is ACGT repeated, so chr1:10-19 is CGTACGTACG, 20 is T and 21-30 ACGTACGTAC; chr2 is TTGCA repeated, so chr2:3-12 is GCATTGCATT, 13 is G and 14-23 CATTGCATTG"
+  cites: ["documentation/src/command/SEQ.rst"]
+  query: "gor ${ROOT}/sq.gor | SEQ"
+  inputs:
+    - path: "sq.gor"
+      content: "Chrom	Pos	Name\nchr1	20	x\nchr2	13	y\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Name	refSeq
+    chr1	20	x	CGTACGTACG(T)ACGTACGTAC
+    chr2	13	y	GCATTGCATT(G)CATTGCATTG
+
+- id: cmd.seq.c_and_l_give_one_sequence_per_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-c takes the sequence around each listed column, -l the flank length. With -l 2 each sequence is 5 bases: around chr1:5 it is 3-7 = GT(A)CG, around chr1:8 it is 6-10 = CG(T)AC"
+  cites: ["documentation/src/command/SEQ.rst"]
+  query: "gor ${ROOT}/sq2.gor | SEQ -c Pos,P2 -l 2"
+  inputs:
+    - path: "sq2.gor"
+      content: "Chrom	Pos	P2\nchr1	5	8\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	P2	refseq_Pos	refseq_P2
+    chr1	5	8	GT(A)CG	CG(T)AC
+
+- id: cmd.seq.flank_at_the_chromosome_start_is_cut_short
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "At chr1:2 with -l 3 the flank would start at position -1. The page gives the total length as 2*l+1 = 7, which needs the two missing bases padded (as N, the way SEQ shows unknown reference elsewhere): NNA(C)GTA. The engine instead truncates at the chromosome start and returns the 6 bases A(C)GTA, so the length is not 2*l+1 and the centre base is no longer at a fixed offset. Pinned as the engine behaves"
+  cites: ["documentation/src/command/SEQ.rst"]
+  query: "gor ${ROOT}/sq3.gor | SEQ -l 3"
+  inputs:
+    - path: "sq3.gor"
+      content: "Chrom	Pos\nchr1	2\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	refSeq
+    chr1	2	A(C)GTA

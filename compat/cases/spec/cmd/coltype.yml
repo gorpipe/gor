@@ -1,0 +1,14 @@
+- id: cmd.coltype.prefixes_the_type_letter
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Each cell is prefixed with its column type and the value kept in parentheses: an integer CALC is I, a float D, a string S. As with COLNUM, Chrom and the Pos values are left as they are and the header is unchanged. The type letters are not documented"
+  cites: ["documentation/src/command/COLTYPE.rst"]
+  query: "gor ${ROOT}/a.gor | CALC i 3 | CALC d 1.5 | CALC s 'x' | COLTYPE"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos\nchr1	100\nchr2	7\n"
+  expected: |
+    Chrom	Pos	i	d	s
+    chr1	100	I(3)	D(1.5)	S(x)
+    chr2	7	I(3)	D(1.5)	S(x)

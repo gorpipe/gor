@@ -1,0 +1,56 @@
+- id: cmd.pileup.depth_counts_the_reads_over_each_base
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "PILEUP -depth only calculates the depth: Test build chr1 is ACGT repeated, so positions 3..7 are G T A C G. Reads: r1 3 4M GTAC (3-6), r2 5 3M ACG (5-7), r3 5 2M TC (5-6, T mismatches A at 5), r4 6 1M C with MapQ 10. Depth is 1,1,3,4,1 at 3..7"
+  cites: ["documentation/src/command/PILEUP.rst"]
+  query: "gor ${ROOT}/reads.gor | PILEUP -depth"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom	Pos	Flag	MapQ	Cigar	Seq	Qual	iSize	mrnm	mpos\nchr1	3	0	60	4M	GTAC	IIII	0	=	0\nchr1	5	0	60	3M	ACG	III	0	=	0\nchr1	5	0	60	2M	TC	II	0	=	0\nchr1	6	0	10	1M	C	I	0	=	0\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	RefBase	Depth
+    chr1	3	G	1
+    chr1	4	T	1
+    chr1	5	A	3
+    chr1	6	C	4
+    chr1	7	G	1
+
+- id: cmd.pileup.q_drops_reads_below_the_mapping_quality
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-q 20 is the minimum alignment quality, so r4 (MapQ 10) no longer counts and the depth at 6 drops to 3. Test build chr1 is ACGT repeated, so positions 3..7 are G T A C G. Reads: r1 3 4M GTAC (3-6), r2 5 3M ACG (5-7), r3 5 2M TC (5-6, T mismatches A at 5), r4 6 1M C with MapQ 10. "
+  cites: ["documentation/src/command/PILEUP.rst"]
+  query: "gor ${ROOT}/reads.gor | PILEUP -depth -q 20"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom	Pos	Flag	MapQ	Cigar	Seq	Qual	iSize	mrnm	mpos\nchr1	3	0	60	4M	GTAC	IIII	0	=	0\nchr1	5	0	60	3M	ACG	III	0	=	0\nchr1	5	0	60	2M	TC	II	0	=	0\nchr1	6	0	10	1M	C	I	0	=	0\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	RefBase	Depth
+    chr1	3	G	1
+    chr1	4	T	1
+    chr1	5	A	3
+    chr1	6	C	3
+    chr1	7	G	1
+
+- id: cmd.pileup.counts_each_base_called
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Without -depth PILEUP summarises the base calls per position: at 5 two reads say A and one T, so the major allele is A with Adepth 2 and Tdepth 1. The Chi column is left out (its formula is only sketched in PILEUP.rst). Test build chr1 is ACGT repeated, so positions 3..7 are G T A C G. Reads: r1 3 4M GTAC (3-6), r2 5 3M ACG (5-7), r3 5 2M TC (5-6, T mismatches A at 5), r4 6 1M C with MapQ 10. "
+  cites: ["documentation/src/command/PILEUP.rst"]
+  query: "gor ${ROOT}/reads.gor | PILEUP | select Chrom,Pos,RefBase,MajorAllele,Depth,Adepth,Cdepth,Gdepth,Tdepth"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom	Pos	Flag	MapQ	Cigar	Seq	Qual	iSize	mrnm	mpos\nchr1	3	0	60	4M	GTAC	IIII	0	=	0\nchr1	5	0	60	3M	ACG	III	0	=	0\nchr1	5	0	60	2M	TC	II	0	=	0\nchr1	6	0	10	1M	C	I	0	=	0\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	RefBase	MajorAllele	Depth	Adepth	Cdepth	Gdepth	Tdepth
+    chr1	3	G	G	1	0	0	1	0
+    chr1	4	T	T	1	0	0	0	1
+    chr1	5	A	A	3	2	0	0	1
+    chr1	6	C	C	4	0	4	0	0
+    chr1	7	G	G	1	0	0	1	0

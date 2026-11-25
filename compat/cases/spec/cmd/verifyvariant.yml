@@ -1,0 +1,87 @@
+- id: cmd.verifyvariant.refs_matching_the_build_pass
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Each Ref agrees with the build: chr1:2 is C, chr1:3-5 is GTA (a multi-base ref is checked over its length), chr2:3 is G. All rows pass unchanged"
+  cites: ["documentation/src/command/VERIFYVARIANT.rst"]
+  query: "gor ${ROOT}/vv.gor | VERIFYVARIANT"
+  inputs:
+    - path: "vv.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	2	C	T\nchr1	3	GTA	G\nchr2	3	G	A\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	2	C	T
+    chr1	3	GTA	G
+    chr2	3	G	A
+
+- id: cmd.verifyvariant.ref_not_in_the_build_fails
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "chr1:4 is T in the build, the row says G: the reference check fails"
+  cites: ["documentation/src/command/VERIFYVARIANT.rst"]
+  query: "gor ${ROOT}/vvb.gor | VERIFYVARIANT"
+  inputs:
+    - path: "vvb.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	2	C	T\nchr1	4	G	A\n"
+  needsReference: true
+  errorContains: "Ref does not match the build"
+
+- id: cmd.verifyvariant.maxlen_is_an_upper_bound_on_the_alt
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-maxlen 3 allows an alt of exactly three bases (CTT at chr1:2)"
+  cites: ["documentation/src/command/VERIFYVARIANT.rst"]
+  query: "gor ${ROOT}/vvl.gor | VERIFYVARIANT -maxlen 3"
+  inputs:
+    - path: "vvl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	2	C	CTT\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	2	C	CTT
+
+- id: cmd.verifyvariant.alt_longer_than_maxlen_fails
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "-maxlen 2 rejects the three-base alt CTT"
+  cites: ["documentation/src/command/VERIFYVARIANT.rst"]
+  query: "gor ${ROOT}/vvl.gor | VERIFYVARIANT -maxlen 2"
+  inputs:
+    - path: "vvl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	2	C	CTT\n"
+  needsReference: true
+  errorContains: "exceeds maximum length"
+
+- id: cmd.verifyvariant.reference_and_call_columns_are_found_by_name
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The reference column may be named REFERENCE and the alt column CALL; both are found without -ref/-alt"
+  cites: ["documentation/src/command/VERIFYVARIANT.rst"]
+  query: "gor ${ROOT}/vvn.gor | VERIFYVARIANT"
+  inputs:
+    - path: "vvn.gor"
+      content: "Chrom	Pos	Reference	Call\nchr2	4	C	G\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Reference	Call
+    chr2	4	C	G
+
+- id: cmd.verifyvariant.ref_and_alt_flags_name_the_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ref and -alt name columns the defaults would not find (R and A2); chr1:5 is A, so the row passes"
+  cites: ["documentation/src/command/VERIFYVARIANT.rst"]
+  query: "gor ${ROOT}/vvf.gor | VERIFYVARIANT -ref R -alt A2"
+  inputs:
+    - path: "vvf.gor"
+      content: "Chrom	Pos	R	A2\nchr1	5	A	G\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	R	A2
+    chr1	5	A	G

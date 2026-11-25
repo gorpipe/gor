@@ -4,4 +4,4 @@
   tier: baseline
   mode: exact
   behavior: "Generated: CALC function EPOCH"
-  query: "norrows 1 | calc X EPOCH('a','a')"
+  query: "norrows 1 | calc X EPOCH('1970-01-02 00:00:00 +0000','yyyy-MM-dd HH:mm:ss Z')"

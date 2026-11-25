@@ -1,0 +1,857 @@
+- id: fn.abs.negative_int_float_and_positive
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ABS returns the absolute value: the documentation's own example turns -42 into 42; a negative float keeps its fraction and a positive value is unchanged"
+  cites: ["documentation/src/functions/abs.rst"]
+  query: "norrows 1 | calc x -42 | calc y abs(x) | calc z abs(-2.5) | calc w abs(7)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x	y	z	w
+    chrN	0	0	-42	42	2.5	7
+
+- id: fn.acos.returns_radians
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ACOS is the arccosine in radians: acos(0.5) = pi/3, checked to 12 decimals: Java's Math.acos may be 1 ulp off and differs by platform (this machine gives 1.0471975511965979 for the correctly rounded 1.0471975511965976) (the page rounds it to 1.0472, although its example query calls asin), acos(-1) = pi, acos(1) = 0"
+  cites: ["documentation/src/functions/arccosine.rst"]
+  query: "norrows 1 | calc a FORM(acos(0.5),1,12) | calc b FORM(acos(-1),1,12) | calc c FORM(acos(1),1,12)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	1.047197551197	3.141592653590	0.000000000000
+
+- id: fn.asin.returns_radians
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ASIN is the arcsine in radians: asin(1.0) = pi/2 = 1.5707963267948966 (the page rounds it to 1.5708), asin(-0.5) = -pi/6, asin(0) = 0; checked to 12 decimals, since Math.asin may be 1 ulp off and differs by platform"
+  cites: ["documentation/src/functions/arcsine.rst"]
+  query: "norrows 1 | calc a FORM(asin(1.0),1,12) | calc b FORM(asin(-0.5),1,12) | calc c FORM(asin(0),1,12)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	1.570796326795	-0.523598775598	0.000000000000
+
+- id: fn.atan.returns_radians
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ATAN is the arctangent in radians: atan(1) = pi/4 = 0.7853981633974483 (the page rounds it to 0.7854); atan is odd, so atan(-1) = -pi/4; atan(0) = 0"
+  cites: ["documentation/src/functions/arctangent.rst"]
+  query: "norrows 1 | calc a FORM(atan(1),1,12) | calc b FORM(atan(-1),1,12) | calc c FORM(atan(0),1,12)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	0.785398163397	-0.785398163397	0.000000000000
+
+- id: fn.cos.takes_radians
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "COS takes radians: cos(0) = 1 and the page's example cos(3.14159) is just above -1 (cos of pi minus 2.65e-6 is -(1 - 3.52e-12), which the page rounds to -1.0); checked to 12 decimals, since Math.cos differs by platform in the last bit"
+  cites: ["documentation/src/functions/cosine.rst"]
+  query: "norrows 1 | calc a FORM(cos(0),1,12) | calc b FORM(cos(3.14159),1,12)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	1.000000000000	-0.999999999996
+
+- id: fn.adddays.crosses_month_and_year_ends
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ADDDAYS(format,date,n) returns the date n days later in the same format. +15 from 31/12/2023 is 15/01/2024; -1 from 01/03/2024 is the leap day 29/02/2024, and from 01/03/2023 it is 28/02/2023"
+  cites: ["documentation/src/functions/adddays.rst"]
+  query: "nor ${ROOT}/d.tsv | calc p15 adddays('dd/MM/yyyy',d,15) | calc m1 adddays('dd/MM/yyyy',d,-1)"
+  inputs:
+    - path: "d.tsv"
+      content: "#d\n31/12/2023\n01/03/2024\n01/03/2023\n"
+  expected: |
+    ChromNOR	PosNOR	d	p15	m1
+    chrN	0	31/12/2023	15/01/2024	30/12/2023
+    chrN	0	01/03/2024	16/03/2024	29/02/2024
+    chrN	0	01/03/2023	16/03/2023	28/02/2023
+
+- id: fn.addmonths.adds_calendar_months_across_a_year
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ADDMONTHS(format,date,n) moves the date n calendar months: 15/11/2023 plus the page's 5 months is 15/04/2024, plus 1 is 15/12/2023"
+  cites: ["documentation/src/functions/addmonths.rst"]
+  query: "norrows 1 | calc a addmonths('dd/MM/yyyy','15/11/2023',5) | calc b addmonths('dd/MM/yyyy','15/11/2023',1)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	15/04/2024	15/12/2023
+
+- id: fn.addmonths.clamps_to_the_last_day_of_a_short_month
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "When the target month is shorter than the day of month, the result is that month's last day (the usual calendar rule; the page does not say): 31/01/2024 + 1 month is 29/02/2024 (leap year), 31/08/2023 + 1 month is 30/09/2023, and 31/01/2024 + 5 months is 30/06/2024"
+  cites: ["documentation/src/functions/addmonths.rst"]
+  query: "nor ${ROOT}/d.tsv | calc p1 addmonths('dd/MM/yyyy',d,1) | calc p5 addmonths('dd/MM/yyyy',d,5)"
+  inputs:
+    - path: "d.tsv"
+      content: "#d\n31/01/2024\n31/08/2023\n"
+  expected: |
+    ChromNOR	PosNOR	d	p1	p5
+    chrN	0	31/01/2024	29/02/2024	30/06/2024
+    chrN	0	31/08/2023	30/09/2023	31/01/2024
+
+- id: fn.addyears.adds_calendar_years
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ADDYEARS(format,date,n) moves the date n years: 15/06/2017 plus the page's 5 years is 15/06/2022"
+  cites: ["documentation/src/functions/addyears.rst"]
+  query: "norrows 1 | calc a addyears('dd/MM/yyyy','15/06/2017',5)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a
+    chrN	0	0	15/06/2022
+
+- id: fn.addyears.leap_day_clamps_in_a_common_year
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "29/02/2024 + 1 year lands in a year with no 29 February and clamps to 28/02/2025; + 4 years lands in leap year 2028 and stays 29/02/2028. The page does not say how a leap day is handled; this is the usual calendar rule"
+  cites: ["documentation/src/functions/addyears.rst"]
+  query: "norrows 1 | calc a addyears('dd/MM/yyyy','29/02/2024',1) | calc b addyears('dd/MM/yyyy','29/02/2024',4)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	28/02/2025	29/02/2028
+
+- id: fn.daydiff.documented_example
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "DAYDIFF(format,date1,date2) is the number of days from date1 to date2: the page gives 2 for 16/06/2017 to 18/06/2017"
+  cites: ["documentation/src/functions/daydiff.rst"]
+  query: "norrows 1 | calc x daydiff('dd/MM/yyyy','16/06/2017','18/06/2017')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	2
+
+- id: fn.daydiff.counts_the_leap_day_and_keeps_the_sign
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "27 Feb to 1 Mar is 3 days in leap year 2024 and 2 days in 2023; with the dates swapped the difference is -3 (date2 - date1; the sign is not documented). The dates sit outside any daylight-saving change so the result does not depend on the machine's time zone"
+  cites: ["documentation/src/functions/daydiff.rst"]
+  query: "norrows 1 | calc a daydiff('yyyy-MM-dd','2024-02-27','2024-03-01') | calc b daydiff('yyyy-MM-dd','2023-02-27','2023-03-01') | calc c daydiff('yyyy-MM-dd','2024-03-01','2024-02-27')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	3	2	-3
+
+- id: fn.dayofweek.iso_monday_is_one_sunday_is_seven
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "DAYOFWEEK follows ISO-8601, 1 = Monday to 7 = Sunday: 01/01/2024 was a Monday (1), 29/02/2024 a Thursday (4), 01/03/2024 a Friday (5), 01/03/2023 a Wednesday (3), 31/12/2023 a Sunday (7), 31/12/2024 a Tuesday (2)"
+  cites: ["documentation/src/functions/dayofweek.rst"]
+  query: "nor ${ROOT}/dates.tsv | calc x dayofweek('dd/MM/yyyy',d)"
+  inputs:
+    - path: "dates.tsv"
+      content: "#d\n01/01/2024\n29/02/2024\n01/03/2024\n01/03/2023\n31/12/2023\n31/12/2024\n"
+  expected: |
+    ChromNOR	PosNOR	d	x
+    chrN	0	01/01/2024	1
+    chrN	0	29/02/2024	4
+    chrN	0	01/03/2024	5
+    chrN	0	01/03/2023	3
+    chrN	0	31/12/2023	7
+    chrN	0	31/12/2024	2
+
+- id: fn.dayofmonth.returns_the_day_number
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "DAYOFMONTH returns the day of month, 1-31, including the leap day 29"
+  cites: ["documentation/src/functions/dayofmonth.rst"]
+  query: "nor ${ROOT}/dates.tsv | calc x dayofmonth('dd/MM/yyyy',d)"
+  inputs:
+    - path: "dates.tsv"
+      content: "#d\n01/01/2024\n29/02/2024\n01/03/2024\n01/03/2023\n31/12/2023\n31/12/2024\n"
+  expected: |
+    ChromNOR	PosNOR	d	x
+    chrN	0	01/01/2024	1
+    chrN	0	29/02/2024	29
+    chrN	0	01/03/2024	1
+    chrN	0	01/03/2023	1
+    chrN	0	31/12/2023	31
+    chrN	0	31/12/2024	31
+
+- id: fn.dayofyear.counts_366_in_a_leap_year
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "DAYOFYEAR returns 1-365, or 366 in a leap year: 1 March is day 61 in 2024 (31+29+1) and day 60 in 2023; 31 December is 366 in 2024 and 365 in 2023"
+  cites: ["documentation/src/functions/dayofyear.rst"]
+  query: "nor ${ROOT}/dates.tsv | calc x dayofyear('dd/MM/yyyy',d)"
+  inputs:
+    - path: "dates.tsv"
+      content: "#d\n01/01/2024\n29/02/2024\n01/03/2024\n01/03/2023\n31/12/2023\n31/12/2024\n"
+  expected: |
+    ChromNOR	PosNOR	d	x
+    chrN	0	01/01/2024	1
+    chrN	0	29/02/2024	60
+    chrN	0	01/03/2024	61
+    chrN	0	01/03/2023	60
+    chrN	0	31/12/2023	365
+    chrN	0	31/12/2024	366
+
+- id: fn.base26.uses_digits_and_a_to_p
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "DISAGREES WITH DOCS: base26.rst says the symbols are 0-9 and A-P; the engine writes the letters in lower case (1h6mc4, p), so the expectation pins the engine. The value itself is right: 19770612 = 1*26^5 + 17*26^4 + 6*26^3 + 22*26^2 + 12*26 + 4, digits 1,H,6,M,C,4; 25 is the last single symbol P, and 26 is 10"
+  cites: ["documentation/src/functions/base26.rst"]
+  query: "norrows 1 | calc foo 19770612 | calc bar base26(foo) | calc p base26(25) | calc t base26(26)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	foo	bar	p	t
+    chrN	0	0	19770612	1h6mc4	p	10
+
+- id: fn.basepn.documented_example_starts_at_zero
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "DISAGREES WITH DOCS: BASEPN turns an integer into a seven-letter PN-like code ('e.g. AAAAAAA' in functions.rst). The page's example feeds positions starting at 0; reading the letters as base-26 digits A=0..Z=25 would give AAAAAAA, AAAAAAB, AAAAAAC for 0, 1, 2. The engine counts from 1 (1 is AAAAAAA, it converts n-1), so the documented example's first row, 0, comes out as AAAAA@B, which is not a letter code. Pinned as the engine behaves"
+  cites: ["documentation/src/functions/basepn.rst", "documentation/src/functions.rst"]
+  query: "norrows 3 | calc PN basepn(RowNum)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	PN
+    chrN	0	0	AAAAA@B
+    chrN	0	1	AAAAAAA
+    chrN	0	2	AAAAAAB
+
+- id: fn.basepn.rolls_over_after_z
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The letters are base-26 digits A=0..Z=25 applied to n-1 (the engine's 1-based offset, see fn.basepn.documented_example_starts_at_zero; a 0-based reading of the documented example would give AAAAAAZ, AAAAABA, AAAABAA): 25 is AAAAAAY, 26 is AAAAAAZ, 27 carries to AAAAABA, and 676 = 26*26 is n-1 = 675 = 25*26+25, AAAAAZZ"
+  cites: ["documentation/src/functions/basepn.rst"]
+  query: "norrows 1 | calc a basepn(25) | calc b basepn(26) | calc d basepn(27) | calc c basepn(676)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	d	c
+    chrN	0	0	AAAAAAY	AAAAAAZ	AAAAABA	AAAAAZZ
+
+- id: fn.brackets.wraps_in_round_brackets
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "BRACKETS adds brackets around its argument; the page's example passes the integer position, and UNBRACKET's page shows the brackets are round. An empty string becomes ()"
+  cites: ["documentation/src/functions/brackets.rst", "documentation/src/functions/unbracket.rst"]
+  query: "norrows 2 | calc test brackets(RowNum) | calc e brackets('')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	test	e
+    chrN	0	0	(0)	()
+    chrN	0	1	(1)	()
+
+- id: fn.dquote.documented_listmap_example
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "DQUOTE adds double quotes around a string; the page's example maps it over the list a,b,c,d"
+  cites: ["documentation/src/functions/dquote.rst"]
+  query: "norrows 1 | calc list 'a,b,c,d' | calc x listmap(list, 'dquote(x)')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	list	x
+    chrN	0	0	a,b,c,d	"a","b","c","d"
+
+- id: fn.dunquote.documented_listmap_example
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "DUNQUOTE removes the double quotes around each item of the page's example list"
+  cites: ["documentation/src/functions/dunquote.rst"]
+  query: "norrows 1 | calc list '\"a\",\"b\",\"c\",\"d\"' | calc x listmap(list, 'dunquote(x)')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	list	x
+    chrN	0	0	"a","b","c","d"	a,b,c,d
+
+- id: fn.dunquote.leaves_a_string_not_quoted_at_both_ends
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A string that does not both start and end with a double quote is returned unchanged (the page says so). The page's prose says 'single quotes', but its example and the function name are about double quotes and SUNQUOTE covers single quotes, so a single-quoted value is left alone"
+  cites: ["documentation/src/functions/dunquote.rst", "documentation/src/functions/sunquote.rst"]
+  query: "nor ${ROOT}/q.tsv | calc x dunquote(v)"
+  inputs:
+    - path: "q.tsv"
+      content: "#v\n\"ab\"\n\"ab\nab\"\n'ab'\n"
+  expected: |
+    ChromNOR	PosNOR	v	x
+    chrN	0	"ab"	ab
+    chrN	0	"ab	"ab
+    chrN	0	ab"	ab"
+    chrN	0	'ab'	'ab'
+
+- id: fn.decode.documented_mapping_with_default
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "DECODE maps the value through key,value pairs and an optional trailing default: the page maps chr1 to 1, chr2 to 2 and anything else to 0"
+  cites: ["documentation/src/functions/decode.rst"]
+  query: "nor ${ROOT}/c.tsv | calc d decode(c,'chr1,1,chr2,2,0')"
+  inputs:
+    - path: "c.tsv"
+      content: "#c\nchr1\nchr2\nchrX\n"
+  expected: |
+    ChromNOR	PosNOR	c	d
+    chrN	0	chr1	1
+    chrN	0	chr2	2
+    chrN	0	chrX	0
+
+- id: fn.decode.without_default_keeps_unmapped_values
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "With an even number of entries there is no default; an unmapped value comes back unchanged. The page does not say what happens without a default"
+  cites: ["documentation/src/functions/decode.rst", "gortools/src/main/scala/gorsat/parser/CalcFunctions.scala"]
+  query: "nor ${ROOT}/c.tsv | calc d decode(c,'chr1,one,chr2,two')"
+  inputs:
+    - path: "c.tsv"
+      content: "#c\nchr1\nchr2\nchrX\n"
+  expected: |
+    ChromNOR	PosNOR	c	d
+    chrN	0	chr1	one
+    chrN	0	chr2	two
+    chrN	0	chrX	chrX
+
+- id: fn.div.documented_quotient
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "DIV returns the quotient of integer division: div(10,3) is 3 per the page, and div(9,3) is 3 with no remainder"
+  cites: ["documentation/src/functions/div.rst"]
+  query: "norrows 1 | calc test div(10,3) | calc e div(9,3)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	test	e
+    chrN	0	0	3	3
+
+- id: fn.div.negative_quotient_truncates_toward_zero
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "For a negative quotient the page does not say whether DIV floors or truncates. -7/2 = -3.5 truncates to -3 (Java/Scala integer division) rather than flooring to -4; 7/-2 is -3 too"
+  cites: ["documentation/src/functions/div.rst", "documentation/src/functions/mod.rst"]
+  query: "norrows 1 | calc a div(-7,2) | calc b div(7,-2)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	-3	-3
+
+- id: fn.catch.returns_the_value_or_the_fallback
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CATCH(expr,msg) is undocumented. It returns the value of expr as a string, or msg when evaluating expr fails on that row, with #{e} in msg replaced by the error message. Row 2 divides by zero, which in integer division is an error ('/ by zero'), while rows 1 and 3 divide normally. ENGINE ODDITY: div(7,2) is the integer 3, but CATCH returns it as 3.0 (an integer argument is taken by the floating-point overload), so the value is pinned as 3.0"
+  cites: ["gortools/src/main/scala/gorsat/parser/CalcFunctions.scala"]
+  query: "nor ${ROOT}/ab.tsv | calc q catch(div(a,b),'undefined') | calc m catch(div(a,b),'err: #{e}')"
+  inputs:
+    - path: "ab.tsv"
+      content: "#a	b\n7	2\n1	0\n9	3\n"
+  expected: |
+    ChromNOR	PosNOR	a	b	q	m
+    chrN	0	7	2	3.0	3.0
+    chrN	0	1	0	undefined	err: / by zero
+    chrN	0	9	3	3.0	3.0
+
+- id: fn.char.returns_the_code_of_the_character_at_an_index
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CHAR(str,i) is undocumented. It returns the character code at index i, counting from zero like SUBSTR: A=65 at 0, G=71 at 2, T=84 at 3"
+  cites: ["gortools/src/main/scala/gorsat/parser/StringFunctions.scala", "documentation/src/functions/substr.rst"]
+  query: "norrows 1 | calc a char('ACGT',0) | calc b char('ACGT',2) | calc c char('ACGT',3)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	65	71	84
+
+- id: fn.beta.is_the_regularised_incomplete_beta
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "BETA(a,b,x) is undocumented; it is colt's Probability.beta, the area from 0 to x under the Beta(a,b) density, I_x(a,b). I_0.25(2,3) = sum_{j=2..4} C(4,j) 0.25^j 0.75^(4-j) = 0.2109375+0.046875+0.00390625 = 0.26171875, and with a and b swapped I_0.25(3,2) = 0.046875+0.00390625 = 0.05078125, which checks the argument order"
+  cites: ["gortools/src/main/scala/gorsat/parser/StatisticalFunctions.scala"]
+  query: "norrows 1 | calc a beta(2,3,0.25) | calc b beta(3,2,0.25)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	0.26171875	0.05078125
+
+- id: fn.betac.is_the_upper_tail_of_beta
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "DISAGREES WITH CORRECTNESS: BETAC(a,b,x) (undocumented; colt's Probability.betaComplemented) should be the area from x to 1 under Beta(a,b), 1 - BETA(a,b,x): 1 - 0.26171875 = 0.73828125 and 1 - 0.05078125 = 0.94921875. The engine returns I_x(b,a) instead, i.e. BETA with a and b swapped (0.05078125 and 0.26171875), so BETA + BETAC is not 1. Pinned as the engine behaves"
+  cites: ["gortools/src/main/scala/gorsat/parser/StatisticalFunctions.scala"]
+  query: "norrows 1 | calc a betac(2,3,0.25) | calc b betac(3,2,0.25)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	0.05078125	0.26171875
+
+- id: fn.binomial.cumulative_probability_up_to_k
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "BINOMIAL(k,n,p) is undocumented; it is colt's Probability.binomial, P(X <= k) for X ~ Bin(n,p). n=4, k=1: p=0.25 gives 0.75^4 + 4*0.25*0.75^3 = 0.31640625+0.421875 = 0.73828125; p=0.75 gives 0.25^4 + 4*0.75*0.25^3 = 0.05078125"
+  cites: ["gortools/src/main/scala/gorsat/parser/StatisticalFunctions.scala"]
+  query: "norrows 1 | calc a binomial(1,4,0.25) | calc b binomial(1,4,0.75)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	0.73828125	0.05078125
+
+- id: fn.binomialc.upper_tail_above_k
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "BINOMIALC(k,n,p) is undocumented; it is P(X > k), the complement of BINOMIAL: 1 - 0.73828125 = 0.26171875 and 1 - 0.05078125 = 0.94921875"
+  cites: ["gortools/src/main/scala/gorsat/parser/StatisticalFunctions.scala"]
+  query: "norrows 1 | calc a binomialc(1,4,0.25) | calc b binomialc(1,4,0.75)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	0.26171875	0.94921875
+
+- id: fn.chi.independent_table_is_zero
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CHI is the chi-squared value of a 2x2 table; a table whose cells all equal their expected counts gives 0"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc x chi(5,5,5,5)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	0.0
+
+- id: fn.chi.value_for_an_unbalanced_table
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "DISAGREES WITH THE PLAIN READING OF THE DOCS: CHI is documented as 'the chi-squared value in a 2x2 table'. For 10,20 / 30,40 (row totals 30,70, column totals 40,60, n=100) Pearson's statistic is 100*(400-600)^2/(30*70*40*60) = 0.7937. The engine computes the likelihood-ratio statistic G = 2 sum O ln(O/E) = 0.8043486460964835 by hand; the engine prints 0.8043486460965141, the same value to about 3e-14, the difference coming from cancellation in its sum-of-log-likelihoods formula. Pinned as the engine behaves"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc x FORM(chi(10,20,30,40),1,10)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	0.8043486461
+
+- id: fn.chisquare.lower_tail_df_first
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CHISQUARE(df,x) is the chi-square distribution function, P(X <= x). With 2 degrees of freedom it is 1 - exp(-x/2): x=4 gives 0.8646647167633873. The argument order (df first) is not documented; reversed, df=4 at x=2 would give 1 - 2e^-1 = 0.2642"
+  cites: ["documentation/src/functions.rst", "documentation/src/functions/chisquare.rst"]
+  query: "norrows 1 | calc x FORM(chisquare(2,4),1,10)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	0.8646647168
+
+- id: fn.chi2.is_the_chi_square_complement
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CHI2 is the chi-square complement, P(X > x) (functions.rst); the argument order, df first, is not documented. With df=2 and x=4 it is exp(-2) = 0.1353352832366127, and CHI2 + CHISQUARE = 1. Checked to 10 decimals: these go through java.lang.Math, whose last bit may differ by platform"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc x FORM(chi2(2,4),1,10)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	0.1353352832
+
+- id: fn.chisquarecompl.same_as_chi2
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CHISQUARECOMPL is documented as the same as CHI2 (argument order df first is not documented): exp(-2) = 0.1353352832366127 for df=2, x=4"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc x FORM(chisquarecompl(2,4),1,10)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	0.1353352832
+
+- id: fn.char2pr.decodes_one_quality_character
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CHAR2PR inverts round((1-pr)*93)+33: functions.rst gives CHAR2PR('!') = 1.0 and CHAR2PR('~') = 0. '@' (64) is 1-31/93 = 0.667 and '_' (95) is 1-62/93 = 0.333, shown to three decimals. The engine prints CHAR2PR('!') as 1 rather than the 1.0 the page writes (formatting only)"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc a char2pr('!') | calc b char2pr('~') | calc c char2pr('@') | calc d char2pr('_')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c	d
+    chrN	0	0	1	0	0.667	0.333
+
+- id: fn.chars2prpr.het_then_hom_probabilities
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CHARS2PRPR turns the two characters into the doublet Pr(gt=1);Pr(gt=2), each char decoded as 1-(c-33)/93: ~~ 0;0, !~ 1;0, ~! 0;1, _@ 0.333;0.667, __ 0.333;0.333. Three decimals and the ';' separator are not documented"
+  cites: ["documentation/src/functions.rst"]
+  query: "nor ${ROOT}/gp.tsv | calc x chars2prpr(GP)"
+  inputs:
+    - path: "gp.tsv"
+      content: "#GP\n~~\n!~\n~!\n_@\n__\n"
+  expected: |
+    ChromNOR	PosNOR	GP	x
+    chrN	0	~~	0;0
+    chrN	0	!~	1;0
+    chrN	0	~!	0;1
+    chrN	0	_@	0.333;0.667
+    chrN	0	__	0.333;0.333
+
+- id: fn.chars2prprpr.adds_pr_gt0_first
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CHARS2PRPRPR gives the triplet Pr(gt=0);Pr(gt=1);Pr(gt=2) with Pr(gt=0) = 1 - Pr(gt=1) - Pr(gt=2): ~~ 1;0;0, !~ 0;1;0, ~! 0;0;1, _@ 0;0.333;0.667, __ 0.333;0.333;0.333"
+  cites: ["documentation/src/functions.rst"]
+  query: "nor ${ROOT}/gp.tsv | calc x chars2prprpr(GP)"
+  inputs:
+    - path: "gp.tsv"
+      content: "#GP\n~~\n!~\n~!\n_@\n__\n"
+  expected: |
+    ChromNOR	PosNOR	GP	x
+    chrN	0	~~	1;0;0
+    chrN	0	!~	0;1;0
+    chrN	0	~!	0;0;1
+    chrN	0	_@	0;0.333;0.667
+    chrN	0	__	0.333;0.333;0.333
+
+- id: fn.chars2prprpr.two_spaces_mean_unknown
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "functions.rst: two spaces map to 0;0;0 (unknown)"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc x chars2prprpr('  ')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	0;0;0
+
+- id: fn.chars2dose.is_pr_het_plus_twice_pr_hom
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CHARS2DOSE is the expected genotype dosage Pr(gt=1) + 2*Pr(gt=2): ~~ 0, !~ 1, ~! 2, _@ 1/3 + 2*2/3 = 5/3, __ 1/3 + 2/3 = 1 (double arithmetic on 1-62/93 and 1-31/93)"
+  cites: ["documentation/src/functions.rst"]
+  query: "nor ${ROOT}/gp.tsv | calc x chars2dose(GP)"
+  inputs:
+    - path: "gp.tsv"
+      content: "#GP\n~~\n!~\n~!\n_@\n__\n"
+  expected: |
+    ChromNOR	PosNOR	GP	x
+    chrN	0	~~	0.0
+    chrN	0	!~	1.0
+    chrN	0	~!	2.0
+    chrN	0	_@	1.666666666666667
+    chrN	0	__	1.0
+
+- id: fn.chars2prhom.reads_the_hom_character
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "DISAGREES WITH DOCS: CHARS2PRHOM is the homozygous (gt=2) probability. The doublet is documented as (Pr(gt=1),Pr(gt=2)), so it should read the second character (~~ 0, !~ 0, ~! 1, _@ 2/3, __ 1/3), as CHARS2DOSE and CHARS2GT do. The engine reads the first character, i.e. returns Pr(gt=1): !~ 1, ~! 0, _@ 1/3. Swapped with CHARS2PRHET; pinned as the engine behaves"
+  cites: ["documentation/src/functions.rst"]
+  query: "nor ${ROOT}/gp.tsv | calc x chars2prhom(GP)"
+  inputs:
+    - path: "gp.tsv"
+      content: "#GP\n~~\n!~\n~!\n_@\n__\n"
+  expected: |
+    ChromNOR	PosNOR	GP	x
+    chrN	0	~~	0.0
+    chrN	0	!~	1.0
+    chrN	0	~!	0.0
+    chrN	0	_@	0.33333333333333337
+    chrN	0	__	0.33333333333333337
+
+- id: fn.chars2prhet.reads_the_het_character
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "DISAGREES WITH DOCS: CHARS2PRHET is the heterozygous (gt=1) probability, the first character of the documented (Pr(gt=1),Pr(gt=2)) doublet (~~ 0, !~ 1, ~! 0, _@ 1/3, __ 1/3). The engine reads the second character, i.e. returns Pr(gt=2): !~ 0, ~! 1, _@ 2/3. Swapped with CHARS2PRHOM; pinned as the engine behaves"
+  cites: ["documentation/src/functions.rst"]
+  query: "nor ${ROOT}/gp.tsv | calc x chars2prhet(GP)"
+  inputs:
+    - path: "gp.tsv"
+      content: "#GP\n~~\n!~\n~!\n_@\n__\n"
+  expected: |
+    ChromNOR	PosNOR	GP	x
+    chrN	0	~~	0.0
+    chrN	0	!~	0.0
+    chrN	0	~!	1.0
+    chrN	0	_@	0.6666666666666667
+    chrN	0	__	0.33333333333333337
+
+- id: fn.chars2gt.calls_the_genotype_reaching_the_threshold
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CHARS2GT gives genotype 0, 1 or 2 if its probability is >= the threshold, else 3. At 0.5: ~~ (Pr0=1) 0, !~ 1, ~! 2, _@ (Pr2=2/3) 2, __ (1/3 each) 3. At 1.0 the >= boundary still calls ~~, !~ and ~! but _@ falls to 3"
+  cites: ["documentation/src/functions.rst"]
+  query: "nor ${ROOT}/gp.tsv | calc t50 chars2gt(GP,0.5) | calc t100 chars2gt(GP,1.0)"
+  inputs:
+    - path: "gp.tsv"
+      content: "#GP\n~~\n!~\n~!\n_@\n__\n"
+  expected: |
+    ChromNOR	PosNOR	GP	t50	t100
+    chrN	0	~~	0	0
+    chrN	0	!~	1	1
+    chrN	0	~!	2	2
+    chrN	0	_@	2	3
+    chrN	0	__	3	3
+
+- id: fn.chars2gt.two_spaces_mean_unknown
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "functions.rst: two spaces map to 3 (unknown), whatever the threshold"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc x chars2gt('  ',0.0)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	3
+
+- id: fn.charsphased2gt.combines_the_two_haplotypes
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CHARSPHASED2GT reads the chars as the alt probabilities of the two haplotypes: Pr0 = (1-pf)(1-pm), Pr1 = (1-pf)pm + pf(1-pm), Pr2 = pf*pm, then calls as CHARS2GT. At 0.5: ~~ 0; !~ and ~! both 1 (one alt haplotype; unphased ~! would be 2); !! 2; __ gives 4/9, 4/9, 1/9, none >= 0.5, so 3"
+  cites: ["documentation/src/functions.rst"]
+  query: "nor ${ROOT}/ph.tsv | calc x charsphased2gt(GP,0.5)"
+  inputs:
+    - path: "ph.tsv"
+      content: "#GP\n~~\n!~\n~!\n!!\n__\n"
+  expected: |
+    ChromNOR	PosNOR	GP	x
+    chrN	0	~~	0
+    chrN	0	!~	1
+    chrN	0	~!	1
+    chrN	0	!!	2
+    chrN	0	__	3
+
+- id: fn.codons2aminos.three_letter_amino_acids
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CODONS2AMINOS is undocumented. It translates codons with the standard genetic code into three-letter names: ATG Met, TGG Trp, GCC Ala. A stop codon (TAA) is written STO and a trailing incomplete codon ??? (both conventions taken from the lookup table in ParseUtilities.scala, not from a standard)"
+  cites: ["gortools/src/main/scala/gorsat/parser/ParseUtilities.scala", "gortools/src/main/scala/gorsat/parser/GenomeFunctions.scala"]
+  query: "nor ${ROOT}/cod.tsv | calc x codons2aminos(s)"
+  inputs:
+    - path: "cod.tsv"
+      content: "#s\nATGTGG\nGCCTAA\nATGTGGGC\n"
+  expected: |
+    ChromNOR	PosNOR	s	x
+    chrN	0	ATGTGG	MetTrp
+    chrN	0	GCCTAA	AlaSTO
+    chrN	0	ATGTGGGC	MetTrp???
+
+- id: fn.codons2shortaminos.one_letter_amino_acids
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CODONS2SHORTAMINOS is undocumented; the one-letter form of CODONS2AMINOS: ATG M, TGG W, GCC A, stop X, incomplete trailing codon ?"
+  cites: ["gortools/src/main/scala/gorsat/parser/ParseUtilities.scala", "gortools/src/main/scala/gorsat/parser/GenomeFunctions.scala"]
+  query: "nor ${ROOT}/cod.tsv | calc x codons2shortaminos(s)"
+  inputs:
+    - path: "cod.tsv"
+      content: "#s\nATGTGG\nGCCTAA\nATGTGGGC\n"
+  expected: |
+    ChromNOR	PosNOR	s	x
+    chrN	0	ATGTGG	MW
+    chrN	0	GCCTAA	AX
+    chrN	0	ATGTGGGC	MW?
+
+- id: fn.bamtag.extracts_a_tag_anywhere_in_the_field
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "BAMTAG(col,tag) extracts one TAG=value from a space-separated TAG_VALUES field as GOR reads BAM files (PILEUP's page uses bamtag(TAG_VALUES,'RG')). The tag may be first, in the middle or last"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/PILEUP.rst"]
+  query: "nor ${ROOT}/tv.tsv | calc rg bamtag(TAG_VALUES,'RG') | calc nm bamtag(TAG_VALUES,'NM')"
+  inputs:
+    - path: "tv.tsv"
+      content: "#TAG_VALUES\nNM=1 RG=grpA MD=4\nRG=grpB NM=0\n"
+  expected: |
+    ChromNOR	PosNOR	TAG_VALUES	rg	nm
+    chrN	0	NM=1 RG=grpA MD=4	grpA	1
+    chrN	0	RG=grpB NM=0	grpB	0
+
+- id: fn.bamtag.a_tag_suffix_does_not_match
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Tag G is not RG and tag M is not NM or MD: a tag matches only as a whole name. An absent tag returns the sentinel NOT_FOUND (undocumented; taken from ParseUtilities.genTag)"
+  cites: ["documentation/src/functions.rst", "gortools/src/main/scala/gorsat/parser/ParseUtilities.scala"]
+  query: "nor ${ROOT}/tv.tsv | calc g bamtag(TAG_VALUES,'G') | calc m bamtag(TAG_VALUES,'M')"
+  inputs:
+    - path: "tv.tsv"
+      content: "#TAG_VALUES\nNM=1 RG=grpA MD=4\nRG=grpB NM=0\n"
+  expected: |
+    ChromNOR	PosNOR	TAG_VALUES	g	m
+    chrN	0	NM=1 RG=grpA MD=4	NOT_FOUND	NOT_FOUND
+    chrN	0	RG=grpB NM=0	NOT_FOUND	NOT_FOUND
+
+- id: fn.cols2list.collapses_matching_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "COLS2LIST('cols*') joins the values of every column starting with cols, comma-separated by default or with the given separator; other columns are left out"
+  cites: ["documentation/src/functions/cols2listf.rst"]
+  query: "nor ${ROOT}/c.tsv | calc l cols2list('cols*') | calc k cols2list('cols*',':')"
+  inputs:
+    - path: "c.tsv"
+      content: "#id	colsA	colsB	other\nr1	Foo	BAR	x\nr2	a	b	y\n"
+  expected: |
+    ChromNOR	PosNOR	id	colsA	colsB	other	l	k
+    chrN	0	r1	Foo	BAR	x	Foo,BAR	Foo:BAR
+    chrN	0	r2	a	b	y	a,b	a:b
+
+- id: fn.cols2listmap.applies_the_expression_per_value
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "COLS2LISTMAP('cols*','lower(x)') applies lower() to each matching column's value before joining, with ',' or the given separator"
+  cites: ["documentation/src/functions/cols2listmap.rst"]
+  query: "nor ${ROOT}/c.tsv | calc l cols2listmap('cols*','lower(x)') | calc k cols2listmap('cols*','lower(x)',':')"
+  inputs:
+    - path: "c.tsv"
+      content: "#id	colsA	colsB	other\nr1	Foo	BAR	x\nr2	a	b	y\n"
+  expected: |
+    ChromNOR	PosNOR	id	colsA	colsB	other	l	k
+    chrN	0	r1	Foo	BAR	x	foo,bar	foo:bar
+    chrN	0	r2	a	b	y	a,b	a:b
+
+- id: fn.contains.every_literal_must_be_present
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The page's three examples: 'apple' and 'apple','banana' are all in apple,banana (true); adding 'orange' makes it false"
+  cites: ["documentation/src/functions/contains.rst"]
+  query: "norrows 1 | calc a if(contains('apple,banana','apple'),'true','false') | calc b if(contains('apple,banana','apple','banana'),'true','false') | calc c if(contains('apple,banana','apple','banana','orange'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	true	true	false
+
+- id: fn.contains.ignores_case
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CONTAINS is not case-sensitive"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc a if(contains('Apple,BANANA','apple','banana'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a
+    chrN	0	0	true
+
+- id: fn.containsall.same_as_contains
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CONTAINSALL is interchangeable with CONTAINS: the same three examples give true, true, false"
+  cites: ["documentation/src/functions/contains.rst"]
+  query: "norrows 1 | calc a if(containsall('apple,banana','apple'),'true','false') | calc b if(containsall('apple,banana','apple','banana'),'true','false') | calc c if(containsall('apple,banana','apple','banana','orange'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	true	true	false
+
+- id: fn.containsany.one_literal_is_enough
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The page's four examples: true when at least one literal is in the list (apple; apple,banana; orange,banana) and false for orange,pineapple"
+  cites: ["documentation/src/functions/containsany.rst"]
+  query: "norrows 1 | calc a if(containsany('apple,banana','apple'),'true','false') | calc b if(containsany('apple,banana','apple','banana'),'true','false') | calc c if(containsany('apple,banana','orange','banana'),'true','false') | calc d if(containsany('apple,banana','orange','pineapple'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c	d
+    chrN	0	0	true	true	true	false
+
+- id: fn.containsany.interchangeable_with_listhasany
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "DISAGREES WITH DOCS: containsany.rst and listhasany.rst both say CONTAINSANY and LISTHASANY can be used interchangeably and describe matching the items of a comma-separated list. 'apple' is not an item of pineapple,kiwi, so both should be false. The engine's CONTAINSANY matches substrings (as functions.rst's 'the string contains any of the string literals' suggests), so it is true while LISTHASANY is false: the two are not interchangeable. Pinned as the engine behaves"
+  cites: ["documentation/src/functions/containsany.rst", "documentation/src/functions/listhasany.rst"]
+  query: "norrows 1 | calc ca if(containsany('pineapple,kiwi','apple'),'true','false') | calc lh if(listhasany('pineapple,kiwi','apple'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	ca	lh
+    chrN	0	0	true	false
+
+- id: fn.containsany.a_literal_with_a_comma_is_one_item
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "DISAGREES WITH DOCS: a literal list is quoted items separated by commas (glossary), so 'a,x' is one literal; a,b,c contains neither the item nor the substring a,x, so the result should be false. The engine splits the single literal at the comma and finds a, so it returns true. Pinned as the engine behaves"
+  cites: ["documentation/src/functions/containsany.rst", "documentation/src/glossary.rst"]
+  query: "norrows 1 | calc a if(containsany('a,b,c','a,x'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a
+    chrN	0	0	true
+
+- id: fn.containscount.counts_each_literal_once
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The page's examples: orange and banana are both found, so 2 even though banana occurs twice in the string; listing banana twice in the literal list counts it twice, 3"
+  cites: ["documentation/src/functions/containscount.rst"]
+  query: "norrows 1 | calc a containscount('apple,banana,banana,orange,pineapple','orange','banana') | calc b containscount('apple,banana,banana,orange,pineapple','orange','banana','banana')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	2	3
+
+- id: fn.cscontains.is_case_sensitive
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CSCONTAINS is the case-sensitive CONTAINS: 'apple' is not found in Apple,banana, while 'Apple','banana' both are"
+  cites: ["documentation/src/functions.rst", "documentation/src/command/FORMULAS.rst"]
+  query: "norrows 1 | calc a if(cscontains('Apple,banana','apple'),'true','false') | calc b if(cscontains('Apple,banana','Apple','banana'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	false	true
+
+- id: fn.cscontainsall.is_case_sensitive
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CSCONTAINSALL is the case-sensitive CONTAINSALL. functions.rst's row for it says 'Not case-sensitive. Same as contains', which contradicts the CS prefix and the CSCONTAINS row; the case-sensitive reading is asserted"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc a if(cscontainsall('Apple,banana','apple'),'true','false') | calc b if(cscontainsall('Apple,banana','Apple','banana'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	false	true
+
+- id: fn.cscontainsany.is_case_sensitive
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CSCONTAINSANY is the case-sensitive CONTAINSANY. functions.rst's row says 'Not case-sensitive', which contradicts the CS prefix; the case-sensitive reading is asserted: apple/kiwi are not in Apple,banana, Apple is"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc a if(cscontainsany('Apple,banana','apple','kiwi'),'true','false') | calc b if(cscontainsany('Apple,banana','kiwi','Apple'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	false	true
+
+- id: fn.cscontainscount.counts_case_sensitively
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CSCONTAINSCOUNT, named under CONTAINSCOUNT in functions.rst, is the case-sensitive count: of apple, Apple, APPLE and kiwi only apple and Apple are in Apple,apple,pear, so 2 (CONTAINSCOUNT would count 3)"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc a cscontainscount('Apple,apple,pear','apple','Apple','APPLE','kiwi')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a
+    chrN	0	0	2
+
+- id: fn.cslisthasany.case_sensitive_item_match
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CSLISTHASANY is the case-sensitive LISTHASANY: true if an item of the list is in the literal list. apple is not an item of Apple,banana (case), banana is; apple is not an item of pineapple,kiwi"
+  cites: ["documentation/src/functions.rst", "documentation/src/functions/listhasany.rst"]
+  query: "norrows 1 | calc a if(cslisthasany('Apple,banana','apple'),'true','false') | calc b if(cslisthasany('Apple,banana','kiwi','banana'),'true','false') | calc c if(cslisthasany('pineapple,kiwi','apple'),'true','false')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	false	true	false
+
+- id: fn.cslisthascount.counts_case_sensitive_item_matches
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CSLISTHASCOUNT, named under CONTAINSCOUNT in functions.rst, is the case-sensitive LISTHASCOUNT: of banana, Banana, BANANA, apple and app, the items of apple,Banana,banana,orange are banana, Banana and apple, so 3 (app is no item, BANANA differs in case)"
+  cites: ["documentation/src/functions.rst", "documentation/src/functions/listhascount.rst"]
+  query: "norrows 1 | calc a cslisthascount('apple,Banana,banana,orange','banana','Banana','BANANA','apple','app')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a
+    chrN	0	0	3

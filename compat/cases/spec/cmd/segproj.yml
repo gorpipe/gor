@@ -1,0 +1,65 @@
+- id: cmd.segproj.splits_overlaps_into_constant_count_segments
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SEGPROJ.rst example: 100-1000 and 500-1200 project to 100-500 covered once, 500-1000 twice and 1000-1200 once, with the count in segCount"
+  cites: ["documentation/src/command/SEGPROJ.rst"]
+  query: "gor ${ROOT}/s.gor | SEGPROJ"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	bpStart	bpStop\nchr1	100	1000\nchr1	500	1200\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount
+    chr1	100	500	1
+    chr1	500	1000	2
+    chr1	1000	1200	1
+
+- id: cmd.segproj.sumcol_sums_a_column_instead_of_counting
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SEGPROJ.rst example: with -sumcol 4 the overlap 500-1000 carries 1+2 = 3 rather than a count of 2"
+  cites: ["documentation/src/command/SEGPROJ.rst"]
+  query: "gor ${ROOT}/s.gor | SEGPROJ -sumcol 4"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	bpStart	bpStop	n\nchr1	100	1000	1\nchr1	500	1200	2\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount
+    chr1	100	500	1
+    chr1	500	1000	3
+    chr1	1000	1200	2
+
+- id: cmd.segproj.gc_projects_each_group_on_its_own
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-gc strand projects + and - segments separately: the two + segments overlap at 250-300, the - segment overlaps them in position but not in group and stays whole. Output in genomic order of the start; the group column is placed before segCount"
+  cites: ["documentation/src/command/SEGPROJ.rst"]
+  query: "gor ${ROOT}/s.gor | SEGPROJ -gc strand"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	bpStart	bpStop	strand\nchr1	100	300	+\nchr1	200	400	-\nchr1	250	350	+\n"
+  expected: |
+    Chrom	bpStart	bpStop	strand	segCount
+    chr1	100	250	+	1
+    chr1	200	400	-	1
+    chr1	250	300	+	2
+    chr1	300	350	+	1
+
+- id: cmd.segproj.f_expands_segments_before_projecting
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-f 10 expands every segment by 10 bases both ways: 100-200 and 205-300 become 90-210 and 195-310, which now overlap at 195-210; 500-600 becomes 490-610 and stays alone. No zero-count segment is reported for the gap"
+  cites: ["documentation/src/command/SEGPROJ.rst"]
+  query: "gor ${ROOT}/s.gor | SEGPROJ -f 10"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	bpStart	bpStop\nchr1	100	200\nchr1	205	300\nchr1	500	600\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount
+    chr1	90	195	1
+    chr1	195	210	2
+    chr1	210	310	1
+    chr1	490	610	1

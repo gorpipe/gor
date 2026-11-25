@@ -1,0 +1,44 @@
+- id: cmd.segspan.merges_overlapping_segments_and_counts_them
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SEGSPAN merges overlapping segments into one non-overlapping segment and counts the input segments in it: 100-200 and 150-300 span 100-300 (2); 400-500 and chr2 10-20 stand alone"
+  cites: ["documentation/src/command/SEGSPAN.rst"]
+  query: "gor ${ROOT}/s.gor | SEGSPAN"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	bpStart	bpStop\nchr1	100	200\nchr1	150	300\nchr1	400	500\nchr2	10	20\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount
+    chr1	100	300	2
+    chr1	400	500	1
+    chr2	10	20	1
+
+- id: cmd.segspan.abutting_segments_are_merged
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GOR segments are half-open, so 100-200 and 200-300 share no base, and by the -segseg rule in JOIN.rst (start < stop and stop > start) they do not overlap. SEGSPAN nevertheless merges them into one segment 100-300 and counts both. SEGSPAN.rst does not define overlap, so this is pinned as the engine behaves"
+  cites: ["documentation/src/command/SEGSPAN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/s.gor | SEGSPAN"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	bpStart	bpStop\nchr1	100	200\nchr1	200	300\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount
+    chr1	100	300	2
+
+- id: cmd.segspan.gc_spans_each_group_separately
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-gc Name spans each group on its own: the two a segments overlap and span 100-350 (2), the b segment overlaps them in position only and stays 150-300 (1). With -gc, -maxseg must be given. The group column follows segCount (the column order is not documented)"
+  cites: ["documentation/src/command/SEGSPAN.rst"]
+  query: "gor ${ROOT}/s.gor | SEGSPAN -gc Name -maxseg 1000"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	bpStart	bpStop	Name\nchr1	100	200	a\nchr1	150	300	b\nchr1	180	350	a\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount	Name
+    chr1	100	350	2	a
+    chr1	150	300	1	b

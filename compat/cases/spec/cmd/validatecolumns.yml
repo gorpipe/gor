@@ -1,0 +1,42 @@
+- id: cmd.validatecolumns.well_formed_rows_pass
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "VALIDATECOLUMNS is undocumented; ValidateColumns.scala checks that a row has as many columns as the header. Every row here does, so all pass unchanged"
+  cites: ["gortools/src/main/scala/gorsat/Commands/ValidateColumns.scala"]
+  query: "gor ${ROOT}/vok.gor | VALIDATECOLUMNS"
+  inputs:
+    - path: "vok.gor"
+      content: "Chrom	Pos	A\nchr1	1	x\nchr1	2	y\n"
+  expected: |
+    Chrom	Pos	A
+    chr1	1	x
+    chr1	2	y
+
+- id: cmd.validatecolumns.a_row_with_an_extra_column_fails_naming_the_message
+  tier: spec
+  mode: error
+  source: review
+  behavior: "The second row has four columns under a three-column header. With -n 1 every row is checked, and the error names the positional message argument (mysource)"
+  cites: ["gortools/src/main/scala/gorsat/Commands/ValidateColumns.scala"]
+  query: "gor ${ROOT}/vc.gor | VALIDATECOLUMNS -n 1 mysource"
+  inputs:
+    - path: "vc.gor"
+      content: "Chrom	Pos	A\nchr1	1	x\nchr1	2	x	extra\nchr1	3	x\n"
+  errorContains: "do not match for mysource"
+
+- id: cmd.validatecolumns.n_checks_only_every_nth_row
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-n 2 checks rows 1, 3, 5... (every second row from the first), so the ragged second row is not checked and passes through as it is"
+  cites: ["gortools/src/main/scala/gorsat/Commands/ValidateColumns.scala"]
+  query: "gor ${ROOT}/vc.gor | VALIDATECOLUMNS -n 2"
+  inputs:
+    - path: "vc.gor"
+      content: "Chrom	Pos	A\nchr1	1	x\nchr1	2	x	extra\nchr1	3	x\n"
+  expected: |
+    Chrom	Pos	A
+    chr1	1	x
+    chr1	2	x	extra
+    chr1	3	x

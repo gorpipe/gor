@@ -69,8 +69,54 @@ public final class CaseLint {
             checkAbsolutePaths(c, violations);
             checkInputsReferenced(c, violations);
             checkDuplicateBody(c, bodies, violations);
+            checkErrorTextIsNotAnEcho(c, violations);
         }
+        checkEachSpecFeatureChecksRows(cases, violations);
         return violations;
+    }
+
+    /**
+     * Engine messages usually quote the failing step, so an errorContains that
+     * the query itself contains matches any failure of that query — including
+     * one for an unrelated reason. Such a case checks nothing.
+     */
+    private static void checkErrorTextIsNotAnEcho(CompatCase c, List<String> violations) {
+        if (c.errorContains != null && !c.errorContains.isEmpty()
+                && c.query.contains(c.errorContains)) {
+            violations.add("[" + c.id + "] errorContains '" + c.errorContains
+                    + "' also appears in the query, so the echoed query alone satisfies it;"
+                    + " pin a part of the message that explains the error");
+        }
+    }
+
+    /**
+     * Each spec feature (the first two parts of the id, e.g. cmd.join) must have
+     * at least one exact case whose expected output holds a data row. Errors and
+     * empty results are worth pinning, but a feature checked only by them never
+     * shows the engine computing anything correctly.
+     */
+    private static void checkEachSpecFeatureChecksRows(List<CompatCase> cases,
+                                                       List<String> violations) {
+        Map<String, Boolean> hasRows = new java.util.TreeMap<>();
+        for (CompatCase c : cases) {
+            if (!c.isSpec() || c.id == null) {
+                continue;
+            }
+            // The feature is named by the id, not the file: cmd.join.x belongs to
+            // cmd.join wherever it is written, and pgor.x to pgor. A file such as
+            // empty_input.yml holds edge cases for many commands at once.
+            String[] parts = c.id.split("\\.");
+            String feature = parts.length >= 3 ? parts[0] + "." + parts[1] : parts[0];
+            boolean rows = "exact".equals(c.mode) && c.expected != null
+                    && c.expected.strip().split("\n").length >= 2;
+            hasRows.merge(feature, rows, Boolean::logicalOr);
+        }
+        for (Map.Entry<String, Boolean> e : hasRows.entrySet()) {
+            if (!e.getValue()) {
+                violations.add("[" + e.getKey() + "] every spec case expects an error or an"
+                        + " empty result; add one whose expected output has a data row");
+            }
+        }
     }
 
     private static void checkTierInvariants(CompatCase c, List<String> violations) {

@@ -1,0 +1,59 @@
+- id: cmd.sed.replaces_every_match_in_every_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SED A Z replaces all matches in all columns by default (case-sensitive, so the a in aAa1 stays)"
+  cites: ["documentation/src/command/SED.rst"]
+  query: "gor ${ROOT}/sed.gor | SED A Z"
+  inputs:
+    - path: "sed.gor"
+      content: "Chrom	Pos	Name	Note\nchr1	100	aAa1	AxA\nchr1	200	bb1	Ab\n"
+  expected: |
+    Chrom	Pos	Name	Note
+    chr1	100	aZa1	ZxZ
+    chr1	200	bb1	Zb
+
+- id: cmd.sed.c_and_f_replace_the_first_match_in_chosen_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-c Note limits the replacement to Note and -f replaces only the first match in it: AxA becomes ZxA, while Name keeps its A"
+  cites: ["documentation/src/command/SED.rst"]
+  query: "gor ${ROOT}/sed.gor | SED A Z -c Note -f"
+  inputs:
+    - path: "sed.gor"
+      content: "Chrom	Pos	Name	Note\nchr1	100	aAa1	AxA\nchr1	200	bb1	Ab\n"
+  expected: |
+    Chrom	Pos	Name	Note
+    chr1	100	aAa1	ZxA
+    chr1	200	bb1	Zb
+
+- id: cmd.sed.i_matches_case_insensitively
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-i makes the pattern case-insensitive, so a matches both a and A in aAa1"
+  cites: ["documentation/src/command/SED.rst"]
+  query: "gor ${ROOT}/sed.gor | SED a Z -i -c Name"
+  inputs:
+    - path: "sed.gor"
+      content: "Chrom	Pos	Name	Note\nchr1	100	aAa1	AxA\nchr1	200	bb1	Ab\n"
+  expected: |
+    Chrom	Pos	Name	Note
+    chr1	100	ZZZ1	AxA
+    chr1	200	bb1	Ab
+
+- id: cmd.sed.leaves_chrom_and_pos_alone
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The pattern is applied to every column except #1 and #2: 1 is replaced in Name but not in chr1 or in the positions 100 and 200"
+  cites: ["documentation/src/command/SED.rst"]
+  query: "gor ${ROOT}/sed.gor | SED 1 X"
+  inputs:
+    - path: "sed.gor"
+      content: "Chrom	Pos	Name	Note\nchr1	100	aAa1	AxA\nchr1	200	bb1	Ab\n"
+  expected: |
+    Chrom	Pos	Name	Note
+    chr1	100	aAaX	AxA
+    chr1	200	bbX	Ab

@@ -1,0 +1,44 @@
+- id: cmd.calcifmissing.existing_column_is_untouched
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Ref already exists, so CALCIFMISSING adds nothing and leaves its values alone"
+  cites: ["documentation/src/command/CALCIFMISSING.rst"]
+  query: "gor ${ROOT}/a.gor | CALCIFMISSING Ref 'X'"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref\nchr1	100	A\nchr1	200	C\n"
+  expected: |
+    Chrom	Pos	Ref
+    chr1	100	A
+    chr1	200	C
+
+- id: cmd.calcifmissing.missing_column_is_added
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "New does not exist, so it is added like CALC would"
+  cites: ["documentation/src/command/CALCIFMISSING.rst"]
+  query: "gor ${ROOT}/a.gor | CALCIFMISSING New Pos+1"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref\nchr1	100	A\nchr1	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	New
+    chr1	100	A	101
+    chr1	200	C	201
+
+- id: cmd.calcifmissing.list_adds_only_the_missing_ones
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "With a list of names and expressions, Ref exists and is skipped while New is added from its paired expression Pos*2"
+  cites: ["documentation/src/command/CALCIFMISSING.rst"]
+  query: "gor ${ROOT}/a.gor | CALCIFMISSING Ref,New 'X',Pos*2"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref\nchr1	100	A\nchr1	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	New
+    chr1	100	A	200
+    chr1	200	C	400

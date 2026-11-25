@@ -9,3 +9,58 @@
   inputs:
     - path: "buckets.gor"
       content: "Chrom	Pos	bucket	values	af\nchr1	100	b1	0,1,2	0.1\n"
+
+- id: cmd.gtld.sum_counts_genotype_pairs_within_f
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GTLD -sum self-joins each variant with every variant within -f bp (inclusive: 110->210 at distance 100 is paired, 100->210 at 110 is not), including itself, in both directions, and counts samples per genotype pair; LD_gij = samples with genotype i at Pos and j at Posx, listed i fastest (g00,g10,g20,g01,...). Genotype 3 (missing, sample 6 at pos 110) is left out of every pair involving that variant, so pairs with 110 count 7 samples, the 100/210 self pairs 8. Hand counts, e.g. 100->110 over samples (A,B) = (0,0)(0,1)(2,2)(2,1)(0,0)(2,2)(2,0): g00=2 g20=1 g01=1 g21=1 g22=2; 110->100 is its transpose. distance = Posx - Pos."
+  cites: ["documentation/src/command/GTLD.rst"]
+  query: "gor ${ROOT}/geno.gor | GTLD -sum -f 100 | sort 1 -c Posx:n"
+  inputs:
+    - path: "geno.gor"
+      content: "Chrom	Pos	Ref	Alt	values\nchr1	100	A	G	00220022\nchr1	110	C	T	01210320\nchr1	210	G	A	20002111\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	distance	Posx	Refx	Altx	LD_g00	LD_g10	LD_g20	LD_g01	LD_g11	LD_g21	LD_g02	LD_g12	LD_g22
+    chr1	100	A	G	0	100	A	G	4	0	0	0	0	0	0	0	4
+    chr1	100	A	G	10	110	C	T	2	0	1	1	0	1	0	0	2
+    chr1	110	C	T	-10	100	A	G	2	1	0	0	0	0	1	1	2
+    chr1	110	C	T	0	110	C	T	3	0	0	0	2	0	0	0	2
+    chr1	110	C	T	100	210	G	A	0	2	1	1	0	1	2	0	0
+    chr1	210	G	A	-100	110	C	T	0	1	2	2	0	0	1	1	0
+    chr1	210	G	A	0	210	G	A	3	0	0	0	3	0	0	0	2
+
+- id: cmd.gtld.calc_d_dprime_r_from_unambiguous_haplotypes
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GTLD -sum -calc gives D, D' and r per pair from the documented formulas. The fixture has no double heterozygote in any pair kept, so the haplotypes are fully determined and EM has nothing to resolve. Self pair 100: genotypes only 0/2, h00=8 h11=8 of 16 -> D=.5*.5=0.25, D'=1, r=1. 100->110: h00=5 h01=1 h10=3 h11=5 (N=14), p1=6/14 q1=8/14, D=(25-3)/196=0.1122>0, Dmax=min(p1(1-q1),(1-p1)q1)=36/196 -> D'=22/36=0.6111, r=22/sqrt(6*8*8*6)=22/48=0.4583; 110->100 is symmetric. 110->210: h00=3 h01=5 h10=5 h11=1, p1=q1=8/14, D=(3-25)/196=-0.1122<0. ENGINE DISAGREEMENT (pinned): the standard (Lewontin) Dmax for D<0 is min(p1q1,(1-p1)(1-q1))=36/196, giving D'=-22/36=-0.6111. The page's formula says max(p1q1,(1-p1)(1-q1)) (the signs of max(-p1q1,-(1-p1)(1-q1)) dropped) and the engine does the same: Dmax=64/196, D'=-22/64=-0.34375, printed -0.3437. With max, a pair missing one haplotype entirely (complete repulsion, e.g. h00=0, p1=.2, q1=.5) scores D'=-0.25 instead of -1, so negative D' is not comparable with positive D'. r=-22/48=-0.4583 is unaffected. Values printed to 4 decimals."
+  cites: ["documentation/src/command/GTLD.rst"]
+  query: "gor ${ROOT}/geno.gor | GTLD -sum -calc -f 100 | where posx != pos or pos = 100 | hide LD_g00-LD_g22 | sort 1 -c Posx:n"
+  inputs:
+    - path: "geno.gor"
+      content: "Chrom	Pos	Ref	Alt	values\nchr1	100	A	G	00220022\nchr1	110	C	T	01210320\nchr1	210	G	A	20002111\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	distance	Posx	Refx	Altx	LD_D	LD_Dp	LD_r
+    chr1	100	A	G	0	100	A	G	0.2500	1.0000	1.0000
+    chr1	100	A	G	10	110	C	T	0.1122	0.6111	0.4583
+    chr1	110	C	T	-10	100	A	G	0.1122	0.6111	0.4583
+    chr1	110	C	T	100	210	G	A	-0.1122	-0.3437	-0.4583
+    chr1	210	G	A	-100	110	C	T	-0.1122	-0.3437	-0.4583
+
+- id: cmd.gtld.calc_sums_partition_counts_before_calculating
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GTLD -calc on its own (the PARTGOR recipe: -sum per sample partition, then -calc) must add the LD_g counts of all rows for the same variant pair before computing LD. The two rows per pair are the -sum counts of samples 1-4 and 5-8 of the fixture in cmd.gtld.calc_d_dprime_r_from_unambiguous_haplotypes; their sums are the whole-cohort counts, so the correct output is one row per pair with that case's values (100->110: 0.1122 0.6111 0.4583; 110->210: -0.1122 -0.6111 -0.4583). ENGINE DISAGREEMENT (pinned): -calc without -sum groups on every column except the last four count columns (numNewCols stays 4), so LD_g00..LD_g11 become part of the group key, partition rows with different counts are never added, and LD is computed per partition: four rows. E.g. the first row is samples 1-4 alone, h00=3 h01=1 h10=1 h11=3 -> D=(9-1)/64=0.1250, D'=r=0.5."
+  cites: ["documentation/src/command/GTLD.rst"]
+  query: "gor ${ROOT}/parts.gor | GTLD -calc | hide LD_g00-LD_g22"
+  inputs:
+    - path: "parts.gor"
+      content: "Chrom	Pos	Ref	Alt	distance	Posx	Refx	Altx	LD_g00	LD_g10	LD_g20	LD_g01	LD_g11	LD_g21	LD_g02	LD_g12	LD_g22\nchr1	100	A	G	10	110	C	T	1	0	0	1	0	1	0	0	1\nchr1	100	A	G	10	110	C	T	1	0	1	0	0	0	0	0	1\nchr1	110	C	T	100	210	G	A	0	2	1	0	0	0	1	0	0\nchr1	110	C	T	100	210	G	A	0	0	0	1	0	1	1	0	0\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	distance	Posx	Refx	Altx	LD_D	LD_Dp	LD_r
+    chr1	100	A	G	10	110	C	T	0.1250	0.5000	0.5000
+    chr1	100	A	G	10	110	C	T	0.1111	1.0000	0.5000
+    chr1	110	C	T	100	210	G	A	-0.0556	-0.2500	-0.2500
+    chr1	110	C	T	100	210	G	A	-0.1250	-0.3333	-0.5774

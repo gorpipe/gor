@@ -1,0 +1,14 @@
+- id: cmd.colnum.prefixes_numbers_except_chrom_and_pos_values
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Every cell gets its column number and the value in parentheses, except the Chrom column and the Pos values; the Pos header is numbered (2(Pos))"
+  cites: ["documentation/src/command/COLNUM.rst"]
+  query: "gor ${ROOT}/a.gor | COLNUM"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt	Gene\nchr1	100	A	G	BRCA1\nchr2	5	C		x\n"
+  expected: |
+    Chrom	2(Pos)	3(Ref)	4(Alt)	5(Gene)
+    chr1	100	3(A)	4(G)	5(BRCA1)
+    chr2	5	3(C)	4()	5(x)
