@@ -150,7 +150,7 @@ object CalcFunctions {
 
   def md5(ex: sFun): sFun = {
     cvp => {
-      StringUtilities.createMD5(ex(cvp))
+      StringUtilities.createUnsignedMD5(ex(cvp))
     }
   }
 

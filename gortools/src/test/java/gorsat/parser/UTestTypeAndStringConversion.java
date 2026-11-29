@@ -167,9 +167,19 @@ public class UTestTypeAndStringConversion {
 
     @Test
     public void testMD5() {
-        TestUtils.assertCalculated("md5('')", "9c9c5amjfc5a991bkm8dhc8mdjg");
-        TestUtils.assertCalculated("md5('test123')", "b5lkbijci42g01daa1eab3akod9");
-        TestUtils.assertCalculated("md5('Hello World!')", "42d1ggmpmmfk75c6igcpd70nfpm");
+        // The digest is printed as an unsigned 128-bit number in base 26. Each of these digests
+        // has the top bit set (d41d8cd9..., cc03e747..., ed076287...).
+        TestUtils.assertCalculated("md5('')", "1jkkj91kp2ap939jloi3f30ncm86");
+        TestUtils.assertCalculated("md5('test123')", "1i18b2jo5pj23ch7n9cni99lebed");
+        TestUtils.assertCalculated("md5('Hello World!')", "1p4h3nlkil0ep5d910np3765bk20");
+    }
+
+    @Test
+    public void testMD5DigestWithTheHighBitSet() {
+        // md5('b') = 92eb5ffee6ae2fec3ad71c777531578f, md5('a') = 0cc175b9c0f1b6a831c399e269772661
+        TestUtils.assertCalculated("md5('b')", new java.math.BigInteger("92eb5ffee6ae2fec3ad71c777531578f", 16).toString(26));
+        TestUtils.assertCalculated("md5('b')", "15ikg3j7ko8l65ppboi538ej4aaj");
+        TestUtils.assertCalculated("md5('a')", "2jflp50b02hdc4d42mboi3cl9gl");
     }
 
     @Test
