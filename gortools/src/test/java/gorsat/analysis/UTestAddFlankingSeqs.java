@@ -37,7 +37,7 @@ public class UTestAddFlankingSeqs {
         int[] indices = {1};
         int length = 10;
         String[] result = {
-                data[0] + "\t(A)CGTACGTACG",
+                data[0] + "\tNNNNNNNNNN(A)CGTACGTACG",
                 data[1] + "\tCGTACGTACG(T)ACGTACGTAC"};
 
         performTest(length, indices, result);
@@ -48,7 +48,7 @@ public class UTestAddFlankingSeqs {
         int[] indices = {1};
         int length = 3;
         String[] result = {
-                data[0] + "\t(A)CGT",
+                data[0] + "\tNNN(A)CGT",
                 data[1] + "\tACG(T)ACG"};
 
         performTest(length, indices, result);
@@ -59,7 +59,7 @@ public class UTestAddFlankingSeqs {
         int[] indices = {2};
         int length = 1;
         String[] result = {
-                data[0] + "\t(A)C",
+                data[0] + "\tN(A)C",
                 data[1] + "\tA(C)G"};
 
         performTest(length, indices, result);
@@ -70,7 +70,7 @@ public class UTestAddFlankingSeqs {
         int[] indices = {2,3};
         int length = 1;
         String[] result = {
-                data[0] + "\t(A)C\tC(G)T",
+                data[0] + "\tN(A)C\tC(G)T",
                 data[1] + "\tA(C)G\tT(A)C"};
 
         performTest(length, indices, result);
