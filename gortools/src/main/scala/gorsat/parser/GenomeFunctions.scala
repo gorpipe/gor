@@ -401,16 +401,17 @@ object GenomeFunctions {
     }
   }
 
+  // The two characters are (Pr(gt=1),Pr(gt=2)), as in CHARS2DOSE and CHARS2GT.
   def chars2prhom(ex: sFun): dFun = {
     cvp => {
-      val c = ex(cvp).charAt(0)
-      if (c == ' ') 0.0 else GorJavaUtilities.pArray(c)
+      val s = ex(cvp)
+      if (s.charAt(0) == ' ') 0.0 else GorJavaUtilities.pArray(s.charAt(1))
     }
   }
 
   def chars2prhet(ex: sFun): dFun = {
     cvp => {
-      val c = ex(cvp).charAt(1)
+      val c = ex(cvp).charAt(0)
       if (c == ' ') 0.0 else GorJavaUtilities.pArray(c)
     }
   }
