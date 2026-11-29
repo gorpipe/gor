@@ -23,11 +23,11 @@ Usage
 Examples
 ========
 
-An example of using the **LISTSORTASC** function with an explicitly stated list is shown below. The calculated column "listresult" here will have a value of "b,c,d" for every output row.
+An example of using the **LISTSORTASC** function with an explicitly stated list is shown below. The calculated column "listresult" here will have a value of "a,b,c,d" for every output row.
 
 .. code-block:: gor
 
-   gor example.vcf | CALC listresult listsortascl('a,d,c,b')
+   gor example.vcf | CALC listresult listsortasc('a,d,c,b')
 
 If the list is not separated by commas, as in the following example, the separator must be included (in quotation marks - single or double) as a second parameter.
 

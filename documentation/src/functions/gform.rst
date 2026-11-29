@@ -7,8 +7,8 @@ GFORM
 The **form** function formats a number, specifying the space and decimals (C-style %x.yg format style). It either uses
 the 'f' or 'e' notation depending on the size of the number and the number of decimal places specified.
 
-The function takes three parameters: the number you are formatting, the width of the output, and the number of
-decimal places to include.
+The function takes three parameters: the number you are formatting, the width of the output, and the precision, which
+for this format is the number of significant digits.
 
 Usage
 =====
@@ -17,7 +17,7 @@ Usage
 
 Example
 =======
-The query below formats the number given to 2 decimal places, resulting in an output of 3.14.
+The query below formats the number given to 2 significant digits, resulting in an output of 3.1.
 
 .. code-block:: gor
 

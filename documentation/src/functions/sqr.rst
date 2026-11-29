@@ -14,7 +14,7 @@ Usage
 Example
 =======
 
-The example query adds a calculated column with the square root of 4.
+The example query adds a calculated column with the square of 4.
 
 .. code-block:: gor
 
