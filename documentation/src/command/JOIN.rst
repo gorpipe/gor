@@ -53,7 +53,11 @@ Further options on joins are specified in the table below.
 | ``-xcis``         | Use case insensitive equi-joins.                                                                                |
 +-------------------+-----------------------------------------------------------------------------------------------------------------+
 | ``-maxseg size``  | The maximum segment size. The default is 3MB for -segseg  and -snpseg join.                                     |
+|                   | When the right-source is a file and ``-maxseg`` is not given, the largest segment in the file                   |
+|                   | (measured to its ``-rstop`` column) is used instead.                                                            |
 |                   | The default for the ``-maxseg`` value is set to 1 for ``-segsnp``, ``-varsnp``, ``-snpsnp`` joins.              |
+|                   | The default for ``-segvar`` is 300: a right-source variant whose reference is longer than 300 bases             |
+|                   | (e.g. a long deletion) is missed unless a larger ``-maxseg`` is given.                                          |
 +-------------------+-----------------------------------------------------------------------------------------------------------------+
 | ``-l``            | Left-join style overlap, shows all rows in the left-source.                                                     |
 +-------------------+-----------------------------------------------------------------------------------------------------------------+
@@ -87,6 +91,14 @@ Further options on joins are specified in the table below.
 +-------------------+-----------------------------------------------------------------------------------------------------------------+
 | ``-e char``       | Character to denote empty field. Defaults to empty string, i.e. of length 0.                                    |
 +-------------------+-----------------------------------------------------------------------------------------------------------------+
+
+Unless ``-r`` is used, joins with a segment or a fuzz factor (``-f``) add a ``distance`` column after the
+left-source columns. It is 0 when the rows overlap. Otherwise it is signed: positive when the right-source row
+lies downstream of (after) the left-source row and negative when it lies upstream (before it).
+With ``-t -c`` the count column is named ``overlapCount``.
+
+:ref:`LEFTJOIN` (``JOIN -l``) does not accept the ``-i``, ``-ic``, ``-ir`` or ``-n`` options; the query fails
+with a message that the option is not compatible with ``-l``.
 
 For ``-varseg`` and ``-segvar`` joins, there are a few extra options possible:
 
