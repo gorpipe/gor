@@ -87,13 +87,16 @@ case class MapLookup(session: GorSession,
               super.process(r)
             } else super.process(r)
           }
-        } else {
+        } else if (!(negate && !inSetCol)) {
           val row = r.rowWithAddedColumn(x)
           super.process(row)
-        }
+        } // else -not: a row found in the map is dropped
 
         case None => if (returnMissing) super.process(r.rowWithAddedColumn(missingVal))
-        else if (negate) super.process(r)
+        else if (negate) {
+          // -not keeps the rows absent from the map; outside set mode they still carry the (missing) map columns
+          if (inSet) super.process(r) else super.process(r.rowWithAddedColumn(missingVal))
+        }
       }
     }
   }

@@ -32,7 +32,11 @@ import org.gorpipe.model.gor.iterators.LineIterator
 
 import scala.jdk.CollectionConverters.MapHasAsScala
 
-case class MultiMapLookup(session: GorSession, iteratorCommand: String, iterator: LineIterator, fileName: String, columns: Array[Int], caseInsensitive: Boolean, outCols: Array[Int], missingVal: String, returnMiss: Boolean, cartesian: Boolean) extends Analysis {
+case class MultiMapLookup(session: GorSession, iteratorCommand: String, iterator: LineIterator, fileName: String, columns: Array[Int], caseInsensitive: Boolean, outCols: Array[Int], missingVal: String, returnMiss: Boolean, cartesian: Boolean, negate: Boolean) extends Analysis {
+
+  def this(session: GorSession, iteratorCommand: String, iterator: LineIterator, fileName: String, columns: Array[Int], caseInsensitive: Boolean, outCols: Array[Int], missingVal: String, returnMiss: Boolean, cartesian: Boolean) =
+    this(session, iteratorCommand, iterator, fileName, columns, caseInsensitive, outCols, missingVal, returnMiss, cartesian, false)
+
   val returnMissing: Boolean = if (returnMiss) true else false
   val singleCol: Boolean = if (columns.length == 1) true else false
   var key: String = _
@@ -58,8 +62,8 @@ case class MultiMapLookup(session: GorSession, iteratorCommand: String, iterator
       }))
     } else {
       Option(colMap.get(if (caseInsensitive) key.toUpperCase else key)) match {
-        case Some(x) => x.foreach(y => super.process(RowObj.apply(s"$allCols\t$y")))
-        case None => if (returnMissing) super.process(RowObj.apply(s"$allCols\t$missingVal"))
+        case Some(x) => if (!negate) x.foreach(y => super.process(RowObj.apply(s"$allCols\t$y"))) // -not drops a row found in the map
+        case None => if (returnMissing || negate) super.process(RowObj.apply(s"$allCols\t$missingVal"))
       }
     }
   }
