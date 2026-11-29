@@ -29,6 +29,9 @@ chr1	1050	1150	regionA	A	G	chr1	50	150	+	mapped
 chr1	1180	1260	regionB	A	G	chr1	180	260	+	mapped
 chr2	1100	1200	regionC	A	G	chr2	100	200	+	mapped
 <<<
+>>> cmd.liftover.flag_haplotype
+ERROR: -haplotype is only valid with -var
+<<<
 >>> cmd.liftover.flag_nogapfill
 Chrom	bpStart	bpStop	Name	Ref	Alt	hgold_Chrom	hgold_bpStart	hgold_bpStop	hgold_qStrand	hgold_liftoverStatus
 chr1	1050	1150	regionA	A	G	chr1	50	150	+	mapped
