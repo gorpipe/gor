@@ -26,7 +26,7 @@ LD_D,LD_Dp,LD_r,De, using the following standard formulas:
       p1 = (h00+h01)/Nh
       q1 = (h00+h10)/Nh
       LD_D = h00*h11-h10*h01
-      d = if (LD_D<0.0) max((p1*q1),(1.0-p1)*(1.0-q1)) else min((p1*(1-q1)),(1.0-p1)*q1)
+      d = if (LD_D<0.0) min((p1*q1),(1.0-p1)*(1.0-q1)) else min((p1*(1-q1)),(1.0-p1)*q1)
       rd = sqrt(p1*(1.0-p1)*q1*(1.0-q1))
       LD_Dp = LD_D/d
       LD_r = LD_D/rd
