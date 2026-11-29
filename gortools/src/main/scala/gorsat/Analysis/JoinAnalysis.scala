@@ -514,9 +514,11 @@ object  JoinAnalysis {
     val leftHeader = forcedInputHeader
 
     rightFile = iargs(0).trim
+    // The source column option must reach the source provider, as in VARJOIN, or a dictionary gets the default name
+    val rightSourceArg = if (hasOption(args, "-s")) rightFile + " -s " + stringValueOfOption(args, "-s") else rightFile
 
     try {
-      val inputSource = SourceProvider(rightFile, context, executeNor = executeNor, isNor = false)
+      val inputSource = SourceProvider(rightSourceArg, context, executeNor = executeNor, isNor = false)
       segSource = inputSource.source
       usedFiles = ListBuffer.empty[String] ++ inputSource.usedFiles
       rightHeader = inputSource.header
@@ -526,8 +528,6 @@ object  JoinAnalysis {
         if (segSource != null) segSource.close()
         throw e
     }
-
-    if (hasOption(args, "-s")) rightFile += " -s " + stringValueOfOption(args, "-s")
 
     var leq: List[Int] = Nil
     var req: List[Int] = Nil

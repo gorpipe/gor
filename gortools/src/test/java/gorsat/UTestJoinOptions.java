@@ -81,4 +81,54 @@ public class UTestJoinOptions {
                 "gor [#a#] | JOIN -snpseg -rstop End " + right + " | select 1-Name,Tag";
         Assert.assertEquals("Chrom\tPos\tName\tTag\nchr1\t4000\tq\tT1\n", run(query));
     }
+
+    private void writeDictionary() throws IOException {
+        write("dict.gord", "a.gor\tP1\nb.gor\tP2\n");
+        write("a.gor", "Chrom\tPos\tGene\nchr1\t100\tBRCA1\nchr1\t300\tTP53\n");
+        write("b.gor", "Chrom\tPos\tGene\nchr1\t100\tEGFR\n");
+    }
+
+    @Test
+    public void joinSNamesTheDictionarySourceColumn() throws IOException {
+        String left = write("q.gor", "Chrom\tPos\tName\nchr1\t100\tx\nchr1\t200\ty\n");
+        writeDictionary();
+        String expected = "Chrom\tPos\tName\tGene\tPN\n" +
+                "chr1\t100\tx\tBRCA1\tP1\n" +
+                "chr1\t100\tx\tEGFR\tP2\n";
+        Assert.assertEquals(expected, run("gor " + left + " | JOIN -snpsnp -s PN dict.gord"));
+    }
+
+    @Test
+    public void joinSWithASegmentJoinOnADictionary() throws IOException {
+        String left = write("q.gor", "Chrom\tPos\tName\nchr1\t100\tx\nchr1\t200\ty\n");
+        write("sdict.gord", "sa.gor\tP1\nsb.gor\tP2\n");
+        write("sa.gor", "Chrom\tbpStart\tbpStop\tGene\nchr1\t50\t150\tBRCA1\n");
+        write("sb.gor", "Chrom\tbpStart\tbpStop\tGene\nchr1\t90\t250\tEGFR\n");
+        String expected = "Chrom\tPos\tName\tGene\tPN\n" +
+                "chr1\t100\tx\tBRCA1\tP1\n" +
+                "chr1\t100\tx\tEGFR\tP2\n" +
+                "chr1\t200\ty\tEGFR\tP2\n";
+        Assert.assertEquals(expected, run("gor " + left + " | JOIN -snpseg -r -s PN sdict.gord"));
+    }
+
+    @Test
+    public void joinSWithANestedRightSource() throws IOException {
+        String left = write("q.gor", "Chrom\tPos\tName\nchr1\t100\tx\nchr1\t200\ty\n");
+        writeDictionary();
+        String expected = "Chrom\tPos\tName\tGene\tPN\n" +
+                "chr1\t100\tx\tBRCA1\tP1\n" +
+                "chr1\t100\tx\tEGFR\tP2\n";
+        Assert.assertEquals(expected, run("gor " + left + " | JOIN -snpsnp <(gor dict.gord -s PN)"));
+    }
+
+    @Test
+    public void leftjoinSKeepsRowsAbsentFromTheDictionary() throws IOException {
+        String left = write("q.gor", "Chrom\tPos\tName\nchr1\t100\tx\nchr1\t200\ty\n");
+        writeDictionary();
+        String expected = "Chrom\tPos\tName\tGene\tPN\n" +
+                "chr1\t100\tx\tBRCA1\tP1\n" +
+                "chr1\t100\tx\tEGFR\tP2\n" +
+                "chr1\t200\ty\tNA\tNA\n";
+        Assert.assertEquals(expected, run("gor " + left + " | LEFTJOIN -snpsnp -s PN -e NA dict.gord"));
+    }
 }
