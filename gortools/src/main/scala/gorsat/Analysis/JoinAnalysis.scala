@@ -584,7 +584,7 @@ object  JoinAnalysis {
 
     try {
       if (!isSourceSet && !hasOption(args, "-maxseg") && !(hasOption(args, "-snpsnp") || hasOption(args, "-segsnp") || hasOption(args, "-segvar"))) { // check the size of segments if maxseg is not specified
-        maxSegSize = getFileMaxSegSize(rightFile, lstop, context)
+        maxSegSize = getFileMaxSegSize(rightFile, rstop, context) // the right segments end in the -rstop column
       }
 
 
@@ -746,8 +746,9 @@ object  JoinAnalysis {
     }
   } // end processArguments
 
-  def getFileMaxSegSize(extFilename: String, lStop: Int, context: GorContext): Int = synchronized {
-    Option(context.getSession.getCache.getFileSegMap.get(extFilename)) match {
+  def getFileMaxSegSize(extFilename: String, stopCol: Int, context: GorContext): Int = synchronized {
+    val cacheKey = extFilename + "#stopcol=" + stopCol
+    Option(context.getSession.getCache.getFileSegMap.get(cacheKey)) match {
       case Some(theSize) => return theSize
       case None =>
         var maxSegSize = 0
@@ -756,7 +757,7 @@ object  JoinAnalysis {
           var counter = 0
           while (segSource.hasNext && counter < 10000000) {
             val r = segSource.next()
-            val segSize = r.colAsInt(lStop) - r.pos
+            val segSize = r.colAsInt(stopCol) - r.pos
             maxSegSize = maxSegSize.max(segSize)
             counter += 1
           }
@@ -767,7 +768,7 @@ object  JoinAnalysis {
         finally {
           segSource.close()
         }
-        context.getSession.getCache.getFileSegMap.put(extFilename, maxSegSize)
+        context.getSession.getCache.getFileSegMap.put(cacheKey, maxSegSize)
         return maxSegSize
     }
   }
