@@ -131,4 +131,50 @@ public class UTestJoinOptions {
                 "chr1\t200\ty\tNA\tNA\n";
         Assert.assertEquals(expected, run("gor " + left + " | LEFTJOIN -snpsnp -s PN -e NA dict.gord"));
     }
+
+    private static final String TC_LEFT = "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n";
+    private static final String TC_SEGS = "Chrom\tbpStart\tbpStop\tRegion\nchr1\t50\t150\tA\nchr1\t90\t300\tD\nchr1\t120\t160\tB\nchr2\t160\t200\tC\n";
+
+    @Test
+    public void leftjoinTCCountsAnUnmatchedRowAsZero() throws IOException {
+        String left = write("left.gor", TC_LEFT);
+        String segs = write("segs.gor", TC_SEGS);
+        String expected = "Chrom\tPos\tRef\tAlt\toverlapCount\tRegion\n" +
+                "chr1\t100\tA\tG\t2\tA,D\n" +
+                "chr1\t200\tC\tT\t1\tD\n" +
+                "chr2\t150\tG\tA\t0\tNA\n";
+        Assert.assertEquals(expected, run("gor " + left + " | LEFTJOIN -snpseg -t -c -r -e NA " + segs));
+    }
+
+    @Test
+    public void leftjoinTCWithDistanceCountsAnUnmatchedRowAsZero() throws IOException {
+        String left = write("left.gor", TC_LEFT);
+        String segs = write("segs.gor", TC_SEGS);
+        String expected = "Chrom\tPos\tRef\tAlt\toverlapCount\tdistance\tbpStart\tbpStop\tRegion\n" +
+                "chr1\t100\tA\tG\t2\t0,0\t50,90\t150,300\tA,D\n" +
+                "chr1\t200\tC\tT\t1\t0\t90\t300\tD\n" +
+                "chr2\t150\tG\tA\t0\tNA\tNA\tNA\tNA\n";
+        Assert.assertEquals(expected, run("gor " + left + " | LEFTJOIN -snpseg -t -c -e NA " + segs));
+    }
+
+    @Test
+    public void leftjoinTCWithClosestCountsAnUnmatchedRowAsZero() throws IOException {
+        String left = write("left.gor", TC_LEFT);
+        String segs = write("segs.gor", TC_SEGS);
+        String expected = "Chrom\tPos\tRef\tAlt\toverlapCount\tdistance\tbpStart\tbpStop\tRegion\n" +
+                "chr1\t100\tA\tG\t1\t0\t50\t150\tA\n" +
+                "chr1\t200\tC\tT\t1\t0\t90\t300\tD\n" +
+                "chr2\t150\tG\tA\t0\tNA\tNA\tNA\tNA\n";
+        Assert.assertEquals(expected, run("gor " + left + " | LEFTJOIN -snpseg -t -c -o 1 -e NA " + segs));
+    }
+
+    @Test
+    public void leftjoinTCCountsARealRowThatLooksLikeTheFill() throws IOException {
+        String left = write("left.gor", "Chrom\tPos\tName\nchr1\t100\tx\nchr1\t200\ty\n");
+        String right = write("right.gor", "Chrom\tPos\tVal\nchr1\t100\tNA\n");
+        String expected = "Chrom\tPos\tName\toverlapCount\tVal\n" +
+                "chr1\t100\tx\t1\tNA\n" +
+                "chr1\t200\ty\t0\tNA\n";
+        Assert.assertEquals(expected, run("gor " + left + " | LEFTJOIN -snpsnp -t -c -r -e NA " + right));
+    }
 }
