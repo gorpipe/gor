@@ -284,7 +284,10 @@ object GenomeFunctions {
       val gt = ex1(cvp).split("""/|\|""").map(_.toInt)
       val items = ex2(cvp).split(',')
       try {
-        items((gt(0) * (gt(0) + 1) / 2) + gt(1))
+        // VCF Number=G order: genotype j/k with j <= k is at k(k+1)/2 + j, whatever order it is written in
+        val j = math.min(gt(0), gt(1))
+        val k = math.max(gt(0), gt(1))
+        items((k * (k + 1) / 2) + j)
       } catch {
         case _: Exception => throw new GorParsingException("Error in VCFGTITEM - index " + gt.toList + " out of range for " + ex2(cvp) + ": ")
       }
