@@ -84,10 +84,15 @@ public class UTestSelfJoin {
     @Test
     public void hHeaderDescribesTheJoinedColumns() throws IOException {
         String file = write("sjh.gor", "Chrom\tPos\tTag\nchr1\t100\ta\nchr1\t200\tc\n");
-        String expected = "Chrom\tPos\tTag\tdistance\tPos\tTag\n" +
+        String expected = "Chrom\tPos\tTag\tdistance\tPosx\tTagx\n" +
                 "chr1\t100\ta\t0\t100\ta\n" +
                 "chr1\t200\tc\t0\t200\tc\n";
         String result = TestUtils.runGorPipe("gor " + file + " | SELFJOIN -h");
+        Assert.assertEquals(expected, result);
+        // A later step can use the joined columns
+        result = TestUtils.runGorPipe("gor " + file + " | SELFJOIN -h | select 1,2,Tagx");
+        Assert.assertEquals("Chrom\tPos\tTagx\nchr1\t100\ta\nchr1\t200\tc\n", result);
+        result = TestUtils.runGorPipe("gor " + file + " | SELFJOIN -h");
         Assert.assertEquals(expected, result);
         UTestMapNegateAndWidth.assertRowsAsWideAsHeader(result);
     }

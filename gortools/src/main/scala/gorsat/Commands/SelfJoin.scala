@@ -50,8 +50,9 @@ class SelfJoin extends CommandInfo("SELFJOIN",
 
     val missingSEG = if (doLeftJoin) Range(0, rightCols.length - 1).toList.map(x => emptyString).mkString("\t") else ""
 
-    // -h keeps the repeated right-side column names as they are instead of renaming them (Posx, ...)
-    if (!hasOption(args, "-h")) combinedHeader = validHeader(combinedHeader)
+    // -h (undocumented) used to leave the input header in place, narrower than the joined rows. The joined header is
+    // always used; its repeated right-side names are renamed (Posx, ...), as later steps refuse duplicate names.
+    combinedHeader = validHeader(combinedHeader)
 
     val binsize = 2 * (2 + fuzzFactor / binN)
     val pipeStep: Analysis = SelfJoinAnalysis(binsize, missingSEG, fuzzFactor, req, binN)
