@@ -213,7 +213,7 @@ object Nor
         // remove the none existent file paths and -dh (and value) from args
         var updatedArgs = args.filterNot(nonExistentFiles.contains)
         if (hasOption(args, "-dh")){
-          updatedArgs = updatedArgs.patch(args.indexOf("-dh"), Nil, 2)
+          updatedArgs = updatedArgs.patch(updatedArgs.indexOf("-dh"), Nil, 2)
         }
         processNorArguments(context, argString, checkedIargs, updatedArgs)
       }
