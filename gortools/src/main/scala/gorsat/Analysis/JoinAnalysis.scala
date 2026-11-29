@@ -514,8 +514,9 @@ object  JoinAnalysis {
     val leftHeader = forcedInputHeader
 
     rightFile = iargs(0).trim
-    // The source column option must reach the source provider, as in VARJOIN, or a dictionary gets the default name
-    val rightSourceArg = if (hasOption(args, "-s")) rightFile + " -s " + stringValueOfOption(args, "-s") else rightFile
+    // The source column option must reach the source provider, as in VARJOIN, or a dictionary gets the default name.
+    // A nested query sets its own source column (<(gor dict.gord -s name)), so it is left as it is.
+    val rightSourceArg = if (hasOption(args, "-s") && !rightFile.startsWith("<(")) rightFile + " -s " + stringValueOfOption(args, "-s") else rightFile
 
     try {
       val inputSource = SourceProvider(rightSourceArg, context, executeNor = executeNor, isNor = false)

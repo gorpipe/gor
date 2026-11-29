@@ -119,6 +119,8 @@ public class UTestJoinOptions {
                 "chr1\t100\tx\tBRCA1\tP1\n" +
                 "chr1\t100\tx\tEGFR\tP2\n";
         Assert.assertEquals(expected, run("gor " + left + " | JOIN -snpsnp <(gor dict.gord -s PN)"));
+        // -s on JOIN does not reach into a nested query
+        Assert.assertEquals(expected, run("gor " + left + " | JOIN -snpsnp -s PN <(gor dict.gord -s PN)"));
     }
 
     @Test
