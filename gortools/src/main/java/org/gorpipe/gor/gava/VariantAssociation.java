@@ -265,6 +265,11 @@ public class VariantAssociation {
 
     private double computeTestStatistic(VariantCounts[] variantCounts, int[] perm, boolean isDebug) {
         ArrayList<CollapsedCounts> collapsedCounts = groupVariants(variantCounts, perm);
+        if (collapsedCounts.isEmpty()) {
+            // No variant qualifies: the test is empty and its p-value is 1, not the 0 that
+            // chiSquareComplemented returns for df < 1.
+            return -1.0;
+        }
         double chi2 = -2 * gavaLogLikelihood.computeLogLikelihood(collapsedCounts, perm, isDebug);
         return -Probability.chiSquareComplemented(collapsedCounts.size(), chi2);
     }
