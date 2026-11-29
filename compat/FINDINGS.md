@@ -330,7 +330,7 @@ For GAVA: of the 70 labellings, 3 put 6 alleles in cases and 35 have pA ≤ pU;
 | `SEQ -l` | At a chromosome start the flank is cut rather than padded: 6 bases, not the documented 2l+1 | `cmd.seq.flank_at_the_chromosome_start_is_cut_short` |
 | `GTTRANSPOSE -sep` | A tag list not in bucket order gives empty values for the out-of-order tags; `-cols` likewise | `cmd.gttranspose.sep_drops_tags_listed_out_of_bucket_order` |
 | `MD5` | Printed in base 26, not hex; for a digest with the top bit set the value printed is 2^128 − D, so it cannot be compared with any other MD5 tool | `fn.md5.digest_with_the_high_bit_set` |
-| `LOG` | ln(x)/ln(10): `LOG(1000)` is 2.9999999999999996 on macOS ARM, so `where log(1000)=3` is false. The last bit may differ on other platforms; not yet confirmed in CI | `fn.log.of_a_power_of_ten_is_not_exact` |
+| `LOG` | ln(x)/ln(10): `LOG(1000)` is 2.9999999999999996, so `where log(1000)=3` is false. Same on macOS ARM and Linux x86 (CI) | `fn.log.of_a_power_of_ten_is_not_exact` |
 | `BASEPN` | Converts n−1: the documented example starting at 0 gives `AAAAA@B` | `fn.basepn.documented_example_starts_at_zero` |
 | `CATCH` | An integer value comes back as a double (`3.0`) | `fn.catch.returns_the_value_or_the_fallback` |
 | `LEFTJOIN` with two join types | Header built for the first type, rows for the second, so rows are wider than the header (recorded by baselines `cmd.leftjoin.flag_varseg`/`flag_segvar`) | — |
@@ -401,6 +401,90 @@ The engine is defensible; the page is wrong. Each has a case pinning the engine.
   STR2LIST, VCFGTITEM, NEGBINOMIAL(C), COUNTROWS, FIRST, SELFJOIN, UPTO,
   VALIDATECOLUMNS, IHE. Cases for these cite the source file and are marked
   `review`: they show the engine is consistent with itself, not that it is right.
+
+### 2.23 Joins that silently miss or mangle rows
+
+Found by giving every JOIN, LEFTJOIN, VARJOIN, MAP, MULTIMAP and INSET flag a
+hand-derived case. The first four rows drop matches with no error; the GOR and
+VARJOIN rows were each confirmed against a control case that finds the match once
+the cause is removed.
+
+| Surface | What happens | Case |
+|---|---|---|
+| `JOIN -snpseg -rstop` | The right segments are sized from column 3, not the `-rstop` column, so a long segment is never searched: a SNP at 4000 inside 100–5000 is missed. With `-maxseg 5000` it is found | `cmd.join.rstop_long_segment_missed_when_sized_from_column_3` |
+| `JOIN -segseg -lstop` | The right file is sized through the left's `-lstop` column; a text column there fails the query | `cmd.join.lstop_in_a_segseg_join_fails_sizing_the_right_file` |
+| `JOIN -segvar` | An undocumented default `-maxseg` of 300 silently drops longer deletions | `cmd.join.segvar_misses_a_deletion_longer_than_300_by_default` |
+| `VARJOIN` default span | 100 bases, documented as 1000: the same repeat deletion written 500 bases apart is not joined | `cmd.varjoin.default_span_is_100_not_the_documented_1000` |
+| `VARJOIN -as 2` | An identical multi-allelic row is missed while the same alleles in the other order join | `cmd.varjoin.as_2_misses_an_identical_multi_allelic_row` |
+| `JOIN -m` | Returns one of several equally close overlaps; documented "one or many" | `cmd.join.m_returns_only_one_of_tied_closest_overlaps` |
+| `JOIN -s` | Ignored: the dictionary column is always `Source` | `cmd.join.s_adds_the_dictionary_source_column` |
+| `LEFTJOIN -t -c` | An unmatched left row gets count 1 and the fill twice: one column more than the header | `cmd.leftjoin.t_c_counts_the_fill_row_of_an_unmatched_row` |
+| `MAP -not` | Does not negate; the non-matching row comes out without its Label column | `cmd.map.not_does_not_negate_the_lookup` |
+| `MULTIMAP -not`, `-b` | Ignored | `cmd.multimap.not_is_ignored`, `cmd.multimap.b_is_ignored` |
+| `INSET -cartesian`, `SELFJOIN -h` | Rows and header differ in width | `cmd.inset.cartesian_emits_rows_wider_than_the_header`, `cmd.selfjoin.h_leaves_the_header_narrower_than_the_rows` |
+
+Disagreements with the pages rather than defects: `JOIN -ir` emits each right
+row once where JOIN.rst's "Equivalent Queries" imply once per left row (the option
+table agrees with the engine); `VARJOIN -r` also drops the right Pos; VARJOIN's
+`-span` is measured between reference segments; `JOIN -p` widens the range start
+by maxseg; LEFTJOIN refuses `-i/-ic/-ir/-n` without saying so; `MAP -b` writes the
+mapped value or 0, not 1/0; `INSET -e/-m/-n/-s` and `-stdin` do nothing. The JOIN
+distance is signed (negative upstream) and the count column is `overlapCount`;
+neither is documented.
+
+### 2.24 Grouping that crosses chromosomes, and other aggregation defects
+
+| Surface | What happens | Case |
+|---|---|---|
+| `GROUP`, `GRANNO`, `ATMAX`, `ATMIN` with `-ordered` and a numeric bin | A `-gc` value ending chr1 and starting chr2 is one group: GROUP returns chr1/b with count 2 and loses chr2/b. PIVOT `-ordered` is correct | `cmd.group.ordered_merges_a_group_across_chromosomes` and the same id under granno, atmax, atmin |
+| `RANK -b` | NullPointerException whenever the rank-1 row is not last in its bin | `cmd.rank.b_with_rank_one_before_other_rows_crashes` |
+| `HIDE -sort` | Re-appends the hidden column, so nothing is hidden | `cmd.hide.sort_brings_the_hidden_column_back` |
+| `VARNORM -seg` | Reads bpStart as 1-based: the normalised Ref does not match the reference | `cmd.varnorm.seg_reads_the_start_as_one_based` |
+| `CSVSEL -vcf` | A missing bucket writes the tag name instead of `./.`; with `-dose` the values run together with no tabs (6 fields under 10 columns); `-threshold` compares with `>` where CHARS2GT and CSVCC use `>=`, and writes GP `;`-separated | `cmd.csvsel.vcf_missing_bucket_writes_the_tag_name`, `cmd.csvsel.dose_values_run_together_in_one_field`, `cmd.csvsel.threshold_is_strict_unlike_chars2gt` |
+| `GROUP -h`, `GRANNO -h` | Leave the input header over rows of another width | `cmd.group.h_keeps_the_input_header_over_group_rows`, `cmd.granno.h_keeps_the_input_header_over_annotated_rows` |
+| `GROUP -len` | Cuts a list mid-element and past the maximum (15 characters for 12); GRANNO cuts whole elements | `cmd.group.len_truncates_a_long_list` |
+
+Disagreements and inconsistencies: medians of an even count take the upper value
+for `GROUP -ic` and `GRANNO`, but average for `GROUP -fc`; `-std` divides by n in
+GROUP/GRANNO and by n−1 in `RANK -z`; `GRANNO -len` defaults to 10000, documented
+200; `GRANNO -range` without `-gc` leaves the set empty; `RANK -c` with `-gc`
+counts the group, not the bin; `CSVSEL -u` defaults to 3, documented 4, and its
+output follows the selection file's order; `BUCKETSPLIT -cs` turns an empty line
+into an empty bucket, documented as no result; `GRANNO.rst` documents a `-steps`
+that is not registered.
+
+### 2.25 Input sources
+
+| Surface | What happens | Case |
+|---|---|---|
+| `GORIF a -dh cols b` with `a` missing | "-dh not a part of this command": the missing file is filtered out, then `-dh` is removed by its position in the unfiltered list | `is.gorif.dh_after_a_missing_file` |
+| `GORIF` and empty files | Documented to skip them; checks only existence, so an empty file fails the query, and `-dh` over one fails with "Input source contains no header" | `is.gorif.skips_an_empty_file`, `is.gorif.dh_when_the_only_file_is_empty` |
+| `NOR -s` on a dictionary | With `-f`, the name is passed as a second input file ("Input source does not exist: Who"); without `-f`, ignored | `is.nor.s_with_f_on_gord_names_source_column`, `is.nor.s_without_f_on_gord_is_dropped` |
+| A row with a missing trailing column | A raw `StringIndexOutOfBoundsException` (`RowBase.testColumnIndex` tests `>` for `>=`); `-nv` protects CALC/WHERE but not SELECT | `is.nor.short_row_without_nv_fails`, `is.nor.nv_does_not_cover_select` |
+| `NOR -m`, `-d` | `-m` hides the modification date, documented as showing it; a listing is one level unless `-r`, and `-d` is ignored without `-r` (documented default infinite) | `is.nor.m_omits_modification_date`, `is.nor.d_without_r_is_ignored` |
+| `GORROWS` | Stops before the stop position, as its examples do; its prose says the last row has it, and `gor -p` includes both ends | `is.gorrows.p_stops_before_the_stop_position` |
+
+`GOR -X` and `-dict` are accepted and never read; `-w` is in GOR.rst's usage line
+and rejected (2.21).
+
+### 2.26 Files of unusual shape
+
+The suite now reads multi-block GORZ and BGZF files, a 70 000-character value, CRLF
+endings, unterminated last lines and UTF-8 correctly, including seeks and joins
+across block boundaries (`cases/spec/edge`, fixtures in `data/edge`). What it found:
+
+- A VCF with exactly one sample renames that column to `VALUES`, so a query naming
+  the sample fails (`edge.vcf_blocks.a_single_sample_column_is_renamed_values`).
+- NOR does not recognise a header after a UTF-8 byte order mark: the header becomes
+  a data row and the columns `col1, col2` (`edge.file_shapes.nor_ignores_a_utf8_byte_order_mark`).
+- NOR keeps the quotes around a quoted CSV value (`"x,y"`).
+- Empty files are refused everywhere, including an empty INSET set, which could
+  reasonably mean "exclude nothing".
+- A duplicate column name gets an `x` suffix, undocumented.
+- GOR.rst says contigs are ordered lexicographically; basicGORqueries.rst says
+  1–22, X, Y, M. The engine is lexicographic (chr10 before chr2). A file in
+  karyotypic order silently loses chr10 under `-p` and JOIN — a documented hazard,
+  but silent.
 
 ---
 

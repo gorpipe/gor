@@ -1,0 +1,14 @@
+- id: cmd.leftwhere.e_fills_the_blanked_right_columns
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-e is undocumented; by its use in LeftWhere.scala it is the value written into the right-source columns of a left row none of whose joined rows pass. Group 100 has a keep row and passes it; every row of group 200 fails, so one row is returned with Tag set to NA instead of empty"
+  cites: ["documentation/src/command/LEFTWHERE.rst", "gortools/src/main/scala/gorsat/Commands/LeftWhere.scala"]
+  query: "gor ${ROOT}/lw.gor | LEFTWHERE -e NA Alt Tag = 'keep'"
+  inputs:
+    - path: "lw.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	100	A	G	drop\nchr1	100	A	G	keep\nchr1	200	C	T	drop\nchr1	200	C	T	other\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Tag
+    chr1	100	A	G	keep
+    chr1	200	C	T	NA

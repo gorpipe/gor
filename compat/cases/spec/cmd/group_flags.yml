@@ -1,0 +1,285 @@
+- id: cmd.group.med_takes_the_middle_value_and_averages_an_even_count
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-med per (bin, G). chr1/a V is 4,7,3 -> sorted 3,4,7, median 4; chr1/b has only 1; chr2/a V is 5,8, an even count, for which the usual median is the mean of the two middle values (5+8)/2 = 6.5. The engine returns the upper middle value 8 instead; pinned as it behaves (GROUP.rst says only 'median'). -med also works with -sc as documented: S on chr1/a is x,x,y -> x, chr1/b y, chr2/a z,z -> z"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -gc G -ic V -sc S -med"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	G	med_V	med_S
+    chr1	0	1000	a	4	x
+    chr1	0	1000	b	1	y
+    chr2	0	1000	a	8	z
+
+- id: cmd.group.med_of_a_float_column_averages_an_even_count
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-med on an -fc column: chr1 F 1.5,2.5,0.5,3.0 sorted 0.5,1.5,2.5,3.0, median (1.5+2.5)/2 = 2.0; chr2 F 2.0,4.0, median 3.0. Compare med_takes_the_middle_value_and_averages_an_even_count, where -ic V 5,8 gives 8"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -fc F -med"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	med_F
+    chr1	0	1000	2.0
+    chr2	0	1000	3.0
+
+- id: cmd.group.std_is_the_population_standard_deviation
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-std of V per chromosome bin. chr1 V 4,1,7,3: mean 3.75, squared deviations sum 18.75; population variance 18.75/4 = 4.6875, std 2.165063509461097 (the sample std, dividing by 3, would be 2.5). chr2 V 5,8: population std 1.5 (sample 2.1213). GROUP.rst does not say which; the engine divides by n (population). Note RANK -z divides by n-1, so the two commands disagree on 'std'"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -ic V -std"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	std_V
+    chr1	0	1000	2.165063509461097
+    chr2	0	1000	1.5
+
+- id: cmd.group.std_of_a_single_row_group
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-std with -gc G, population std (divide by n, see std_is_the_population_standard_deviation): chr1/a V 4,7,3, mean 14/3, squared deviations 26/3, std sqrt(26/9) = 1.699673171197594; chr2/a V 5,8 std 1.5. chr1/b holds a single row and has no spread: 0.0"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -gc G -ic V -std"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	G	std_V
+    chr1	0	1000	a	1.699673171197594
+    chr1	0	1000	b	0.0
+    chr2	0	1000	a	1.5
+
+- id: cmd.group.dis_counts_distinct_values_per_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-dis counts distinct values for each selected column. chr1: V 4,1,7,3 has 4 distinct values, S x,y,x,y has 2. chr2: V 5,8 has 2, S z,z has 1. Columns follow the input column order (V before S)"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -ic V -sc S -dis"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	dis_V	dis_S
+    chr1	0	1000	4	2
+    chr2	0	1000	2	1
+
+- id: cmd.group.set_lists_each_distinct_value_once
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-set returns the distinct values comma separated: chr1 S x,y,x,y -> x,y; chr2 z,z -> z. GROUP.rst leaves the order undefined; here first appearance and sorted order agree"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -sc S -set"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	set_S
+    chr1	0	1000	x,y
+    chr2	0	1000	z
+
+- id: cmd.group.lis_keeps_every_value_in_input_order
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-lis returns all values, duplicates included: chr1 x,y,x,y; chr2 z,z"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -sc S -lis"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	lis_S
+    chr1	0	1000	x,y,x,y
+    chr2	0	1000	z,z
+
+- id: cmd.group.s_sets_the_separator_of_sets_and_lists
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s ':' replaces the comma in both the set (x:y) and the list (x:y:x:y)"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -sc S -set -lis -s ':'"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	set_S	lis_S
+    chr1	0	1000	x:y	x:y:x:y
+    chr2	0	1000	z	z:z
+
+- id: cmd.group.len_truncates_a_long_list
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GROUP.rst: -len is the maximum column length of a set or list. chr1's list alpha,beta,gamma,delta (22 characters) should be cut to 12, alpha,beta,g. The engine cuts at 12 and then appends '...', so the column is 15 characters, over the stated maximum; pinned as it behaves. chr2's eps,zeta (8) fits and is kept whole"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -sc L -lis -len 12"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	lis_L
+    chr1	0	1000	alpha,beta,g...
+    chr2	0	1000	eps,zeta
+
+- id: cmd.group.notruncate_fails_instead_of_truncating
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "-notruncate: a list longer than -len throws an exception rather than being truncated (chr1's list is 22 characters, -len 12)"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -sc L -lis -len 12 -notruncate"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  errorContains: "String is too long"
+
+- id: cmd.group.notruncate_keeps_lists_within_the_limit
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-notruncate only fails when a list exceeds -len; with -len 30 both lists fit and are returned whole"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -sc L -lis -len 30 -notruncate"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	lis_L
+    chr1	0	1000	alpha,beta,gamma,delta
+    chr2	0	1000	eps,zeta
+
+- id: cmd.group.cdist_counts_distinct_rows
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-cdist counts distinct rows, -count all rows. chr1 has four rows of which two are identical (chr1 100 a twice), so allCount 4 and distCount 3; chr2 has one row"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/d.gor | GROUP 1000 -count -cdist"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	G\nchr1	100	a\nchr1	100	a\nchr1	200	a\nchr1	200	b\nchr2	100	a\n"
+  expected: |
+    Chrom	bpStart	bpStop	allCount	distCount
+    chr1	0	1000	4	3
+    chr2	0	1000	1	1
+
+- id: cmd.group.ordered_merges_a_group_across_chromosomes
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-ordered with a numeric bin and G ordered within each bin: chr1 holds a then b, chr2 b then c. G=b ends chr1 and starts chr2, but different chromosomes are different bins, so chr1/b (V 2) and chr2/b (V 4) must stay separate, as they are without -ordered. The engine merges the run across the chromosome boundary: it reports chr1/b with count 2 and sum 6 and loses the chr2/b row. Pinned as it behaves; a wrong result"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/o.gor | GROUP 1000 -gc G -ic V -count -sum -ordered"
+  inputs:
+    - path: "o.gor"
+      content: "Chrom	Pos	G	V\nchr1	100	a	1\nchr1	300	b	2\nchr2	100	b	4\nchr2	200	c	8\n"
+  expected: |
+    Chrom	bpStart	bpStop	G	allCount	sum_V
+    chr1	0	1000	a	1	1
+    chr1	0	1000	b	2	6
+    chr2	0	1000	c	1	8
+
+- id: cmd.group.ordered_in_nor_groups_runs_of_sorted_keys
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GROUP.rst: in NOR the ordered flag assumes the input is ordered on the grouping columns. G is sorted (a,a,b,c,c), so the sums are a 1+2 = 3, b 4, c 8+16 = 24, the same as without -ordered"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "nor ${ROOT}/o.tsv | GROUP -gc G -ic V -sum -ordered"
+  inputs:
+    - path: "o.tsv"
+      content: "#G	V\na	1\na	2\nb	4\nc	8\nc	16\n"
+  expected: |
+    ChromNOR	PosNOR	G	sum_V
+    chrN	0	a	3
+    chrN	0	b	4
+    chrN	0	c	24
+
+- id: cmd.group.h_keeps_the_input_header_over_group_rows
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-h is registered but not documented. The header should still describe the rows (Chrom bpStart bpStop allCount). With -h the engine leaves the INPUT header (7 columns) in place over the 4-column group rows, so the header no longer matches the data. Pinned as it behaves; the rows themselves are right (chr1 4, chr2 2)"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -count -h"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	Pos	G	V	F	S	L
+    chr1	0	1000	4
+    chr2	0	1000	2
+
+- id: cmd.group.ac_is_the_deprecated_name_of_sc
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GROUP.rst: -sc String columns (-ac has been deprecated). -ac S therefore behaves as -sc S: min and max as strings, chr1 x and y, chr2 z and z"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -ac S -min -max"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	min_S	max_S
+    chr1	0	1000	x	y
+    chr2	0	1000	z	z
+
+- id: cmd.group.fc_aggregates_floating_point_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-fc F: chr1 F 1.5,2.5,0.5,3.0 -> min 0.5, max 3.0, avg 7.5/4 = 1.875, sum 7.5; chr2 F 2.0,4.0 -> min 2.0, max 4.0, avg 3.0, sum 6.0"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -fc F -min -max -avg -sum"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	bpStart	bpStop	min_F	max_F	avg_F	sum_F
+    chr1	0	1000	0.5	3.0	1.875	7.5
+    chr2	0	1000	2.0	4.0	3.0	6.0
+
+- id: cmd.group.sc_compares_as_text_and_ic_as_numbers
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The same values 9 and 10 typed two ways: -sc N compares as text, so the max is 9 ('9' > '10'); -ic N2 compares as numbers, so the max is 10"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/n.gor | CALC N2 N | GROUP 1000 -sc N -ic N2 -max"
+  inputs:
+    - path: "n.gor"
+      content: "Chrom	Pos	N\nchr1	100	9\nchr1	200	10\n"
+  expected: |
+    Chrom	bpStart	bpStop	max_N	max_N2
+    chr1	0	1000	9	10
+
+- id: cmd.group.steps_slides_the_bin_window
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-steps 2 with binsize 100 slides a 100bp window in steps of 50: [0,100) holds 10 and 60, [50,150) holds 60 and 120, [100,200) holds 120. Each row is counted in both windows that cover it. Windows starting before 0 are not expected"
+  cites: ["documentation/src/command/GROUP.rst", "documentation/src/groupingAndAggregation.rst"]
+  query: "gor ${ROOT}/s.gor | GROUP 100 -steps 2 -count"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	Pos\nchr1	10\nchr1	60\nchr1	120\n"
+  expected: |
+    Chrom	bpStart	bpStop	allCount
+    chr1	0	100	2
+    chr1	50	150	2
+    chr1	100	200	1

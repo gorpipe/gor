@@ -1,0 +1,483 @@
+- id: cmd.varjoin.nonorm_matches_a_padded_snp_written_one_base_earlier
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "VARJOIN -nonorm matches equivalent variants, not equal strings (-nonorm is also the default here, so this alone does not tell the flag from its absence; the -norm case beside it does). The left SNP 10 C>G is the same variant as 9 AC>AG (the reference A at 9 is padding), the doc's (chr1,9,'GA','GC') ~ (chr1,10,'A','C') written on this reference. Both join; 10 C>T is a different allele and does not. Right rows come in right-source order"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/vl.gor | VARJOIN -nonorm ${ROOT}/vr.gor"
+  inputs:
+    - path: "vl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G\n"
+    - path: "vr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	9	AC	AG	pad\nchr1	10	C	G	exact\nchr1	10	C	T	other\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	10	C	G	9	AC	AG	pad
+    chr1	10	C	G	10	C	G	exact
+
+- id: cmd.varjoin.norm_matches_only_the_identical_representation
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-norm assumes normalised variants and skips dynamic normalisation, i.e. it is join -snpsnp -xl ref,alt -xr ref,alt. Of the same right rows only 10 C>G is equal in position, ref and alt; the padded 9 AC>AG no longer joins"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/vl.gor | VARJOIN -norm ${ROOT}/vr.gor"
+  inputs:
+    - path: "vl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G\n"
+    - path: "vr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	9	AC	AG	pad\nchr1	10	C	G	exact\nchr1	10	C	T	other\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	10	C	G	10	C	G	exact
+
+- id: cmd.varjoin.default_joins_indels_shifted_within_a_repeat
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The page says the default (as configured now) is dynamic normalisation, i.e. -nonorm. chr1 is ACGT repeated, so 101-104 is one period of the repeat. Deleting 101-104 (100 TACGT>T), 113-116 (112 TACGT>T) or any other period gives the same sequence, and so does inserting ACGT after 300 or after 308 (both T). The decoy 112 TA>T deletes a single A and is a different variant. Each left indel joins its own copy and the copy shifted by 12 or 8 bases; the decoy does not join"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/il.gor | VARJOIN ${ROOT}/ir.gor"
+  inputs:
+    - path: "il.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	TACGT	T\nchr1	300	T	TACGT\n"
+    - path: "ir.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	100	TACGT	T	same\nchr1	112	TA	T	decoy\nchr1	112	TACGT	T	shifted\nchr1	300	T	TACGT	same\nchr1	308	T	TACGT	shifted\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	100	TACGT	T	100	TACGT	T	same
+    chr1	100	TACGT	T	112	TACGT	T	shifted
+    chr1	300	T	TACGT	300	T	TACGT	same
+    chr1	300	T	TACGT	308	T	TACGT	shifted
+
+- id: cmd.varjoin.norm_does_not_join_shifted_indels
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-norm skips dynamic normalisation on indels, so the shifted copies (112 and 308) are not found; only the identically written rows join. chr1 is ACGT repeated, so 101-104 is one period of the repeat. Deleting 101-104 (100 TACGT>T), 113-116 (112 TACGT>T) or any other period gives the same sequence, and so does inserting ACGT after 300 or after 308 (both T). The decoy 112 TA>T deletes a single A and is a different variant"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/il.gor | VARJOIN -norm ${ROOT}/ir.gor"
+  inputs:
+    - path: "il.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	TACGT	T\nchr1	300	T	TACGT\n"
+    - path: "ir.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	100	TACGT	T	same\nchr1	112	TA	T	decoy\nchr1	112	TACGT	T	shifted\nchr1	300	T	TACGT	same\nchr1	308	T	TACGT	shifted\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	100	TACGT	T	100	TACGT	T	same
+    chr1	300	T	TACGT	300	T	TACGT	same
+
+- id: cmd.varjoin.span_bounds_how_far_an_indel_may_be_shifted
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-span is the fuzz on the position within which indel ambiguity is resolved. The shifted copies are 12 and 8 bases away, well beyond -span 2, so only the identically written rows join. chr1 is ACGT repeated, so 101-104 is one period of the repeat. Deleting 101-104 (100 TACGT>T), 113-116 (112 TACGT>T) or any other period gives the same sequence, and so does inserting ACGT after 300 or after 308 (both T). The decoy 112 TA>T deletes a single A and is a different variant"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/il.gor | VARJOIN -nonorm -span 2 ${ROOT}/ir.gor"
+  inputs:
+    - path: "il.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	TACGT	T\nchr1	300	T	TACGT\n"
+    - path: "ir.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	100	TACGT	T	same\nchr1	112	TA	T	decoy\nchr1	112	TACGT	T	shifted\nchr1	300	T	TACGT	same\nchr1	308	T	TACGT	shifted\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	100	TACGT	T	100	TACGT	T	same
+    chr1	300	T	TACGT	300	T	TACGT	same
+
+- id: cmd.varjoin.span_wide_enough_finds_the_shifted_indels
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "With -span 20 both shifted copies (12 and 8 bases away) are within reach and join, as with the default. chr1 is ACGT repeated, so 101-104 is one period of the repeat. Deleting 101-104 (100 TACGT>T), 113-116 (112 TACGT>T) or any other period gives the same sequence, and so does inserting ACGT after 300 or after 308 (both T). The decoy 112 TA>T deletes a single A and is a different variant"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/il.gor | VARJOIN -nonorm -span 20 ${ROOT}/ir.gor"
+  inputs:
+    - path: "il.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	TACGT	T\nchr1	300	T	TACGT\n"
+    - path: "ir.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	100	TACGT	T	same\nchr1	112	TA	T	decoy\nchr1	112	TACGT	T	shifted\nchr1	300	T	TACGT	same\nchr1	308	T	TACGT	shifted\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	100	TACGT	T	100	TACGT	T	same
+    chr1	100	TACGT	T	112	TACGT	T	shifted
+    chr1	300	T	TACGT	300	T	TACGT	same
+    chr1	300	T	TACGT	308	T	TACGT	shifted
+
+- id: cmd.varjoin.default_span_is_100_not_the_documented_1000
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "VARJOIN.rst gives the -span default as 1000bp. The deletions 100 TACGT>T and 600 TACGT>T each remove one period of the ACGT repeat (101-104, 601-604) and are the same variant, 500 bases apart, so with the documented default they should join; they do with an explicit -span 1000. The engine's default is 100 (VarJoin.scala), and the pair is not joined. Pinned as the engine behaves; the documented answer adds the row 100 TACGT T 600 TACGT T far. The 300 insertion is written identically on both sides and joins regardless"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/il.gor | VARJOIN -nonorm ${ROOT}/far.gor"
+  inputs:
+    - path: "il.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	TACGT	T\nchr1	300	T	TACGT\n"
+    - path: "far.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	300	T	TACGT	same\nchr1	600	TACGT	T	far\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	300	T	TACGT	300	T	TACGT	same
+
+- id: cmd.varjoin.span_1000_reaches_an_indel_500_bases_away
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "With -span 1000 (the documented default, given explicitly) the deletions 100 TACGT>T and 600 TACGT>T, each removing one period of the ACGT repeat (101-104, 601-604) and so the same variant 500 bases apart, join. The 300 insertion is written identically on both sides and joins regardless"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/il.gor | VARJOIN -nonorm -span 1000 ${ROOT}/far.gor"
+  inputs:
+    - path: "il.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	TACGT	T\nchr1	300	T	TACGT\n"
+    - path: "far.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	300	T	TACGT	same\nchr1	600	TACGT	T	far\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	100	TACGT	T	600	TACGT	T	far
+    chr1	300	T	TACGT	300	T	TACGT	same
+
+- id: cmd.varjoin.span_over_one_megabase_is_rejected
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "-span is documented with a maximum of 1Mb; 1000001 is over it and the query is refused"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/vl.gor | VARJOIN -span 1000001 ${ROOT}/vr.gor"
+  inputs:
+    - path: "vl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G\n"
+    - path: "vr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	9	AC	AG	pad\nchr1	10	C	G	exact\nchr1	10	C	T	other\n"
+  errorContains: "exceed 1Mb"
+
+- id: cmd.varjoin.l_keeps_unmatched_left_rows_with_empty_right_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-l is a left join: 20 T>A has no equivalent on the right (20 T>C is another allele) and is kept with the four right-source columns empty, the default empty value being the empty string"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/ll.gor | VARJOIN -l ${ROOT}/lr.gor"
+  inputs:
+    - path: "ll.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G\nchr1	20	T	A\n"
+    - path: "lr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	10	C	G	exact\nchr1	20	T	C	diff\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	10	C	G	10	C	G	exact
+    chr1	20	T	A				
+
+- id: cmd.varjoin.e_fills_the_right_columns_of_an_unmatched_left_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-e sets the character for an empty field: with -l -e NA the unmatched 20 T>A row carries NA in each of the four right-source columns instead of empty strings"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/ll.gor | VARJOIN -l -e NA ${ROOT}/lr.gor"
+  inputs:
+    - path: "ll.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G\nchr1	20	T	A\n"
+    - path: "lr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	10	C	G	exact\nchr1	20	T	C	diff\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	10	C	G	10	C	G	exact
+    chr1	20	T	A	NA	NA	NA	NA
+
+- id: cmd.varjoin.n_drops_left_rows_with_an_equivalent_right_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-n returns the left rows that do not overlap the right source, with left columns only. 9 AC>AG is equivalent to the right's 10 C>G (padding A at 9) and is removed; 20 T>A has only 20 T>C opposite it and is kept"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/nl.gor | VARJOIN -n ${ROOT}/nr.gor"
+  inputs:
+    - path: "nl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	9	AC	AG\nchr1	20	T	A\n"
+    - path: "nr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	10	C	G	snp\nchr1	20	T	C	diff\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	20	T	A
+
+- id: cmd.varjoin.n_with_norm_keeps_a_differently_written_variant
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-n -norm: without dynamic normalisation 9 AC>AG is not equal to 10 C>G, so neither left row has a match and both are kept. Contrast with -n alone, which removes 9 AC>AG"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/nl.gor | VARJOIN -n -norm ${ROOT}/nr.gor"
+  inputs:
+    - path: "nl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	9	AC	AG\nchr1	20	T	A\n"
+    - path: "nr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	10	C	G	snp\nchr1	20	T	C	diff\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	9	AC	AG
+    chr1	20	T	A
+
+- id: cmd.varjoin.ir_returns_each_matching_right_row_once
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ir returns the right-source rows that overlap the left source, in the right-source layout. Both left rows (9 AC>AG and 10 C>G, the same variant) match both pad and exact; each right row is returned once, and 10 C>T matches neither"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/irl.gor | VARJOIN -ir ${ROOT}/vr.gor"
+  inputs:
+    - path: "irl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	9	AC	AG\nchr1	10	C	G\n"
+    - path: "vr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	9	AC	AG	pad\nchr1	10	C	G	exact\nchr1	10	C	T	other\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Tag
+    chr1	9	AC	AG	pad
+    chr1	10	C	G	exact
+
+- id: cmd.varjoin.r_also_leaves_out_the_right_pos
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-r is reduced output. VARJOIN.rst says only that ref and alt are not included from the right source, which would leave Posx and Tag; the engine also drops the right Pos, leaving Tag only. JOIN.rst's -r drops the right position columns, so the engine is consistent with JOIN and the VARJOIN page is likely incomplete. Pinned as the engine behaves"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/vl.gor | VARJOIN -r ${ROOT}/vr.gor"
+  inputs:
+    - path: "vl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G\n"
+    - path: "vr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	9	AC	AG	pad\nchr1	10	C	G	exact\nchr1	10	C	T	other\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Tag
+    chr1	10	C	G	pad
+    chr1	10	C	G	exact
+
+- id: cmd.varjoin.rprefix_names_the_right_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-rprefix R prefixes the right-source columns; the prefix is joined with an underscore, as materializedViews.rst relies on (-rprefix B then B_pos, B_phenotype). With the prefix there are no name clashes, so nothing gets an x"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/materializedViews.rst"]
+  query: "gor ${ROOT}/vl.gor | VARJOIN -norm -rprefix R ${ROOT}/vr.gor"
+  inputs:
+    - path: "vl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G\n"
+    - path: "vr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	9	AC	AG	pad\nchr1	10	C	G	exact\nchr1	10	C	T	other\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	R_Pos	R_Ref	R_Alt	R_Tag
+    chr1	10	C	G	10	C	G	exact
+
+- id: cmd.varjoin.xl_xr_add_an_equi_join_on_sample
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-xl PN -xr PN additionally requires equal PN. Left p1 joins exact (p1) but not upper (P1, case differs); left p2 has only the padded P2 row as a variant match, and P2 is not p2, so it gets nothing"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/xl.gor | VARJOIN -xl PN -xr PN ${ROOT}/xr.gor"
+  inputs:
+    - path: "xl.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	10	C	G	p1\nchr1	10	C	G	p2\n"
+    - path: "xr.gor"
+      content: "Chrom	Pos	Ref	Alt	PN	Tag\nchr1	9	AC	AG	P2	pad\nchr1	10	C	G	p1	exact\nchr1	10	C	G	P1	upper\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	PN	Posx	Refx	Altx	PNx	Tag
+    chr1	10	C	G	p1	10	C	G	p1	exact
+
+- id: cmd.varjoin.xcis_makes_the_equi_join_case_insensitive
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-xcis: the PN equi-join ignores case, so left p1 joins both exact (p1) and upper (P1), and left p2 joins the padded 9 AC>AG row (P2), equivalent to 10 C>G"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/xl.gor | VARJOIN -xl PN -xr PN -xcis ${ROOT}/xr.gor"
+  inputs:
+    - path: "xl.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	10	C	G	p1\nchr1	10	C	G	p2\n"
+    - path: "xr.gor"
+      content: "Chrom	Pos	Ref	Alt	PN	Tag\nchr1	9	AC	AG	P2	pad\nchr1	10	C	G	p1	exact\nchr1	10	C	G	P1	upper\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	PN	Posx	Refx	Altx	PNx	Tag
+    chr1	10	C	G	p1	10	C	G	p1	exact
+    chr1	10	C	G	p1	10	C	G	P1	upper
+    chr1	10	C	G	p2	9	AC	AG	P2	pad
+
+- id: cmd.varjoin.ref_alt_name_the_allele_columns_of_both_sources
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Neither source has a column named Ref/Reference or Alt/Call, so the default would be columns 3 and 4 (Gene, R). -ref R -alt V names the allele columns for both sources: 10 C>G vs C>T differ and do not join, 20 T>A joins"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/al.gor | VARJOIN -ref R -alt V ${ROOT}/ar.gor"
+  inputs:
+    - path: "al.gor"
+      content: "Chrom	Pos	Gene	R	V\nchr1	10	g1	C	G\nchr1	20	g2	T	A\n"
+    - path: "ar.gor"
+      content: "Chrom	Pos	Gene	R	V\nchr1	10	g1	C	T\nchr1	20	g2	T	A\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Gene	R	V	Posx	Genex	Rx	Vx
+    chr1	20	g2	T	A	20	g2	T	A
+
+- id: cmd.varjoin.refl_altl_refr_altr_name_columns_per_source
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-refl/-altl and -refr/-altr name the allele columns separately: left LR/LA (columns 4,5), right RR/RA (columns 4,5); the default columns 3,4 would be wrong on both sides. 10 C>G joins, 20 T>A vs T>C does not"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/sl.gor | VARJOIN -refl LR -altl LA -refr RR -altr RA ${ROOT}/sr.gor"
+  inputs:
+    - path: "sl.gor"
+      content: "Chrom	Pos	Q	LR	LA\nchr1	10	q1	C	G\nchr1	20	q2	T	A\n"
+    - path: "sr.gor"
+      content: "Chrom	Pos	Info	RR	RA\nchr1	10	x	C	G\nchr1	20	y	T	C\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Q	LR	LA	Posx	Info	RR	RA
+    chr1	10	q1	C	G	10	x	C	G
+
+- id: cmd.varjoin.as_1_joins_multi_allelic_rows_sharing_one_allele
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-as is the multi-allelic sharing threshold; read as the number of alt alleles the two rows must share (the page gives no more). Left C>G,T; with -as 1 a right row joins when it shares at least one alt allele: G,A (shares G), G,T and T,G (share both); A shares none"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/ml.gor | VARJOIN -as 1 ${ROOT}/mr.gor"
+  inputs:
+    - path: "ml.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G,T\n"
+    - path: "mr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	10	C	A	none\nchr1	10	C	G,A	one\nchr1	10	C	G,T	same\nchr1	10	C	T,G	swapped\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	10	C	G,T	10	C	G,A	one
+    chr1	10	C	G,T	10	C	G,T	same
+    chr1	10	C	G,T	10	C	T,G	swapped
+
+- id: cmd.varjoin.as_2_misses_an_identical_multi_allelic_row
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-as 2, read as: the right row must share both alt alleles of left C>G,T. G,T (identical) and T,G (same set, other order) both share two and should join; G,A shares one and A none. The engine joins T,G but not the identical G,T: for a row equal in pos, ref and alleles the comparison returns a sharing count of 1 before counting alleles (compareVCFgt in ParseUtilities.scala), which is under the threshold. Pinned as the engine behaves; the correct output also has the G,T same row"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/ml.gor | VARJOIN -as 2 ${ROOT}/mr.gor"
+  inputs:
+    - path: "ml.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G,T\n"
+    - path: "mr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	10	C	A	none\nchr1	10	C	G,A	one\nchr1	10	C	G,T	same\nchr1	10	C	T,G	swapped\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	10	C	G,T	10	C	T,G	swapped
+
+- id: cmd.varjoin.maxseg_large_enough_reaches_a_long_padded_variant
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The right row at 100 has a 41-base ref (100-140, TACG x10 then T) and changes only the last base T>G: it is the left SNP 140 T>G with 40 bases of padding. With -span 0 nothing extends the reach, so it is the -maxseg 50 bound (at least the 41-base ref) that lets VARJOIN look back to 100 and join it. 300 T>A joins as written"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/gl.gor | VARJOIN -span 0 -maxseg 50 ${ROOT}/gr.gor"
+  inputs:
+    - path: "gl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	140	T	G\nchr1	300	T	A\n"
+    - path: "gr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	100	TACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT	TACGTACGTACGTACGTACGTACGTACGTACGTACGTACGG	long\nchr1	300	T	A	short\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	140	T	G	100	TACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT	TACGTACGTACGTACGTACGTACGTACGTACGTACGTACGG	long
+    chr1	300	T	A	300	T	A	short
+
+- id: cmd.varjoin.maxseg_smaller_than_a_ref_puts_it_out_of_reach
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-maxseg is the maximum ref segment size, a promise about the right source. With -maxseg 10 and -span 0, a right variant starting 40 bases before the left one (41-base ref) is beyond the declared size and is not looked for, so the padded 100 row is not joined; contrast -maxseg 50. The docs do not spell out what happens when the promise is broken; expectation reasoned from the option's meaning"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/gl.gor | VARJOIN -span 0 -maxseg 10 ${ROOT}/gr.gor"
+  inputs:
+    - path: "gl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	140	T	G\nchr1	300	T	A\n"
+    - path: "gr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	100	TACGTACGTACGTACGTACGTACGTACGTACGTACGTACGT	TACGTACGTACGTACGTACGTACGTACGTACGTACGTACGG	long\nchr1	300	T	A	short\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	300	T	A	300	T	A	short
+
+- id: cmd.varjoin.s_adds_the_dictionary_source_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s names the source column when the right source is a GOR dictionary: each joined right row carries the tag of the file it came from (A for ra.gor, B for rb.gor). The padded 9 AC>AG from A and the exact 10 C>G from B both join 10 C>G"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/vl.gor | VARJOIN -s Src ${ROOT}/rd.gord"
+  inputs:
+    - path: "vl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G\n"
+    - path: "rd.gord"
+      content: "ra.gor	A\nrb.gor	B\n"
+    - path: "ra.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	9	AC	AG	pad\n"
+    - path: "rb.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	10	C	G	exact\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag	Src
+    chr1	10	C	G	9	AC	AG	pad	A
+    chr1	10	C	G	10	C	G	exact	B
+
+- id: cmd.varjoin.span_is_applied_to_the_ref_segments
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-span is documented only as the fuzz factor on the position. Read as a distance between positions, -span 10 would join the insertion copy 8 positions away (308) and not the deletion copy 12 positions away (112). The engine applies the fuzz to the ref segments instead: 100-104 and 112-116 are 7 bases apart, within 10, so both copies join. The page does not settle which is meant; pinned as the engine behaves. chr1 is ACGT repeated, so 101-104 is one period of the repeat. Deleting 101-104 (100 TACGT>T), 113-116 (112 TACGT>T) or any other period gives the same sequence, and so does inserting ACGT after 300 or after 308 (both T). The decoy 112 TA>T deletes a single A and is a different variant"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/il.gor | VARJOIN -nonorm -span 10 ${ROOT}/ir.gor"
+  inputs:
+    - path: "il.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	TACGT	T\nchr1	300	T	TACGT\n"
+    - path: "ir.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	100	TACGT	T	same\nchr1	112	TA	T	decoy\nchr1	112	TACGT	T	shifted\nchr1	300	T	TACGT	same\nchr1	308	T	TACGT	shifted\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	100	TACGT	T	100	TACGT	T	same
+    chr1	100	TACGT	T	112	TACGT	T	shifted
+    chr1	300	T	TACGT	300	T	TACGT	same
+    chr1	300	T	TACGT	308	T	TACGT	shifted
+
+- id: cmd.varjoin.p_does_not_restrict_a_file_right_source
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-p is documented only as specifying the start and stop position. Read as the range of the join, -p chr1:1-15 would leave out the 20 T>A pair. The engine joins both: VarJoin.scala uses the range only for the standard-input right source (-stdin), and with a file as right source it has no effect. Pinned as the engine behaves"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/pl.gor | VARJOIN -p chr1:1-15 ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	G\nchr1	20	T	A\n"
+    - path: "pr.gor"
+      content: "Chrom	Pos	Ref	Alt	Tag\nchr1	10	C	G	in\nchr1	20	T	A	out\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	10	C	G	10	C	G	in
+    chr1	20	T	A	20	T	A	out

@@ -1,0 +1,59 @@
+- id: cmd.select.sort_appends_the_other_columns_alphabetically
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-sort is not documented for SELECT; it is what COLUMNSORT uses: the named columns first (after Chrom and Pos), then all other columns in alphabetical order. Alphabetical is taken as case-insensitive: alpha, Beta, zeta (a case-sensitive sort would put Beta first)"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/COLUMNSORT.rst"]
+  query: "gor ${ROOT}/c.gor | SELECT Mid -sort"
+  inputs:
+    - path: "c.gor"
+      content: "Chrom	Pos	zeta	Beta	alpha	Mid\nchr1	100	z1	b1	a1	m1\nchr2	50	z2	b2	a2	m2\n"
+  expected: |
+    Chrom	Pos	Mid	alpha	Beta	zeta
+    chr1	100	m1	a1	b1	z1
+    chr2	50	m2	a2	b2	z2
+
+- id: cmd.select.append_keeps_the_other_columns_in_input_order
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-append is not documented. Its meaning was learnt from the source (Select.scala): the named columns first, then every other column in its original order: alpha, then zeta, Beta, Mid"
+  cites: ["documentation/src/command/SELECT.rst"]
+  query: "gor ${ROOT}/c.gor | SELECT alpha -append"
+  inputs:
+    - path: "c.gor"
+      content: "Chrom	Pos	zeta	Beta	alpha	Mid\nchr1	100	z1	b1	a1	m1\nchr2	50	z2	b2	a2	m2\n"
+  expected: |
+    Chrom	Pos	alpha	zeta	Beta	Mid
+    chr1	100	a1	z1	b1	m1
+    chr2	50	a2	z2	b2	m2
+
+- id: cmd.select.s_selects_every_column_except_the_named_ones
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-s is not documented for SELECT; it is the flag HIDE passes on (read from the source), inverting the selection: every column except Beta, in input order"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/HIDE.rst"]
+  query: "gor ${ROOT}/c.gor | SELECT Beta -s"
+  inputs:
+    - path: "c.gor"
+      content: "Chrom	Pos	zeta	Beta	alpha	Mid\nchr1	100	z1	b1	a1	m1\nchr2	50	z2	b2	a2	m2\n"
+  expected: |
+    Chrom	Pos	zeta	alpha	Mid
+    chr1	100	z1	a1	m1
+    chr2	50	z2	a2	m2
+
+- id: cmd.select.t_ignores_columns_that_do_not_exist
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-t is not documented for SELECT; like TRYSELECT it ignores a named column that is not in the input (nosuch) and selects the rest"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/TRYSELECT.rst"]
+  query: "gor ${ROOT}/c.gor | SELECT Chrom,Pos,nosuch,alpha -t"
+  inputs:
+    - path: "c.gor"
+      content: "Chrom	Pos	zeta	Beta	alpha	Mid\nchr1	100	z1	b1	a1	m1\nchr2	50	z2	b2	a2	m2\n"
+  expected: |
+    Chrom	Pos	alpha
+    chr1	100	a1
+    chr2	50	a2

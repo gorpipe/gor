@@ -1,0 +1,14 @@
+- id: cmd.selfjoin.h_leaves_the_header_narrower_than_the_rows
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "SELFJOIN -h is undocumented; SelfJoin.scala skips the x renaming under -h, so the expected header was the joined one with Pos and Tag repeated (Chrom Pos Tag distance Pos Tag). The engine sets no header at all: the input header (3 columns) is passed on while the rows still carry the 6 joined columns. Pinned as the engine behaves; either way the header should describe 6 columns"
+  cites: ["gortools/src/main/scala/gorsat/Commands/SelfJoin.scala"]
+  query: "gor ${ROOT}/sjh.gor | SELFJOIN -h"
+  inputs:
+    - path: "sjh.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	a\nchr1	200	c\n"
+  expected: |
+    Chrom	Pos	Tag
+    chr1	100	a	0	100	a
+    chr1	200	c	0	200	c

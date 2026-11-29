@@ -1,0 +1,8 @@
+##fileformat=VCFv4.2
+#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO
+chr1	100	k1	A	C	.	.	.
+chr1	200	k2	G	T	.	.	.
+chr2	150	k3	C	G	.	.	.
+chr10	50	k4	T	A	.	.	.
+chr10	300	k5	A	G	.	.	.
+chrX	10	k6	G	C	.	.	.

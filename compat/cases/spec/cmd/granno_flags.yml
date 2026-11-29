@@ -1,0 +1,225 @@
+- id: cmd.granno.med_annotates_each_row_with_its_group_median
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-med per (bin, G), written on every row of the group. chr1/a V 4,7,3 -> 4; chr1/b 1; chr2/a V 5,8 is an even count, whose usual median is (5+8)/2 = 6.5; the engine gives the upper middle value 8, as GROUP -med does. Pinned as it behaves"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -gc G -ic V -med | select Chrom,Pos,G,V,med_V"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	Pos	G	V	med_V
+    chr1	100	a	4	4
+    chr1	200	b	1	1
+    chr1	300	a	7	4
+    chr1	400	a	3	4
+    chr2	100	a	5	8
+    chr2	200	a	8	8
+
+- id: cmd.granno.med_of_a_float_column_takes_the_upper_value
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-med on an -fc column: chr1 F 1.5,2.5,0.5,3.0 -> (1.5+2.5)/2 = 2.0; chr2 F 2.0,4.0 -> 3.0. The engine gives the upper middle value (2.5 and 4.0), although GROUP -fc -med on the same data averages (2.0, 3.0). Pinned as it behaves"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -fc F -med | select Chrom,Pos,F,med_F"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	Pos	F	med_F
+    chr1	100	1.5	2.5
+    chr1	200	2.5	2.5
+    chr1	300	0.5	2.5
+    chr1	400	3.0	2.5
+    chr2	100	2.0	4.0
+    chr2	200	4.0	4.0
+
+- id: cmd.granno.std_annotates_the_population_standard_deviation
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-std per bin. GRANNO.rst does not say sample or population; GROUP divides by n, so the same is assumed: chr1 V 4,1,7,3 -> 2.165063509461097, chr2 V 5,8 -> 1.5"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -ic V -std | select Chrom,Pos,V,std_V"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	Pos	V	std_V
+    chr1	100	4	2.165063509461097
+    chr1	200	1	2.165063509461097
+    chr1	300	7	2.165063509461097
+    chr1	400	3	2.165063509461097
+    chr2	100	5	1.5
+    chr2	200	8	1.5
+
+- id: cmd.granno.cdist_annotates_the_number_of_distinct_rows
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-cdist: chr1 has four rows, two of them identical, so every chr1 row gets allCount 4 and distCount 3; chr2's single row gets 1 and 1"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/d.gor | GRANNO 1000 -count -cdist"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	G\nchr1	100	a\nchr1	100	a\nchr1	200	a\nchr1	200	b\nchr2	100	a\n"
+  expected: |
+    Chrom	Pos	G	allCount	distCount
+    chr1	100	a	4	3
+    chr1	100	a	4	3
+    chr1	200	a	4	3
+    chr1	200	b	4	3
+    chr2	100	a	1	1
+
+- id: cmd.granno.ac_is_the_deprecated_name_of_sc
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GRANNO.rst: -sc String columns (-ac has been deprecated). -ac S -set annotates the distinct S values per bin: chr1 x,y, chr2 z"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -ac S -set | select Chrom,Pos,S,set_S"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	Pos	S	set_S
+    chr1	100	x	x,y
+    chr1	200	y	x,y
+    chr1	300	x	x,y
+    chr1	400	y	x,y
+    chr2	100	z	z
+    chr2	200	z	z
+
+- id: cmd.granno.fc_annotates_floating_point_aggregates
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-fc F: chr1 F 1.5,2.5,0.5,3.0 -> avg 1.875, sum 7.5; chr2 F 2.0,4.0 -> avg 3.0, sum 6.0"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -fc F -sum -avg | select Chrom,Pos,F,avg_F,sum_F"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	Pos	F	avg_F	sum_F
+    chr1	100	1.5	1.875	7.5
+    chr1	200	2.5	1.875	7.5
+    chr1	300	0.5	1.875	7.5
+    chr1	400	3.0	1.875	7.5
+    chr2	100	2.0	3.0	6.0
+    chr2	200	4.0	3.0	6.0
+
+- id: cmd.granno.len_caps_the_list_length
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-len 12 is the maximum list length. The chr1 list alpha,beta,gamma,delta (22 characters) is kept to whole elements that fit: alpha,beta (10); adding gamma would exceed 12. GRANNO.rst does not say how the cut is made; note GROUP -len cuts mid-element and appends '...' instead. chr2's eps,zeta fits"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -sc L -lis -len 12 | select Chrom,Pos,lis_L"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom	Pos	G	V	F	S	L\nchr1	100	a	4	1.5	x	alpha\nchr1	200	b	1	2.5	y	beta\nchr1	300	a	7	0.5	x	gamma\nchr1	400	a	3	3.0	y	delta\nchr2	100	a	5	2.0	z	eps\nchr2	200	a	8	4.0	z	zeta\n"
+  expected: |
+    Chrom	Pos	lis_L
+    chr1	100	alpha,beta
+    chr1	200	alpha,beta
+    chr1	300	alpha,beta
+    chr1	400	alpha,beta
+    chr2	100	eps,zeta
+    chr2	200	eps,zeta
+
+- id: cmd.granno.len_default_is_not_the_documented_200
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GRANNO.rst: -len defaults to 200 chars. Sixty values v01..v60 make a 239-character list, so without -len it should be cut to at most 200 characters (v01..v50). The engine's default is 10000 (the GROUP default), so the whole list is returned; pinned as it behaves"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/big.gor | GRANNO chrom -sc L -lis | top 1 | select Chrom,Pos,lis_L"
+  inputs:
+    - path: "big.gor"
+      content: "Chrom	Pos	L\nchr1	1	v01\nchr1	2	v02\nchr1	3	v03\nchr1	4	v04\nchr1	5	v05\nchr1	6	v06\nchr1	7	v07\nchr1	8	v08\nchr1	9	v09\nchr1	10	v10\nchr1	11	v11\nchr1	12	v12\nchr1	13	v13\nchr1	14	v14\nchr1	15	v15\nchr1	16	v16\nchr1	17	v17\nchr1	18	v18\nchr1	19	v19\nchr1	20	v20\nchr1	21	v21\nchr1	22	v22\nchr1	23	v23\nchr1	24	v24\nchr1	25	v25\nchr1	26	v26\nchr1	27	v27\nchr1	28	v28\nchr1	29	v29\nchr1	30	v30\nchr1	31	v31\nchr1	32	v32\nchr1	33	v33\nchr1	34	v34\nchr1	35	v35\nchr1	36	v36\nchr1	37	v37\nchr1	38	v38\nchr1	39	v39\nchr1	40	v40\nchr1	41	v41\nchr1	42	v42\nchr1	43	v43\nchr1	44	v44\nchr1	45	v45\nchr1	46	v46\nchr1	47	v47\nchr1	48	v48\nchr1	49	v49\nchr1	50	v50\nchr1	51	v51\nchr1	52	v52\nchr1	53	v53\nchr1	54	v54\nchr1	55	v55\nchr1	56	v56\nchr1	57	v57\nchr1	58	v58\nchr1	59	v59\nchr1	60	v60\n"
+  expected: |
+    Chrom	Pos	lis_L
+    chr1	1	v01,v02,v03,v04,v05,v06,v07,v08,v09,v10,v11,v12,v13,v14,v15,v16,v17,v18,v19,v20,v21,v22,v23,v24,v25,v26,v27,v28,v29,v30,v31,v32,v33,v34,v35,v36,v37,v38,v39,v40,v41,v42,v43,v44,v45,v46,v47,v48,v49,v50,v51,v52,v53,v54,v55,v56,v57,v58,v59,v60
+
+- id: cmd.granno.ordered_merges_a_group_across_chromosomes
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-ordered with numeric bins and G ordered within each bin: G=b ends chr1 and starts chr2, but those are different bins, so chr1/b (V 2) and chr2/b (V 4) must be separate groups, as without -ordered. The engine joins the run across the chromosome boundary and annotates both b rows with count 2 and sum 6. Pinned as it behaves; a wrong result"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/o.gor | GRANNO 1000 -gc G -ic V -count -sum -ordered"
+  inputs:
+    - path: "o.gor"
+      content: "Chrom	Pos	G	V\nchr1	100	a	1\nchr1	300	b	2\nchr2	100	b	4\nchr2	200	c	8\n"
+  expected: |
+    Chrom	Pos	G	V	allCount	sum_V
+    chr1	100	a	1	1	1
+    chr1	300	b	2	2	6
+    chr2	100	b	4	2	6
+    chr2	200	c	8	1	8
+
+- id: cmd.granno.range_groups_across_bin_boundaries
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-range reads the binsize as the maximum span of a -gc group instead of a fixed bin. G=a at 90 and 150 are 60 apart, within 100, so both rows count 2 although they fall in different 100bp bins (without -range each would count 1); G=b at 160 counts 1"
+  cites: ["documentation/src/command/GRANNO.rst", "documentation/src/groupingAndAggregation.rst"]
+  query: "gor ${ROOT}/r.gor | GRANNO 100 -range -gc G -count"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	G\nchr1	90	a\nchr1	150	a\nchr1	160	b\n"
+  expected: |
+    Chrom	Pos	G	allCount
+    chr1	90	a	2
+    chr1	150	a	2
+    chr1	160	b	1
+
+- id: cmd.granno.range_gene_is_three_megabases
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GRANNO.rst: with -range the binsize 'gene' means 3Mbp. G=a at 100 and 2000000 are 1999900 apart, within 3Mbp, so both count 2"
+  cites: ["documentation/src/command/GRANNO.rst", "documentation/src/groupingAndAggregation.rst"]
+  query: "gor ${ROOT}/r.gor | GRANNO gene -range -gc G -count"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	G\nchr1	100	a\nchr1	2000000	a\n"
+  expected: |
+    Chrom	Pos	G	allCount
+    chr1	100	a	2
+    chr1	2000000	a	2
+
+- id: cmd.granno.range_without_gc_leaves_the_annotation_empty
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-range without -gc: there is no grouping column, so every row within the range is in the one group. chr1 rows at 100 and 200 (S x,y) get set x,y; chr2's row gets z. GRANNO.rst does not describe -range without -gc. The engine returns an empty set_S on every row: the annotation is silently lost. Pinned as it behaves"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/a.gor | GRANNO 1000 -range -sc S -set"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	S\nchr1	100	x\nchr1	200	y\nchr2	100	z\n"
+  expected: |
+    Chrom	Pos	S	set_S
+    chr1	100	x	
+    chr1	200	y	
+    chr2	100	z	
+
+- id: cmd.granno.h_keeps_the_input_header_over_annotated_rows
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-h is registered but not documented. The header should describe the rows (Chrom Pos S allCount). With -h the engine keeps the input header Chrom Pos S while every row carries the extra allCount value, so the header is one column short. Pinned as it behaves"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/a.gor | GRANNO 1000 -count -h"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	S\nchr1	100	x\nchr1	200	y\nchr2	100	z\n"
+  expected: |
+    Chrom	Pos	S
+    chr1	100	x	2
+    chr1	200	y	2
+    chr2	100	z	1

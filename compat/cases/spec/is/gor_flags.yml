@@ -1,0 +1,265 @@
+- id: is.gor.seek_reads_from_the_position_to_the_end
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not in GOR.rst; from the source it is a start position: the source seeks to chr:pos and reads on to the end of the file, with no stop. So the row at the seek position itself (chr1 200) is kept, the row before it (chr1 100) is not, and chr2 still follows. -p chr1:200 would stop at the end of chr1"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -seek chr1:200 ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	200	C	T
+    chr2	150	G	A
+
+- id: is.gor.seek_on_a_nested_source
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not in GOR.rst; on a nested query -seek takes another code path (the nested query is rewritten to seek) and must give the same rows as on a file: from chr1:200 on, across chromosomes"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/nestedStreams.rst"]
+  query: "gor -seek chr1:200 <(gor ${ROOT}/a.gor ${ROOT}/b.gor)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	150	T	C\nchr3	10	A	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	200	C	T
+    chr2	150	G	A
+    chr3	10	A	C
+
+- id: is.gor.p_on_a_nested_source_keeps_both_ends
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-p chr:pos1-pos2 includes both pos1 and pos2. GORROWS ignores the range a nested query is given, so here the outer -p alone must cut its rows 1..9 down to 3, 4, 5. Contrast for is.gor.nowithin_drops_the_range_end_filter"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/command/GORROWS.rst"]
+  query: "gor -p chr1:3-5 <(gorrows -p chr1:1-10)"
+  expected: |
+    chrom	pos
+    chr1	3
+    chr1	4
+    chr1	5
+
+- id: is.gor.nowithin_drops_the_range_end_filter
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not in GOR.rst; from the source, a nested source given -p gets the range passed into the nested query and is also wrapped in a filter that keeps rows within the range; -nowithin leaves that filter out and leaves the range to the nested query. GORROWS does not take a range from outside, so all its rows 1..9 come through instead of only 3..5 (contrast is.gor.p_on_a_nested_source_keeps_both_ends). The first expectation here was 3..9 (the nested source seeks to the range start and its reader skips rows before it); the engine keeps rows 1 and 2 too. Pinned as the engine behaves; is.gor.nowithin_keeps_join_rows_past_the_range_end tests the flag without relying on GORROWS"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/command/GORROWS.rst"]
+  query: "gor -nowithin -p chr1:3-5 <(gorrows -p chr1:1-10)"
+  expected: |
+    chrom	pos
+    chr1	1
+    chr1	2
+    chr1	3
+    chr1	4
+    chr1	5
+    chr1	6
+    chr1	7
+    chr1	8
+    chr1	9
+
+- id: is.gor.p_nested_filters_join_rows_past_the_range_end
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-p includes both ends and nothing outside them. The nested query reads segs.gor in chr1:100-200 (only S2, 150-250, starts in it) and JOIN -segsnp -ir returns the right-side SNPs S2 overlaps (150 < pos <= 250): 160 and 230. 230 is past the range end, so the outer -p leaves only 160"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor -p chr1:100-200 <(gor ${ROOT}/segs.gor | join -segsnp -ir ${ROOT}/snps.gor)"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Seg\nchr1	50	120	S1\nchr1	150	250	S2\n"
+    - path: "snps.gor"
+      content: "Chrom	Pos	Id\nchr1	90	r0\nchr1	160	r1\nchr1	230	r2\nchr1	300	r3\n"
+  expected: |
+    Chrom	Pos	Id
+    chr1	160	r1
+
+- id: is.gor.nowithin_keeps_join_rows_past_the_range_end
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not in GOR.rst; from the source, it leaves out the filter that keeps a nested source's rows within its -p range. The range is still passed into the nested query, so segs.gor is read in chr1:100-200 (only S2), but the SNP at 230 that JOIN -ir returns for S2 is no longer cut off. Contrast is.gor.p_nested_filters_join_rows_past_the_range_end"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor -nowithin -p chr1:100-200 <(gor ${ROOT}/segs.gor | join -segsnp -ir ${ROOT}/snps.gor)"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Seg\nchr1	50	120	S1\nchr1	150	250	S2\n"
+    - path: "snps.gor"
+      content: "Chrom	Pos	Id\nchr1	90	r0\nchr1	160	r1\nchr1	230	r2\nchr1	300	r3\n"
+  expected: |
+    Chrom	Pos	Id
+    chr1	160	r1
+    chr1	230	r2
+
+- id: is.gor.parts_splits_the_tag_list_over_merged_queries
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not in GOR.rst; from the source, -parts n on a nested query splits the -f tag list into n groups, runs the nested query once per group with #{tags} replaced by the group, and merges the results. The union must be every row of P1, P2 and P3, in genomic order, each with its dictionary Source (FINDINGS 2.14). Ignoring -parts would leave #{tags} unreplaced"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/basicGORqueries.rst"]
+  query: "gor -parts 2 -f P1,P2,P3 <(gor -f #{tags} ${ROOT}/t.gord)"
+  inputs:
+    - path: "t.gord"
+      content: "p1.gor	P1\np2.gor	P2\np3.gor	P3\n"
+    - path: "p1.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\n"
+    - path: "p2.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "p3.gor"
+      content: "Chrom	Pos	PN\nchr2	50	P3\n"
+  expected: |
+    Chrom	Pos	PN	Source
+    chr1	100	P1	P1
+    chr1	150	P2	P2
+    chr2	50	P3	P3
+
+- id: is.gor.parts_needs_the_tags_placeholder
+  tier: spec
+  mode: error
+  source: review
+  behavior: "The flag is not in GOR.rst; -parts splits the -f tags over copies of the nested query, which is impossible when the nested query has no #{tags} to put them in; that is refused rather than silently running the query n times"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -parts 2 -f P1,P2 <(gor ${ROOT}/t.gord)"
+  inputs:
+    - path: "t.gord"
+      content: "p1.gor	P1\np2.gor	P2\np3.gor	P3\n"
+    - path: "p1.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\n"
+    - path: "p2.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "p3.gor"
+      content: "Chrom	Pos	PN\nchr2	50	P3\n"
+  errorContains: "placeholder"
+
+- id: is.gor.idx_names_an_index_with_another_name
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-idx supplies the index file when it cannot be found from the source path. noidx.bam has no noidx.bam.bai beside it; with -idx the -p range is read through custom.bai and returns only r2 (starts at 201)"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/formats/make.sh"]
+  query: "gor -idx ${ROOT}/custom.bai -p chr1:150-300 ${ROOT}/noidx.bam | select 1-4"
+  inputs:
+    - path: "noidx.bam"
+      contentFile: "formats/reads.bam"
+    - path: "custom.bai"
+      contentFile: "formats/reads.bam.bai"
+  expected: |
+    Chromo	Pos	End	QName
+    chr1	201	205	r2
+
+- id: is.gor.idx_index_serves_a_second_chromosome
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-idx with a range on chr2 must seek past chr1 through the supplied index and return only r3"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/formats/make.sh"]
+  query: "gor -idx ${ROOT}/custom.bai -p chr2 ${ROOT}/noidx.bam | select 1-4"
+  inputs:
+    - path: "noidx.bam"
+      contentFile: "formats/reads.bam"
+    - path: "custom.bai"
+      contentFile: "formats/reads.bam.bai"
+  expected: |
+    Chromo	Pos	End	QName
+    chr2	151	153	r3
+
+- id: is.gor.time_picks_the_link_entry_valid_then
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not in GOR.rst; from the source it is the query time used to pick the version of a versioned (VERSION 1) link file: the newest entry whose timestamp is not after the time. 2024-03-01 falls after v1 (2024-01-01) and before v2 (2024-06-01), so v1.gor is read"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/command/WRITE.rst"]
+  query: "gor -time 2024-03-01T00:00:00Z ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv1.gor	2024-01-01T00:00:00Z		1	\nv2.gor	2024-06-01T00:00:00Z		2	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"
+  expected: |
+    Chrom	Pos	Ver
+    chr1	100	v1
+
+- id: is.gor.time_accepts_epoch_milliseconds
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not in GOR.rst; the time can also be given in epoch milliseconds. 1717200000000 is 2024-06-01T00:00:00Z, exactly v2's timestamp, and an entry is valid from its own timestamp on, so v2.gor is read"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/command/WRITE.rst"]
+  query: "gor -time 1717200000000 ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv1.gor	2024-01-01T00:00:00Z		1	\nv2.gor	2024-06-01T00:00:00Z		2	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"
+  expected: |
+    Chrom	Pos	Ver
+    chr1	100	v2
+    chr1	200	v2
+
+- id: is.gor.time_one_ms_before_an_entry
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not in GOR.rst; 1717199999999 is one millisecond before v2's timestamp, so the link still resolves to v1.gor"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/command/WRITE.rst"]
+  query: "gor -time 1717199999999 ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv1.gor	2024-01-01T00:00:00Z		1	\nv2.gor	2024-06-01T00:00:00Z		2	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"
+  expected: |
+    Chrom	Pos	Ver
+    chr1	100	v1
+
+- id: is.gor.y_reads_the_files_not_the_bucket
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not in GOR.rst; from the source, -Y forbids bucket access, so a dictionary whose entries are all in one bucket is read from its individual files. bk.gor holds a row (chr1 999) that neither file has; it must not appear. Rows carry the dictionary Source column (FINDINGS 2.14)"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/basicGORqueries.rst"]
+  query: "gor -Y ${ROOT}/y.gord"
+  inputs:
+    - path: "y.gord"
+      content: "ya.gor|bk.gor	P1\nyb.gor|bk.gor	P2\n"
+    - path: "ya.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\n"
+    - path: "yb.gor"
+      content: "Chrom	Pos	PN\nchr1	200	P2\n"
+    - path: "bk.gor"
+      content: "Chrom	Pos	PN	Source\nchr1	100	P1	P1\nchr1	200	P2	P2\nchr1	999	BK	P1\n"
+  expected: |
+    Chrom	Pos	PN	Source
+    chr1	100	P1	P1
+    chr1	200	P2	P2
+
+- id: is.gor.b_buffer_of_one_row_loses_nothing
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not in GOR.rst; from the source it sets the row buffer of a nested source. A buffer of a single row, the smallest allowed above 0, must still deliver every row of the merged nested query in order"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -b 1 <(gor ${ROOT}/a.gor ${ROOT}/b.gor)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	150	T	C\nchr3	10	A	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr1	150	T	C
+    chr1	200	C	T
+    chr2	150	G	A
+    chr3	10	A	C

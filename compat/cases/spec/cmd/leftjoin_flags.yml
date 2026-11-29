@@ -1,0 +1,479 @@
+- id: cmd.leftjoin.segseg_keeps_the_touching_segment
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-segseg left join: (150,350] overlaps A (100,200] and B (300,400]; C (500,600] only touches (600,700] and has no overlap, so a plain JOIN drops C while LEFTJOIN keeps it with -e NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/a.gor | LEFTJOIN -segseg -r -e NA ${ROOT}/b.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	A\nchr1	300	400	B\nchr1	500	600	C\n"
+    - path: "b.gor"
+      content: "Chrom	Start	End	Tag\nchr1	150	350	t1\nchr1	600	700	t2\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	Tag
+    chr1	100	200	A	t1
+    chr1	300	400	B	t1
+    chr1	500	600	C	NA
+
+- id: cmd.leftjoin.segsnp_keeps_a_segment_with_a_snp_on_its_start
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-segsnp left join: (100,200] contains 150; (300,400] has only the SNP at 300, its start, which does not overlap (seg.start < pos). JOIN would drop B; LEFTJOIN keeps it with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/segs.gor | LEFTJOIN -segsnp -r -e NA ${ROOT}/snps.gor"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	A\nchr1	300	400	B\n"
+    - path: "snps.gor"
+      content: "Chrom	Pos	Tag\nchr1	150	s150\nchr1	300	s300\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	Tag
+    chr1	100	200	A	s150
+    chr1	300	400	B	NA
+
+- id: cmd.leftjoin.segvar_fills_every_added_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-segvar left join without -r: (100,200] overlaps the deletion 99 ACG (bases 99-101); (300,400] overlaps nothing (250 C covers only 250) and is kept with NA in each added column: distance, Pos, Ref, Alt"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/segs.gor | LEFTJOIN -segvar -e NA ${ROOT}/vars.gor"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	A\nchr1	300	400	B\n"
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	99	ACG	A\nchr1	250	C	T\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	distance	Pos	Ref	Alt
+    chr1	100	200	A	0	99	ACG	A
+    chr1	300	400	B	NA	NA	NA	NA
+
+- id: cmd.leftjoin.varseg_keeps_a_variant_ending_at_the_start
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-varseg left join: 98 AC covers 98-99 and misses (100,200] (bases 101-200); 99 ACG covers 99-101 and overlaps. JOIN drops 98; LEFTJOIN keeps it with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/vars.gor | LEFTJOIN -varseg -r -e NA ${ROOT}/seg.gor"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	98	AC	T\nchr1	99	ACG	A\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Region
+    chr1	98	AC	T	NA
+    chr1	99	ACG	A	R1
+
+- id: cmd.leftjoin.f_keeps_snps_just_outside_the_fuzz
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-f 10 against (100,200] reaches 91..210. 91 and 210 join; 90 and 211 are one base beyond the fuzz, which JOIN would drop and LEFTJOIN keeps with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/snps.gor | LEFTJOIN -snpseg -f 10 -r -e NA ${ROOT}/seg.gor"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	90	p90\nchr1	91	p91\nchr1	210	p210\nchr1	211	p211\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Name	Region
+    chr1	90	p90	NA
+    chr1	91	p91	R1
+    chr1	210	p210	R1
+    chr1	211	p211	NA
+
+- id: cmd.leftjoin.lstop_keeps_a_segment_without_snps
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-lstop Stop: A is (100,200] and contains 150 (beyond its Decoy 120), B (300,400] contains 350; C (500,600] has no SNP and is kept with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/dl.gor | LEFTJOIN -segsnp -lstop Stop -r -e NA ${ROOT}/snps.gor"
+  inputs:
+    - path: "dl.gor"
+      content: "Chrom	Start	Decoy	Stop	Name\nchr1	100	120	200	A\nchr1	300	320	400	B\nchr1	500	510	600	C\n"
+    - path: "snps.gor"
+      content: "Chrom	Pos	Tag\nchr1	150	s150\nchr1	350	s350\n"
+  expected: |
+    Chrom	Start	Decoy	Stop	Name	Tag
+    chr1	100	120	200	A	s150
+    chr1	300	320	400	B	s350
+    chr1	500	510	600	C	NA
+
+- id: cmd.leftjoin.rstop_keeps_a_snp_past_the_real_stop
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-rstop End: T1 is (100,200]. 110 and 150 join at distance 0; 250 is past the stop and is kept with NA in distance, Start, Decoy, End and Tag"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/snps.gor | LEFTJOIN -snpseg -rstop End -e NA ${ROOT}/dr.gor"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	110	a\nchr1	150	b\nchr1	250	c\n"
+    - path: "dr.gor"
+      content: "Chrom	Start	Decoy	End	Tag\nchr1	100	120	200	T1\n"
+  expected: |
+    Chrom	Pos	Name	distance	Start	Decoy	End	Tag
+    chr1	110	a	0	100	120	200	T1
+    chr1	150	b	0	100	120	200	T1
+    chr1	250	c	NA	NA	NA	NA	NA
+
+- id: cmd.leftjoin.maxseg_keeps_a_snp_past_every_segment
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-maxseg 5000 covers the 4900-base (100,5000]: 4000 joins both it and (3900,4100]; 6000 is past both and is kept with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/p.gor | LEFTJOIN -snpseg -r -maxseg 5000 -e NA ${ROOT}/ls.gor"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	Name\nchr1	4000	q\nchr1	6000	z\n"
+    - path: "ls.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	5000	L\nchr1	3900	4100	S\n"
+  expected: |
+    Chrom	Pos	Name	Region
+    chr1	4000	q	L
+    chr1	4000	q	S
+    chr1	6000	z	NA
+
+- id: cmd.leftjoin.segvar_maxseg_reaches_a_long_deletion
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-maxseg 500 covers the 400-base deletion at chr1:1 (bases 1-400), so (350,360] joins it (Alt A); (600,610] joins the SNV at 605 (Alt T); (800,810] overlaps nothing and is kept with NA. Without the flag -segvar assumes variants of at most 300 bases and Q would come out with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/s.gor | LEFTJOIN -segvar -r -maxseg 500 -e NA ${ROOT}/ld.gor | select 1-4,Alt"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	350	360	Q\nchr1	600	610	Z\nchr1	800	810	U\n"
+    - path: "ld.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	1	AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA	A\nchr1	605	C	T\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	Alt
+    chr1	350	360	Q	A
+    chr1	600	610	Z	T
+    chr1	800	810	U	NA
+
+- id: cmd.leftjoin.o_keeps_a_row_with_nothing_in_reach
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-f 100 -o 1: the SNP at 100 keeps only its closest overlap, B (110,120] at 11 (C is 31, D 51, A 80). The SNP at 1000 has nothing within 100 bases and is kept once with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/p100.gor | LEFTJOIN -snpseg -f 100 -o 1 -e NA ${ROOT}/abcd.gor"
+  inputs:
+    - path: "p100.gor"
+      content: "Chrom	Pos	Name\nchr1	100	q\nchr1	1000	z\n"
+    - path: "abcd.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	10	20	A\nchr1	110	120	B\nchr1	130	140	C\nchr1	150	160	D\n"
+  expected: |
+    Chrom	Pos	Name	distance	bpStart	bpStop	Region
+    chr1	100	q	11	110	120	B
+    chr1	1000	z	NA	NA	NA	NA
+
+- id: cmd.leftjoin.m_keeps_a_row_with_nothing_in_reach
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-f 50 -m: the SNP at 250 is 50 from A (100,200] and inside B (230,260], so only B (distance 0) is kept. The SNP at 1000 has nothing within 50 bases and is kept once with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/p.gor | LEFTJOIN -snpseg -f 50 -m -e NA ${ROOT}/ab.gor"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	Name\nchr1	250	q\nchr1	1000	z\n"
+    - path: "ab.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	A\nchr1	230	260	B\n"
+  expected: |
+    Chrom	Pos	Name	distance	bpStart	bpStop	Region
+    chr1	250	q	0	230	260	B
+    chr1	1000	z	NA	NA	NA	NA
+
+- id: cmd.leftjoin.p_keeps_unmatched_rows_inside_the_range
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-p is not documented; by analogy with GOR -p it restricts the join to chr1:100-200, both ends included. Inside it 150 joins g and 180 has no right row, so it is kept with NA; 50 and 300 are outside the range and are not output at all"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/pl.gor | LEFTJOIN -snpsnp -p chr1:100-200 -e NA ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom	Pos	Name\nchr1	50	a\nchr1	150	b\nchr1	180	c\nchr1	300	d\n"
+    - path: "pr.gor"
+      content: "Chrom	Pos	Gene\nchr1	50	g50\nchr1	150	g150\nchr1	300	g300\n"
+  expected: |
+    Chrom	Pos	Name	Gene
+    chr1	150	b	g150
+    chr1	180	c	NA
+
+- id: cmd.leftjoin.ref_keeps_the_variant_short_by_its_reference
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-varseg -ref Seq: 98 has Seq G (base 98) and misses (100,200]; 99 has Seq ACG (99-101) and joins. Column 3 (Alt TTTT at 98) would have made 98 the match. LEFTJOIN keeps 98 with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/lv.gor | LEFTJOIN -varseg -ref Seq -r -e NA ${ROOT}/seg.gor"
+  inputs:
+    - path: "lv.gor"
+      content: "Chrom	Pos	Alt	Seq\nchr1	98	TTTT	G\nchr1	99	A	ACG\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Alt	Seq	Region
+    chr1	98	TTTT	G	NA
+    chr1	99	A	ACG	R1
+
+- id: cmd.leftjoin.refl_keeps_the_variant_short_by_its_reference
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-varseg -refl Seq: same reading of the left reference as -ref. 98 (Seq G) is kept with NA; 99 (Seq ACG) joins (100,200]"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/lv.gor | LEFTJOIN -varseg -refl Seq -r -e NA ${ROOT}/seg.gor"
+  inputs:
+    - path: "lv.gor"
+      content: "Chrom	Pos	Alt	Seq\nchr1	98	TTTT	G\nchr1	99	A	ACG\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Alt	Seq	Region
+    chr1	98	TTTT	G	NA
+    chr1	99	A	ACG	R1
+
+- id: cmd.leftjoin.refr_keeps_a_segment_missed_by_the_variants
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-segvar -refr Seq: (100,200] overlaps 99 ACG (99-101); (300,400] overlaps nothing and is kept with NA in distance, Pos, Alt, Seq"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/segs.gor | LEFTJOIN -segvar -refr Seq -e NA ${ROOT}/rv.gor"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	A\nchr1	300	400	B\n"
+    - path: "rv.gor"
+      content: "Chrom	Pos	Alt	Seq\nchr1	98	TTTT	G\nchr1	99	A	ACG\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	distance	Pos	Alt	Seq
+    chr1	100	200	A	0	99	A	ACG
+    chr1	300	400	B	NA	NA	NA	NA
+
+- id: cmd.leftjoin.rprefix_names_the_empty_columns_too
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-rprefix R renames the right columns R_Gene (underscore separator from the source; the docs only say a prefix is added). chr1:200 has no right row and is kept with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -rprefix R -e NA ${ROOT}/right.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\n"
+    - path: "right.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	R_Gene
+    chr1	100	A	G	BRCA1
+    chr1	200	C	T	NA
+
+- id: cmd.leftjoin.s_keeps_rows_absent_from_the_dictionary
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ENGINE DISAGREES. -s PN adds the dictionary source column. chr1:100 is in a.gor (P1) and b.gor (P2); chr1:200 is in neither file and is kept with NA in Gene and PN. Per JOIN.rst (and GOR.rst, where -s names the column) the column should be PN; the engine ignores -s and always names it Source, the default a dictionary gets with no -s. A nested <(gor dict.gord -s PN) does get PN. Pinned as the engine does it"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/q.gor | LEFTJOIN -snpsnp -s PN -e NA ${ROOT}/dict.gord"
+  inputs:
+    - path: "q.gor"
+      content: "Chrom	Pos	Name\nchr1	100	x\nchr1	200	y\n"
+    - path: "dict.gord"
+      content: "a.gor	P1\nb.gor	P2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\nchr1	300	TP53\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	EGFR\n"
+  expected: |
+    Chrom	Pos	Name	Gene	Source
+    chr1	100	x	BRCA1	P1
+    chr1	100	x	EGFR	P2
+    chr1	200	y	NA	NA
+
+- id: cmd.leftjoin.t_keeps_a_row_with_an_empty_list
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-t lists the overlaps on one row: chr1:100 -> A,D, chr1:200 -> D. chr2:150 overlaps nothing; JOIN -t drops it, LEFTJOIN keeps it with the -e value"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpseg -t -r -e NA ${ROOT}/segs.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	50	150	A\nchr1	90	300	D\nchr1	120	160	B\nchr2	160	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Region
+    chr1	100	A	G	A,D
+    chr1	200	C	T	D
+    chr2	150	G	A	NA
+
+- id: cmd.leftjoin.t_c_counts_the_fill_row_of_an_unmatched_row
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ENGINE DISAGREES. -t -c counts the overlaps listed on each row: 2 for chr1:100 (A,D), 1 for chr1:200, and chr2:150, which overlaps nothing and is kept by the left join, should get 0 and one NA. The engine counts the fill row as an overlap (1) and emits the fill twice, so that row has one column more than the header. Column name overlapCount from the source (not documented). Pinned as the engine does it"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpseg -t -c -r -e NA ${ROOT}/segs.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	50	150	A\nchr1	90	300	D\nchr1	120	160	B\nchr2	160	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	overlapCount	Region
+    chr1	100	A	G	2	A,D
+    chr1	200	C	T	1	D
+    chr2	150	G	A	1	NA	NA
+
+- id: cmd.leftjoin.c_without_t_changes_nothing
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-c is only used with -t; alone it adds nothing. chr1:100 is output once per overlap (A, D), chr1:200 once (D), chr2:150 once with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpseg -c -r -e NA ${ROOT}/segs.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	50	150	A\nchr1	90	300	D\nchr1	120	160	B\nchr2	160	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Region
+    chr1	100	A	G	A
+    chr1	100	A	G	D
+    chr1	200	C	T	D
+    chr2	150	G	A	NA
+
+- id: cmd.leftjoin.xcis_turns_a_miss_into_a_match
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-xcis: left Alt g matches right Allele G at chr1:100; chr1:200 C>T has a right row at the same position with Allele G and stays unmatched, kept with NA. Without -xcis chr1:100 would be NA as well"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/cl.gor | LEFTJOIN -snpsnp -xcis -xl Ref,Alt -xr Reference,Allele -r -e NA ${ROOT}/cr.gor | select 1-4,Score"
+  inputs:
+    - path: "cl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	g\nchr1	200	C	T\n"
+    - path: "cr.gor"
+      content: "Chrom	Pos	Reference	Allele	Score\nchr1	100	A	G	0.9\nchr1	200	C	G	0.3\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Score
+    chr1	100	A	g	0.9
+    chr1	200	C	T	NA
+
+- id: cmd.leftjoin.explicit_l_is_the_same_left_join
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LEFTJOIN is JOIN -l, so an explicit -l changes nothing: chr1:100 joins BRCA1, chr1:200 is kept with NA"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -l -e NA ${ROOT}/right.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\n"
+    - path: "right.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Gene
+    chr1	100	A	G	BRCA1
+    chr1	200	C	T	NA
+
+- id: cmd.leftjoin.left_source_of_only_chrom_and_pos
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A left source with only the two position columns: chr1:100 joins BRCA1 and chr1:200 is kept with NA, exactly as with wider rows"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/pos.gor | LEFTJOIN -snpsnp -e NA ${ROOT}/right.gor"
+  inputs:
+    - path: "pos.gor"
+      content: "Chrom	Pos\nchr1	100\nchr1	200\n"
+    - path: "right.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\n"
+  expected: |
+    Chrom	Pos	Gene
+    chr1	100	BRCA1
+    chr1	200	NA
+
+- id: cmd.leftjoin.two_column_left_source_with_segments
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Two-column left source in a -snpseg left join without -r: chr1:150 lies in (100,200] and gets distance 0 plus bpStart, bpStop, Region; chr1:300 is kept with NA in all four"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/pos.gor | LEFTJOIN -snpseg -e NA ${ROOT}/seg.gor"
+  inputs:
+    - path: "pos.gor"
+      content: "Chrom	Pos\nchr1	150\nchr1	300\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	distance	bpStart	bpStop	Region
+    chr1	150	0	100	200	R1
+    chr1	300	NA	NA	NA	NA
+
+- id: cmd.leftjoin.i_is_refused
+  tier: spec
+  mode: error
+  source: review
+  behavior: "LEFTJOIN is JOIN -l, and the parser refuses -i together with -l, so LEFTJOIN -i fails at parse time. The docs state no such restriction (LEFTJOIN.rst only says it equals JOIN -l); a left join that keeps every left row has no meaningful -i form, so refusing it is reasonable"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -i ${ROOT}/right.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\n"
+    - path: "right.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\n"
+  errorContains: "NOT compatible"
+
+- id: cmd.leftjoin.ic_is_refused
+  tier: spec
+  mode: error
+  source: review
+  behavior: "LEFTJOIN is JOIN -l, and the parser refuses -ic together with -l, so LEFTJOIN -ic fails at parse time. The docs state no such restriction (LEFTJOIN.rst only says it equals JOIN -l); a left join that keeps every left row has no meaningful -ic form, so refusing it is reasonable"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -ic ${ROOT}/right.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\n"
+    - path: "right.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\n"
+  errorContains: "NOT compatible"
+
+- id: cmd.leftjoin.ir_is_refused
+  tier: spec
+  mode: error
+  source: review
+  behavior: "LEFTJOIN is JOIN -l, and the parser refuses -ir together with -l, so LEFTJOIN -ir fails at parse time. The docs state no such restriction (LEFTJOIN.rst only says it equals JOIN -l); a left join that keeps every left row has no meaningful -ir form, so refusing it is reasonable"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -ir ${ROOT}/right.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\n"
+    - path: "right.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\n"
+  errorContains: "NOT compatible"
+
+- id: cmd.leftjoin.n_is_refused
+  tier: spec
+  mode: error
+  source: review
+  behavior: "LEFTJOIN is JOIN -l, and the parser refuses -n together with -l, so LEFTJOIN -n fails at parse time. The docs state no such restriction (LEFTJOIN.rst only says it equals JOIN -l); a left join that keeps every left row has no meaningful -n form, so refusing it is reasonable"
+  cites: ["documentation/src/command/LEFTJOIN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | LEFTJOIN -snpsnp -n ${ROOT}/right.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\n"
+    - path: "right.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\n"
+  errorContains: "NOT compatible"

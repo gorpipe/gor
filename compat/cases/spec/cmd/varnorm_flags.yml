@@ -1,0 +1,74 @@
+- id: cmd.varnorm.left_moves_indels_to_the_start_of_the_run
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The default reference build has chr2 = TTGCA repeated, so chr2:6-7 and chr2:11-12 are TT runs (5 is A, 8 G, 10 A). -left: the T deletion written at the end of the run, 6 TT>T, moves to the base before the run, 5 AT>A; the T insertion written at 12 as T>TT moves to 10 A>AT"
+  cites: ["documentation/src/command/VARNORM.rst"]
+  query: "gor ${ROOT}/l.gor | VARNORM Ref Alt -left"
+  inputs:
+    - path: "l.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	6	TT	T\nchr2	12	T	TT\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr2	5	AT	A
+    chr2	10	A	AT
+
+- id: cmd.varnorm.right_moves_indels_to_the_end_of_the_run
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The default reference build has chr2 = TTGCA repeated, so chr2:6-7 and chr2:11-12 are TT runs (5 is A, 8 G, 10 A). -right: the deletion 5 AT>A moves to the last T of the run, anchored on the T before it: 6 TT>T; the insertion 10 A>AT moves past the run 11-12: 12 T>TT"
+  cites: ["documentation/src/command/VARNORM.rst"]
+  query: "gor ${ROOT}/r.gor | VARNORM Ref Alt -right"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	5	AT	A\nchr2	10	A	AT\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr2	6	TT	T
+    chr2	12	T	TT
+
+- id: cmd.varnorm.seg_reads_the_start_as_one_based
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The default reference build has chr2 = TTGCA repeated, so chr2:6-7 and chr2:11-12 are TT runs (5 is A, 8 G, 10 A). -seg: variants are segments (Chrom,bpStart,bpStop,Ref,Alt) with a zero-based start, as VARMERGE.rst describes. bpStart 5 bpStop 7 TT>T is the 1-based 6 TT>T, which left-normalises to 1-based 5 AT>A, i.e. bpStart 4, bpStop 6. The engine reads bpStart as a 1-based position: it takes 5 as the first T, finds the A before it at 5 (1-based) unshifted and writes 5 7 AT A, a segment whose bases (1-based 6-7, TT) do not match its Ref. Pinned as it behaves; off by one against the zero-based convention"
+  cites: ["documentation/src/command/VARNORM.rst", "documentation/src/command/VARMERGE.rst"]
+  query: "gor ${ROOT}/s.gor | VARNORM Ref Alt -seg"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	bpStart	bpStop	Ref	Alt\nchr2	5	7	TT	T\n"
+  needsReference: true
+  expected: |
+    Chrom	bpStart	bpStop	Ref	Alt
+    chr2	5	7	AT	A
+
+- id: cmd.varnorm.span_reorders_a_variant_that_moves_before_another
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The default reference build has chr2 = TTGCA repeated, so chr2:6-7 and chr2:11-12 are TT runs (5 is A, 8 G, 10 A). -span 10: the insertion written at 7 as T>TT normalises to 5 A>AT, before the SNV at 6, so the output must be re-sorted into genomic order"
+  cites: ["documentation/src/command/VARNORM.rst"]
+  query: "gor ${ROOT}/o.gor | VARNORM Ref Alt -span 10"
+  inputs:
+    - path: "o.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	6	T	G\nchr2	7	T	TT\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr2	5	A	AT
+    chr2	6	T	G
+
+- id: cmd.varnorm.span_is_capped_at_one_megabase
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "VARNORM.rst: the merge span is at most 1Mb; 1000001 is rejected"
+  cites: ["documentation/src/command/VARNORM.rst"]
+  query: "gor ${ROOT}/o.gor | VARNORM Ref Alt -span 1000001"
+  inputs:
+    - path: "o.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	6	T	G\n"
+  errorContains: "cannot exceed 1Mb"

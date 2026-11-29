@@ -1,0 +1,17 @@
+- id: cmd.rownum.gc_numbers_rows_within_each_group
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ROWNUM -gc G counts rows per value of G, in stream order, whatever lies between: a,b,a,b,a get 1,1,2,2,3. The count does not restart on a new chromosome"
+  cites: ["documentation/src/command/ROWNUM.rst"]
+  query: "gor ${ROOT}/rn.gor | ROWNUM -gc G"
+  inputs:
+    - path: "rn.gor"
+      content: "Chrom	Pos	G\nchr1	100	a\nchr1	200	b\nchr1	300	a\nchr2	100	b\nchr2	200	a\n"
+  expected: |
+    Chrom	Pos	G	rownum
+    chr1	100	a	1
+    chr1	200	b	1
+    chr1	300	a	2
+    chr2	100	b	2
+    chr2	200	a	3

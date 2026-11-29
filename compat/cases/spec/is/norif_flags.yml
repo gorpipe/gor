@@ -1,0 +1,292 @@
+- id: is.norif.h_reads_unmarked_first_line_as_header
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-h reads the first line as the header even though it does not start with '#'. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif -h ${ROOT}/nohdr.tsv"
+  inputs:
+    - path: "nohdr.tsv"
+      content: "PN	Sex\nPN001	M\nPN002	F\n"
+  expected: |
+    ChromNOR	PosNOR	PN	Sex
+    chrN	0	PN001	M
+    chrN	0	PN002	F
+
+- id: is.norif.without_h_unmarked_first_line_is_data
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Without -h a first line not starting with '#' is data, and the columns are named col1, col2 as for a headerless dictionary listing in basicGORqueries. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst", "documentation/src/basicGORqueries.rst"]
+  query: "norif ${ROOT}/nohdr.tsv"
+  inputs:
+    - path: "nohdr.tsv"
+      content: "PN	Sex\nPN001	M\nPN002	F\n"
+  expected: |
+    ChromNOR	PosNOR	col1	col2
+    chrN	0	PN	Sex
+    chrN	0	PN001	M
+    chrN	0	PN002	F
+
+- id: is.norif.i_drops_empty_lines
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-i ignores empty lines, so the blank line between the two rows yields no row. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif -i ${ROOT}/blank.tsv | select A | calc kind if(A = '','blank','data')"
+  inputs:
+    - path: "blank.tsv"
+      content: "#A	B\nr1	x\n\nr2	y\n"
+  expected: |
+    ChromNOR	PosNOR	A	kind
+    chrN	0	r1	data
+    chrN	0	r2	data
+
+- id: is.norif.without_i_empty_line_is_a_row
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Without -i the empty line is read as a row whose first column is empty (the contrast to -i). NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif ${ROOT}/blank.tsv | select A | calc kind if(A = '','blank','data')"
+  inputs:
+    - path: "blank.tsv"
+      content: "#A	B\nr1	x\n\nr2	y\n"
+  expected: |
+    ChromNOR	PosNOR	A	kind
+    chrN	0	r1	data
+    chrN	0		blank
+    chrN	0	r2	data
+
+- id: is.norif.r_lists_a_folder_recursively
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-r is undocumented; from the source it walks a folder listing to unlimited depth (unless -d is given). Every file and folder under d is listed, d itself at depth 0; Filedepth counts the '/' in the root-relative Filepath. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif -r ${ROOT}/d | where IsDir = 'true' or Filepath in ('d/a.tsv','d/sub/b.tsv','d/sub/deep/c.tsv') | select Filename,IsDir,Filetype,Filepath,Filedepth | sort -c Filepath"
+  inputs:
+    - path: "d/a.tsv"
+      content: "#x\n1\n"
+    - path: "d/sub/b.tsv"
+      content: "#x\n2\n"
+    - path: "d/sub/deep/c.tsv"
+      content: "#x\n3\n"
+  expected: |
+    ChromNOR	PosNOR	Filename	IsDir	Filetype	Filepath	Filedepth
+    chrN	0	d	true		d	0
+    chrN	0	a.tsv	false	tsv	d/a.tsv	1
+    chrN	0	sub	true		d/sub	1
+    chrN	0	b.tsv	false	tsv	d/sub/b.tsv	2
+    chrN	0	deep	true		d/sub/deep	2
+    chrN	0	c.tsv	false	tsv	d/sub/deep/c.tsv	3
+
+- id: is.norif.d_limits_recursive_listing_depth
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-d sets the maximum depth of a folder listing: with -r -d 2 the walk stops two levels below d, so d/sub/deep is listed but not d/sub/deep/c.tsv. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif -r -d 2 ${ROOT}/d | where IsDir = 'true' or Filepath in ('d/a.tsv','d/sub/b.tsv','d/sub/deep/c.tsv') | select Filename,IsDir,Filetype,Filepath,Filedepth | sort -c Filepath"
+  inputs:
+    - path: "d/a.tsv"
+      content: "#x\n1\n"
+    - path: "d/sub/b.tsv"
+      content: "#x\n2\n"
+    - path: "d/sub/deep/c.tsv"
+      content: "#x\n3\n"
+  expected: |
+    ChromNOR	PosNOR	Filename	IsDir	Filetype	Filepath	Filedepth
+    chrN	0	d	true		d	0
+    chrN	0	a.tsv	false	tsv	d/a.tsv	1
+    chrN	0	sub	true		d/sub	1
+    chrN	0	b.tsv	false	tsv	d/sub/b.tsv	2
+    chrN	0	deep	true		d/sub/deep	2
+
+- id: is.norif.m_omits_modification_date
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "NOR.rst says -m shows the modification date of a folder listing. The engine does the opposite: the listing carries a Modified column by default and -m removes it, so here the row ends at Filedepth. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif -m ${ROOT}/d | where Filepath = 'd/a.tsv'"
+  inputs:
+    - path: "d/a.tsv"
+      content: "#x\n1\n"
+  expected: |
+    ChromNOR	PosNOR	Filename	Filesize	IsDir	IsSymbolic	Filetype	Filepath	Filedepth
+    chrN	0	a.tsv	5	false	false	tsv	d/a.tsv	1
+
+- id: is.norif.nv_reads_missing_trailing_column_as_empty
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-nv is undocumented; from the source it reads rows without validating them against the header, so a column missing at the end of a short row reads as empty: where C = '' keeps the short row (passed through as it is, three fields after PosNOR) and drops the full one. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif -nv ${ROOT}/short.tsv | where C = ''"
+  inputs:
+    - path: "short.tsv"
+      content: "#A	B	C\n1	x	z\n2	y\n"
+  expected: |
+    ChromNOR	PosNOR	A	B	C
+    chrN	0	2	y
+
+- id: is.norif.asdict_lists_nord_entries
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-asdict returns the dictionary's own lines instead of the data of the files it names; a dictionary without a '#' header gets columns col1, col2 as in basicGORqueries. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst", "documentation/src/basicGORqueries.rst"]
+  query: "norif -asdict ${ROOT}/pheno.nord"
+  inputs:
+    - path: "pheno.nord"
+      content: "p1.tsv	P1\np2.tsv	P2\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	col1	col2
+    chrN	0	p1.tsv	P1
+    chrN	0	p2.tsv	P2
+    chrN	0	p3.tsv	P3
+
+- id: is.norif.f_and_s_select_nord_entries_and_name_source
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "As in the NOR page's last example, -f keeps only the files tagged P1 and P3 and -s Subject adds a column of that name holding each row's tag. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif ${ROOT}/pheno.nord -f P1,P3 -s Subject"
+  inputs:
+    - path: "pheno.nord"
+      content: "p1.tsv	P1\np2.tsv	P2\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Subject
+    chrN	0	height	180	P1
+    chrN	0	height	172	P3
+
+- id: is.norif.ff_reads_tags_from_a_file
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ff reads the filter tags from a file, here P2, so only p2.tsv is read. -s names the source column. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif -ff ${ROOT}/tags.txt -s Subject ${ROOT}/pheno.nord"
+  inputs:
+    - path: "pheno.nord"
+      content: "p1.tsv	P1\np2.tsv	P2\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+    - path: "tags.txt"
+      content: "P2\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Subject
+    chrN	0	height	165	P2
+    chrN	0	weight	60	P2
+
+- id: is.norif.fs_ignores_a_tag_missing_from_the_dictionary
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-fs makes the filter silent: P9 is not in the dictionary and is ignored while P3 still selects p3.tsv. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif -fs -f P3,P9 -s Subject ${ROOT}/pheno.nord"
+  inputs:
+    - path: "pheno.nord"
+      content: "p1.tsv	P1\np2.tsv	P2\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Subject
+    chrN	0	height	172	P3
+
+- id: is.norif.time_before_newer_link_entry_reads_older
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-time is undocumented on the NOR page; from the source it sets the query time the file reader uses, which picks the entry of a versioned link file that was active at that time: the last entry whose timestamp is at or before the query time. At 1099999999999, one millisecond before the second entry, the first entry (old.tsv) is active. NORIF documents its other options by reference to NOR"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/NOR.rst"]
+  query: "norif -time 1099999999999 ${ROOT}/data.tsv.link"
+  inputs:
+    - path: "data.tsv.link"
+      content: "## VERSION = 1\n#FILE	TIMESTAMP	MD5	SERIAL	INFO\nold.tsv	1000000000000		1	\nnew.tsv	1100000000000		2	\n"
+    - path: "old.tsv"
+      content: "#V\nold\n"
+    - path: "new.tsv"
+      content: "#V\nnew\n"
+  expected: |
+    ChromNOR	PosNOR	V
+    chrN	0	old
+
+- id: is.norif.dh_header_used_when_file_missing
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-dh gives the header when the source file does not exist, so NORIF yields no rows but the columns PN,Score. Merged under rows of a real file, the union of columns shows Score came from -dh (merge -e NA fills it)"
+  cites: ["documentation/src/command/NORIF.rst", "documentation/src/command/MERGE.rst"]
+  query: "nor ${ROOT}/present.tsv | merge -e NA <(norif -dh PN,Score ${ROOT}/absent.tsv)"
+  inputs:
+    - path: "present.tsv"
+      content: "#PN	Sex\nPN001	M\nPN002	F\n"
+  expected: |
+    ChromNOR	PosNOR	PN	Sex	Score
+    chrN	0	PN001	M	NA
+    chrN	0	PN002	F	NA
+
+- id: is.norif.dh_ignored_when_file_exists
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-dh is only the fallback for a missing file: when the file exists its own header and rows are read and the -dh columns do not appear"
+  cites: ["documentation/src/command/NORIF.rst"]
+  query: "norif -dh X,Y ${ROOT}/present.tsv"
+  inputs:
+    - path: "present.tsv"
+      content: "#PN	Sex\nPN001	M\nPN002	F\n"
+  expected: |
+    ChromNOR	PosNOR	PN	Sex
+    chrN	0	PN001	M
+    chrN	0	PN002	F
+
+- id: is.norif.missing_file_skipped_among_existing
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "NORIF checks that the source exists before running NOR. Several paths are not documented for NORIF; from the source a missing path among the arguments is dropped and the remaining file is read as with NOR (with -dh present but unused)"
+  cites: ["documentation/src/command/NORIF.rst"]
+  query: "norif -dh X,Y ${ROOT}/absent.tsv ${ROOT}/present.tsv"
+  inputs:
+    - path: "present.tsv"
+      content: "#PN	Sex\nPN001	M\nPN002	F\n"
+  expected: |
+    ChromNOR	PosNOR	PN	Sex
+    chrN	0	PN001	M
+    chrN	0	PN002	F
+
+- id: is.norif.missing_file_without_dh_fails
+  tier: spec
+  mode: error
+  source: review
+  behavior: "With no existing file and no -dh there is no header to give, so NORIF fails and asks for -dh (contrast with dh_header_used_when_file_missing)"
+  cites: ["documentation/src/command/NORIF.rst"]
+  query: "norif ${ROOT}/absent.tsv"
+  errorContains: "is required when none of the provided file paths are valid"

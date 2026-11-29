@@ -1,0 +1,60 @@
+- id: cmd.csvcc.probphased_combines_the_two_haplotypes
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-probphased: the two characters are Pr(father=Alt) and Pr(mother=Alt); Pr(gt=1) = pf(1-pm) + pm(1-pf), Pr(gt=2) = pf pm. PN001 '~!' (0 and 1) is heterozygous, gt 1 (unphased it would read as gt 2); PN002 '!!' is gt 2; PN003 'PP' (46/93 each): Pr(0) = (47/93)^2 = 0.2554, Pr(1) = 2(46)(47)/93^2 = 0.49994, Pr(2) = 0.2447. Cases sum: gt0 0.255, gt1 1+0.49994 = 1.5, gt2 0.245; control gt2 1"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -vs 2 -probphased ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	~!!!PP\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "ph.tsv"
+      content: "#PN	cc\nPN001	CASE\nPN002	CTRL\nPN003	CASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	100	CASE	0	0.255
+    chr1	100	CASE	1	1.5
+    chr1	100	CASE	2	0.245
+    chr1	100	CTRL	2	1
+
+- id: cmd.csvcc.threshold_discretises_probabilities
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-probunphased -threshold 0.9: a genotype is counted when its probability reaches 0.9, otherwise gt 3. PN001 '~~' Pr(0) 1 -> 0; PN002 '!~' Pr(1) 1 -> 1; PN003 'P~' Pr(1) 0.495, Pr(0) 0.505 -> 3. Counts are integers"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -vs 2 -probunphased -threshold 0.9 ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	~~!~P~\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "ph.tsv"
+      content: "#PN	cc\nPN001	CASE\nPN002	CTRL\nPN003	CASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	100	CASE	0	1
+    chr1	100	CASE	3	1
+    chr1	100	CTRL	1	1
+
+- id: cmd.csvcc.threshold_is_inclusive
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CSVCC.rst: gt 3 is used if Pr(gt=n) < threshold for all n, so a probability equal to the threshold is called. With -threshold 1.0, '~~' (Pr(0) exactly 1) and '!~' (Pr(1) exactly 1) are still counted as 0 and 1"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -vs 2 -probunphased -threshold 1.0 ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	~~!~P~\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b1\n"
+    - path: "ph.tsv"
+      content: "#PN	cc\nPN001	CASE\nPN002	CTRL\nPN003	CASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	100	CASE	0	1
+    chr1	100	CASE	3	1
+    chr1	100	CTRL	1	1

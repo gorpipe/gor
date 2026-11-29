@@ -1,0 +1,192 @@
+- id: cmd.inset.b_flags_membership_and_keeps_every_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-b returns 1 or 0 to indicate set membership instead of filtering: A and G are in the set, C is not. The column name inSet is undocumented, taken from MapCommand.scala"
+  cites: ["documentation/src/command/INSET.rst"]
+  query: "gor ${ROOT}/left.gor | INSET -c Ref -b ${ROOT}/set.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "set.tsv"
+      content: "#Ref\nA\nG\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	inSet
+    chr1	100	A	G	1
+    chr1	200	C	T	0
+    chr2	150	G	A	1
+
+- id: cmd.inset.b_with_not_flags_absence
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-b -not: the condition is negated, so the flag is 1 for rows whose value is NOT in the set (C) and 0 for A and G"
+  cites: ["documentation/src/command/INSET.rst"]
+  query: "gor ${ROOT}/left.gor | INSET -c Ref -b -not ${ROOT}/set.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "set.tsv"
+      content: "#Ref\nA\nG\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	inSet
+    chr1	100	A	G	0
+    chr1	200	C	T	1
+    chr2	150	G	A	0
+
+- id: cmd.inset.cis_matches_regardless_of_case
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-cis: case-insensitive lookup; the set holds lowercase a and g and matches A and G"
+  cites: ["documentation/src/command/INSET.rst"]
+  query: "gor ${ROOT}/left.gor | INSET -c Ref -cis ${ROOT}/lset.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "lset.tsv"
+      content: "#Ref\na\ng\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr2	150	G	A
+
+- id: cmd.inset.ordered_filters_alphabetically_sorted_keys
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ordered must give the plain set filter's result. Input 1,1,10,10,2,3 and set 1,15,3 are ascending as strings; both 1 rows and 3 pass, 10 (a prefix neighbour of 1 and 15) and 2 do not"
+  cites: ["documentation/src/command/INSET.rst"]
+  query: "nor ${ROOT}/ol.tsv | INSET -c K -ordered ${ROOT}/os.tsv"
+  inputs:
+    - path: "ol.tsv"
+      content: "#K\n1\n1\n10\n10\n2\n3\n"
+    - path: "os.tsv"
+      content: "#K\n1\n15\n3\n"
+  expected: |
+    ChromNOR	PosNOR	K
+    chrN	0	1
+    chrN	0	1
+    chrN	0	3
+
+- id: cmd.inset.e_does_not_change_the_filter
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-e (undocumented for INSET) leaves empty values out of MAP's comma separated value list; INSET outputs no values, so it has nothing to act on and the filter is unchanged: A and G pass"
+  cites: ["documentation/src/command/INSET.rst", "documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | INSET -c Ref -e ${ROOT}/set.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "set.tsv"
+      content: "#Ref\nA\nG\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr2	150	G	A
+
+- id: cmd.inset.without_h_a_hashless_first_line_is_a_member
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A set file whose first line has no # is all data (NOR reads a #-less first line as data), so the value Ref is in the set and the row whose Ref column holds the string Ref passes, with A"
+  cites: ["documentation/src/command/INSET.rst", "documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/hl.gor | INSET -c Ref ${ROOT}/hset.tsv"
+  inputs:
+    - path: "hl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr1	300	Ref	X\n"
+    - path: "hset.tsv"
+      content: "Ref\nA\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr1	300	Ref	X
+
+- id: cmd.inset.h_treats_the_first_line_as_a_header
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-h (undocumented for INSET; MAP.rst: use the header in the map file): the #-less first line Ref is the header, not a member, so only A passes and the row holding the string Ref is dropped"
+  cites: ["documentation/src/command/INSET.rst", "documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/hl.gor | INSET -c Ref -h ${ROOT}/hset.tsv"
+  inputs:
+    - path: "hl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr1	300	Ref	X\n"
+    - path: "hset.tsv"
+      content: "Ref\nA\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+
+- id: cmd.inset.m_does_not_turn_the_filter_into_an_outer_join
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-m (undocumented for INSET) is MAP's value for a failed lookup, which makes MAP keep unmatched rows. INSET adds no column for a value to fill, so it stays a filter: C is still dropped and no column is added"
+  cites: ["documentation/src/command/INSET.rst", "documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | INSET -c Ref -m none ${ROOT}/set.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "set.tsv"
+      content: "#Ref\nA\nG\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr2	150	G	A
+
+- id: cmd.inset.n_adds_no_columns_and_looks_up_the_first
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-n (undocumented for INSET) selects MAP output columns. INSET outputs none, so naming the second column of a two-column set file adds nothing; the lookup is still on the first column (A, G)"
+  cites: ["documentation/src/command/INSET.rst", "documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | INSET -c Ref -n Label ${ROOT}/set2.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "set2.tsv"
+      content: "#Ref	Label\nA	C\nG	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr2	150	G	A
+
+- id: cmd.inset.s_is_implied
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-s (undocumented) selects set mode in the shared MAP/INSET code, which INSET always uses; stating it changes nothing: A and G pass"
+  cites: ["documentation/src/command/INSET.rst"]
+  query: "gor ${ROOT}/left.gor | INSET -c Ref -s ${ROOT}/set.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "set.tsv"
+      content: "#Ref\nA\nG\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr2	150	G	A
+
+- id: cmd.inset.cartesian_emits_rows_wider_than_the_header
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-cartesian (undocumented for INSET) pairs every row with every map row in MAP. INSET adds no columns, so the expected result was the plain filter (A and G). The engine instead pairs every row with every set member, appending the member and a 1, while the header stays the 4-column input header: 6-column rows under a 4-column header. Pinned as the engine behaves"
+  cites: ["documentation/src/command/INSET.rst", "documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | INSET -c Ref -cartesian ${ROOT}/set.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "set.tsv"
+      content: "#Ref\nA\nG\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G	A	1
+    chr1	100	A	G	G	1
+    chr1	200	C	T	A	1
+    chr1	200	C	T	G	1
+    chr2	150	G	A	A	1
+    chr2	150	G	A	G	1

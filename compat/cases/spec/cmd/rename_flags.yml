@@ -1,0 +1,39 @@
+- id: cmd.rename.s_renames_when_the_expression_matches
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s (strict) only adds an error when nothing matches; set_(.*) matches set_a, so it is renamed to its binding a as without -s"
+  cites: ["documentation/src/command/RENAME.rst", "documentation/src/columnModifications.rst"]
+  query: "gor ${ROOT}/r.gor | RENAME set_(.*) #{1} -s"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	set_a	lis_b\nchr1	100	x	y\n"
+  expected: |
+    Chrom	Pos	a	lis_b
+    chr1	100	x	y
+
+- id: cmd.rename.s_fails_when_no_column_matches
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "RENAME.rst: -s reports an error if no match for the column is found. nomatch_(.*) matches no column"
+  cites: ["documentation/src/command/RENAME.rst"]
+  query: "gor ${ROOT}/r.gor | RENAME nomatch_(.*) #{1} -s"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	set_a	lis_b\nchr1	100	x	y\n"
+  errorContains: "No column found that matches expression"
+
+- id: cmd.rename.without_s_an_unmatched_expression_changes_nothing
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The contrast to -s: without it, a regular expression that matches no column leaves the header as it is and no error is raised"
+  cites: ["documentation/src/command/RENAME.rst"]
+  query: "gor ${ROOT}/r.gor | RENAME nomatch_(.*) #{1}"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom	Pos	set_a	lis_b\nchr1	100	x	y\n"
+  expected: |
+    Chrom	Pos	set_a	lis_b
+    chr1	100	x	y

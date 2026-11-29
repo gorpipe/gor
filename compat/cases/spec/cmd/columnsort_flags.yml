@@ -1,0 +1,44 @@
+- id: cmd.columnsort.sort_flag_repeats_the_default_alphabetical_order
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "COLUMNSORT always sorts the unnamed columns alphabetically, so -sort changes nothing: Mid first, then alpha, Beta, zeta (case-insensitive alphabetical order)"
+  cites: ["documentation/src/command/COLUMNSORT.rst", "documentation/src/columnModifications.rst"]
+  query: "gor ${ROOT}/c.gor | COLUMNSORT Mid -sort"
+  inputs:
+    - path: "c.gor"
+      content: "Chrom	Pos	zeta	Beta	alpha	Mid\nchr1	100	z1	b1	a1	m1\nchr2	50	z2	b2	a2	m2\n"
+  expected: |
+    Chrom	Pos	Mid	alpha	Beta	zeta
+    chr1	100	m1	a1	b1	z1
+    chr2	50	m2	a2	b2	z2
+
+- id: cmd.columnsort.t_ignores_columns_that_do_not_exist
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-t is not documented for COLUMNSORT; as for SELECT it skips the missing column nosuch, so Mid leads and the rest follow alphabetically"
+  cites: ["documentation/src/command/COLUMNSORT.rst"]
+  query: "gor ${ROOT}/c.gor | COLUMNSORT nosuch,Mid -t"
+  inputs:
+    - path: "c.gor"
+      content: "Chrom	Pos	zeta	Beta	alpha	Mid\nchr1	100	z1	b1	a1	m1\nchr2	50	z2	b2	a2	m2\n"
+  expected: |
+    Chrom	Pos	Mid	alpha	Beta	zeta
+    chr1	100	m1	a1	b1	z1
+    chr2	50	m2	a2	b2	z2
+
+- id: cmd.columnsort.s_moves_the_named_columns_to_the_end
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-s is not documented for COLUMNSORT. In SELECT it inverts the column list (read from the source); here that makes the unnamed columns lead in input order (zeta, Beta, alpha) and the named column Mid follow as the sorted remainder"
+  cites: ["documentation/src/command/COLUMNSORT.rst"]
+  query: "gor ${ROOT}/c.gor | COLUMNSORT Mid -s"
+  inputs:
+    - path: "c.gor"
+      content: "Chrom	Pos	zeta	Beta	alpha	Mid\nchr1	100	z1	b1	a1	m1\nchr2	50	z2	b2	a2	m2\n"
+  expected: |
+    Chrom	Pos	zeta	Beta	alpha	Mid
+    chr1	100	z1	b1	a1	m1
+    chr2	50	z2	b2	a2	m2

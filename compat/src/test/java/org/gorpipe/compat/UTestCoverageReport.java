@@ -80,6 +80,19 @@ public class UTestCoverageReport {
     }
 
     @Test
+    public void anExcludedCommandInASpecCaseDoesNotCountAsReachable() {
+        // A spec case may use WRITE to build a fixture; WRITE is excluded, so
+        // counting it made the CORRECT line read 97/97 with IHE still uncovered.
+        List<CompatCase> cases = new ArrayList<>();
+        cases.add(c("edge.a", "spec", "gor a.gor | write b.gorz"));
+        cases.add(c("cmd.calc.a", "spec", "norrows 1 | calc X 1"));
+
+        CoverageReport report = CoverageReport.of(cases, SurfaceInventory.read());
+        Assert.assertTrue(report.specCommands().contains("WRITE"));
+        Assert.assertEquals(1, report.specReachableCommands());
+    }
+
+    @Test
     public void bothTiersCountTowardCoverage() {
         // A baseline case does exercise the code; it just does not vouch for
         // correctness. Coverage is a diagnostic, so it counts both.

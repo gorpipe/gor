@@ -1,0 +1,68 @@
+- id: cmd.pivot.vp_names_the_columns_with_the_given_prefixes
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-vp reads column prefixes from a file, used in place of the pivot values in the column names, in the same order: values A,B with prefixes first,second give first_Val and second_Val. Positions without a value get ?"
+  cites: ["documentation/src/command/PIVOT.rst"]
+  query: "gor ${ROOT}/pv.gor | PIVOT Type -v A,B -gc PN -vp ${ROOT}/pref.tsv"
+  inputs:
+    - path: "pv.gor"
+      content: "Chrom	Pos	PN	Type	Val\nchr1	100	p1	A	1\nchr1	100	p1	B	2\nchr1	100	p2	B	3\nchr1	200	p1	A	4\nchr2	100	p1	B	5\nchr2	100	p2	A	6\nchr2	100	p2	B	7\n"
+    - path: "pref.tsv"
+      content: "#prefix\nfirst\nsecond\n"
+  expected: |
+    Chrom	Pos	PN	first_Val	second_Val
+    chr1	100	p1	1	2
+    chr1	100	p2	?	3
+    chr1	200	p1	4	?
+    chr2	100	p1	?	5
+    chr2	100	p2	6	7
+
+- id: cmd.pivot.ordered_gives_the_same_rows_for_ordered_input
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ordered assumes the rows are ordered by the grouping columns; they are (PN sorted within each position, and the same PN p1 appears on chr1 and chr2), so the result is that of plain PIVOT: one row per (position, PN), missing values ?"
+  cites: ["documentation/src/command/PIVOT.rst"]
+  query: "gor ${ROOT}/pv.gor | PIVOT Type -v A,B -gc PN -ordered"
+  inputs:
+    - path: "pv.gor"
+      content: "Chrom	Pos	PN	Type	Val\nchr1	100	p1	A	1\nchr1	100	p1	B	2\nchr1	100	p2	B	3\nchr1	200	p1	A	4\nchr2	100	p1	B	5\nchr2	100	p2	A	6\nchr2	100	p2	B	7\n"
+  expected: |
+    Chrom	Pos	PN	A_Val	B_Val
+    chr1	100	p1	1	2
+    chr1	100	p2	?	3
+    chr1	200	p1	4	?
+    chr2	100	p1	?	5
+    chr2	100	p2	6	7
+
+- id: cmd.pivot.ordered_keeps_chromosomes_apart
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ordered where chr1 ends and chr2 starts with the same Pos and PN: chr1:100 p1 has only A, chr2:100 p1 only B. They are different positions, so two rows are expected, each with ? for the missing value"
+  cites: ["documentation/src/command/PIVOT.rst"]
+  query: "gor ${ROOT}/pv3.gor | PIVOT Type -v A,B -gc PN -ordered"
+  inputs:
+    - path: "pv3.gor"
+      content: "Chrom	Pos	PN	Type	Val\nchr1	100	p1	A	1\nchr2	100	p1	B	2\n"
+  expected: |
+    Chrom	Pos	PN	A_Val	B_Val
+    chr1	100	p1	1	?
+    chr2	100	p1	?	2
+
+- id: cmd.pivot.h_does_not_change_the_result
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-h is registered for PIVOT but not documented and the command never reads it; the output must be the plain pivot. Without -gc, chr1:100 has two A/B rows per type and the pivot takes the first (A 1, B 2)"
+  cites: ["documentation/src/command/PIVOT.rst", "documentation/src/pivoting.rst"]
+  query: "gor ${ROOT}/pv.gor | PIVOT Type -v A,B -h | select 1,2,A_Val,B_Val"
+  inputs:
+    - path: "pv.gor"
+      content: "Chrom	Pos	PN	Type	Val\nchr1	100	p1	A	1\nchr1	100	p1	B	2\nchr1	100	p2	B	3\nchr1	200	p1	A	4\nchr2	100	p1	B	5\nchr2	100	p2	A	6\nchr2	100	p2	B	7\n"
+  expected: |
+    Chrom	Pos	A_Val	B_Val
+    chr1	100	1	2
+    chr1	200	4	?
+    chr2	100	6	5

@@ -1,0 +1,31 @@
+- id: cmd.atmax.ordered_merges_a_group_across_chromosomes
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-ordered with a numeric bin and G ordered within each bin. chr1: a (3,8) -> r2, b (5) -> r3; chr2: b (1,6) -> r5, c -> r6. G=b ends chr1 and starts chr2, but those are different bins, so each should keep its own maximum, as without -ordered. The engine treats the b run as one group across the chromosome boundary and reports only chr2/b (6, r5): the chr1/b row r3 is lost. Pinned as it behaves; a wrong result (GROUP and GRANNO -ordered do the same)"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "gor ${ROOT}/o.gor | ATMAX 1000 V -gc G -ordered"
+  inputs:
+    - path: "o.gor"
+      content: "Chrom	Pos	G	V	L\nchr1	100	a	3	r1\nchr1	200	a	8	r2\nchr1	300	b	5	r3\nchr2	100	b	1	r4\nchr2	200	b	6	r5\nchr2	300	c	2	r6\n"
+  expected: |
+    Chrom	Pos	G	V	L
+    chr1	200	a	8	r2
+    chr2	200	b	6	r5
+    chr2	300	c	2	r6
+
+- id: cmd.atmax.ordered_in_nor_picks_the_maximum_of_each_run
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "ATMAX.rst: in NOR, -ordered assumes the input is ordered on the grouping columns. G is sorted a,a,b,b,c: a -> 8 (r2), b -> 5 (r3), c -> 2 (r6)"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "nor ${ROOT}/o.tsv | ATMAX V -gc G -ordered"
+  inputs:
+    - path: "o.tsv"
+      content: "#G	V	L\na	3	r1\na	8	r2\nb	5	r3\nb	1	r4\nc	2	r6\n"
+  expected: |
+    ChromNOR	PosNOR	G	V	L
+    chrN	0	a	8	r2
+    chrN	0	b	5	r3
+    chrN	0	c	2	r6

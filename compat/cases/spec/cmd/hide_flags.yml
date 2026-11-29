@@ -1,0 +1,29 @@
+- id: cmd.hide.t_ignores_columns_that_do_not_exist
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-t is not documented for HIDE; like TRYHIDE it skips a named column that is not in the input (nosuch) and hides the rest (alpha)"
+  cites: ["documentation/src/command/HIDE.rst", "documentation/src/command/TRYHIDE.rst"]
+  query: "gor ${ROOT}/c.gor | HIDE nosuch,alpha -t"
+  inputs:
+    - path: "c.gor"
+      content: "Chrom	Pos	zeta	Beta	alpha	Mid\nchr1	100	z1	b1	a1	m1\nchr2	50	z2	b2	a2	m2\n"
+  expected: |
+    Chrom	Pos	zeta	Beta	Mid
+    chr1	100	z1	b1	m1
+    chr2	50	z2	b2	m2
+
+- id: cmd.hide.sort_brings_the_hidden_column_back
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-sort is not documented for HIDE. Read as for COLUMNSORT: alpha is hidden and the remaining columns after Chrom and Pos are put in alphabetical order, Beta, Mid, zeta. The engine instead keeps zeta, Beta, Mid in input order and appends the hidden column alpha at the end, so HIDE -sort hides nothing. Pinned as it behaves"
+  cites: ["documentation/src/command/HIDE.rst", "documentation/src/command/COLUMNSORT.rst"]
+  query: "gor ${ROOT}/c.gor | HIDE alpha -sort"
+  inputs:
+    - path: "c.gor"
+      content: "Chrom	Pos	zeta	Beta	alpha	Mid\nchr1	100	z1	b1	a1	m1\nchr2	50	z2	b2	a2	m2\n"
+  expected: |
+    Chrom	Pos	zeta	Beta	Mid	alpha
+    chr1	100	z1	b1	m1	a1
+    chr2	50	z2	b2	m2	a2

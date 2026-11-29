@@ -1,0 +1,368 @@
+- id: edge.file_shapes.empty_set_file_is_refused
+  tier: spec
+  mode: error
+  source: review
+  behavior: "A zero-byte set file is naturally an empty set, so INSET -not would pass every row; that was the expectation first written here. The engine instead refuses it with 'Input source contains no header': it reads the set file as a table with a header. INSET.rst says only that the set file is a single column file. Pinned as the engine does it"
+  cites: ["documentation/src/command/INSET.rst"]
+  query: "gor ${ROOT}/d.gor | inset -c V -not ${ROOT}/empty.txt"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	V\nchr1	10	a\nchr1	20	b\nchr2	5	c\n"
+    - path: "empty.txt"
+      content: ""
+  errorContains: "contains no header"
+
+- id: edge.file_shapes.empty_nor_file_is_refused
+  tier: spec
+  mode: error
+  source: review
+  behavior: "A zero-byte .tsv read with NOR could be an empty relation, since NOR needs no header, and that was the expectation first written here. The engine refuses it with 'Input source contains no header', as GOR does an empty .gor: an empty file is an error in both contexts. Pinned as the engine does it"
+  cites: ["documentation/src/command/NOR.rst"]
+  query: "nor ${ROOT}/empty.tsv"
+  inputs:
+    - path: "empty.tsv"
+      content: ""
+  errorContains: "contains no header"
+
+- id: edge.file_shapes.empty_gor_file_is_refused
+  tier: spec
+  mode: error
+  source: review
+  behavior: "GOR.rst: a GOR file is a tab-delimited file with a header and genomic ordered rows, with chromosome and position in the first two columns. A zero-byte .gor has no header, so there are no position columns to order on, and reading it should fail rather than invent a schema"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/empty.gor"
+  inputs:
+    - path: "empty.gor"
+      content: ""
+  errorContains: "contains no header"
+
+- id: edge.file_shapes.merge_with_a_header_only_file_keeps_its_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "MERGE returns the union of the columns by default. The right file is a header line with no rows: it contributes the column W and nothing else, so every left row comes through with W empty"
+  cites: ["documentation/src/command/MERGE.rst"]
+  query: "gor ${ROOT}/d.gor | merge ${ROOT}/h.gor"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	V\nchr1	10	a\nchr1	20	b\nchr2	5	c\n"
+    - path: "h.gor"
+      content: "Chrom	Pos	V	W\n"
+  expected: |
+    Chrom	Pos	V	W
+    chr1	10	a	
+    chr1	20	b	
+    chr2	5	c	
+
+- id: edge.file_shapes.leftjoin_to_a_header_only_file_keeps_every_left_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LEFTJOIN keeps left rows that have no partner, with the right columns empty. A header-only right file has no rows to match, so all three left rows come out with an empty G"
+  cites: ["documentation/src/command/LEFTJOIN.rst"]
+  query: "gor ${ROOT}/d.gor | leftjoin -snpsnp ${ROOT}/g.gor"
+  inputs:
+    - path: "d.gor"
+      content: "Chrom	Pos	V\nchr1	10	a\nchr1	20	b\nchr2	5	c\n"
+    - path: "g.gor"
+      content: "Chrom	Pos	G\n"
+  expected: |
+    Chrom	Pos	V	G
+    chr1	10	a	
+    chr1	20	b	
+    chr2	5	c	
+
+- id: edge.file_shapes.gor_reads_a_header_only_file_with_another
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Several files with the same columns given to GOR are combined in genomic order. A header-only file adds no rows"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/basicGORqueries.rst"]
+  query: "gor ${ROOT}/h.gor ${ROOT}/d.gor"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom	Pos	V\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	V\nchr1	10	a\nchr1	20	b\nchr2	5	c\n"
+  expected: |
+    Chrom	Pos	V
+    chr1	10	a
+    chr1	20	b
+    chr2	5	c
+
+- id: edge.file_shapes.gor_crlf_line_ends_are_not_part_of_the_last_value
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A file with Windows CRLF line ends. The carriage return is part of the line end, not of the last column: Ref is A (length 1) and CC (length 2). Kept, it would make every last value one longer, and an equality test on the last column would never match"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/crlf.gor | calc L len(#3) | select Chrom,Pos,L"
+  inputs:
+    - path: "crlf.gor"
+      content: "Chrom	Pos	Ref\r\nchr1	1	A\r\nchr1	2	CC\r\n"
+  expected: |
+    Chrom	Pos	L
+    chr1	1	1
+    chr1	2	2
+
+- id: edge.file_shapes.gor_crlf_header_names_the_last_column_cleanly
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "With CRLF line ends the last header name is Ref, not Ref followed by a carriage return, so it can be named in a WHERE; the value test Ref = 'A' must match too"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/crlf.gor | where Ref = 'A'"
+  inputs:
+    - path: "crlf.gor"
+      content: "Chrom	Pos	Ref\r\nchr1	1	A\r\nchr1	2	CC\r\n"
+  expected: |
+    Chrom	Pos	Ref
+    chr1	1	A
+
+- id: edge.file_shapes.nor_crlf_line_ends_are_not_part_of_the_last_value
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The same for NOR on a .tsv: Val is x and yy, lengths 1 and 2, and the header name is Val"
+  cites: ["documentation/src/command/NOR.rst"]
+  query: "nor ${ROOT}/crlf.tsv | calc L len(Val)"
+  inputs:
+    - path: "crlf.tsv"
+      content: "#Id	Val\r\na	x\r\nb	yy\r\n"
+  expected: |
+    ChromNOR	PosNOR	Id	Val	L
+    chrN	0	a	x	1
+    chrN	0	b	yy	2
+
+- id: edge.file_shapes.gor_last_line_without_a_newline_is_read_whole
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The file ends without a newline after the last row. That row is still a row, and its last value is bc in full (length 2), not dropped or cut"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/nonl.gor | calc L len(V)"
+  inputs:
+    - path: "nonl.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\nchr1	2	bc"
+  expected: |
+    Chrom	Pos	V	L
+    chr1	1	a	1
+    chr1	2	bc	2
+
+- id: edge.file_shapes.nor_last_line_without_a_newline_is_read_whole
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The same for NOR: the unterminated last line k2 22 is a full row"
+  cites: ["documentation/src/command/NOR.rst"]
+  query: "nor ${ROOT}/nonl.tsv | calc L len(V)"
+  inputs:
+    - path: "nonl.tsv"
+      content: "#K	V\nk1	1\nk2	22"
+  expected: |
+    ChromNOR	PosNOR	K	V	L
+    chrN	0	k1	1	1
+    chrN	0	k2	22	2
+
+- id: edge.file_shapes.gor_reads_a_70000_character_value_whole
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "long.gor (compat/data/edge/make.sh) holds a row whose Val is 'ACGT' repeated 17500 times, 70000 characters: longer than a 32 KB GORZ block and a 64 KB read buffer. Its length must come back as 70000, and the short row after it must follow intact"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh"]
+  query: "gor ${ROOT}/long.gor | calc L len(Val) | select Chrom,Pos,Id,L"
+  inputs:
+    - path: "long.gor"
+      contentFile: "edge/long.gor"
+  expected: |
+    Chrom	Pos	Id	L
+    chr1	1	long	70000
+    chr1	2	short	1
+
+- id: edge.file_shapes.gorz_reads_a_row_longer_than_a_block
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "long.gor (compat/data/edge/make.sh) holds a row whose Val is 'ACGT' repeated 17500 times, 70000 characters: longer than a 32 KB GORZ block and a 64 KB read buffer. long.gorz is the same file written by WRITE: the long row alone is more than a block's worth, and must decompress to the full 70000 characters"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh"]
+  query: "gor ${ROOT}/long.gorz | calc L len(Val) | select Chrom,Pos,Id,L"
+  inputs:
+    - path: "long.gorz"
+      contentFile: "edge/long.gorz"
+  expected: |
+    Chrom	Pos	Id	L
+    chr1	1	long	70000
+    chr1	2	short	1
+
+- id: edge.file_shapes.nor_reads_a_70000_character_value_whole
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "long.gor (compat/data/edge/make.sh) holds a row whose Val is 'ACGT' repeated 17500 times, 70000 characters: longer than a 32 KB GORZ block and a 64 KB read buffer. NOR.rst: .gor files can be read by NOR, as unordered relations. The value length is 70000 there too"
+  cites: ["documentation/src/command/NOR.rst", "compat/data/edge/make.sh"]
+  query: "nor ${ROOT}/long.gor | calc L len(Val) | hide Val"
+  inputs:
+    - path: "long.gor"
+      contentFile: "edge/long.gor"
+  expected: |
+    ChromNOR	PosNOR	Chrom	Pos	Id	L
+    chrN	0	chr1	1	long	70000
+    chrN	0	chr1	2	short	1
+
+- id: edge.file_shapes.nor_utf8_values_pass_through_and_count_characters
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "UTF-8 values come through unchanged and LEN counts characters, not bytes: Þórsmörk 8, naïve café 10, 日本語 3 (9 bytes), Ωmega 5. Read as Latin-1 they would be mangled and longer"
+  cites: ["documentation/src/command/NOR.rst", "documentation/src/functions/LEN.rst"]
+  query: "nor ${ROOT}/u.tsv | calc L len(Name)"
+  inputs:
+    - path: "u.tsv"
+      content: "#Id	Name\n1	Þórsmörk\n2	naïve café\n3	日本語\n4	Ωmega\n"
+  expected: |
+    ChromNOR	PosNOR	Id	Name	L
+    chrN	0	1	Þórsmörk	8
+    chrN	0	2	naïve café	10
+    chrN	0	3	日本語	3
+    chrN	0	4	Ωmega	5
+
+- id: edge.file_shapes.nor_sorts_utf8_values_by_code_point
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "SORT -c on a text column orders by character: n (U+006E) < Þ (U+00DE) < Ω (U+03A9) < 日 (U+65E5). For these characters, code point order is also UTF-8 byte order"
+  cites: ["documentation/src/command/NOR.rst", "documentation/src/command/SORT.rst"]
+  query: "nor ${ROOT}/u.tsv | sort -c Name"
+  inputs:
+    - path: "u.tsv"
+      content: "#Id	Name\n1	Þórsmörk\n2	naïve café\n3	日本語\n4	Ωmega\n"
+  expected: |
+    ChromNOR	PosNOR	Id	Name
+    chrN	0	2	naïve café
+    chrN	0	1	Þórsmörk
+    chrN	0	4	Ωmega
+    chrN	0	3	日本語
+
+- id: edge.file_shapes.gor_where_matches_a_utf8_literal
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A UTF-8 literal in the query equals the same UTF-8 value in the file; the matching row is chr1 2, length 3"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/u.gor | where Name = '日本語' | calc L len(Name)"
+  inputs:
+    - path: "u.gor"
+      content: "Chrom	Pos	Name\nchr1	1	Þórsmörk\nchr1	2	日本語\n"
+  expected: |
+    Chrom	Pos	Name	L
+    chr1	2	日本語	3
+
+- id: edge.file_shapes.nor_ignores_a_utf8_byte_order_mark
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A .tsv saved with a UTF-8 byte order mark (as spreadsheet exports often are) starts with U+FEFF before the # of the header. The mark is an encoding signature, not content, so the header should be A B and the one row 1 2. The engine keeps the mark: the first line then does not start with #, so it is not taken as the header, the columns are named col1 col2, and the header line becomes a data row whose first value is U+FEFF followed by #A. Pinned as the engine does it; a BOM-saved file silently gains a row and loses its column names"
+  cites: ["documentation/src/command/NOR.rst"]
+  query: "nor ${ROOT}/bom.tsv"
+  inputs:
+    - path: "bom.tsv"
+      content: "\uFEFF#A	B\n1	2\n"
+  expected: "ChromNOR	PosNOR	col1	col2\nchrN	0	\uFEFF#A	B\nchrN	0	1	2\n"
+
+- id: edge.file_shapes.nor_tsv_quotes_do_not_protect_a_tab
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "TSV has no quoting: every tab separates. In the row 1 \"x<TAB>y\" 2, the quotes are ordinary characters and the tab between them ends a field, so A=1, B=\"x, C=y\", D=2 under a four-column header"
+  cites: ["documentation/src/command/NOR.rst"]
+  query: "nor ${ROOT}/q.tsv"
+  inputs:
+    - path: "q.tsv"
+      content: "#A	B	C	D\n1	\"x	y\"	2\n"
+  expected: |
+    ChromNOR	PosNOR	A	B	C	D
+    chrN	0	1	"x	y"	2
+
+- id: edge.file_shapes.gor_quotes_do_not_protect_a_tab
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The same in a .gor file: A is the two characters \"x and B is y\"; the quotes are kept as data"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/q.gor | calc LA len(A)"
+  inputs:
+    - path: "q.gor"
+      content: "Chrom	Pos	A	B\nchr1	1	\"x	y\"\n"
+  expected: |
+    Chrom	Pos	A	B	LA
+    chr1	1	"x	y"	2
+
+- id: edge.file_shapes.nor_csv_quotes_protect_a_comma
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "NOR.rst: comma-separated files can be read if named .csv. In CSV (RFC 4180) a quoted field may hold the separator: 1,\"x,y\",2 is three fields, the middle one x,y with the quotes removed. The engine splits the fields correctly, keeping the comma inside the quotes, but leaves the quotes on the value: B is \"x,y\" (five characters), so B = 'x,y' would not match. Pinned as the engine does it"
+  cites: ["documentation/src/command/NOR.rst"]
+  query: "nor ${ROOT}/q.csv"
+  inputs:
+    - path: "q.csv"
+      content: "#A,B,C\n1,\"x,y\",2\n"
+  expected: |
+    ChromNOR	PosNOR	A	B	C
+    chrN	0	1	"x,y"	2
+
+- id: edge.file_shapes.gor_duplicate_column_name_gets_an_x_and_the_first_wins
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A header naming V twice. The expectation first written here kept the header as written; the engine instead renames the second V to Vx, so V means the first column and X = a. No documentation page mentions the renaming. Pinned as the engine does it"
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/command/CALC.rst"]
+  query: "gor ${ROOT}/dup.gor | calc X V"
+  inputs:
+    - path: "dup.gor"
+      content: "Chrom	Pos	V	V\nchr1	1	a	b\n"
+  expected: |
+    Chrom	Pos	V	Vx	X
+    chr1	1	a	b	a
+
+- id: edge.file_shapes.nor_duplicate_column_name_gets_an_x
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The same in NOR: the second K becomes Kx, each column keeping its own value. Undocumented; pinned as the engine does it"
+  cites: ["documentation/src/command/NOR.rst"]
+  query: "nor ${ROOT}/dup.tsv"
+  inputs:
+    - path: "dup.tsv"
+      content: "#K	K\n1	2\n"
+  expected: |
+    ChromNOR	PosNOR	K	Kx
+    chrN	0	1	2
+
+- id: edge.file_shapes.nor_skips_a_double_hash_line_before_the_header
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A .tsv whose first line is a ## comment, then the #A B header. Read literally, NOR.rst makes the first #-line the header, which would give one column and a malformed row. The ## convention (VCF meta lines, and GOR's own ## property lines in BaseMeta) marks a line that is not part of the table, so the header is A B and the one row is 1 2. The engine's handling of ## lines was read from the source; the expectation is that convention"
+  cites: ["documentation/src/command/NOR.rst", "documentation/src/command/GOR.rst"]
+  query: "nor ${ROOT}/c.tsv"
+  inputs:
+    - path: "c.tsv"
+      content: "## generated by hand\n#A	B\n1	2\n"
+  expected: |
+    ChromNOR	PosNOR	A	B
+    chrN	0	1	2
+
+- id: edge.file_shapes.gor_skips_a_double_hash_line_before_the_header
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The same for a .gor file: the ## line is not the header and not a row; the header is Chrom Pos V"
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/c.gor"
+  inputs:
+    - path: "c.gor"
+      content: "## generated by hand\n#Chrom	Pos	V\nchr1	1	a\n"
+  expected: |
+    Chrom	Pos	V
+    chr1	1	a

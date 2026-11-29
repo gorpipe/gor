@@ -1,0 +1,161 @@
+- id: cmd.map.duplicate_keys_give_a_comma_separated_list
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "MAP is one-to-one; when the map file repeats a key, MAP.rst's -e entry speaks of the comma separated result list, so the values for the key are joined with commas in file order, the empty one included: A gives x1,,x2. G has no entry and is dropped. Expectation reasoned from the -e description"
+  cites: ["documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | MAP -c Ref ${ROOT}/dup.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "dup.tsv"
+      content: "#Ref	Label\nA	x1\nA	\nA	x2\nC	y1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Label
+    chr1	100	A	G	x1,,x2
+    chr1	200	C	T	y1
+
+- id: cmd.map.e_leaves_empty_values_out_of_the_list
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-e: empty values are not included in the comma separated result list, so A gives x1,x2 instead of x1,,x2"
+  cites: ["documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | MAP -c Ref -e ${ROOT}/dup.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "dup.tsv"
+      content: "#Ref	Label\nA	x1\nA	\nA	x2\nC	y1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Label
+    chr1	100	A	G	x1,x2
+    chr1	200	C	T	y1
+
+- id: cmd.map.l_gives_a_row_per_value
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-l: the map file may have multiple values per lookup value. Rather than one list, each value gives its own row, as MULTIMAP does: A gives three rows (x1, empty, x2). MAP.rst does not say which form -l takes; MULTIMAP is MAP with -l (MultiMap.scala), so it follows MULTIMAP.rst"
+  cites: ["documentation/src/command/MAP.rst", "documentation/src/command/MULTIMAP.rst"]
+  query: "gor ${ROOT}/left.gor | MAP -c Ref -l ${ROOT}/dup.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "dup.tsv"
+      content: "#Ref	Label\nA	x1\nA	\nA	x2\nC	y1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Label
+    chr1	100	A	G	x1
+    chr1	100	A	G	
+    chr1	100	A	G	x2
+    chr1	200	C	T	y1
+
+- id: cmd.map.h_reads_names_from_a_header_without_hash
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-h: the columns are named after the header in the map file. The header line here has no #; with -h it is the header, so the output column is Label and the line is not a data row"
+  cites: ["documentation/src/command/MAP.rst", "documentation/src/mapMultimap.rst"]
+  query: "gor ${ROOT}/left.gor | MAP -c Ref -h ${ROOT}/nohash.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "nohash.tsv"
+      content: "Ref	Label\nA	alpha\nG	gamma\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Label
+    chr1	100	A	G	alpha
+    chr2	150	G	A	gamma
+
+- id: cmd.map.n_selects_and_orders_map_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-n L3,L1 selects which map columns go to the output, named as in the map header, in the order given; L2 is left out"
+  cites: ["documentation/src/command/MAP.rst", "documentation/src/mapMultimap.rst"]
+  query: "gor ${ROOT}/left.gor | MAP -c Ref -n L3,L1 ${ROOT}/wide.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "wide.tsv"
+      content: "#Ref	L1	L2	L3\nA	a1	a2	a3\nC	c1	c2	c3\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	L3	L1
+    chr1	100	A	G	a3	a1
+    chr1	200	C	T	c3	c1
+
+- id: cmd.map.not_does_not_negate_the_lookup
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-not is documented as negating the condition (NOTINSET), so only G, absent from the map, should pass (with an empty Label). The engine keeps the matched rows A and C with their values, and emits G without the Label column at all, a row one column narrower than the header (MapLookup applies -not only in set mode). Pinned as the engine behaves; correct output is the single row chr2 150 G A with an empty Label"
+  cites: ["documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | MAP -c Ref -not ${ROOT}/m.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "m.tsv"
+      content: "#Ref	Label\nA	alpha\nC	gamma\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Label
+    chr1	100	A	G	alpha
+    chr1	200	C	T	gamma
+    chr2	150	G	A
+
+- id: cmd.map.b_mixes_map_values_with_a_zero
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-b is documented: for a single column inset, add a column with true (1) or false (0). A single column map file is refused by MAP with or without -b (no map column to output), so a two-column file is used; the correct output keeps every row with a 1/0 inSet column (A 1, C 0, G 1). The engine keeps every row but the column is the map's Label, holding the map value for a hit (alpha, gamma) and 0 for a miss: -b only turns on the missing value 0. Pinned as the engine behaves"
+  cites: ["documentation/src/command/MAP.rst"]
+  query: "gor ${ROOT}/left.gor | MAP -c Ref -b ${ROOT}/m2.tsv"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "m2.tsv"
+      content: "#Ref	Label\nA	alpha\nG	gamma\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Label
+    chr1	100	A	G	alpha
+    chr1	200	C	T	0
+    chr2	150	G	A	gamma
+
+- id: cmd.map.ordered_merges_alphabetically_sorted_keys
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ordered assumes input and map are ordered alphabetically ascending on the lookup column and must give the hash lookup's result. Keys sort alphabetically, not numerically: the input 1,1,10,10,2,3 and the map are both ascending as strings (1 < 10 < 15 < 2 < 3), with repeated input keys, an input key (2) missing from the map and a map key (15) missing from the input, both mid-stream. 1 maps to a (twice), 10 to b (twice), 2 is dropped, 3 maps to c"
+  cites: ["documentation/src/command/MAP.rst"]
+  query: "nor ${ROOT}/ol.tsv | MAP -c K -ordered ${ROOT}/om.tsv"
+  inputs:
+    - path: "ol.tsv"
+      content: "#K\n1\n1\n10\n10\n2\n3\n"
+    - path: "om.tsv"
+      content: "#K	V\n1	a\n10	b\n15	z\n3	c\n"
+  expected: |
+    ChromNOR	PosNOR	K	V
+    chrN	0	1	a
+    chrN	0	1	a
+    chrN	0	10	b
+    chrN	0	10	b
+    chrN	0	3	c
+
+- id: cmd.map.cartesian_appends_every_map_row_with_all_its_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-cartesian performs a Cartesian join: no lookup column, every input row paired with every map row (2 x 2 = 4), all map columns (K, V) appended, map rows in file order"
+  cites: ["documentation/src/command/MAP.rst", "documentation/src/glossary.rst"]
+  query: "nor ${ROOT}/a.tsv | MAP -cartesian ${ROOT}/kv.tsv"
+  inputs:
+    - path: "a.tsv"
+      content: "#PN\nP1\nP2\n"
+    - path: "kv.tsv"
+      content: "#K	V\nk1	v1\nk2	v2\n"
+  expected: |
+    ChromNOR	PosNOR	PN	K	V
+    chrN	0	P1	k1	v1
+    chrN	0	P1	k2	v2
+    chrN	0	P2	k1	v1
+    chrN	0	P2	k2	v2

@@ -1,0 +1,126 @@
+- id: is.gorrows.p_stops_before_the_stop_position
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GORROWS.rst's prose says the last row has the stop position, but every example on the page stops before it (chr1:0-10 gives 0..9); the examples are followed here, which also differs from GOR -p, where both ends are included. chr2:5-9 gives 5, 6, 7, 8"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -p chr2:5-9"
+  expected: |
+    chrom	pos
+    chr2	5
+    chr2	6
+    chr2	7
+    chr2	8
+
+- id: is.gorrows.p_range_of_one
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GORROWS.rst's prose says the last row has the stop position, but every example on the page stops before it (chr1:0-10 gives 0..9); the examples are followed here, which also differs from GOR -p, where both ends are included. chr1:7-8 is the smallest range and gives the single row 7"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -p chr1:7-8"
+  expected: |
+    chrom	pos
+    chr1	7
+
+- id: is.gorrows.p_is_required
+  tier: spec
+  mode: error
+  source: review
+  behavior: "GORROWS has nothing to generate without a range; the usage line always gives -p"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -step 2"
+  errorContains: "is required"
+
+- id: is.gorrows.p_needs_a_stop_position
+  tier: spec
+  mode: error
+  source: review
+  behavior: "-p takes chromosome:start_position-stop_position; an open range (chr1:5-, no stop) would generate rows without end"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -p chr1:5-"
+  errorContains: "stop_position is required"
+
+- id: is.gorrows.step_stops_before_a_stop_it_lands_on
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GORROWS.rst's prose says the last row has the stop position, but every example on the page stops before it (chr1:0-10 gives 0..9); the examples are followed here, which also differs from GOR -p, where both ends are included. With -step 5 from 0 the positions are 0, 5, 10, 15; 20 lands exactly on the stop and is excluded"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -p chr1:0-20 -step 5"
+  expected: |
+    chrom	pos
+    chr1	0
+    chr1	5
+    chr1	10
+    chr1	15
+
+- id: is.gorrows.step_that_overshoots_the_stop
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-step 5 from 3 with stop 20: 3, 8, 13, 18; the next, 23, is past the stop"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -p chr1:3-20 -step 5"
+  expected: |
+    chrom	pos
+    chr1	3
+    chr1	8
+    chr1	13
+    chr1	18
+
+- id: is.gorrows.step_zero_is_rejected
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "GORROWS.rst: -step [value > 0]"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -p chr1:0-5 -step 0"
+  errorContains: "cannot be lower than 1"
+
+- id: is.gorrows.segment_gives_start_and_stop_columns
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-segment n turns each row into a segment: columns bpStart, bpStop with bpStop = bpStart + n (13 is the stop and is excluded, as in the examples)"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -p chr1:10-13 -segment 5"
+  expected: |
+    chrom	bpStart	bpStop
+    chr1	10	15
+    chr1	11	16
+    chr1	12	17
+
+- id: is.gorrows.segment_with_step
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-segment 3 -step 10 over chr1:0-25: starts 0, 10, 20 (30 is past the stop), each with stop start + 3"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -p chr1:0-25 -segment 3 -step 10"
+  expected: |
+    chrom	bpStart	bpStop
+    chr1	0	3
+    chr1	10	13
+    chr1	20	23
+
+- id: is.gorrows.segment_of_one
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-segment 1, the smallest allowed, gives one-base segments: bpStop = bpStart + 1 (6 is the stop and is excluded, as in the examples)"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -p chr1:4-6 -segment 1"
+  expected: |
+    chrom	bpStart	bpStop
+    chr1	4	5
+    chr1	5	6
+
+- id: is.gorrows.segment_zero_is_rejected
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "GORROWS.rst: -segment [value > 0]"
+  cites: ["documentation/src/command/GORROWS.rst"]
+  query: "gorrows -p chr1:0-5 -segment 0"
+  errorContains: "cannot be lower than 1"

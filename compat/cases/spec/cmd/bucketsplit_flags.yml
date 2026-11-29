@@ -1,0 +1,54 @@
+- id: cmd.bucketsplit.unequal_value_counts_are_rejected
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "BUCKETSPLIT.rst: by default all lines must have the same number of values in the split column; a:b:c then d:e fails (the check -cs skips)"
+  cites: ["documentation/src/command/BUCKETSPLIT.rst"]
+  query: "gor ${ROOT}/v.gor | BUCKETSPLIT values 2 -s ':'"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	values\nchr1	100	a:b:c\nchr1	200	d:e\n"
+  errorContains: "different number of values"
+
+- id: cmd.bucketsplit.cs_skips_the_value_count_check
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-cs skips the validation, so lines with 3 and 2 values both split: a:b:c into a:b (bucket b_1) and c (b_2), d:e into one bucket b_1"
+  cites: ["documentation/src/command/BUCKETSPLIT.rst"]
+  query: "gor ${ROOT}/v.gor | BUCKETSPLIT values 2 -s ':' -cs"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom	Pos	values\nchr1	100	a:b:c\nchr1	200	d:e\n"
+  expected: |
+    Chrom	Pos	values	bucket
+    chr1	100	a:b	b_1
+    chr1	100	c	b_2
+    chr1	200	d:e	b_1
+
+- id: cmd.bucketsplit.cs_empty_value_line_gives_an_empty_bucket_with_separator
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "BUCKETSPLIT.rst: empty value lines will not return any results; -cs lets the empty line through validation, and it must then produce no rows. The engine writes a row with an empty value in bucket b_1 for it. Pinned as it behaves"
+  cites: ["documentation/src/command/BUCKETSPLIT.rst"]
+  query: "gor ${ROOT}/e.gor | BUCKETSPLIT values 2 -s ':' -cs"
+  inputs:
+    - path: "e.gor"
+      content: "Chrom	Pos	values\nchr1	100	a:b\nchr1	200	\n"
+  expected: |
+    Chrom	Pos	values	bucket
+    chr1	100	a:b	b_1
+    chr1	200		b_1
+
+- id: cmd.bucketsplit.cs_empty_value_line_fails_with_value_size
+  tier: spec
+  mode: error
+  source: review
+  behavior: "The same with -vs 1: 0123 splits into 01 and 23, and the empty line should return nothing. With -vs the engine still fails on the empty line even with -cs (value size larger than column size), so -cs does not skip the empty-line check it is documented to skip. Pinned as it behaves"
+  cites: ["documentation/src/command/BUCKETSPLIT.rst"]
+  query: "gor ${ROOT}/e.gor | BUCKETSPLIT values 2 -vs 1 -cs"
+  inputs:
+    - path: "e.gor"
+      content: "Chrom	Pos	values\nchr1	100	0123\nchr1	200	\n"
+  errorContains: "is larger than column size (0)"

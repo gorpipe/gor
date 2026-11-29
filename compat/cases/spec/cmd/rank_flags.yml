@@ -1,0 +1,119 @@
+- id: cmd.rank.q_reports_the_cumulative_and_equal_rank_fractions
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-q reports the rank distribution: the share of the bin ranked at or above (lower rank number or equal) the row, and the share with an equal rank. chr1 (4 rows) ranks 9,5,5,2 as 1,2,2,3: rank 1 -> 1/4 = 0.25 and 0.25; rank 2 -> 3/4 = 0.75 and 2/4 = 0.5; rank 3 -> 1.0 and 0.25. chr2 (2 rows): 7 rank 1 -> 0.5, 0.5; 1 rank 2 -> 1.0, 0.5. RANK.rst does not say fractions or counts; that they are fractions of the bin was learnt from the source (RankAnalysis.scala), the values are hand-computed. Printed with four decimals"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/rk.gor | RANK chrom v -q"
+  inputs:
+    - path: "rk.gor"
+      content: "Chrom	Pos	v	g\nchr1	100	5	g1\nchr1	200	9	g2\nchr1	300	5	g1\nchr1	400	2	g2\nchr2	100	1	g1\nchr2	200	7	g1\n"
+  expected: |
+    Chrom	Pos	v	g	rank_v	lowOReqRank	eqRank
+    chr1	100	5	g1	2	0.7500	0.5000
+    chr1	200	9	g2	1	0.2500	0.2500
+    chr1	300	5	g1	2	0.7500	0.5000
+    chr1	400	2	g2	3	1.0000	0.2500
+    chr2	100	1	g1	2	1.0000	0.5000
+    chr2	200	7	g1	1	0.5000	0.5000
+
+- id: cmd.rank.z_reports_the_standard_score
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-z reports (x-mean)/std. Values 6,2,4: mean 4, sample std sqrt(((2)^2+(-2)^2+0)/2) = 2, so z is 1, -1 and 0 (a population std of 1.633 would give 1.2247). RANK.rst does not say which std; that it is the sample std was learnt from the source (RankAnalysis.scala), the values are hand-computed (GROUP -std, by contrast, divides by n). Printed with four decimals"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/z.gor | RANK genome v -z"
+  inputs:
+    - path: "z.gor"
+      content: "Chrom	Pos	v\nchr1	100	6\nchr1	200	2\nchr2	100	4\n"
+  expected: |
+    Chrom	Pos	v	rank_v	z_v
+    chr1	100	6	1	1.0000
+    chr1	200	2	3	-1.0000
+    chr2	100	4	2	0.0000
+
+- id: cmd.rank.c_reports_the_bin_count
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-c reports the number of rows in the bin: chr1 has 4, chr2 has 2"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/rk.gor | RANK chrom v -c"
+  inputs:
+    - path: "rk.gor"
+      content: "Chrom	Pos	v	g\nchr1	100	5	g1\nchr1	200	9	g2\nchr1	300	5	g1\nchr1	400	2	g2\nchr2	100	1	g1\nchr2	200	7	g1\n"
+  expected: |
+    Chrom	Pos	v	g	rank_v	binCount
+    chr1	100	5	g1	2	4
+    chr1	200	9	g2	1	4
+    chr1	300	5	g1	2	4
+    chr1	400	2	g2	3	4
+    chr2	100	1	g1	2	2
+    chr2	200	7	g1	1	2
+
+- id: cmd.rank.b_reports_the_value_ranked_first
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-b reports, on every row, the value whose rank is 1. chr1 holds 1,4,9; descending, 9 is rank 1, so rank1_v is 9 on all three rows. Here the rank-1 row is the last row of the bin; see b_with_rank_one_before_other_rows_crashes"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/b.gor | RANK chrom v -b"
+  inputs:
+    - path: "b.gor"
+      content: "Chrom	Pos	v\nchr1	100	1\nchr1	200	4\nchr1	300	9\n"
+  expected: |
+    Chrom	Pos	v	rank_v	rank1_v
+    chr1	100	1	3	9
+    chr1	200	4	2	9
+    chr1	300	9	1	9
+
+- id: cmd.rank.b_with_rank_one_before_other_rows_crashes
+  tier: spec
+  mode: error
+  source: review
+  behavior: "-o asc -b on 1,4,9: rank 1 is the smallest, 1, so every row should report rank1_v 1 (and the ranks 1,2,3). The engine fails with a NullPointerException whenever the rank-1 row precedes other rows of its bin: it frees each row after writing it and then reads the freed rank-1 row for the next one. Descending order over 5,9,5 or a second chromosome fails the same way. Pinned as it behaves; a crash"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/b.gor | RANK chrom v -o asc -b"
+  inputs:
+    - path: "b.gor"
+      content: "Chrom	Pos	v\nchr1	100	1\nchr1	200	4\nchr1	300	9\n"
+  errorContains: "NullPointerException"
+
+- id: cmd.rank.gc_ranks_within_each_group
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gc g ranks within (chromosome, g): chr1/g1 holds 5,5 (both rank 1), chr1/g2 holds 9,2 (1 and 2), chr2/g1 holds 1,7 (2 and 1)"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/rk.gor | RANK chrom v -gc g"
+  inputs:
+    - path: "rk.gor"
+      content: "Chrom	Pos	v	g\nchr1	100	5	g1\nchr1	200	9	g2\nchr1	300	5	g1\nchr1	400	2	g2\nchr2	100	1	g1\nchr2	200	7	g1\n"
+  expected: |
+    Chrom	Pos	v	g	rank_v
+    chr1	100	5	g1	1
+    chr1	200	9	g2	1
+    chr1	300	5	g1	1
+    chr1	400	2	g2	2
+    chr2	100	1	g1	2
+    chr2	200	7	g1	1
+
+- id: cmd.rank.c_with_gc_counts_the_group_not_the_bin
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "RANK.rst: -c reports the total count for the bin. With -gc g the ranks are per group, but the bin (chr1) still has 4 rows and chr2 2. The engine reports the size of the -gc group instead (2 for each group here). Pinned as it behaves; either the page or the engine needs to change"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/rk.gor | RANK chrom v -gc g -c"
+  inputs:
+    - path: "rk.gor"
+      content: "Chrom	Pos	v	g\nchr1	100	5	g1\nchr1	200	9	g2\nchr1	300	5	g1\nchr1	400	2	g2\nchr2	100	1	g1\nchr2	200	7	g1\n"
+  expected: |
+    Chrom	Pos	v	g	rank_v	binCount
+    chr1	100	5	g1	1	2
+    chr1	200	9	g2	1	2
+    chr1	300	5	g1	1	2
+    chr1	400	2	g2	2	2
+    chr2	100	1	g1	2	2
+    chr2	200	7	g1	1	2

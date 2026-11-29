@@ -245,14 +245,14 @@ CIGARSEGS:
 GOR:
   "-parts": "2"   # intValueOfOption; a partition count
   "-ff": "${ROOT}/tagsel.tsv"   # stringValueOfOption; a file of tags to filter on
-  "-seek": "chr1:1-1000"   # rangeOfOption; a genomic range
+  "-seek": "chr1:150"   # a chr:pos start position; a range is rejected by FastGorSource
   "-time": "1700000000000"   # epochValueOfOption; an epoch in milliseconds
 
 GORIF:
   "-parts": "2"   # intValueOfOption; a partition count
   "-dh": "Chrom,Pos"   # documented as "col1,col2" — the header to use when the source is missing
   "-ff": "${ROOT}/tagsel.tsv"   # as GOR
-  "-seek": "chr1:1-1000"   # as GOR
+  "-seek": "chr1:150"   # as GOR
   "-time": "1700000000000"   # as GOR
 
 GORNOR:

@@ -62,7 +62,9 @@ currently scheduled** in any CI workflow.
 
 - Every reachable command but one (`IHE`), and every function except those that
   read the clock or the machine, has at least one spec case; `:compat:report`
-  prints this as the `CORRECT` line. About 60% of spec cases are `source: docs`:
+  prints this as the `CORRECT` line. Below that, about 70% of command flags and
+  55% of input-source flags appear in a spec case; the rest are reached only by
+  baselines. Somewhat over half of spec cases are `source: docs`:
   the expectation follows from the documentation. The rest are `source: review`:
   derived by hand where the documentation is silent, or read from the source where
   a command or function has no page at all. A `review` case taken from the source
@@ -78,7 +80,9 @@ currently scheduled** in any CI workflow.
   others.
 - Writing those spec cases found engine output that is wrong without failing —
   permutation p-values in GAVA, BETAC, GTLD's D′, COLLECT's variance, REGRESSION
-  on its default input encoding, among others — and many documentation errors.
+  on its default input encoding, joins that silently miss matches (JOIN `-rstop`,
+  VARJOIN's default span), grouping that crosses chromosomes under `-ordered`,
+  among others — and many documentation errors.
   They are pinned and listed in [FINDINGS.md §2](../compat/FINDINGS.md), and need
   decisions, not more cases.
 

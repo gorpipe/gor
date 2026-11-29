@@ -132,6 +132,16 @@ public final class CoverageReport {
         return java.util.Collections.unmodifiableSet(specCommands);
     }
 
+    /**
+     * Spec-covered commands that count toward the reachable total: a spec case
+     * may use an excluded command (WRITE to set up a fixture), which must not
+     * stand in for a reachable one.
+     */
+    public long specReachableCommands() {
+        Set<String> excludedCmds = excludedElements("cmd.");
+        return specCommands.stream().filter(name -> !excludedCmds.contains(name)).count();
+    }
+
     /** Functions with at least one spec case. */
     public Set<String> specFunctions() {
         return java.util.Collections.unmodifiableSet(specFunctions);
@@ -363,7 +373,7 @@ public final class CoverageReport {
                 .filter(name -> !excludedCmds.contains(name)).count();
         sb.append(String.format(Locale.ROOT,
                 "  CORRECT   commands %d/%d, functions %d/%d have a spec case%n",
-                specCommands.size(), reachableCommands,
+                specReachableCommands(), reachableCommands,
                 specFunctions.size(), totalFunctions));
         sb.append(String.format(Locale.ROOT, "  EXCLUDED  %d element(s)"
                 + " (see inventory/exclusions.yml)%n", excluded));

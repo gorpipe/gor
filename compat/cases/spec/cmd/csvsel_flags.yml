@@ -1,0 +1,181 @@
+- id: cmd.csvsel.vs_crops_fixed_width_values_across_buckets
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-vs 2: two characters per tag. b1 holds PN001 a1, PN002 b2; b2 holds PN003 c3, PN004 d4. Selecting PN004 then PN001 returns d4 and a1 concatenated without a separator: d4a1. Values come out in the order of the tag selection file, not of the tag-bucket relation (CSVSEL.rst does not say which; the selection lists PN004 first)"
+  cites: ["documentation/src/command/CSVSEL.rst"]
+  query: "gor ${ROOT}/hv.gor | CSVSEL -vs 2 ${ROOT}/tb.tsv ${ROOT}/sel2.tsv"
+  inputs:
+    - path: "hv.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	a1b2\nchr1	100	b2	c3d4\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\nPN004	b2\n"
+    - path: "sel2.tsv"
+      content: "#PN\nPN004\nPN001\n"
+  expected: |
+    Chrom	Pos	values
+    chr1	100	d4a1
+
+- id: cmd.csvsel.nopar_gives_the_same_values
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-nopar turns off the parallel cropping and must not change the result: the selection PN004 (b2, 3), PN001 (b1, 0), PN003 (b2, 2) gives 302. The values come out in the order of the tag selection file, not of the tag-bucket relation (CSVSEL.rst does not say which; the selection lists PN004 first)."
+  cites: ["documentation/src/command/CSVSEL.rst"]
+  query: "gor ${ROOT}/h1.gor | CSVSEL -vs 1 -nopar ${ROOT}/tb.tsv ${ROOT}/sel.tsv"
+  inputs:
+    - path: "h1.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	01\nchr1	100	b2	23\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\nPN004	b2\n"
+    - path: "sel.tsv"
+      content: "#PN\nPN004\nPN001\nPN003\n"
+  expected: |
+    Chrom	Pos	values
+    chr1	100	302
+
+- id: cmd.csvsel.u_fills_tags_of_a_missing_bucket
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-u 4: at chr1:200 only b1 has a row, so PN004 and PN003 (bucket b2) take the undefined symbol 4; in selection order PN004, PN001, PN003 that is 414. chr1:100 is complete: 302. The values come out in the order of the tag selection file, not of the tag-bucket relation (CSVSEL.rst does not say which; the selection lists PN004 first)."
+  cites: ["documentation/src/command/CSVSEL.rst"]
+  query: "gor ${ROOT}/h1.gor | CSVSEL -vs 1 -u 4 ${ROOT}/tb.tsv ${ROOT}/sel.tsv"
+  inputs:
+    - path: "h1.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	01\nchr1	100	b2	23\nchr1	200	b1	12\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\nPN004	b2\n"
+    - path: "sel.tsv"
+      content: "#PN\nPN004\nPN001\nPN003\n"
+  expected: |
+    Chrom	Pos	values
+    chr1	100	302
+    chr1	200	414
+
+- id: cmd.csvsel.u_default_is_3_not_the_documented_4
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CSVSEL.rst: the -u default value is 4, so without -u the missing b2 tags at chr1:200 should read 4 (414 in selection order). The engine defaults to 3 and gives 313. Pinned as it behaves (CSVCC.rst gives 3 as well as 4; see FINDINGS on CSVCC -u)"
+  cites: ["documentation/src/command/CSVSEL.rst"]
+  query: "gor ${ROOT}/h1.gor | CSVSEL -vs 1 ${ROOT}/tb.tsv ${ROOT}/sel.tsv | where Pos = 200"
+  inputs:
+    - path: "h1.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	01\nchr1	100	b2	23\nchr1	200	b1	12\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\nPN004	b2\n"
+    - path: "sel.tsv"
+      content: "#PN\nPN004\nPN001\nPN003\n"
+  expected: |
+    Chrom	Pos	values
+    chr1	200	313
+
+- id: cmd.csvsel.gc_keeps_one_row_per_group
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gc Ref,Alt: two variants at chr1:100 share bucket b1; each is cropped on its own and the grouping columns follow Chrom and Pos. Selecting PN002 gives 1 for A>G and 2 for A>T"
+  cites: ["documentation/src/command/CSVSEL.rst"]
+  query: "gor ${ROOT}/hg.gor | CSVSEL -s , -gc Ref,Alt ${ROOT}/tb.tsv ${ROOT}/sel5.tsv"
+  inputs:
+    - path: "hg.gor"
+      content: "Chrom	Pos	Ref	Alt	bucket	values\nchr1	100	A	G	b1	0,1\nchr1	100	A	T	b1	2,2\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\nPN004	b2\n"
+    - path: "sel5.tsv"
+      content: "#PN\nPN002\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	values
+    chr1	100	A	G	1
+    chr1	100	A	T	2
+
+- id: cmd.csvsel.vcf_writes_one_genotype_column_per_tag
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-vcf with one-character values writes VCF-shaped columns: QUAL, FILTER and INFO as '.', FORMAT GT, then one column per selected tag, in selection order PN004, PN001, PN003, holding DECODE(CHARS2GT(x)): 3 (unknown) -> ./., 0 -> 0/0, 2 -> 1/1. The leading columns are not documented; QUAL, FILTER, INFO and FORMAT (with no ID, REF or ALT) were learnt from the source (CsvSel.scala), the genotype values from the page"
+  cites: ["documentation/src/command/CSVSEL.rst"]
+  query: "gor ${ROOT}/h1.gor | CSVSEL -vs 1 -vcf ${ROOT}/tb.tsv ${ROOT}/sel.tsv"
+  inputs:
+    - path: "h1.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	01\nchr1	100	b2	23\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\nPN004	b2\n"
+    - path: "sel.tsv"
+      content: "#PN\nPN004\nPN001\nPN003\n"
+  expected: |
+    Chrom	Pos	QUAL	FILTER	INFO	FORMAT	PN004	PN001	PN003
+    chr1	100	.	.	.	GT	./.	0/0	1/1
+
+- id: cmd.csvsel.vcf_missing_bucket_writes_the_tag_name
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-vcf at chr1:200, where bucket b2 has no row: with -u 3 (unknown) PN004 and PN003 must be ./.; PN001's 1 is 0/1. For a tag whose bucket is missing the engine writes the tag name followed by the -u symbol (PN0043, PN0033) instead of a genotype. Pinned as it behaves; a wrong value in a VCF column"
+  cites: ["documentation/src/command/CSVSEL.rst"]
+  query: "gor ${ROOT}/h1.gor | CSVSEL -vs 1 -vcf -u 3 ${ROOT}/tb.tsv ${ROOT}/sel.tsv | where Pos = 200"
+  inputs:
+    - path: "h1.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	01\nchr1	100	b2	23\nchr1	200	b1	12\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\nPN004	b2\n"
+    - path: "sel.tsv"
+      content: "#PN\nPN004\nPN001\nPN003\n"
+  expected: |
+    Chrom	Pos	QUAL	FILTER	INFO	FORMAT	PN004	PN001	PN003
+    chr1	200	.	.	.	GT	PN0043	0/1	PN0033
+
+- id: cmd.csvsel.threshold_calls_genotypes_from_probabilities
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Each tag holds two Phred-like characters for Pr(gt=1) and Pr(gt=2), pr = 1-(c-33)/93: '~' is 0, '!' is 1, 'P' is 46/93 = 0.4946. -vcf -threshold 0.9 -vs 2: CHARS2GT calls the genotype whose probability reaches the threshold. PN001 ~~ (Pr(gt=0) 1) -> 0/0, PN002 !~ -> 0/1, PN003 ~! -> 1/1, PN004 PP (0.495 each, Pr(gt=0) 0.011) -> ./. CSVSEL.rst gives only the GT value per tag; the engine also writes GP, as FORMAT GT:GP with the three probabilities to three decimals. The GP triplet is separated by semicolons, where VCF uses commas. Pinned as it behaves"
+  cites: ["documentation/src/command/CSVSEL.rst", "documentation/src/functions.rst"]
+  query: "gor ${ROOT}/hp.gor | CSVSEL -vs 2 -vcf -threshold 0.9 ${ROOT}/tb.tsv ${ROOT}/sel4.tsv"
+  inputs:
+    - path: "hp.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	~~!~\nchr1	100	b2	~!PP\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\nPN004	b2\n"
+    - path: "sel4.tsv"
+      content: "#PN\nPN001\nPN002\nPN003\nPN004\n"
+  expected: |
+    Chrom	Pos	QUAL	FILTER	INFO	FORMAT	PN001	PN002	PN003	PN004
+    chr1	100	.	.	.	GT:GP	0/0:1;0;0	0/1:0;1;0	1/1:0;0;1	./.:0.011;0.495;0.495
+
+- id: cmd.csvsel.threshold_is_strict_unlike_chars2gt
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Each tag holds two Phred-like characters for Pr(gt=1) and Pr(gt=2), pr = 1-(c-33)/93: '~' is 0, '!' is 1, 'P' is 46/93 = 0.4946. functions.rst: CHARS2GT calls a genotype if prob >= thresh. With -threshold 1.0 the certain genotypes (probability exactly 1.0) should still be called: 0/0, 0/1, 1/1; PP stays ./. The engine compares with > and calls nothing, so every tag is ./. (CSVCC -threshold uses >= and counts them). Pinned as it behaves"
+  cites: ["documentation/src/command/CSVSEL.rst", "documentation/src/functions.rst"]
+  query: "gor ${ROOT}/hp.gor | CSVSEL -vs 2 -vcf -threshold 1.0 ${ROOT}/tb.tsv ${ROOT}/sel4.tsv"
+  inputs:
+    - path: "hp.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	~~!~\nchr1	100	b2	~!PP\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\nPN004	b2\n"
+    - path: "sel4.tsv"
+      content: "#PN\nPN001\nPN002\nPN003\nPN004\n"
+  expected: |
+    Chrom	Pos	QUAL	FILTER	INFO	FORMAT	PN001	PN002	PN003	PN004
+    chr1	100	.	.	.	GT:GP	./.:1;0;0	./.:0;1;0	./.:0;0;1	./.:0.011;0.495;0.495
+
+- id: cmd.csvsel.dose_values_run_together_in_one_field
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Each tag holds two Phred-like characters for Pr(gt=1) and Pr(gt=2), pr = 1-(c-33)/93: '~' is 0, '!' is 1, 'P' is 46/93 = 0.4946. -vcf -dose with comma-separated pairs: CSVSEL.rst says chars2dose (Pr(gt=1) + 2 Pr(gt=2)) is used. ~~ -> 0, !~ -> 1, ~! -> 2, P~ -> 46/93 = 0.4946236559139785. One column per tag is expected, with FORMAT DS, the VCF key for dosage. The engine computes the doses (0.0, 1.0, 2.0, 0.4946236559139785) but writes them with no tab between them, straight after FORMAT GT, so the row has 6 fields under a 10-column header. Pinned as it behaves; malformed output"
+  cites: ["documentation/src/command/CSVSEL.rst", "documentation/src/functions.rst"]
+  query: "gor ${ROOT}/hs.gor | CSVSEL -s , -vcf -dose ${ROOT}/tb.tsv ${ROOT}/sel4.tsv"
+  inputs:
+    - path: "hs.gor"
+      content: "Chrom	Pos	bucket	values\nchr1	100	b1	~~,!~\nchr1	100	b2	~!,P~\n"
+    - path: "tb.tsv"
+      content: "#PN	bucket\nPN001	b1\nPN002	b1\nPN003	b2\nPN004	b2\n"
+    - path: "sel4.tsv"
+      content: "#PN\nPN001\nPN002\nPN003\nPN004\n"
+  expected: |
+    Chrom	Pos	QUAL	FILTER	INFO	FORMAT	PN001	PN002	PN003	PN004
+    chr1	100	.	.	.	GT0.01.02.00.4946236559139785

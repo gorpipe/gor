@@ -1,0 +1,438 @@
+- id: is.gorif.skips_a_missing_file
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GORIF checks that each source file exists and reads only those that do: missing.gor is dropped and a.gor and b.gor are merged as GOR would"
+  cites: ["documentation/src/command/GORIF.rst"]
+  query: "gorif ${ROOT}/a.gor ${ROOT}/missing.gor ${ROOT}/b.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	150	T	C\nchr3	10	A	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr1	150	T	C
+    chr1	200	C	T
+    chr2	150	G	A
+    chr3	10	A	C
+
+- id: is.gorif.dh_gives_the_header_when_no_file_exists
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-dh is the header used when none of the files exist; the result then has no rows. Joined left-style onto b.gor, the right side contributes the -dh column Extra, empty (-e .) for every row"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/b.gor | join -snpsnp -l -r -e . <(gorif -dh Chrom,Pos,Extra ${ROOT}/none1.gor ${ROOT}/none2.gor)"
+  inputs:
+    - path: "b.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	150	T	C\nchr3	10	A	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Extra
+    chr1	150	T	C	.
+    chr3	10	A	C	.
+
+- id: is.gorif.no_file_and_no_dh_is_an_error
+  tier: spec
+  mode: error
+  source: review
+  behavior: "GORIF.rst does not say what happens when no file exists and -dh is not given. With nothing to read there is no header to give the result, so an error is the defensible answer; it names -dh"
+  cites: ["documentation/src/command/GORIF.rst"]
+  query: "gorif ${ROOT}/none1.gor ${ROOT}/none2.gor"
+  errorContains: "Default header"
+
+- id: is.gorif.dh_needs_chrom_and_pos
+  tier: spec
+  mode: error
+  source: review
+  behavior: "A GOR header starts with the chromosome and position columns, so a -dh with one column cannot be a GOR header; not stated on GORIF.rst"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -dh Chrom ${ROOT}/none.gor"
+  errorContains: "at least 2"
+
+- id: is.gorif.dh_ignored_when_a_file_exists
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-dh applies only if none of the source files exist. a.gor exists, so the header is a.gor's, not X,Y,Z"
+  cites: ["documentation/src/command/GORIF.rst"]
+  query: "gorif -dh X,Y,Z ${ROOT}/none.gor ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr1	200	C	T
+    chr2	150	G	A
+
+- id: is.gorif.dh_after_a_missing_file
+  tier: spec
+  mode: error
+  source: review
+  behavior: "Options may follow a file name: GORIF.rst's first example is gorif #dbSNP# -dh chrom,pos. With none.gor before -dh, GORIF should drop the missing file and the -dh option and read a.gor, giving a.gor's three rows. The engine instead fails with -dh reported as not a GOR argument: it removes the missing files from the argument list and then removes -dh and its value at the position -dh had before that removal, which here strips Chrom,Pos and a.gor and leaves -dh. With -dh first, or the missing file after it, the query works. Pinned as the engine behaves"
+  cites: ["documentation/src/command/GORIF.rst"]
+  query: "gorif ${ROOT}/none.gor -dh Chrom,Pos ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+  errorContains: "not a part of this command"
+
+- id: is.gorif.skips_an_empty_file
+  tier: spec
+  mode: error
+  source: review
+  behavior: "GORIF.rst says GORIF checks that the files exist and that their content is not empty before running GOR, so empty.gor (no content at all) should be skipped like a missing file and a.gor's three rows returned. The engine checks existence only: the empty file is opened and the query fails because its (empty) header differs from a.gor's. Pinned as the engine behaves; see also is.gorif.dh_when_the_only_file_is_empty"
+  cites: ["documentation/src/command/GORIF.rst"]
+  query: "gorif ${ROOT}/a.gor ${ROOT}/empty.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "empty.gor"
+      content: ""
+  errorContains: "is different from the first opened file"
+
+- id: is.gorif.dh_when_the_only_file_is_empty
+  tier: spec
+  mode: error
+  source: review
+  behavior: "GORIF.rst: GORIF checks that the files exist and that their content is not empty. The only file, empty.gor, has no content, so no usable file remains and the -dh header should apply with no rows; joined left-style onto b.gor that would show as an Extra column holding . on b's two rows. The engine checks existence only, opens the zero-byte file and fails for want of a header, so -dh is never used. Pinned as the engine behaves; isolates the cause of is.gorif.skips_an_empty_file (no second file to disagree with)"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/b.gor | join -snpsnp -l -r -e . <(gorif -dh Chrom,Pos,Extra ${ROOT}/empty.gor)"
+  inputs:
+    - path: "b.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	150	T	C\nchr3	10	A	C\n"
+    - path: "empty.gor"
+      content: ""
+  errorContains: "contains no header"
+
+- id: is.gorif.nested_in_gor_p_with_a_missing_file
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GORIF.rst's second example: gor -p over a nested gorif with -dh and two files. Here one file is missing, so the nested GORIF reads a.gor and -dh is unused; the outer range chr1:100-200 keeps both ends, a's rows at 100 and 200"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gor -p chr1:100-200 <(gorif -dh chrom,pos ${ROOT}/none.gor ${ROOT}/a.gor)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr1	200	C	T
+
+- id: is.gorif.p_range_with_a_missing_file
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GORIF takes GOR's options. -p chr1:150-200 includes both ends: b's chr1 150 and a's chr1 200, from the files that exist"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -p chr1:150-200 ${ROOT}/none.gor ${ROOT}/a.gor ${ROOT}/b.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	150	T	C\nchr3	10	A	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	150	T	C
+    chr1	200	C	T
+
+- id: is.gorif.seek_with_a_missing_file
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not on GORIF.rst, which refers to GOR for the other options, and not in GOR.rst either; as in is.gor.seek_reads_from_the_position_to_the_end, it reads from chr1:200 (inclusive) to the end, here after dropping the missing file"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -seek chr1:200 ${ROOT}/none.gor ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	200	C	T
+    chr2	150	G	A
+
+- id: is.gorif.f_on_a_dictionary_beside_a_missing_one
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-f filters a dictionary's files on their tags; the missing dictionary is dropped first. Rows carry the Source column (FINDINGS 2.14)"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -f P2 ${ROOT}/none.gord ${ROOT}/vars.gord"
+  inputs:
+    - path: "vars.gord"
+      content: "va.gor	P1\nvb.gor	P2\n"
+    - path: "va.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+    - path: "vb.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr1	150	P2	T	C	P2
+    chr2	60	P2	A	T	P2
+
+- id: is.gorif.ff_reads_tags_from_a_file
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ff reads the filter tags from a file, as with GOR"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -ff ${ROOT}/tags.txt ${ROOT}/vars.gord ${ROOT}/none.gord"
+  inputs:
+    - path: "vars.gord"
+      content: "va.gor	P1\nvb.gor	P2\n"
+    - path: "va.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+    - path: "vb.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+    - path: "tags.txt"
+      content: "P2\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr1	150	P2	T	C	P2
+    chr2	60	P2	A	T	P2
+
+- id: is.gorif.unknown_tag_without_fs_is_an_error
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "GORIF forgives missing files, not missing tags: without -fs a tag absent from the dictionary is still an error, as with GOR"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -f P2,P9 ${ROOT}/vars.gord ${ROOT}/none.gord"
+  inputs:
+    - path: "vars.gord"
+      content: "va.gor	P1\nvb.gor	P2\n"
+    - path: "va.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+    - path: "vb.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+  errorContains: "not in dictionary"
+
+- id: is.gorif.fs_tolerates_an_unknown_tag
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "With -fs the unknown tag P9 is ignored and P2 still selects its file"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -fs -f P2,P9 ${ROOT}/vars.gord ${ROOT}/none.gord"
+  inputs:
+    - path: "vars.gord"
+      content: "va.gor	P1\nvb.gor	P2\n"
+    - path: "va.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+    - path: "vb.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr1	150	P2	T	C	P2
+    chr2	60	P2	A	T	P2
+
+- id: is.gorif.f_filters_rows_of_a_multi_tag_file
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Without -nf, -f P1 selects multi.gor and also filters its rows to P1, dropping the P2 row. Contrast for the -nf case. The Source value is the file name without its extension (FINDINGS 2.14)"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -f P1 ${ROOT}/m.gord ${ROOT}/none.gord"
+  inputs:
+    - path: "m.gord"
+      content: "multi.gor						P1,P2\nsolo.gor	P3\n"
+    - path: "multi.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	100	A	G	P1\nchr1	200	C	T	P2\nchr2	50	G	A	P1\n"
+    - path: "solo.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	150	T	C	P3\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	PN	Source
+    chr1	100	A	G	P1	multi
+    chr2	50	G	A	P1	multi
+
+- id: is.gorif.nf_keeps_rows_of_other_tags
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-nf: the tags select files but do not filter rows, so multi.gor's P2 row is kept and solo.gor (P3) is not read"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -f P1 -nf ${ROOT}/m.gord ${ROOT}/none.gord"
+  inputs:
+    - path: "m.gord"
+      content: "multi.gor						P1,P2\nsolo.gor	P3\n"
+    - path: "multi.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	100	A	G	P1\nchr1	200	C	T	P2\nchr2	50	G	A	P1\n"
+    - path: "solo.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	150	T	C	P3\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	PN
+    chr1	100	A	G	P1
+    chr1	200	C	T	P2
+    chr2	50	G	A	P1
+
+- id: is.gorif.s_names_the_existing_files
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s Src adds a column Src holding the file name of each row's source (no dictionary, so no alias); the missing file contributes nothing"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -s Src ${ROOT}/a.gor ${ROOT}/none.gor ${ROOT}/b.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	150	T	C\nchr3	10	A	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Src
+    chr1	100	A	G	a.gor
+    chr1	150	T	C	b.gor
+    chr1	200	C	T	a.gor
+    chr2	150	G	A	a.gor
+    chr3	10	A	C	b.gor
+
+- id: is.gorif.idx_with_a_missing_bam
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-idx supplies the index of noidx.bam; the missing BAM listed first is dropped. Only r2 starts in chr1:150-300"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst", "compat/data/formats/make.sh"]
+  query: "gorif -idx ${ROOT}/custom.bai -p chr1:150-300 ${ROOT}/none.bam ${ROOT}/noidx.bam | select 1-4"
+  inputs:
+    - path: "noidx.bam"
+      contentFile: "formats/reads.bam"
+    - path: "custom.bai"
+      contentFile: "formats/reads.bam.bai"
+  expected: |
+    Chromo	Pos	End	QName
+    chr1	201	205	r2
+
+- id: is.gorif.ref_decodes_cram_beside_a_missing_one
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ref gives the reference a CRAM file is compressed against; with it the existing CRAM decodes to the reads of the SAM it came from. Only r3 is on chr2"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst", "compat/data/formats/make.sh"]
+  query: "gorif -ref ${ROOT}/ref.fa -p chr2 ${ROOT}/none.cram ${ROOT}/reads.cram | select Chromo,Pos,End,QName,Cigar,SEQ"
+  inputs:
+    - path: "reads.cram"
+      contentFile: "formats/reads.cram"
+    - path: "reads.cram.crai"
+      contentFile: "formats/reads.cram.crai"
+    - path: "ref.fa"
+      contentFile: "formats/ref.fa"
+    - path: "ref.fa.fai"
+      contentFile: "formats/ref.fa.fai"
+  expected: |
+    Chromo	Pos	End	QName	Cigar	SEQ
+    chr2	151	153	r3	3M	TTG
+
+- id: is.gorif.time_picks_the_link_entry
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not on GORIF.rst, which refers to GOR for the other options, and not in GOR.rst either; as in is.gor.time_picks_the_link_entry_valid_then, 2024-03-01 selects v1.gor of the versioned link file; the missing link is dropped"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -time 2024-03-01T00:00:00Z ${ROOT}/none.gor.link ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv1.gor	2024-01-01T00:00:00Z		1	\nv2.gor	2024-06-01T00:00:00Z		2	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"
+  expected: |
+    Chrom	Pos	Ver
+    chr1	100	v1
+
+- id: is.gorif.y_reads_the_files_not_the_bucket
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not on GORIF.rst, which refers to GOR for the other options, and not in GOR.rst either; as in is.gor.y_reads_the_files_not_the_bucket, -Y reads the bucketed dictionary from its files, so bk.gor's extra row chr1 999 is absent"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -Y ${ROOT}/y.gord ${ROOT}/none.gord"
+  inputs:
+    - path: "y.gord"
+      content: "ya.gor|bk.gor	P1\nyb.gor|bk.gor	P2\n"
+    - path: "ya.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\n"
+    - path: "yb.gor"
+      content: "Chrom	Pos	PN\nchr1	200	P2\n"
+    - path: "bk.gor"
+      content: "Chrom	Pos	PN	Source\nchr1	100	P1	P1\nchr1	200	P2	P2\nchr1	999	BK	P1\n"
+  expected: |
+    Chrom	Pos	PN	Source
+    chr1	100	P1	P1
+    chr1	200	P2	P2
+
+- id: is.gorif.b_with_a_missing_file
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not on GORIF.rst, which refers to GOR for the other options, and not in GOR.rst either; a row buffer of one must not lose rows; the missing file is dropped and a.gor and b.gor merged"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -b 1 ${ROOT}/a.gor ${ROOT}/none.gor ${ROOT}/b.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	150	T	C\nchr3	10	A	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr1	150	T	C
+    chr1	200	C	T
+    chr2	150	G	A
+    chr3	10	A	C
+
+- id: is.gorif.parts_on_a_nested_query
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not on GORIF.rst, which refers to GOR for the other options, and not in GOR.rst either; as in is.gor.parts_splits_the_tag_list_over_merged_queries. A nested query is never treated as a missing file"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst"]
+  query: "gorif -parts 2 -f P1,P2,P3 <(gor -f #{tags} ${ROOT}/t.gord)"
+  inputs:
+    - path: "t.gord"
+      content: "p1.gor	P1\np2.gor	P2\np3.gor	P3\n"
+    - path: "p1.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\n"
+    - path: "p2.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "p3.gor"
+      content: "Chrom	Pos	PN\nchr2	50	P3\n"
+  expected: |
+    Chrom	Pos	PN	Source
+    chr1	100	P1	P1
+    chr1	150	P2	P2
+    chr2	50	P3	P3
+
+- id: is.gorif.nowithin_drops_the_range_end_filter
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The flag is not on GORIF.rst, which refers to GOR for the other options, and not in GOR.rst either; as in is.gor.nowithin_drops_the_range_end_filter: no range filter is added, and GORROWS ignores the range, so all of 1..9 come through (first expected 3..9; pinned as the engine behaves)"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst", "documentation/src/command/GORROWS.rst"]
+  query: "gorif -nowithin -p chr1:3-5 <(gorrows -p chr1:1-10)"
+  expected: |
+    chrom	pos
+    chr1	1
+    chr1	2
+    chr1	3
+    chr1	4
+    chr1	5
+    chr1	6
+    chr1	7
+    chr1	8
+    chr1	9
+
+- id: is.gorif.p_on_a_nested_query_keeps_both_ends
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Contrast for is.gorif.nowithin_drops_the_range_end_filter: without -nowithin the range chr1:3-5 cuts the nested GORROWS to 3, 4 and 5"
+  cites: ["documentation/src/command/GORIF.rst", "documentation/src/command/GOR.rst", "documentation/src/command/GORROWS.rst"]
+  query: "gorif -p chr1:3-5 <(gorrows -p chr1:1-10)"
+  expected: |
+    chrom	pos
+    chr1	3
+    chr1	4
+    chr1	5

@@ -1,0 +1,64 @@
+- id: is.norrows.doc_example_step_and_offset
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The NORROWS page example: 10 rows starting from 10 with increment 10 gives 10, 20, ..., 100"
+  cites: ["documentation/src/command/NORROWS.rst"]
+  query: "norrows -step 10 -offset 10 10"
+  expected: |
+    ChromNOR	PosNOR	RowNum
+    chrN	0	10
+    chrN	0	20
+    chrN	0	30
+    chrN	0	40
+    chrN	0	50
+    chrN	0	60
+    chrN	0	70
+    chrN	0	80
+    chrN	0	90
+    chrN	0	100
+
+- id: is.norrows.offset_sets_first_value
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-offset is the number the enumeration starts from; the argument still counts rows, so 3 rows from 5 are 5, 6, 7 (the default step is 1)"
+  cites: ["documentation/src/command/NORROWS.rst"]
+  query: "norrows -offset 5 3"
+  expected: |
+    ChromNOR	PosNOR	RowNum
+    chrN	0	5
+    chrN	0	6
+    chrN	0	7
+
+- id: is.norrows.step_sets_increment
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-step is the size of each increment; 4 rows from the default start 0 in steps of 3 are 0, 3, 6, 9"
+  cites: ["documentation/src/command/NORROWS.rst"]
+  query: "norrows -step 3 4"
+  expected: |
+    ChromNOR	PosNOR	RowNum
+    chrN	0	0
+    chrN	0	3
+    chrN	0	6
+    chrN	0	9
+
+- id: is.norrows.step_zero_rejected
+  tier: spec
+  mode: error
+  source: review
+  behavior: "A step of 0 would repeat the start value on every row; the engine requires a step of at least 1 (contrast with step_sets_increment)"
+  cites: ["documentation/src/command/NORROWS.rst"]
+  query: "norrows -step 0 4"
+  errorContains: "cannot be lower than 1"
+
+- id: is.norrows.negative_offset_rejected
+  tier: spec
+  mode: error
+  source: review
+  behavior: "The enumeration cannot start below 0: a negative -offset is rejected (contrast with offset_sets_first_value)"
+  cites: ["documentation/src/command/NORROWS.rst"]
+  query: "norrows -offset -2 3"
+  errorContains: "cannot be lower than 0"

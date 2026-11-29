@@ -1,0 +1,712 @@
+- id: cmd.join.snpseg_fuzz_widens_both_ends_and_reports_distance
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-snpseg -f 10 widens the documented condition to seg.start-10 < pos <= seg.stop+10, so against (100,200] it keeps 91..210 and drops 90 and 211. The distance column (joiningTables.rst fuzzy example: a SNP one base before a 0-based start is at distance 2) is start+1-pos when the segment lies after the SNP: 91->10, 100->1; 0 inside (101, 200). The docs show no case of the segment lying before the SNP; the engine signs the distance, negative when the right row lies upstream of the left row, so 210 is -10 (|210-200| = 10). The sign is undocumented and pinned from review; it is consistent across -snpseg, -segsnp and -segseg. The right row follows from its position column on (bpStart bpStop Region)"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/snps.gor | JOIN -snpseg -f 10 ${ROOT}/seg.gor"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	90	p90\nchr1	91	p91\nchr1	100	p100\nchr1	101	p101\nchr1	200	p200\nchr1	210	p210\nchr1	211	p211\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Name	distance	bpStart	bpStop	Region
+    chr1	91	p91	10	100	200	R1
+    chr1	100	p100	1	100	200	R1
+    chr1	101	p101	0	100	200	R1
+    chr1	200	p200	0	100	200	R1
+    chr1	210	p210	-10	100	200	R1
+
+- id: cmd.join.segsnp_keeps_snps_after_start_up_to_stop
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-segsnp has the left source as segments and the right as positions, with the same documented condition seg.start < snp.pos <= seg.stop. Segment A (100,200] picks up 101 and 200 but not 100 or 201; B (300,400] picks up 301 and 400. Each left segment is repeated once per SNP; -r leaves only the right Tag"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/segs.gor | JOIN -segsnp -r ${ROOT}/snps.gor"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	A\nchr1	300	400	B\n"
+    - path: "snps.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	s100\nchr1	101	s101\nchr1	200	s200\nchr1	201	s201\nchr1	300	s300\nchr1	301	s301\nchr1	400	s400\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	Tag
+    chr1	100	200	A	s101
+    chr1	100	200	A	s200
+    chr1	300	400	B	s301
+    chr1	300	400	B	s400
+
+- id: cmd.join.segsnp_fuzz_reaches_the_flanking_snps
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-segsnp -f 1: seg.start-1 < snp.pos <= seg.stop+1, so (100,200] now also takes 100 and 201, and (300,400] takes 300 (401 is absent). The SNPs just outside are 1 base away (start+1-pos, pos-stop) and those inside 0. The distance is signed (undocumented; negative when the right row lies upstream of the left row): the right SNPs 100 and 300, before their segments, are -1 and 201, after A, is +1. The right Pos and Tag follow"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/segs.gor | JOIN -segsnp -f 1 ${ROOT}/snps.gor"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	A\nchr1	300	400	B\n"
+    - path: "snps.gor"
+      content: "Chrom	Pos	Tag\nchr1	100	s100\nchr1	101	s101\nchr1	200	s200\nchr1	201	s201\nchr1	300	s300\nchr1	301	s301\nchr1	400	s400\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	distance	Pos	Tag
+    chr1	100	200	A	-1	100	s100
+    chr1	100	200	A	0	101	s101
+    chr1	100	200	A	0	200	s200
+    chr1	100	200	A	1	201	s201
+    chr1	300	400	B	-1	300	s300
+    chr1	300	400	B	0	301	s301
+    chr1	300	400	B	0	400	s400
+
+- id: cmd.join.segseg_fuzz_reaches_touching_segments
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-segseg -f 1: segA.start-1 < segB.stop && segA.stop+1 > segB.start. Against A=(100,200]: (50,100] now qualifies (100 > 99), (50,101] and (199,300] overlap outright, (200,300] qualifies (200 < 201), (210,300] does not (210 < 201 fails). Distance is not documented for segments; by the SNP rule (first base of the later segment minus last base of the earlier) the touching ones are 1 apart and the overlapping ones 0. The sign follows the engine's convention (negative when the right segment lies upstream), so (50,100] is -1 and (200,300] is +1"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/a.gor | JOIN -segseg -f 1 ${ROOT}/b.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	RA\n"
+    - path: "b.gor"
+      content: "Chrom	Start	End	Tag\nchr1	50	100	t1\nchr1	50	101	t2\nchr1	199	300	t3\nchr1	200	300	t4\nchr1	210	300	t5\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	distance	Start	End	Tag
+    chr1	100	200	RA	-1	50	100	t1
+    chr1	100	200	RA	0	50	101	t2
+    chr1	100	200	RA	0	199	300	t3
+    chr1	100	200	RA	1	200	300	t4
+
+- id: cmd.join.varseg_spans_the_reference_allele
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-varseg treats each left variant as the bases its Ref covers, Pos..Pos+len(Ref)-1. Against (100,200] (bases 101-200): 98 AC covers 98-99 (no), 99 ACG covers 99-101 (yes, one base), 100 A covers 100 (no), 200 C (yes), 201 G (no). A -snpseg join of the same rows would drop 99, whose Pos lies before the segment. -i keeps the matching left rows only"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/vars.gor | JOIN -varseg -i ${ROOT}/seg.gor"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	98	AC	T\nchr1	99	ACG	A\nchr1	100	A	G\nchr1	200	C	T\nchr1	201	G	A\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	99	ACG	A
+    chr1	200	C	T
+
+- id: cmd.join.segvar_finds_a_deletion_reaching_into_the_segment
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-segvar is the mirror: left segments, right variants spanning Pos..Pos+len(Ref)-1. (100,200] overlaps 99 ACG (bases 99-101), 150 A and 200 C, not 98 AC (98-99) or 201 G. Output is the left segment, distance 0, then the right variant from Pos on"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/seg.gor | JOIN -segvar ${ROOT}/vars.gor"
+  inputs:
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	98	AC	T\nchr1	99	ACG	A\nchr1	150	A	G\nchr1	200	C	T\nchr1	201	G	A\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	distance	Pos	Ref	Alt
+    chr1	100	200	R1	0	99	ACG	A
+    chr1	100	200	R1	0	150	A	G
+    chr1	100	200	R1	0	200	C	T
+
+- id: cmd.join.varseg_refl_names_the_left_reference_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "With no Ref/Reference column the variant length would come from column 3 (Alt here). -refl Seq makes Seq the reference: 98 G covers only 98 and misses (100,200], 99 ACG covers 99-101 and hits. Reading Alt instead would give the opposite answer (98 TTTT covers 98-101, 99 A covers 99)"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/lv.gor | JOIN -varseg -refl Seq -i ${ROOT}/seg.gor"
+  inputs:
+    - path: "lv.gor"
+      content: "Chrom	Pos	Alt	Seq\nchr1	98	TTTT	G\nchr1	99	A	ACG\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Alt	Seq
+    chr1	99	A	ACG
+
+- id: cmd.join.varseg_ref_names_the_reference_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ref names the reference column for both sources; in a -varseg join it is the left one that matters. Same data as the -refl case: only 99 (Seq ACG, bases 99-101) overlaps (100,200]"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/lv.gor | JOIN -varseg -ref Seq -i ${ROOT}/seg.gor"
+  inputs:
+    - path: "lv.gor"
+      content: "Chrom	Pos	Alt	Seq\nchr1	98	TTTT	G\nchr1	99	A	ACG\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Alt	Seq
+    chr1	99	A	ACG
+
+- id: cmd.join.segvar_refr_names_the_right_reference_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-refr Seq makes Seq the reference of the right-source variants in a -segvar join. 98 G covers base 98 only and misses (100,200]; 99 ACG reaches 101 and joins. Column 3 (Alt) would have given 98 TTTT (98-101) instead"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/seg.gor | JOIN -segvar -refr Seq ${ROOT}/rv.gor"
+  inputs:
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+    - path: "rv.gor"
+      content: "Chrom	Pos	Alt	Seq\nchr1	98	TTTT	G\nchr1	99	A	ACG\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	distance	Pos	Alt	Seq
+    chr1	100	200	R1	0	99	A	ACG
+
+- id: cmd.join.segvar_ref_names_the_right_reference_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ref applies to both sources; in a -segvar join it selects the right-source reference. Same data as the -refr case, same answer"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/seg.gor | JOIN -segvar -ref Seq ${ROOT}/rv.gor"
+  inputs:
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+    - path: "rv.gor"
+      content: "Chrom	Pos	Alt	Seq\nchr1	98	TTTT	G\nchr1	99	A	ACG\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region	distance	Pos	Alt	Seq
+    chr1	100	200	R1	0	99	A	ACG
+
+- id: cmd.join.segvar_misses_a_deletion_longer_than_300_by_default
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ENGINE DISAGREES. A 400-base deletion at chr1:1 covers bases 1-400, so it overlaps (350,360]; the SNV at 605 overlaps (600,610]. The docs give no -maxseg default for -segvar and no limit on variant length, so a correct join returns Q and Z. The engine uses an undocumented default of 300 for -segvar, does not look back to chr1:1 from 350, and silently returns only Z. Pinned as the engine does it"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/s350.gor | JOIN -segvar -r ${ROOT}/ld.gor | select 1-4"
+  inputs:
+    - path: "s350.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	350	360	Q\nchr1	600	610	Z\n"
+    - path: "ld.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	1	AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA	A\nchr1	605	C	T\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region
+    chr1	600	610	Z
+
+- id: cmd.join.segvar_maxseg_covers_a_long_deletion
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-maxseg declares the largest segment (here the 400-base deletion, bases 1-400), so with -maxseg 500 the deletion overlaps (350,360], and the SNV at 605 overlaps (600,610]"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/s350.gor | JOIN -segvar -r -maxseg 500 ${ROOT}/ld.gor | select 1-4"
+  inputs:
+    - path: "s350.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	350	360	Q\nchr1	600	610	Z\n"
+    - path: "ld.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	1	AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA	A\nchr1	605	C	T\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region
+    chr1	350	360	Q
+    chr1	600	610	Z
+
+- id: cmd.join.maxseg_at_least_the_longest_segment_finds_it
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "(100,5000] is 4900 bases long; with -maxseg 5000 the SNP at 4000 is found in both it and (3900,4100]"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/p.gor | JOIN -snpseg -r -maxseg 5000 ${ROOT}/ls.gor"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	Name\nchr1	4000	q\n"
+    - path: "ls.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	5000	L\nchr1	3900	4100	S\n"
+  expected: |
+    Chrom	Pos	Name	Region
+    chr1	4000	q	L
+    chr1	4000	q	S
+
+- id: cmd.join.maxseg_below_the_longest_segment_misses_it
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "JOIN.rst says a -maxseg smaller than the longest right segment gives an incorrect result. With -maxseg 100 the 4900-base segment (100,5000], which starts 3900 bases before the SNP, is not looked for, and only (3900,4100] is found"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/p.gor | JOIN -snpseg -r -maxseg 100 ${ROOT}/ls.gor"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	Name\nchr1	4000	q\n"
+    - path: "ls.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	5000	L\nchr1	3900	4100	S\n"
+  expected: |
+    Chrom	Pos	Name	Region
+    chr1	4000	q	S
+
+- id: cmd.join.lstop_names_the_left_stop_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-lstop Stop makes column 4 the stop of the left segments, so A is (100,200]: SNPs 110, 150 and 200 join, 201 does not. Column 3 (Decoy, 120) would have kept only 110"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/dl.gor | JOIN -segsnp -lstop Stop -r ${ROOT}/snps.gor"
+  inputs:
+    - path: "dl.gor"
+      content: "Chrom	Start	Decoy	Stop	Name\nchr1	100	120	200	A\n"
+    - path: "snps.gor"
+      content: "Chrom	Pos	Tag\nchr1	110	s110\nchr1	150	s150\nchr1	200	s200\nchr1	201	s201\n"
+  expected: |
+    Chrom	Start	Decoy	Stop	Name	Tag
+    chr1	100	120	200	A	s110
+    chr1	100	120	200	A	s150
+    chr1	100	120	200	A	s200
+
+- id: cmd.join.lstop_in_a_segseg_join_fails_sizing_the_right_file
+  tier: spec
+  mode: error
+  source: review
+  behavior: "ENGINE DISAGREES. Correct result: -segseg with -lstop Stop: A is (100,200]. Right segments (105,110] and (150,160] lie inside it, (199,250] overlaps its end, (200,250] only touches. Decoy (120) as the stop would have dropped (150,160] and (199,250]. -r leaves the right Tag. No -maxseg is given, so the join has to size the right segments itself; that must not read the right file through the left's -lstop column. Expected rows: A with t0, t1, t2. The engine instead reads column 4 of the RIGHT file (Tag, text) as a stop position while sizing it, and the query fails. Pinned as the engine does it"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/dl.gor | JOIN -segseg -lstop Stop -r ${ROOT}/rs.gor"
+  inputs:
+    - path: "dl.gor"
+      content: "Chrom	Start	Decoy	Stop	Name\nchr1	100	120	200	A\n"
+    - path: "rs.gor"
+      content: "Chrom	bpStart	bpStop	Tag\nchr1	105	110	t0\nchr1	150	160	t1\nchr1	199	250	t2\nchr1	200	250	t3\n"
+  errorContains: "Error in estimating the segment size"
+
+- id: cmd.join.lstop_in_a_segseg_join_with_maxseg
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Same -segseg -lstop Stop join as the failing case, with -maxseg 5000 given so the join does not size the right file itself. A is (100,200]: (105,110] and (150,160] lie inside it, (199,250] overlaps its end, (200,250] only touches. Decoy (120) as the stop would have dropped (150,160] and (199,250]"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/dl.gor | JOIN -segseg -lstop Stop -maxseg 5000 -r ${ROOT}/rs.gor"
+  inputs:
+    - path: "dl.gor"
+      content: "Chrom	Start	Decoy	Stop	Name\nchr1	100	120	200	A\n"
+    - path: "rs.gor"
+      content: "Chrom	bpStart	bpStop	Tag\nchr1	105	110	t0\nchr1	150	160	t1\nchr1	199	250	t2\nchr1	200	250	t3\n"
+  expected: |
+    Chrom	Start	Decoy	Stop	Name	Tag
+    chr1	100	120	200	A	t0
+    chr1	100	120	200	A	t1
+    chr1	100	120	200	A	t2
+
+- id: cmd.join.rstop_names_the_right_stop_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-rstop End makes column 4 the stop of the right segments, so T1 is (100,200]: SNPs 110, 150 and 200 join at distance 0, 201 does not. Column 3 (Decoy, 120) would have kept only 110"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/snps.gor | JOIN -snpseg -rstop End ${ROOT}/dr.gor"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	110	a\nchr1	150	b\nchr1	200	c\nchr1	201	d\n"
+    - path: "dr.gor"
+      content: "Chrom	Start	Decoy	End	Tag\nchr1	100	120	200	T1\n"
+  expected: |
+    Chrom	Pos	Name	distance	Start	Decoy	End	Tag
+    chr1	110	a	0	100	120	200	T1
+    chr1	150	b	0	100	120	200	T1
+    chr1	200	c	0	100	120	200	T1
+
+- id: cmd.join.rstop_long_segment_missed_when_sized_from_column_3
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ENGINE DISAGREES. With -rstop End the right segments are T1 (100,5000] and T2 (5900,6100]; the SNP at 4000 lies inside T1 and the SNP at 6000 inside T2, so the correct result is both rows at distance 0. Without -maxseg the join sizes the right segments itself, and it does so from column 3 (Decoy: 20 and 10 bases) rather than the -rstop column (4900), so from 4000 it does not look back to 100 and T1 is silently lost. Pinned as the engine does it"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/p.gor | JOIN -snpseg -rstop End ${ROOT}/dr2.gor"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	Name\nchr1	4000	q\nchr1	6000	z\n"
+    - path: "dr2.gor"
+      content: "Chrom	Start	Decoy	End	Tag\nchr1	100	120	5000	T1\nchr1	5900	5910	6100	T2\n"
+  expected: |
+    Chrom	Pos	Name	distance	Start	Decoy	End	Tag
+    chr1	6000	z	0	5900	5910	6100	T2
+
+- id: cmd.join.rstop_long_segment_found_with_maxseg
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Same -rstop End join as the failing case, with -maxseg 5000 covering the 4900-base T1 (100,5000]: the SNP at 4000 lies inside T1 and 6000 inside T2 (5900,6100], both at distance 0"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/p.gor | JOIN -snpseg -rstop End -maxseg 5000 ${ROOT}/dr2.gor"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom	Pos	Name\nchr1	4000	q\nchr1	6000	z\n"
+    - path: "dr2.gor"
+      content: "Chrom	Start	Decoy	End	Tag\nchr1	100	120	5000	T1\nchr1	5900	5910	6100	T2\n"
+  expected: |
+    Chrom	Pos	Name	distance	Start	Decoy	End	Tag
+    chr1	4000	q	0	100	120	5000	T1
+    chr1	6000	z	0	5900	5910	6100	T2
+
+- id: cmd.join.l_and_e_fill_every_right_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-l keeps left rows without an overlap; -e NA fills each column the join adds, the distance as well as bpStart, bpStop and Region. 150 lies in (100,200]; 50 and 300 do not"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/snps.gor | JOIN -snpseg -l -e NA ${ROOT}/seg.gor"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	50	a\nchr1	150	b\nchr1	300	c\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Name	distance	bpStart	bpStop	Region
+    chr1	50	a	NA	NA	NA	NA
+    chr1	150	b	0	100	200	R1
+    chr1	300	c	NA	NA	NA	NA
+
+- id: cmd.join.t_lists_all_overlaps_on_one_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-t puts all overlaps of a left row on one line, comma separated. chr1:100 lies in A (50,150] and D (90,300] -> A,D; chr1:200 only in D; chr2:150 is before C (160,200] and, as this is not a left join, is dropped"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | JOIN -snpseg -t -r ${ROOT}/segs.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	50	150	A\nchr1	90	300	D\nchr1	120	160	B\nchr2	160	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Region
+    chr1	100	A	G	A,D
+    chr1	200	C	T	D
+
+- id: cmd.join.t_c_counts_the_listed_overlaps
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-c with -t adds the number of overlaps: 2 for chr1:100 (A,D), 1 for chr1:200. The column name and its place before the right columns are not documented; overlapCount after the left columns is what the source declares"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | JOIN -snpseg -t -c -r ${ROOT}/segs.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	50	150	A\nchr1	90	300	D\nchr1	120	160	B\nchr2	160	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	overlapCount	Region
+    chr1	100	A	G	2	A,D
+    chr1	200	C	T	1	D
+
+- id: cmd.join.c_without_t_changes_nothing
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-c is documented as only used with -t; alone it adds no column, and each overlap is its own row: chr1:100 twice (A, D), chr1:200 once (D)"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | JOIN -snpseg -c -r ${ROOT}/segs.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	50	150	A\nchr1	90	300	D\nchr1	120	160	B\nchr2	160	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Region
+    chr1	100	A	G	A
+    chr1	100	A	G	D
+    chr1	200	C	T	D
+
+- id: cmd.join.n_keeps_the_snps_on_the_open_end
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-n keeps left rows that do not overlap. With seg.start < pos <= seg.stop against (100,200], the SNP at the start (100) and the one past the stop (201) are kept; 101 and 200 overlap and are dropped"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/snps.gor | JOIN -snpseg -n ${ROOT}/seg.gor"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	100	at_start\nchr1	101	inside\nchr1	200	at_stop\nchr1	201	past_stop\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Name
+    chr1	100	at_start
+    chr1	201	past_stop
+
+- id: cmd.join.n_with_equijoin_returns_novel_alleles
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "joiningTables.rst negative join: -n with -xl Ref,Alt -xr Reference,Allele keeps the left variants with no right row at the same position and allele. chr1:100 A>T is known; A>G at the same position and C>T at 200 (only C>G is known) are novel"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/wes.gor | JOIN -snpsnp -n -xl Ref,Alt -xr Reference,Allele ${ROOT}/known.gor"
+  inputs:
+    - path: "wes.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	100	A	T\nchr1	200	C	T\n"
+    - path: "known.gor"
+      content: "Chrom	Pos	Reference	Allele	Score\nchr1	100	A	T	0.5\nchr1	200	C	G	0.7\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr1	200	C	T
+
+- id: cmd.join.xl_xr_match_on_several_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-xl Ref,Alt -xr Reference,Allele adds an equi-join on two column pairs with different names. Of the two variants at chr1:100 only A>T matches; chr1:200 C>T does not match C>G. The right Reference, Allele and Score follow the left row"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/wes.gor | JOIN -snpsnp -xl Ref,Alt -xr Reference,Allele ${ROOT}/known.gor"
+  inputs:
+    - path: "wes.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	100	A	T\nchr1	200	C	T\n"
+    - path: "known.gor"
+      content: "Chrom	Pos	Reference	Allele	Score\nchr1	100	A	T	0.5\nchr1	200	C	G	0.7\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Reference	Allele	Score
+    chr1	100	A	T	A	T	0.5
+
+- id: cmd.join.xcis_matches_keys_ignoring_case
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-xcis makes the -xl/-xr equi-join case insensitive, so left Alt g matches right Allele G at chr1:100 as well as the exact C>T match at 200"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/cl.gor | JOIN -snpsnp -xcis -xl Ref,Alt -xr Reference,Allele -r ${ROOT}/cr.gor"
+  inputs:
+    - path: "cl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	g\nchr1	200	C	T\n"
+    - path: "cr.gor"
+      content: "Chrom	Pos	Reference	Allele	Score\nchr1	100	A	G	0.9\nchr1	200	C	T	0.3\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Reference	Allele	Score
+    chr1	100	A	g	A	G	0.9
+    chr1	200	C	T	C	T	0.3
+
+- id: cmd.join.equijoin_is_case_sensitive_without_xcis
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Without -xcis the equi-join compares exactly, so g does not match G and only chr1:200 C>T joins. Same data as the -xcis case"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/cl.gor | JOIN -snpsnp -xl Ref,Alt -xr Reference,Allele -r ${ROOT}/cr.gor"
+  inputs:
+    - path: "cl.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	g\nchr1	200	C	T\n"
+    - path: "cr.gor"
+      content: "Chrom	Pos	Reference	Allele	Score\nchr1	100	A	G	0.9\nchr1	200	C	T	0.3\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Reference	Allele	Score
+    chr1	200	C	T	C	T	0.3
+
+- id: cmd.join.i_outputs_a_left_row_once_however_many_overlaps
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-i returns the left rows that overlap, without right columns. chr1:100 lies in both A (50,150] and D (90,300] but appears once (JOIN.rst equates -i with grouping the plain join by the left row); chr1:200 is in D; chr2:150 overlaps nothing"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | JOIN -snpseg -i ${ROOT}/segs.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	50	150	A\nchr1	90	300	D\nchr1	120	160	B\nchr2	160	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	100	A	G
+    chr1	200	C	T
+
+- id: cmd.join.ic_counts_several_segment_overlaps
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ic keeps every left row and adds OverlapCount: 2 for chr1:100 (A and D), 1 for chr1:200 (D), 0 for chr2:150 (before C at (160,200])"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | JOIN -snpseg -ic ${ROOT}/segs.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
+    - path: "segs.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	50	150	A\nchr1	90	300	D\nchr1	120	160	B\nchr2	160	200	C\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	OverlapCount
+    chr1	100	A	G	2
+    chr1	200	C	T	1
+    chr2	150	G	A	0
+
+- id: cmd.join.ir_outputs_each_overlapping_right_row_once
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "DOCS DISAGREE WITH ENGINE. -ir returns the right rows that overlap, with the right header. JOIN.rst's Equivalent Queries equate it with the plain join reduced to the right columns, which would output A (100,200] twice (for 120 and for 160) and B (150,300] once. Here the engine outputs each overlapping right row once (A once, B once), which matches the option table's wording ('rows from right-source that overlap'). 400 overlaps nothing. Pinned as the engine does it; the equivalence in the docs looks wrong"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/snps.gor | JOIN -snpseg -ir ${ROOT}/ab.gor"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	120	a\nchr1	160	b\nchr1	400	c\n"
+    - path: "ab.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	A\nchr1	150	300	B\n"
+  expected: |
+    Chrom	bpStart	bpStop	Region
+    chr1	100	200	A
+    chr1	150	300	B
+
+- id: cmd.join.m_returns_only_one_of_tied_closest_overlaps
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ENGINE DISAGREES. -m with -f returns only the overlaps at the smallest distance, 'one or many'. The SNP at 250 is 50 from A (100,200] (250-200) and inside both B (230,260] and C (245,255], so B and C (distance 0) should both be returned and A not. The engine returns only one overlap (B, the first) even when several tie at the smallest distance. Pinned as the engine does it"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/p250.gor | JOIN -snpseg -f 50 -m ${ROOT}/abc.gor"
+  inputs:
+    - path: "p250.gor"
+      content: "Chrom	Pos	Name\nchr1	250	q\n"
+    - path: "abc.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	A\nchr1	230	260	B\nchr1	245	255	C\n"
+  expected: |
+    Chrom	Pos	Name	distance	bpStart	bpStop	Region
+    chr1	250	q	0	230	260	B
+
+- id: cmd.join.o_keeps_the_n_closest
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-o 2 keeps the two closest overlaps per left row. With -f 100 the SNP at 100 reaches A (10,20] at 80 (100-20), B (110,120] at 11 (111-100), C (130,140] at 31 and D (150,160] at 51; the two closest are B and C"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/joiningTables.rst"]
+  query: "gor ${ROOT}/p100.gor | JOIN -snpseg -f 100 -o 2 ${ROOT}/abcd.gor"
+  inputs:
+    - path: "p100.gor"
+      content: "Chrom	Pos	Name\nchr1	100	q\n"
+    - path: "abcd.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	10	20	A\nchr1	110	120	B\nchr1	130	140	C\nchr1	150	160	D\n"
+  expected: |
+    Chrom	Pos	Name	distance	bpStart	bpStop	Region
+    chr1	100	q	11	110	120	B
+    chr1	100	q	31	130	140	C
+
+- id: cmd.join.p_range_start_is_widened_by_maxseg
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ENGINE DISAGREES (undocumented flag). -p is not documented for JOIN; by analogy with GOR -p it restricts the join to a genomic range, both ends included, so with -p chr1:100-200 the left rows at 100, 150 and 200 should join and 99, 201 and chr2 be left out. The engine widens the start of the range by the -maxseg value (1 for -snpsnp) plus the fuzz, so chr1:99 is joined as well; the end (widened only by the fuzz, 0 here) is exact. The widening is meant for left segments that start before the range, but for positions it admits a row outside it. Pinned as the engine does it"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/pl.gor | JOIN -snpsnp -p chr1:100-200 ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom	Pos	Name\nchr1	99	a\nchr1	100	b\nchr1	150	c\nchr1	200	d\nchr1	201	e\nchr2	150	f\n"
+    - path: "pr.gor"
+      content: "Chrom	Pos	Gene\nchr1	99	g99\nchr1	100	g100\nchr1	150	g150\nchr1	200	g200\nchr1	201	g201\nchr2	150	g2\n"
+  expected: |
+    Chrom	Pos	Name	Gene
+    chr1	99	a	g99
+    chr1	100	b	g100
+    chr1	150	c	g150
+    chr1	200	d	g200
+
+- id: cmd.join.p_with_a_chromosome_only
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-p is not documented for JOIN; by analogy with GOR -p, a chromosome alone restricts the join to that chromosome, so only chr2:150 joins"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/pl.gor | JOIN -snpsnp -p chr2 ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom	Pos	Name\nchr1	99	a\nchr1	100	b\nchr1	150	c\nchr1	200	d\nchr1	201	e\nchr2	150	f\n"
+    - path: "pr.gor"
+      content: "Chrom	Pos	Gene\nchr1	99	g99\nchr1	100	g100\nchr1	150	g150\nchr1	200	g200\nchr1	201	g201\nchr2	150	g2\n"
+  expected: |
+    Chrom	Pos	Name	Gene
+    chr2	150	f	g2
+
+- id: cmd.join.rprefix_renames_the_right_columns
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-rprefix adds a prefix to the right-source columns, which here replaces the x-suffix renaming of a self-join (Refx, Altx). The docs do not say how prefix and name are joined; the source joins them with an underscore, so -rprefix R gives R_Ref and R_Alt"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | JOIN -snpsnp -rprefix R ${ROOT}/left.gor"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	R_Ref	R_Alt
+    chr1	100	A	G	A	G
+    chr1	200	C	T	C	T
+
+- id: cmd.join.rprefix_applies_to_right_positions_not_distance
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "In a -snpseg join the right positions are output too; -rprefix S prefixes them (S_bpStart, S_bpStop, S_Region) but not the distance column, which the join adds rather than takes from the right source. Underscore separator as in the source"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/snps.gor | JOIN -snpseg -rprefix S ${ROOT}/seg.gor"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	b\n"
+    - path: "seg.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	R1\n"
+  expected: |
+    Chrom	Pos	Name	distance	S_bpStart	S_bpStop	S_Region
+    chr1	150	b	0	100	200	R1
+
+- id: cmd.join.s_adds_the_dictionary_source_column
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ENGINE DISAGREES. -s PN names the source column of a GOR dictionary right source, so each right row carries the alias of the file it came from: chr1:100 is in both a.gor (P1) and b.gor (P2); chr1:200 is in neither. Per JOIN.rst (and GOR.rst, where -s names the column) the column should be PN; the engine ignores -s and always names it Source, the default a dictionary gets with no -s. A nested <(gor dict.gord -s PN) does get PN. Pinned as the engine does it"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/q.gor | JOIN -snpsnp -s PN ${ROOT}/dict.gord"
+  inputs:
+    - path: "q.gor"
+      content: "Chrom	Pos	Name\nchr1	100	x\nchr1	200	y\n"
+    - path: "dict.gord"
+      content: "a.gor	P1\nb.gor	P2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\nchr1	300	TP53\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	EGFR\n"
+  expected: |
+    Chrom	Pos	Name	Gene	Source
+    chr1	100	x	BRCA1	P1
+    chr1	100	x	EGFR	P2
+
+- id: cmd.join.dictionary_right_source_without_s
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "UNDOCUMENTED, pinned from a failed expectation. GOR.rst and basicGORqueries.rst describe the source column as something -s adds, which implies none without it, and no dictionary chapter says otherwise; the expectation written first had no source column. The engine gives a dictionary right source its source column anyway, named Source, exactly as a plain 'gor dict.gord' does: chr1:100 joins BRCA1 from a.gor (P1) and EGFR from b.gor (P2)"
+  cites: ["documentation/src/command/JOIN.rst", "documentation/src/command/GOR.rst", "documentation/src/basicGORqueries.rst"]
+  query: "gor ${ROOT}/q.gor | JOIN -snpsnp ${ROOT}/dict.gord"
+  inputs:
+    - path: "q.gor"
+      content: "Chrom	Pos	Name\nchr1	100	x\nchr1	200	y\n"
+    - path: "dict.gord"
+      content: "a.gor	P1\nb.gor	P2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	BRCA1\nchr1	300	TP53\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	Gene\nchr1	100	EGFR\n"
+  expected: |
+    Chrom	Pos	Name	Gene	Source
+    chr1	100	x	BRCA1	P1
+    chr1	100	x	EGFR	P2
+
+- id: cmd.join.s_with_a_segment_dictionary
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "ENGINE DISAGREES. -s PN on a segment dictionary in a -snpseg join: chr1:150 lies in RA (100,200] from P1 and RB (140,160] from P2, and each joined row carries its source alias. -r leaves Region and PN. Per JOIN.rst (and GOR.rst, where -s names the column) the column should be PN; the engine ignores -s and always names it Source, the default a dictionary gets with no -s. A nested <(gor dict.gord -s PN) does get PN. Pinned as the engine does it"
+  cites: ["documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/q.gor | JOIN -snpseg -r -s PN ${ROOT}/sdict.gord"
+  inputs:
+    - path: "q.gor"
+      content: "Chrom	Pos	Name\nchr1	150	x\nchr1	300	y\n"
+    - path: "sdict.gord"
+      content: "sa.gor	P1\nsb.gor	P2\n"
+    - path: "sa.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	100	200	RA\n"
+    - path: "sb.gor"
+      content: "Chrom	bpStart	bpStop	Region\nchr1	140	160	RB\n"
+  expected: |
+    Chrom	Pos	Name	Region	Source
+    chr1	150	x	RA	P1
+    chr1	150	x	RB	P2

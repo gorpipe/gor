@@ -62,7 +62,9 @@ chr1	200	C	T	left.gor
 chr2	150	G	A	left.gor
 <<<
 >>> is.gor.flag_seek
-ERROR: Failed to parse seek position: -seek,chr1:1-1000,${ROOT}/left.gor
+Chrom	Pos	Ref	Alt
+chr1	200	C	T
+chr2	150	G	A
 <<<
 >>> is.gor.flag_stdin
 Chrom	Pos	Ref	Alt

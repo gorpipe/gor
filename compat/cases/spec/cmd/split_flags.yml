@@ -1,0 +1,59 @@
+- id: cmd.split.s_takes_a_regular_expression_and_trims_values
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SPLIT.rst example: '1,2;3,4' split with -s '[;,]' gives four rows. Output values are whitespace trimmed, so ' 4' becomes 4"
+  cites: ["documentation/src/command/SPLIT.rst"]
+  query: "norrows 1 | CALC x '1,2;3, 4' | SPLIT x -s '[;,]'"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	1
+    chrN	0	0	2
+    chrN	0	0	3
+    chrN	0	0	4
+
+- id: cmd.split.s_alternation_pattern
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SPLIT.rst: in single quotes the separator patterns are joined with |; ';|,' splits '1,2;3,4' the same way as '[;,]'"
+  cites: ["documentation/src/command/SPLIT.rst"]
+  query: "norrows 1 | CALC x '1,2;3,4' | SPLIT x -s ';|,'"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	1
+    chrN	0	0	2
+    chrN	0	0	3
+    chrN	0	0	4
+
+- id: cmd.split.e_fills_the_shorter_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Splitting two columns of unequal length: a has 3 values, b 2. SPLIT.rst: missing values are replaced by an empty cell, or by the -e value: the third row gets NA in b"
+  cites: ["documentation/src/command/SPLIT.rst"]
+  query: "gor ${ROOT}/s.gor | SPLIT a,b -e NA"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	Pos	a	b\nchr1	100	1,2,3	x,y\n"
+  expected: |
+    Chrom	Pos	a	b
+    chr1	100	1	x
+    chr1	100	2	y
+    chr1	100	3	NA
+
+- id: cmd.split.e_defaults_to_an_empty_cell
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Without -e the missing third value of b is an empty string"
+  cites: ["documentation/src/command/SPLIT.rst"]
+  query: "gor ${ROOT}/s.gor | SPLIT a,b"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom	Pos	a	b\nchr1	100	1,2,3	x,y\n"
+  expected: |
+    Chrom	Pos	a	b
+    chr1	100	1	x
+    chr1	100	2	y
+    chr1	100	3	

@@ -1,0 +1,26 @@
+- id: cmd.varmerge.span_merges_the_documented_pair
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The worked example in variantData.rst with an explicit -span 10 (the span is well within it): with -nonorm both (chr1,9,GA,GC) and (chr1,10,A,C) take the wider reference span, 9 GA>GC, keeping their other columns. Two rows now share a position; the engine writes them in PN1, PN2 order (the order of rows at one position is not documented)"
+  cites: ["documentation/src/command/VARMERGE.rst", "documentation/src/variantData.rst"]
+  query: "gor ${ROOT}/vm.gor | VARMERGE Ref Alt -nonorm -span 10"
+  inputs:
+    - path: "vm.gor"
+      content: "Chrom	Pos	Ref	Alt	PN\nchr1	9	GA	GC	PN2\nchr1	10	A	C	PN1\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	PN
+    chr1	9	GA	GC	PN1
+    chr1	9	GA	GC	PN2
+
+- id: cmd.varmerge.span_is_capped_at_one_megabase
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "VARMERGE.rst: the merge span is capped at 1M base-pairs; 1000001 is rejected"
+  cites: ["documentation/src/command/VARMERGE.rst"]
+  query: "gor ${ROOT}/vm.gor | VARMERGE Ref Alt -span 1000001"
+  inputs:
+    - path: "vm.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	A	C\n"
+  errorContains: "cannot exceed 1Mb"

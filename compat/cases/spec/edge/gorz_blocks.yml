@@ -1,0 +1,295 @@
+- id: edge.gorz_blocks.every_row_reads_back_across_nine_blocks
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. Reading the whole file must give back every row once: per chromosome the count is 2048, 1500, 1000, and the sum of N (g mod 10) is 204 full decades * 45 + (1..8) = 9216 for g 1-2048; 9+0 + 149*45 + 36 = 6750 for g 2049-3548; 9+0 + 99*45 + 36 = 4500 for g 3549-4548. A row lost or repeated at a block boundary changes both"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh"]
+  query: "gor ${ROOT}/blocks.gorz | group 1000000 -count -ic N -sum"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	bpStart	bpStop	allCount	sum_N
+    chr1	0	1000000	2048	9216
+    chr2	0	1000000	1500	6750
+    chrX	0	1000000	1000	4500
+
+- id: edge.gorz_blocks.skip_top_slice_straddles_a_block_boundary
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. SKIP 510 then TOP 4 gives rows g=511-514: the last two rows of block 1 and the first two of block 2, in order"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/SKIP.rst", "documentation/src/command/TOP.rst"]
+  query: "gor ${ROOT}/blocks.gorz | skip 510 | top 4 | select 1-4"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	Pos	Id	N
+    chr1	105110	r00511	1
+    chr1	105120	r00512	2
+    chr1	105130	r00513	3
+    chr1	105140	r00514	4
+
+- id: edge.gorz_blocks.skip_top_slice_crosses_a_chromosome_change
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. SKIP 2046 then TOP 4 gives the last two rows of chr1 (g=2047, 2048, the end of block 4) and the first two of chr2 (g=2049, 2050), where the writer forced a new block"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/SKIP.rst", "documentation/src/command/TOP.rst"]
+  query: "gor ${ROOT}/blocks.gorz | skip 2046 | top 4 | select 1-4"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	Pos	Id	N
+    chr1	120470	r02047	7
+    chr1	120480	r02048	8
+    chr2	100010	r02049	9
+    chr2	100020	r02050	0
+
+- id: edge.gorz_blocks.p_range_inside_one_block_ending_inside_the_next
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. -p includes both ends. chr1:105111-105139 starts inside block 1 and ends inside block 2, and holds exactly row 512 (105120, the last row and key of block 1) and row 513 (105130, the first row of block 2)"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh"]
+  query: "gor -p chr1:105111-105139 ${ROOT}/blocks.gorz | select 1-4"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	Pos	Id	N
+    chr1	105120	r00512	2
+    chr1	105130	r00513	3
+
+- id: edge.gorz_blocks.p_range_is_exactly_one_block
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. chr1:105130-110240 runs from the first row of block 2 to its last row, its key: rows 513-1024, so 512 rows with Ids r00513 to r01024"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/GROUP.rst"]
+  query: "gor -p chr1:105130-110240 ${ROOT}/blocks.gorz | group 1000000 -count -sc Id -min -max"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	bpStart	bpStop	allCount	min_Id	max_Id
+    chr1	0	1000000	512	r00513	r01024
+
+- id: edge.gorz_blocks.p_range_from_one_block_key_to_the_next
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. chr1:110240-115360 starts on the key (last row) of block 2 and ends on the key of block 3: rows 1024-1536, 513 rows. The seek has to land on a row that is a block's last, not skip to the next block"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/GROUP.rst"]
+  query: "gor -p chr1:110240-115360 ${ROOT}/blocks.gorz | group 1000000 -count -sc Id -min -max"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	bpStart	bpStop	allCount	min_Id	max_Id
+    chr1	0	1000000	513	r01024	r01536
+
+- id: edge.gorz_blocks.p_range_one_position_inside_the_block_keys
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. chr1:110241-115359 moves both ends of the previous range one position in: rows 1025-1535, 511 rows. The first row of block 3 is now the first row out and the key of block 2 is excluded"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/GROUP.rst"]
+  query: "gor -p chr1:110241-115359 ${ROOT}/blocks.gorz | group 1000000 -count -sc Id -min -max"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	bpStart	bpStop	allCount	min_Id	max_Id
+    chr1	0	1000000	511	r01025	r01535
+
+- id: edge.gorz_blocks.p_single_position_on_a_block_key_of_a_middle_chromosome
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. chr2:110240-110240 is chr2 row 1024, the last row of chr2's second block: g=3072, Id r03072, N 2. The seek passes all four chr1 blocks and one chr2 block"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh"]
+  query: "gor -p chr2:110240-110240 ${ROOT}/blocks.gorz | select 1-4"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	Pos	Id	N
+    chr2	110240	r03072	2
+
+- id: edge.gorz_blocks.p_range_past_the_end_of_a_chromosome_stops_there
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. chr2:114000-130000 reaches past chr2's last row (115000) and must not run into chrX, whose positions are in the same range: chr2 rows 1400-1500, 101 rows, g=3448-3548, sum of N = 8+9 + 9*45 + (0..8)=36 = 458"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/GROUP.rst"]
+  query: "gor -p chr2:114000-130000 ${ROOT}/blocks.gorz | group 1000000 -count -ic N -sum"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	bpStart	bpStop	allCount	sum_N
+    chr2	0	1000000	101	458
+
+- id: edge.gorz_blocks.nested_join_right_source_seeks_across_blocks
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. Left rows a (chr1 row 1), b (row 512, key of block 1), c (row 513, first of block 2), e (row 2048, last of chr1), g (chr2 row 1024, a block key) and i (chrX row 1000, the last row of the file) match; d (115365 falls between rows), f (past the end of chr1) and h (before the first chrX row) have no partner. The left rows are sparse, so the right source is sought forward over whole blocks: from block 2 to block 4 of chr1, over chr2's first block, and over chrX's first block. Here the right source is a nested query over the GORZ file"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | join -snpsnp <(gor ${ROOT}/blocks.gorz | select 1-4)"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	L\nchr1	100010	a\nchr1	105120	b\nchr1	105130	c\nchr1	115365	d\nchr1	120480	e\nchr1	130000	f\nchr2	110240	g\nchrX	100005	h\nchrX	110000	i\n"
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	Pos	L	Id	N
+    chr1	100010	a	r00001	1
+    chr1	105120	b	r00512	2
+    chr1	105130	c	r00513	3
+    chr1	120480	e	r02048	8
+    chr2	110240	g	r03072	2
+    chrX	110000	i	r04548	8
+
+- id: edge.gorz_blocks.join_on_the_file_itself_seeks_across_blocks
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block, and a block also ends at each chromosome change: chr1 rows 1-512, 513-1024, 1025-1536, 1537-2048 (block keys chr1 105120, 110240, 115360, 120480), chr2 1-512, 513-1024, 1025-1500, chrX 1-512, 513-1000. Row i of a chromosome is at Pos 100000+10*i; g is the row number over the file (chr2 row i is g=2048+i, chrX row i is g=3548+i), Id = r+g, N = g mod 10. Left rows a (chr1 row 1), b (row 512, key of block 1), c (row 513, first of block 2), e (row 2048, last of chr1), g (chr2 row 1024, a block key) and i (chrX row 1000, the last row of the file) match; d (115365 falls between rows), f (past the end of chr1) and h (before the first chrX row) have no partner. The left rows are sparse, so the right source is sought forward over whole blocks: from block 2 to block 4 of chr1, over chr2's first block, and over chrX's first block. Here the right source is the GORZ file directly, without the nested query; the Pad column is dropped by the SELECT"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | join -snpsnp ${ROOT}/blocks.gorz | select 1-5"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	L\nchr1	100010	a\nchr1	105120	b\nchr1	105130	c\nchr1	115365	d\nchr1	120480	e\nchr1	130000	f\nchr2	110240	g\nchrX	100005	h\nchrX	110000	i\n"
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+  expected: |
+    Chrom	Pos	L	Id	N
+    chr1	100010	a	r00001	1
+    chr1	105120	b	r00512	2
+    chr1	105130	c	r00513	3
+    chr1	120480	e	r02048	8
+    chr2	110240	g	r03072	2
+    chrX	110000	i	r04548	8
+
+- id: edge.vcf_blocks.every_row_reads_back_across_bgzf_blocks
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.vcf.gz has chr1 rows i=1..3000 and chr2 i=1..1500 at POS 1000000+10*i, ID v+i, S1 0/0, 0/1, 1/1 for i mod 3 = 0, 1, 2. bgzip ends each BGZF block at a whole line, 1255 data lines per block: chr1 1-1255, 1256-2510, then a block holding chr1 2511-3000 and chr2 1-765, then chr2 766-1500. Reading the whole file gives every line once: 3000 chr1 rows and 1500 chr2 rows, one bin each"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/blocks.vcf.gz | group 10000000 -count"
+  inputs:
+    - path: "blocks.vcf.gz"
+      contentFile: "edge/blocks.vcf.gz"
+    - path: "blocks.vcf.gz.tbi"
+      contentFile: "edge/blocks.vcf.gz.tbi"
+  expected: |
+    CHROM	bpStart	bpStop	allCount
+    chr1	0	10000000	3000
+    chr2	0	10000000	1500
+
+- id: edge.vcf_blocks.p_range_spans_a_bgzf_block_boundary
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.vcf.gz has chr1 rows i=1..3000 and chr2 i=1..1500 at POS 1000000+10*i, ID v+i, S1 0/0, 0/1, 1/1 for i mod 3 = 0, 1, 2. bgzip ends each BGZF block at a whole line, 1255 data lines per block: chr1 1-1255, 1256-2510, then a block holding chr1 2511-3000 and chr2 1-765, then chr2 766-1500. chr1:1012545-1012565 holds i=1255, the last line of the first data block, and i=1256, the first line of the second"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh"]
+  query: "gor -p chr1:1012545-1012565 ${ROOT}/blocks.vcf.gz | select CHROM,POS,ID,INFO"
+  inputs:
+    - path: "blocks.vcf.gz"
+      contentFile: "edge/blocks.vcf.gz"
+    - path: "blocks.vcf.gz.tbi"
+      contentFile: "edge/blocks.vcf.gz.tbi"
+  expected: |
+    CHROM	POS	ID	INFO
+    chr1	1012550	v0001255	IDX=001255
+    chr1	1012560	v0001256	IDX=001256
+
+- id: edge.vcf_blocks.p_seeks_to_a_chromosome_starting_mid_block
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.vcf.gz has chr1 rows i=1..3000 and chr2 i=1..1500 at POS 1000000+10*i, ID v+i, S1 0/0, 0/1, 1/1 for i mod 3 = 0, 1, 2. bgzip ends each BGZF block at a whole line, 1255 data lines per block: chr1 1-1255, 1256-2510, then a block holding chr1 2511-3000 and chr2 1-765, then chr2 766-1500. chr2 begins in the middle of the third data block, after chr1 2511-3000. chr2:1000000-1000030 is i=1, 2, 3; no chr1 row from the same block may leak in"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh"]
+  query: "gor -p chr2:1000000-1000030 ${ROOT}/blocks.vcf.gz | select CHROM,POS,ID,INFO"
+  inputs:
+    - path: "blocks.vcf.gz"
+      contentFile: "edge/blocks.vcf.gz"
+    - path: "blocks.vcf.gz.tbi"
+      contentFile: "edge/blocks.vcf.gz.tbi"
+  expected: |
+    CHROM	POS	ID	INFO
+    chr2	1000010	v0000001	IDX=000001
+    chr2	1000020	v0000002	IDX=000002
+    chr2	1000030	v0000003	IDX=000003
+
+- id: edge.vcf_blocks.a_single_sample_column_is_renamed_values
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "blocks.vcf.gz has chr1 rows i=1..3000 and chr2 i=1..1500 at POS 1000000+10*i, ID v+i, S1 0/0, 0/1, 1/1 for i mod 3 = 0, 1, 2. bgzip ends each BGZF block at a whole line, 1255 data lines per block: chr1 1-1255, 1256-2510, then a block holding chr1 2511-3000 and chr2 1-765, then chr2 766-1500. The genotypes decode across the block boundary: i=1255 is 0/1 and 1256 is 1/1 (i mod 3 = 1, 2). The header line names the one sample column S1, and a VCF read keeps the #CHROM line's names (format.vcf_columns_follow_the_header_line, two samples). With exactly ten columns, i.e. one sample, the engine instead renames the tenth column VALUES (VcfGzGenomicIterator / VcfSeekableIterator VCF_COLUMN_RENAME_NAME); no documentation page mentions it, and a query naming S1 fails with 'Column S1 is not in header'. Pinned as the engine does it"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/GOR.rst"]
+  query: "gor -p chr1:1012545-1012565 ${ROOT}/blocks.vcf.gz | select 1-3,10"
+  inputs:
+    - path: "blocks.vcf.gz"
+      contentFile: "edge/blocks.vcf.gz"
+    - path: "blocks.vcf.gz.tbi"
+      contentFile: "edge/blocks.vcf.gz.tbi"
+  expected: |
+    CHROM	POS	ID	VALUES
+    chr1	1012550	v0001255	0/1
+    chr1	1012560	v0001256	1/1
+
+- id: edge.vcf_blocks.p_range_continues_into_the_next_block
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.vcf.gz has chr1 rows i=1..3000 and chr2 i=1..1500 at POS 1000000+10*i, ID v+i, S1 0/0, 0/1, 1/1 for i mod 3 = 0, 1, 2. bgzip ends each BGZF block at a whole line, 1255 data lines per block: chr1 1-1255, 1256-2510, then a block holding chr1 2511-3000 and chr2 1-765, then chr2 766-1500. chr2:1007600-1007700 is i=760-770: 760-765 end the third data block, 766-770 open the fourth. All eleven in order"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh"]
+  query: "gor -p chr2:1007600-1007700 ${ROOT}/blocks.vcf.gz | select CHROM,POS,ID"
+  inputs:
+    - path: "blocks.vcf.gz"
+      contentFile: "edge/blocks.vcf.gz"
+    - path: "blocks.vcf.gz.tbi"
+      contentFile: "edge/blocks.vcf.gz.tbi"
+  expected: |
+    CHROM	POS	ID
+    chr2	1007600	v0000760
+    chr2	1007610	v0000761
+    chr2	1007620	v0000762
+    chr2	1007630	v0000763
+    chr2	1007640	v0000764
+    chr2	1007650	v0000765
+    chr2	1007660	v0000766
+    chr2	1007670	v0000767
+    chr2	1007680	v0000768
+    chr2	1007690	v0000769
+    chr2	1007700	v0000770
+
+- id: edge.vcf_blocks.nested_join_right_source_seeks_across_bgzf_blocks
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "blocks.vcf.gz has chr1 rows i=1..3000 and chr2 i=1..1500 at POS 1000000+10*i, ID v+i, S1 0/0, 0/1, 1/1 for i mod 3 = 0, 1, 2. bgzip ends each BGZF block at a whole line, 1255 data lines per block: chr1 1-1255, 1256-2510, then a block holding chr1 2511-3000 and chr2 1-765, then chr2 766-1500. Left rows a (chr1 i=1), b (i=2510, last of the second data block), c (i=2511, first of the third), e (i=3000, last chr1), f (chr2 i=765, last of the third block), g (i=766, first of the fourth) and h (i=1500, the last line) match; d falls between lines and j is past the end"
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | join -snpsnp <(gor ${ROOT}/blocks.vcf.gz | select 1-3)"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	L\nchr1	1000010	a\nchr1	1025100	b\nchr1	1025110	c\nchr1	1025115	d\nchr1	1030000	e\nchr2	1007650	f\nchr2	1007660	g\nchr2	1015000	h\nchr2	1015010	j\n"
+    - path: "blocks.vcf.gz"
+      contentFile: "edge/blocks.vcf.gz"
+    - path: "blocks.vcf.gz.tbi"
+      contentFile: "edge/blocks.vcf.gz.tbi"
+  expected: |
+    Chrom	Pos	L	ID
+    chr1	1000010	a	v0000001
+    chr1	1025100	b	v0002510
+    chr1	1025110	c	v0002511
+    chr1	1030000	e	v0003000
+    chr2	1007650	f	v0000765
+    chr2	1007660	g	v0000766
+    chr2	1015000	h	v0001500

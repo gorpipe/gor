@@ -110,7 +110,7 @@
   tier: baseline
   mode: exact
   behavior: "Generated: input source GOR with -seek"
-  query: "GOR -seek chr1:1-1000 ${ROOT}/left.gor | top 5"
+  query: "GOR -seek chr1:150 ${ROOT}/left.gor | top 5"
   inputs:
     - path: "left.gor"
       content: "Chrom\tPos\tRef\tAlt\nchr1\t100\tA\tG\nchr1\t200\tC\tT\nchr2\t150\tG\tA\n"
