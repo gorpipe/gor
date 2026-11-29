@@ -177,4 +177,16 @@ public class UTestJoinOptions {
                 "chr1\t200\ty\t0\tNA\n";
         Assert.assertEquals(expected, run("gor " + left + " | LEFTJOIN -snpsnp -t -c -r -e NA " + right));
     }
+
+    @Test
+    public void leftjoinTCWithARepeatedUnmatchedRow() throws IOException {
+        String left = write("left.gor", TC_LEFT + "chr2\t150\tG\tA\n");
+        String segs = write("segs.gor", TC_SEGS);
+        String expected = "Chrom\tPos\tRef\tAlt\toverlapCount\tRegion\n" +
+                "chr1\t100\tA\tG\t2\tA,D\n" +
+                "chr1\t200\tC\tT\t1\tD\n" +
+                "chr2\t150\tG\tA\t0\tNA\n";
+        Assert.assertEquals(expected, run("gor " + left + " | LEFTJOIN -snpseg -t -c -r -e NA " + segs));
+        Assert.assertEquals(expected, run("gor " + left + " | LEFTJOIN -snpseg -t -c -r -o 2 -e NA " + segs));
+    }
 }

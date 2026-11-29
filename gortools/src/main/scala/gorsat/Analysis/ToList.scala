@@ -34,7 +34,7 @@ object ToList {
 /**
   * Collapses the joined rows of each left row into comma separated lists.
   *
-  * @param fill when not null, a row whose right part is [[ToList.FILL_MARKER]] is an unmatched left-join row:
+  * @param fill when not null, a group whose right part is [[ToList.FILL_MARKER]] is an unmatched left-join row:
   *             it is output with a count of 0 (with -c) and this fill as its right columns
   */
 case class ToList(groupCols: Int, withCount: Boolean = false, fill: String = null) extends Analysis {
@@ -43,7 +43,8 @@ case class ToList(groupCols: Int, withCount: Boolean = false, fill: String = nul
   var rightRows: List[Row] = Nil
 
   def isFillRow(rightRows: List[Row]): Boolean = {
-    fill != null && rightRows.size == 1 &&
+    // Identical left rows are grouped together and have the same matches, so the first row decides
+    fill != null && rightRows.nonEmpty &&
       rightRows.head.colsSlice(2 + groupCols, rightRows.head.numCols).toString == ToList.FILL_MARKER
   }
 
