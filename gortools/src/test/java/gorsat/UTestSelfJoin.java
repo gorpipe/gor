@@ -80,4 +80,15 @@ public class UTestSelfJoin {
         String join = TestUtils.runGorPipe("gor " + file + " | JOIN -snpsnp -f 3 " + file);
         Assert.assertEquals(sortedRows(join), sortedRows(selfJoin));
     }
+
+    @Test
+    public void hHeaderDescribesTheJoinedColumns() throws IOException {
+        String file = write("sjh.gor", "Chrom\tPos\tTag\nchr1\t100\ta\nchr1\t200\tc\n");
+        String expected = "Chrom\tPos\tTag\tdistance\tPos\tTag\n" +
+                "chr1\t100\ta\t0\t100\ta\n" +
+                "chr1\t200\tc\t0\t200\tc\n";
+        String result = TestUtils.runGorPipe("gor " + file + " | SELFJOIN -h");
+        Assert.assertEquals(expected, result);
+        UTestMapNegateAndWidth.assertRowsAsWideAsHeader(result);
+    }
 }

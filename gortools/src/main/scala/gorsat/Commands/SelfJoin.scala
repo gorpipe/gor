@@ -50,7 +50,8 @@ class SelfJoin extends CommandInfo("SELFJOIN",
 
     val missingSEG = if (doLeftJoin) Range(0, rightCols.length - 1).toList.map(x => emptyString).mkString("\t") else ""
 
-    if (hasOption(args, "-h")) combinedHeader = null else combinedHeader = validHeader(combinedHeader)
+    // -h keeps the repeated right-side column names as they are instead of renaming them (Posx, ...)
+    if (!hasOption(args, "-h")) combinedHeader = validHeader(combinedHeader)
 
     val binsize = 2 * (2 + fuzzFactor / binN)
     val pipeStep: Analysis = SelfJoinAnalysis(binsize, missingSEG, fuzzFactor, req, binN)
