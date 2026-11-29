@@ -32,4 +32,22 @@ public class UTestCatch {
         var data = TestUtils.runGorPipeLines("norrows 10 | calc x '1,3,4' | calc y catch(listnth(x,4),'#{e}')");
         Assert.assertTrue(data[1].contains("NoSuchElementException"));
     }
+
+    @Test
+    public void catchReturnsAnIntegerValueAsAnInteger() {
+        var result = TestUtils.runGorPipe("norrows 3 | calc a 7+rownum | calc b rownum-1 "
+                + "| calc q catch(div(a,b),'undefined') | calc m catch(div(a,b),'err: #{e}') | select a,b,q,m");
+        Assert.assertEquals("ChromNOR\tPosNOR\ta\tb\tq\tm\n" +
+                "chrN\t0\t7\t-1\t-7\t-7\n" +
+                "chrN\t0\t8\t0\tundefined\terr: / by zero\n" +
+                "chrN\t0\t9\t1\t9\t9\n", result);
+    }
+
+    @Test
+    public void catchKeepsDoubleAndStringValues() {
+        TestUtils.assertCalculated("catch(7.5/2,'x')", "3.75");
+        TestUtils.assertCalculated("catch(7/2,'x')", "3.5");
+        TestUtils.assertCalculated("catch('abc','x')", "abc");
+        TestUtils.assertCalculated("catch(3,'x')", "3");
+    }
 }
