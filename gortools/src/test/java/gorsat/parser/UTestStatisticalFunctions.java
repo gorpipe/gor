@@ -200,7 +200,17 @@ public class UTestStatisticalFunctions {
 
     @Test
     public void testBetaC() {
-        TestUtils.assertCalculated("betac(1, 1, 1)",1.0);
+        // The upper tail at x=1 is empty.
+        TestUtils.assertCalculated("betac(1, 1, 1)",0.0);
+    }
+
+    @Test
+    public void testBetaCIsTheUpperTailOfBeta() {
+        // I_0.25(2,3) = 0.26171875 and I_0.25(3,2) = 0.05078125
+        TestUtils.assertCalculated("betac(2, 3, 0.25)", 0.73828125, 1e-12);
+        TestUtils.assertCalculated("betac(3, 2, 0.25)", 0.94921875, 1e-12);
+        TestUtils.assertCalculated("beta(2, 3, 0.25) + betac(2, 3, 0.25)", 1.0, 1e-12);
+        TestUtils.assertCalculated("beta(3.5, 1.5, 0.7) + betac(3.5, 1.5, 0.7)", 1.0, 1e-12);
     }
 
     @Test
