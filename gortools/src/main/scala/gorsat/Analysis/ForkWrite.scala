@@ -332,6 +332,13 @@ case class ForkWrite(forkCol: Int,
     sh.out.finish()
   }
 
+  // False when the query failed to build: finish() then runs without setup().
+  private var setupRan = false
+
+  override def setup(): Unit = {
+    setupRan = true
+  }
+
   override def finish(): Unit = {
     forkMap.values.foreach(sh => {
       if (sh.fileOpen) {
@@ -346,9 +353,9 @@ case class ForkWrite(forkCol: Int,
       }
     })
 
-    // Failed before any row, e.g. the query failed to build: write no empty file and no link, so an existing output
-    // and its link are left as they were (ENGKNOW-4294).
-    if (isInErrorState && !somethingToWrite) return
+    // The query failed to build, so it never ran: write no empty file and no link, and leave an existing output and
+    // its link as they were (ENGKNOW-4294). A run that fails at runtime still writes, as before.
+    if (isInErrorState && !setupRan) return
 
     val isInsideGordFolder = DataUtil.isGord(PathUtils.getParent(fullFileName))
 

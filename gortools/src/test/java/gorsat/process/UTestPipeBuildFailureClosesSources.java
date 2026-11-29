@@ -25,6 +25,7 @@ package gorsat.process;
 import gorsat.TestUtils;
 import org.gorpipe.exceptions.GorParsingException;
 import org.junit.Assert;
+import org.junit.AssumptionViolatedException;
 import org.junit.Before;
 import org.junit.Rule;
 import org.junit.Test;
@@ -95,6 +96,20 @@ public class UTestPipeBuildFailureClosesSources {
     }
 
     @Test
+    public void writeAfterARuntimeFailureBeforeAnyRowStillReplacesOutput() throws Exception {
+        // Unchanged behaviour: only a query that failed to build leaves the output alone.
+        Path out = Files.writeString(root.resolve("result_cache/out.gor"), "chrom\tpos\nchr1\t9\n");
+        Path link = root.resolve("result_cache/out.gor.link");
+
+        Assert.assertThrows(Exception.class, () -> TestUtils.runGorPipe(
+                "gor source/var/left.gor | calc x int(ref) | write result_cache/out.gor -link result_cache/out.gor.link",
+                root.toString(), root.resolve("result_cache").toString(), true, null, new String[]{"result_cache"}));
+
+        Assert.assertNotEquals("chrom\tpos\nchr1\t9\n", Files.readString(out));
+        Assert.assertTrue("link not written", Files.exists(link));
+    }
+
+    @Test
     public void teeWriteBeforeAStepThatFailsToParseWritesNothing() throws Exception {
         Path out = root.resolve("result_cache/tee.gor");
 
@@ -137,8 +152,13 @@ public class UTestPipeBuildFailureClosesSources {
      */
     private List<String> openFiles() throws Exception {
         Path out = tmp.newFile().toPath();
-        Process lsof = new ProcessBuilder("lsof", "-w", "-Fn", "-p", String.valueOf(ProcessHandle.current().pid()))
-                .redirectErrorStream(true).redirectOutput(out.toFile()).start();
+        Process lsof;
+        try {
+            lsof = new ProcessBuilder("lsof", "-w", "-Fn", "-p", String.valueOf(ProcessHandle.current().pid()))
+                    .redirectErrorStream(true).redirectOutput(out.toFile()).start();
+        } catch (IOException e) {
+            throw new AssumptionViolatedException("lsof is not available", e);
+        }
         Assert.assertTrue("lsof timed out", lsof.waitFor(60, TimeUnit.SECONDS));
         Assert.assertEquals("lsof failed: " + Files.readString(out), 0, lsof.exitValue());
         return Files.readAllLines(out).stream()

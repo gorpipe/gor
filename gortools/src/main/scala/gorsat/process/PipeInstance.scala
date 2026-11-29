@@ -404,6 +404,7 @@ class PipeInstance(context: GorContext, outputValidateOrder: Boolean = false) ex
       try {
         thePipeStep.securedFinish(e)
       } catch {
+        // securedFinish rethrows e itself, with the steps' own finish() errors added to it as suppressed.
         case t: Throwable => if (t ne e) e.addSuppressed(t)
       }
     }
