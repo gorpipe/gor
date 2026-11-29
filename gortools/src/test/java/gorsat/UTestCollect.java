@@ -23,13 +23,22 @@
 package gorsat;
 
 import org.gorpipe.model.gor.RowObj;
+import org.gorpipe.test.utils.FileTestUtils;
 import org.junit.Assert;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.File;
+import java.io.IOException;
 
 /**
  * Created by sigmar on 17/05/2017.
  */
 public class UTestCollect {
+    @Rule
+    public TemporaryFolder workDir = new TemporaryFolder();
+
     @Test
     public void testCollectOnRandom() {
         String query = "norrows 10000 | calc a random() | collect a 1000 -sum -ave -std";
@@ -90,6 +99,31 @@ public class UTestCollect {
         var std400 = r400.colAsDouble(5);
         Assert.assertEquals(34950.0, sum400, 0.1);
         Assert.assertEquals(349.5, ave400, 0.1);
-        Assert.assertEquals( 28.44, std400, 0.1);
+        // Population std of 100 consecutive integers: sqrt((100^2 - 1) / 12)
+        Assert.assertEquals( 28.866, std400, 0.001);
+    }
+
+    @Test
+    public void varianceIsRightOnceTheWindowFills() throws IOException {
+        File file = FileTestUtils.createTempFile(workDir.getRoot(), "v.gor",
+                "Chrom\tPos\tV\nchr1\t100\t1\nchr1\t200\t2\nchr1\t300\t3\nchr1\t400\t4\nchr1\t500\t10\n");
+        String expected = "Chrom\tPos\tV\tV_variance\n" +
+                "chr1\t100\t1\t0.0\n" +
+                "chr1\t200\t2\t0.25\n" +
+                "chr1\t300\t3\t0.6666666666666666\n" +
+                "chr1\t400\t4\t1.25\n" +
+                "chr1\t500\t10\t9.6875\n";
+        Assert.assertEquals(expected, TestUtils.runGorPipe("gor " + file.getAbsolutePath() + " | COLLECT V 4 -var"));
+    }
+
+    @Test
+    public void stdAndVarianceValuesFollowTheHeader() throws IOException {
+        File file = FileTestUtils.createTempFile(workDir.getRoot(), "v.gor",
+                "Chrom\tPos\tV\nchr1\t100\t1\nchr1\t200\t2\nchr1\t300\t3\n");
+        String expected = "Chrom\tPos\tV\tV_std\tV_variance\n" +
+                "chr1\t100\t1\t0.0\t0.0\n" +
+                "chr1\t200\t2\t0.5\t0.25\n" +
+                "chr1\t300\t3\t0.816496580927726\t0.6666666666666666\n";
+        Assert.assertEquals(expected, TestUtils.runGorPipe("gor " + file.getAbsolutePath() + " | COLLECT V 4 -std -var"));
     }
 }
