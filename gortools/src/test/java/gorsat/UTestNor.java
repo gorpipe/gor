@@ -26,6 +26,7 @@ import gorsat.process.PipeInstance;
 import org.apache.commons.io.FileUtils;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.SystemUtils;
+import org.gorpipe.exceptions.GorDataException;
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.model.GenomicIterator;
 import org.gorpipe.gor.model.Row;
@@ -353,6 +354,18 @@ public class UTestNor {
                 "chrN\t0\tchr1\t150\tP2\tT\tC\tP2\n" +
                 "chrN\t0\tchr2\t50\tP1\tG\tA\tP1\n" +
                 "chrN\t0\tchr2\t60\tP2\tA\tT\tP2\n", result);
+    }
+
+    @Test
+    public void testNorShortRowReportsMissingColumn() throws IOException {
+        Path tsv = projectDir.getRoot().toPath().resolve("short.tsv");
+        Files.writeString(tsv, "#A\tB\tC\n1\tx\tz\n2\ty\n");
+        try {
+            TestUtils.runGorPipe("nor " + tsv + " | where C = ''");
+            Assert.fail("Reading the missing column C should fail");
+        } catch (GorDataException e) {
+            Assert.assertTrue(e.getMessage(), e.getMessage().contains("Column 4 does not exist"));
+        }
     }
 
     @Test

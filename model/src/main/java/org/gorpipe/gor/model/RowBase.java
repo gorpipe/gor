@@ -526,7 +526,10 @@ public class RowBase extends Row implements Serializable {
     }
 
     void testColumnIndex(int n) {
-        if (n < 0 ||  n >= numCols() || splitArray[n] > allCols.length()) {
+        // A column after the last one in the row starts past the end of it: the previous column then ends at the
+        // end of the row, with no tab separating it from the missing one.
+        if (n < 0 ||  n >= numCols() || splitArray[n] > allCols.length()
+                || (n > 0 && splitArray[n - 1] >= allCols.length())) {
             throw new GorDataException("Column " + n + " does not exist", n, "", toString());
         }
     }
