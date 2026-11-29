@@ -327,6 +327,34 @@ public class UTestNor {
         return maxDepth - minDepth;
     }
 
+    private Path writeSourceColumnDictionary() throws IOException {
+        Path root = projectDir.getRoot().toPath();
+        Files.writeString(root.resolve("vars.gord"), "a.gor\tP1\nb.gor\tP2\n");
+        Files.writeString(root.resolve("a.gor"), "Chrom\tPos\tPN\tRef\tAlt\nchr1\t100\tP1\tA\tG\nchr2\t50\tP1\tG\tA\n");
+        Files.writeString(root.resolve("b.gor"), "Chrom\tPos\tPN\tRef\tAlt\nchr1\t150\tP2\tT\tC\nchr2\t60\tP2\tA\tT\n");
+        return root.resolve("vars.gord");
+    }
+
+    @Test
+    public void testNorSourceColumnNameWithFilterOnGord() throws IOException {
+        Path gord = writeSourceColumnDictionary();
+        String result = TestUtils.runGorPipe("nor -f P2 -s Who " + gord);
+        Assert.assertEquals("ChromNOR\tPosNOR\tChrom\tPos\tPN\tRef\tAlt\tWho\n" +
+                "chrN\t0\tchr1\t150\tP2\tT\tC\tP2\n" +
+                "chrN\t0\tchr2\t60\tP2\tA\tT\tP2\n", result);
+    }
+
+    @Test
+    public void testNorSourceColumnNameWithoutFilterOnGord() throws IOException {
+        Path gord = writeSourceColumnDictionary();
+        String result = TestUtils.runGorPipe("nor -s Who " + gord);
+        Assert.assertEquals("ChromNOR\tPosNOR\tChrom\tPos\tPN\tRef\tAlt\tWho\n" +
+                "chrN\t0\tchr1\t100\tP1\tA\tG\tP1\n" +
+                "chrN\t0\tchr1\t150\tP2\tT\tC\tP2\n" +
+                "chrN\t0\tchr2\t50\tP1\tG\tA\tP1\n" +
+                "chrN\t0\tchr2\t60\tP2\tA\tT\tP2\n", result);
+    }
+
     @Test
     public void testNorLongRowsFewColumns() throws IOException {
         int[] lineSizes = {1, 16, 64, 128};
