@@ -96,17 +96,44 @@ public class UTestPipeBuildFailureClosesSources {
     }
 
     @Test
-    public void writeAfterARuntimeFailureBeforeAnyRowStillReplacesOutput() throws Exception {
-        // Unchanged behaviour: only a query that failed to build leaves the output alone.
+    public void runtimeFailureBeforeAnyRowReplacesOutputButKeepsTheLink() throws Exception {
+        // A query that ran still writes its (empty) output, as before; only the link is no longer repointed.
         Path out = Files.writeString(root.resolve("result_cache/out.gor"), "chrom\tpos\nchr1\t9\n");
-        Path link = root.resolve("result_cache/out.gor.link");
+        Path link = Files.writeString(root.resolve("result_cache/out.gor.link"), "result_cache/last_good.gor\n");
 
-        Assert.assertThrows(Exception.class, () -> TestUtils.runGorPipe(
-                "gor source/var/left.gor | calc x int(ref) | write result_cache/out.gor -link result_cache/out.gor.link",
-                root.toString(), root.resolve("result_cache").toString(), true, null, new String[]{"result_cache"}));
+        assertFailsAtRuntime("gor source/var/left.gor | calc x int(ref)"
+                + " | write result_cache/out.gor -link result_cache/out.gor.link");
 
         Assert.assertNotEquals("chrom\tpos\nchr1\t9\n", Files.readString(out));
-        Assert.assertTrue("link not written", Files.exists(link));
+        Assert.assertEquals("result_cache/last_good.gor\n", Files.readString(link));
+    }
+
+    @Test
+    public void runtimeFailureAfterRowsKeepsTheLink() throws Exception {
+        // The first row writes, the second fails: the link must not point at the partial output.
+        Files.writeString(root.resolve("source/var/mixed.gor"), "chrom\tpos\tref\nchr1\t1\t1\nchr1\t5\tA\n");
+        Path link = Files.writeString(root.resolve("result_cache/out.gor.link"), "result_cache/last_good.gor\n");
+
+        assertFailsAtRuntime("gor source/var/mixed.gor | calc x int(ref)"
+                + " | write result_cache/out.gor -link result_cache/out.gor.link");
+
+        Assert.assertEquals("result_cache/last_good.gor\n", Files.readString(link));
+    }
+
+    @Test
+    public void successfulWriteStillWritesTheLink() throws Exception {
+        Path link = Files.writeString(root.resolve("result_cache/out.gor.link"), "result_cache/last_good.gor\n");
+
+        TestUtils.runGorPipe("gor source/var/left.gor | write result_cache/out.gor -link result_cache/out.gor.link",
+                root.toString(), root.resolve("result_cache").toString(), true, null, new String[]{"result_cache"});
+
+        Assert.assertNotEquals("result_cache/last_good.gor\n", Files.readString(link));
+    }
+
+    private void assertFailsAtRuntime(String query) {
+        Exception e = Assert.assertThrows(Exception.class, () -> TestUtils.runGorPipe(query, root.toString(),
+                root.resolve("result_cache").toString(), true, null, new String[]{"result_cache"}));
+        Assert.assertFalse("expected a runtime failure, got a parse error", e instanceof GorParsingException);
     }
 
     @Test

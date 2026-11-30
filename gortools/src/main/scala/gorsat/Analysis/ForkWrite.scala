@@ -382,8 +382,9 @@ case class ForkWrite(forkCol: Int,
       })
     }
 
-    // Only write links for files that are NOT inside gord
-    if (options.useFolder.isEmpty && !isInsideGordFolder) {
+    // Only write links for files that are NOT inside gord, and only when the query succeeded: a failed run keeps the
+    // link on the last good output instead of repointing it at a partial or empty file (ENGKNOW-4294).
+    if (!isInErrorState && options.useFolder.isEmpty && !isInsideGordFolder) {
       if (useFork) {
         forkMap.values.foreach(sh => {
           val linkData = LinkFileUtil.extractLink(session.getProjectContext.getFileReader, sh.fileName,
