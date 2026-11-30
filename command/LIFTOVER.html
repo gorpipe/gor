@@ -194,13 +194,14 @@ gaps section of <a class="reference internal" href="LIFTOVER_ANNOTATE.html#lifto
 <p><span class="versionmodified added">New in version 5.17.0: </span><code class="docutils literal notranslate"><span class="pre">-aligned</span></code> (with <code class="docutils literal notranslate"><span class="pre">-var</span></code>) adds the aligned extent of each variant, see <a class="reference internal" href="#aligned-extent">Aligned extent</a>.</p>
 </div>
 <div class="versionadded">
-<p><span class="versionmodified added">New in version 5.18.0: </span><code class="docutils literal notranslate"><span class="pre">-haplotype</span></code> (with <code class="docutils literal notranslate"><span class="pre">-var</span></code>) rewrites the alleles of an indel next to a build indel as BCFtools <code class="docutils literal notranslate"><span class="pre">+liftover</span></code> does,
-see <a class="reference internal" href="#allele-fix">Allele fix</a>.</p>
+<p><span class="versionmodified added">New in version 5.19.0: </span><code class="docutils literal notranslate"><span class="pre">-haplotype</span></code> (with <code class="docutils literal notranslate"><span class="pre">-var</span></code>) rewrites the alleles of an indel next to a build indel as BCFtools <code class="docutils literal notranslate"><span class="pre">+liftover</span></code> does,
+see <a class="reference internal" href="#allele-fix">Allele fix</a>. <code class="docutils literal notranslate"><span class="pre">-pad</span></code> (with <code class="docutils literal notranslate"><span class="pre">-haplotype</span></code>) also lifts the variants a plain lift leaves unmapped, see
+<a class="reference internal" href="#unmapped-variants">Unmapped variants</a>.</p>
 </div>
 <div class="section" id="usage">
 <h2>Usage<a class="headerlink" href="#usage" title="Permalink to this headline">¶</a></h2>
 <div class="highlight-gor notranslate"><div class="highlight"><pre><span></span><span class="nd">gor</span> ... | liftover config/liftover/hg18tohg19.gor [ -snp | -seg | -var | -bam ] [ -all ] [ -aligned ]
-    [ -haplotype -srcseq &lt;source build&gt; -tgtseq &lt;target build&gt; ]
+    [ -haplotype [ -pad ] -srcseq &lt;source build&gt; -tgtseq &lt;target build&gt; ]
     [ -build &lt;build&gt; ] [ -mapped &lt;contigs&gt; ] [ -passthrough &lt;contigs&gt; | none ] [ -failon &lt;statuses&gt; ]
     [ -tolerance &lt;t&gt; ]
 </pre></div>
@@ -253,11 +254,15 @@ stay <code class="docutils literal notranslate"><span class="pre">unmapped</span
 indel next to a build indel and adds <code class="docutils literal notranslate"><span class="pre">&lt;build&gt;_alleleFix</span></code>, see
 <a class="reference internal" href="#allele-fix">Allele fix</a>. Requires <code class="docutils literal notranslate"><span class="pre">-srcseq</span></code> and <code class="docutils literal notranslate"><span class="pre">-tgtseq</span></code>.</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">-srcseq</span> <span class="pre">path</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">-pad</span></code></p></td>
+<td><p>Only valid with <code class="docutils literal notranslate"><span class="pre">-haplotype</span></code>. Also lifts the variants a plain lift
+leaves unmapped, as BCFtools does, see <a class="reference internal" href="#unmapped-variants">Unmapped variants</a>.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">-srcseq</span> <span class="pre">path</span></code></p></td>
 <td><p>With <code class="docutils literal notranslate"><span class="pre">-haplotype</span></code>: the reference sequence (chromSeq) of the input’s
 build, for example <code class="docutils literal notranslate"><span class="pre">config/chromSeqhg19</span></code>.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">-tgtseq</span> <span class="pre">path</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">-tgtseq</span> <span class="pre">path</span></code></p></td>
 <td><p>With <code class="docutils literal notranslate"><span class="pre">-haplotype</span></code>: the reference sequence (chromSeq) of the chain’s
 target build, for example <code class="docutils literal notranslate"><span class="pre">config/chromSeqhg38</span></code>.</p></td>
 </tr>
@@ -358,7 +363,7 @@ example <code class="docutils literal notranslate"><span class="pre">min(aligned
 <p>A plain <code class="docutils literal notranslate"><span class="pre">-var</span></code> lift moves a variant to its lifted position and keeps its alleles. When the target build has an
 indel (a chain gap) right next to an indel, the same alleles there describe another haplotype: the target reference
 plus the variant is not the source reference plus the variant. With <code class="docutils literal notranslate"><span class="pre">-var</span> <span class="pre">-haplotype</span></code> such a row gets the
-representation BCFtools <code class="docutils literal notranslate"><span class="pre">+liftover</span></code> (checked against 1.25, with its default <code class="docutils literal notranslate"><span class="pre">--max-indel-inc</span> <span class="pre">250</span></code> and
+representation BCFtools <code class="docutils literal notranslate"><span class="pre">+liftover</span></code> (checked against 1.24, with its default <code class="docutils literal notranslate"><span class="pre">--max-indel-inc</span> <span class="pre">250</span></code> and
 <code class="docutils literal notranslate"><span class="pre">--max-snp-gap</span> <span class="pre">1</span></code>) gives it:</p>
 <ol class="arabic simple">
 <li><p>the alleles are extended in the source build until the indel is unambiguous (over its repeat);</p></li>
@@ -368,7 +373,8 @@ padded to the next block of the chain and the pad is realigned against the targe
 <li><p>the alleles are left aligned with the new REF, the source REF and the ALT, unless they already are.</p></li>
 </ol>
 <p>The row then carries the new REF and the ALT, at the new position; the source REF, which BCFtools keeps as a second
-ALT, is dropped. <code class="docutils literal notranslate"><span class="pre">&lt;build&gt;_alleleFix</span></code> says what happened to the row:</p>
+ALT, is dropped. <code class="docutils literal notranslate"><span class="pre">&lt;build&gt;_alleleFix</span></code> says what happened to a row the plain lift maps (for the rows it leaves
+unmapped, under <code class="docutils literal notranslate"><span class="pre">-pad</span></code>, see <a class="reference internal" href="#unmapped-variants">Unmapped variants</a>):</p>
 <table class="docutils align-default">
 <colgroup>
 <col style="width: 16%" />
@@ -395,14 +401,15 @@ MNV REFs are not checked: they get <code class="docutils literal notranslate"><s
 <td><p>A rewrite was needed but could not be made: several ALTs (when one is an indel), a symbolic
 allele (also one as long as REF), anchors
 that lift to different chains or too far apart, a target contig <code class="docutils literal notranslate"><span class="pre">-mapped</span></code> does not accept,
-a very long pad realignment, or no target sequence. Not rewritten.</p></td>
+a very long pad realignment, no source sequence (a contig <code class="docutils literal notranslate"><span class="pre">-srcseq</span></code> does not have), or no
+target sequence. Not rewritten.</p></td>
 </tr>
 </tbody>
 </table>
-<p>Only indels the plain lift maps are rewritten. A difference of bases (not length) between the builds in the window is
-not a build indel and gives <code class="docutils literal notranslate"><span class="pre">none</span></code>. A rewritten row’s <code class="docutils literal notranslate"><span class="pre">&lt;build&gt;_qStrand</span></code> is the strand of the chain its alleles
-were lifted through. With <code class="docutils literal notranslate"><span class="pre">-aligned</span></code> the aligned extent is the plain lift’s. <code class="docutils literal notranslate"><span class="pre">-nogapfill</span></code> does not change the
-rewrite: a 1-base equal gap lifts by offset either way, as BCFtools merges it.</p>
+<p>Of the rows the plain lift maps, only indels are rewritten. A difference of bases (not length) between the builds in
+the window is not a build indel and gives <code class="docutils literal notranslate"><span class="pre">none</span></code>. A rewritten row’s <code class="docutils literal notranslate"><span class="pre">&lt;build&gt;_qStrand</span></code> is the strand of the chain
+its alleles were lifted through. With <code class="docutils literal notranslate"><span class="pre">-aligned</span></code> the aligned extent is the plain lift’s. <code class="docutils literal notranslate"><span class="pre">-nogapfill</span></code> does not
+change the rewrite: a 1-base equal gap lifts by offset either way, as BCFtools merges it.</p>
 <p>Two places differ from BCFtools on purpose: the allele extension stops at the first base of a contig (BCFtools reads
 before the sequence there), and when a padded anchor does not lift on a <code class="docutils literal notranslate"><span class="pre">-</span></code> chain, it is placed by the mirror of the
 <code class="docutils literal notranslate"><span class="pre">+</span></code> arithmetic (BCFtools’ <code class="docutils literal notranslate"><span class="pre">-</span></code> formula leaves out the allele length, which can write a target base as an insertion).</p>
@@ -412,6 +419,42 @@ before the sequence there), and when a padded anchor does not lift on a <code cl
 </div>
 <p>For example hg19 chr18:28666525 A&gt;AT, next to three bases hg38 has and hg19 does not, lifts to
 chr18:31086560 TTAA&gt;TT with <code class="docutils literal notranslate"><span class="pre">hg19_alleleFix</span></code> <code class="docutils literal notranslate"><span class="pre">rewritten</span></code>, where a plain lift gives chr18:31086559 A&gt;AT.</p>
+<div class="section" id="unmapped-variants">
+<h3>Unmapped variants<a class="headerlink" href="#unmapped-variants" title="Permalink to this headline">¶</a></h3>
+<p>A plain <code class="docutils literal notranslate"><span class="pre">-var</span></code> lift maps a variant only when one chain block holds its whole REF. A deletion whose deleted bases are
+a gap the target build does not have, or a variant whose base lies in a chain gap, is <code class="docutils literal notranslate"><span class="pre">unmapped</span></code>, though BCFtools
+<code class="docutils literal notranslate"><span class="pre">+liftover</span></code> lifts many of them. With <code class="docutils literal notranslate"><span class="pre">-haplotype</span> <span class="pre">-pad</span></code> such a variant (an indel, an MNV or a SNV) is lifted as
+BCFtools 1.24 lifts it: the alleles are extended (a SNV by a base on each side), the first and the last base are
+lifted, an anchor in a gap is padded to the next block, and the target reference over the span decides the alleles.
+The row is then <code class="docutils literal notranslate"><span class="pre">mapped</span></code> at BCFtools’ position, and <code class="docutils literal notranslate"><span class="pre">&lt;build&gt;_alleleFix</span></code> says how:</p>
+<table class="docutils align-default">
+<colgroup>
+<col style="width: 16%" />
+<col style="width: 84%" />
+</colgroup>
+<tbody>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">swap</span></code></p></td>
+<td><p>The target reference is the ALT (BCFtools <code class="docutils literal notranslate"><span class="pre">SWAP=1</span></code>). The row carries the source REF and ALT
+at that position, in target orientation, so the swap can be checked and made downstream.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">rewritten</span></code></p></td>
+<td><p>The target reference is neither allele (BCFtools <code class="docutils literal notranslate"><span class="pre">SWAP=-1</span></code>): the new REF and the ALT.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">none</span></code></p></td>
+<td><p>The target reference is the REF: the REF and ALT at BCFtools’ position.</p></td>
+</tr>
+</tbody>
+</table>
+<p>A variant that is not placed stays <code class="docutils literal notranslate"><span class="pre">unmapped</span></code>, with <code class="docutils literal notranslate"><span class="pre">unresolved</span></code> when BCFtools would reject it (neither anchor
+lifts, the anchors lift to different chains or too far apart), when an anchor lies where two blocks tie, when the
+lifted alleles would hold an N (an N run in the target, or a span past the end of the target contig), or for the
+reasons a rewrite is (more than one ALT, a symbolic allele, a contig <code class="docutils literal notranslate"><span class="pre">-mapped</span></code> does not accept, a very long pad
+realignment, no sequence), and with <code class="docutils literal notranslate"><span class="pre">ref_mismatch</span></code> when its REF is not the <code class="docutils literal notranslate"><span class="pre">-srcseq</span></code> reference. A lifted row’s
+aligned extent (<code class="docutils literal notranslate"><span class="pre">-aligned</span></code>) is 0 and 0. Rows the plain lift maps are not changed by <code class="docutils literal notranslate"><span class="pre">-pad</span></code>, which cannot be
+combined with <code class="docutils literal notranslate"><span class="pre">-nogapfill</span></code> (nor with the Java property <code class="docutils literal notranslate"><span class="pre">gor.liftover.gapfill.max=0</span></code>, which does the same).</p>
+<p>For example hg38 chr11:72139110 CTA&gt;C, whose TA hg19 does not have, lifts to hg19 chr11:71850156 CTA&gt;C with
+<code class="docutils literal notranslate"><span class="pre">hg38_alleleFix</span></code> <code class="docutils literal notranslate"><span class="pre">swap</span></code>: hg19 carries the ALT there.</p>
+</div>
 </div>
 <div class="section" id="examples">
 <h2>Examples<a class="headerlink" href="#examples" title="Permalink to this headline">¶</a></h2>
