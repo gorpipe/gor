@@ -106,17 +106,31 @@ project(':compat') {
         executionData tasks.named('test').get()
         // Named by directory rather than through project(':gortools').sourceSets,
         // which is not resolvable at configuration time from another project.
-        def engine = project(':gortools')
-        sourceDirectories.from files(
-                "${engine.projectDir}/src/main/java",
-                "${engine.projectDir}/src/main/scala")
-        classDirectories.from files(
-                "${engine.layout.buildDirectory.get().asFile}/classes/java/main",
-                "${engine.layout.buildDirectory.get().asFile}/classes/scala/main")
+        // :model holds the file readers, iterators, dictionaries and row parsing
+        // the engine runs on; leaving it out measured only half of what a query
+        // exercises. :drivers (cloud storage) is not reached hermetically and is
+        // left out on purpose.
+        ['gortools', 'model'].each { name ->
+            def module = project(":${name}")
+            sourceDirectories.from files(
+                    "${module.projectDir}/src/main/java",
+                    "${module.projectDir}/src/main/scala")
+            classDirectories.from files(
+                    "${module.layout.buildDirectory.get().asFile}/classes/java/main",
+                    "${module.layout.buildDirectory.get().asFile}/classes/scala/main")
+        }
         reports {
             xml.required = true
             html.required = true
         }
+    }
+
+    tasks.register('branchWorklist', JavaExec) {
+        group = 'compat'
+        description = 'Rank engine source files by branches the corpus never takes (run coverageReport first)'
+        mainClass = 'org.gorpipe.compat.BranchWorklist'
+        classpath = sourceSets.main.runtimeClasspath
+        workingDir = projectDir
     }
 
     /**
