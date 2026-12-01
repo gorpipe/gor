@@ -1,0 +1,14 @@
+<!--
+  Logging for the compat JavaExec tasks (accept, generate, report, inventory) and
+  for running the compat classes directly. Without a config file logback logs at
+  DEBUG, and at DEBUG ConfigManager.createConfig writes every environment variable
+  and system property, secrets included (ENGKNOW-4387). Test tasks are unaffected:
+  they set logback.configurationFile to tests/config/logback-test.xml.
+-->
+<configuration>
+  <appender name="ERR" class="ch.qos.logback.core.ConsoleAppender">
+    <target>System.err</target>
+    <encoder><pattern>%-5level %logger{36} - %msg%n</pattern></encoder>
+  </appender>
+  <root level="WARN"><appender-ref ref="ERR"/></root>
+</configuration>
