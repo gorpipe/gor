@@ -40,6 +40,19 @@ public class UTestHideSort {
     }
 
     @Test
+    public void columnsortSIsNotHideSort() throws IOException {
+        // COLUMNSORT appends -sort and -s is one of its own options, so it reached
+        // the HIDE -sort path and dropped the named column, behaving exactly like
+        // HIDE Mid -sort. Only HIDE and TRYHIDE hide. (What COLUMNSORT -s should
+        // output is fixed separately by ENGKNOW-3780 and pinned by the compat case
+        // cmd.columnsort.s_moves_the_named_columns_to_the_end.)
+        File file = FileTestUtils.createTempFile(workDir.getRoot(), "c.gor", CONTENT);
+        String columnsort = TestUtils.runGorPipe("gor " + file.getAbsolutePath() + " | COLUMNSORT Mid -s");
+        String hideSort = TestUtils.runGorPipe("gor " + file.getAbsolutePath() + " | HIDE Mid -sort");
+        Assert.assertNotEquals(hideSort, columnsort);
+    }
+
+    @Test
     public void selectSortIsUnchanged() throws IOException {
         File file = FileTestUtils.createTempFile(workDir.getRoot(), "c.gor", CONTENT);
         String expected = "Chrom\tPos\talpha\tBeta\tMid\tzeta\n" +

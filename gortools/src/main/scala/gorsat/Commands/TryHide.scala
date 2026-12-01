@@ -30,6 +30,6 @@ class TryHide extends CommandInfo("TRYHIDE",
   CommandOptions(gorCommand = true, norCommand = true))
 {
   override def processArguments(context: GorContext, argString: String, iargs: Array[String], args: Array[String], executeNor: Boolean, forcedInputHeader: String): CommandParsingResult = {
-    parseArguments(iargs, args :+ "-s" :+ "-t", executeNor, forcedInputHeader)
+    parseArguments(iargs, args :+ "-s" :+ "-t", executeNor, forcedInputHeader, hiding = true)
   }
 }

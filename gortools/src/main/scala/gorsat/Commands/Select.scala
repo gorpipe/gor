@@ -32,7 +32,13 @@ import scala.language.postfixOps
 
 object Select {
 
-  def parseArguments(iargs : Array[String], args : Array[String], executeNor : Boolean, forcedInputHeader : String = "") : CommandParsingResult = {
+  /**
+   * @param hiding true for HIDE and TRYHIDE, whose -s means "drop the listed columns".
+   *               COLUMNSORT also passes -s and -sort, but its -s must not drop anything,
+   *               so the option alone cannot tell the two apart.
+   */
+  def parseArguments(iargs : Array[String], args : Array[String], executeNor : Boolean, forcedInputHeader : String = "",
+                     hiding : Boolean = false) : CommandParsingResult = {
 
     val allArgs = iargs.mkString(",")
 
@@ -55,7 +61,7 @@ object Select {
     val colNames = forcedInputHeader.split("\t",-1)
     val colNum = colNames.length
 
-    if (hasOption(args,"-sort") && hasOption(args,"-s")) {
+    if (hiding && hasOption(args,"-sort")) {
       // HIDE -sort: the kept columns after the first two are sorted, the hidden ones stay hidden
       val sortCols = pickCols filterNot (x => x <= 2)
       pickCols = List(1,2) ::: sortCols.map(x => (x,colNames(x-1))).sortWith( (x,y) => x._2.toUpperCase < y._2.toUpperCase ).map(x => x._1)
