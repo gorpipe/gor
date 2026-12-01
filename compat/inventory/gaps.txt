@@ -40,7 +40,7 @@ GORIF -ref
 ## Functions with no callable signature (0)
 # No sample value exists for one of the argument types, so no call was built.
 
-## Functions screened out as non-deterministic (26)
+## Functions screened out as non-deterministic (25)
 # Report JVM state, the clock, or the machine, so no stable baseline exists.
 ARCH uses arch(
 AVAILCPU uses availcpu(
@@ -48,7 +48,7 @@ AVGSEEKTIMEMILLIS uses avgseektimemillis(
 CPULOAD uses cpuload(
 CURRENTDATE uses currentdate
 DATE uses date(
-EDATE uses date(
+EDATE uses edate(
 FILEINFO uses fileinfo(
 FREE uses free(
 FREEMEM uses freemem(
@@ -56,7 +56,6 @@ GORVERSION uses gorversion(
 HOSTNAME uses hostname(
 IP uses ip(
 JAVAVERSION uses javaversion(
-LISTZIP uses ip(
 MAJORVERSION uses majorversion(
 MAXFILES uses maxfiles(
 MAXMEM uses maxmem(
@@ -64,12 +63,12 @@ MINORVERSION uses minorversion(
 OPENFILES uses openfiles(
 RANDOM uses random(
 RANDOMACCESSTIMING uses randomaccesstiming(
-SYSCPULOAD uses cpuload(
+SYSCPULOAD uses syscpuload(
 THREADID uses threadid(
 TIME uses time(
 TOTALMEM uses totalmem(
 
-## Documentation snippets skipped (490)
+## Documentation snippets skipped (488)
 basicGORqueries.rst block 1: usage template, not a runnable query
 basicGORqueries.rst block 2: references project data (#ref#)
 basicGORqueries.rst block 3: references project data (#ref#)
@@ -449,8 +448,6 @@ functions/listtail.rst block 1: usage template, not a runnable query
 functions/listtail.rst block 2: not self-contained; needs a data file
 functions/listtail.rst block 3: not self-contained; needs a data file
 functions/listtail.rst block 4: not self-contained; needs a data file
-functions/listzip.rst block 1: non-deterministic construct 'ip('
-functions/listzip.rst block 2: non-deterministic construct 'ip('
 functions/listzip.rst block 3: not self-contained; needs a data file
 functions/lower.rst block 1: references project data (#ref#)
 functions/max.rst block 2: non-deterministic construct 'random('

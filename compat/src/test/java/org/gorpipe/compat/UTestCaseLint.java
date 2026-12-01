@@ -183,6 +183,16 @@ public class UTestCaseLint {
     }
 
     @Test
+    public void aNonDeterministicFunctionIsMatchedByItsWholeName() {
+        // IP( is the machine's address; LISTZIP( and LISTSIZE( merely end in it.
+        Assert.assertEquals("ip(", CaseLint.nonDeterministicToken("norrows 1 | calc x ip()"));
+        Assert.assertNull(CaseLint.nonDeterministicToken("norrows 1 | calc x listzip('a,b','1,2')"));
+        Assert.assertNull(CaseLint.nonDeterministicToken("norrows 1 | calc x listsize('a,b')"));
+        Assert.assertNotNull(CaseLint.nonDeterministicToken("norrows 1 | calc x syscpuload()"));
+        Assert.assertNotNull(CaseLint.nonDeterministicToken("norrows 1 | calc x edate()"));
+    }
+
+    @Test
     public void specCaseWithoutCitationIsAViolation() {
         CompatCase x = c("cmd.a.nocite", "norrows 1");
         x.cites.clear();

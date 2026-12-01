@@ -1,0 +1,79 @@
+name: Compat nightly
+
+# The expensive half of the compatibility suite, kept out of the pull-request lane.
+#
+# nightly (daily): regenerate the corpus with the coverage-guided mutants and the
+#   grammar fuzzer, then run every case and fail only on a NEW kind of internal
+#   crash (a NullPointerException, index out of bounds, MatchError ... where the
+#   engine should have worded an error for the user). Known crashes are listed in
+#   compat/inventory/known-crashes.txt. Coverage and the branch worklist are
+#   uploaded as artifacts for whoever picks up the next round of cases.
+#
+# mutation (weekly): PIT mutation testing of the core engine packages by the
+#   corpus. Report only: the share of mutants killed is the measure of whether
+#   the suite would notice a change in behaviour.
+#
+# GitHub runs `schedule` only from the default branch; until this file is on main
+# use the workflow_dispatch button to run it.
+
+on:
+  schedule:
+    - cron: '0 3 * * *'   # nightly
+    - cron: '0 4 * * 0'   # mutation, Sundays
+  workflow_dispatch:
+    inputs:
+      lane:
+        description: 'nightly, mutation or both'
+        required: true
+        default: 'nightly'
+
+permissions:
+  contents: read
+
+jobs:
+  nightly:
+    if: github.event_name == 'workflow_dispatch' && inputs.lane != 'mutation' || github.event.schedule == '0 3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 17
+      - name: Generate mutants and fuzz cases
+        run: ./gradlew --no-daemon :compat:generateNightly
+      - name: Crash scan
+        run: ./gradlew --no-daemon :compat:crashScan
+      - name: Coverage and branch worklist
+        if: always()
+        run: ./gradlew --no-daemon --continue :compat:test :compat:coverageReport :compat:branchWorklist
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compat-nightly
+          path: |
+            compat/build/reports/crash-scan.txt
+            compat/build/reports/branch-worklist.txt
+            compat/build/reports/jacoco/coverageReport/html
+
+  mutation:
+    if: github.event_name == 'workflow_dispatch' && inputs.lane != 'nightly' || github.event.schedule == '0 4 * * 0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: 17
+      - name: PIT on the core engine packages
+        run: >
+          ./gradlew --no-daemon :compat:mutationReport
+          -PpitTargets='gorsat.Analysis.*,gorsat.Commands.*,gorsat.InputSources.*,org.gorpipe.gor.model.*'
+          -PpitThreads=4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compat-mutation
+          path: compat/build/reports/pitest

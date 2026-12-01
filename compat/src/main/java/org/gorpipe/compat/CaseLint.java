@@ -143,10 +143,18 @@ public final class CaseLint {
      * be stated in exactly one place.
      */
     public static String nonDeterministicToken(String query) {
-        String q = query.toLowerCase(Locale.ROOT).replace(" ", "");
+        String q = query.toLowerCase(Locale.ROOT).replaceAll("\\s+\\(", "(");
         for (String token : NON_DETERMINISTIC) {
-            if (q.contains(token)) {
-                return token;
+            // A whole name only: LISTZIP( ends in IP( and is not the machine's
+            // address, but `calc x ip()` and `x+ip()` are.
+            int from = 0;
+            int at;
+            while ((at = q.indexOf(token, from)) >= 0) {
+                char before = at == 0 ? ' ' : q.charAt(at - 1);
+                if (!Character.isLetterOrDigit(before) && before != '_') {
+                    return token;
+                }
+                from = at + 1;
             }
         }
         return null;

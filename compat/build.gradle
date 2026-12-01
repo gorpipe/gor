@@ -125,6 +125,65 @@ project(':compat') {
         }
     }
 
+    // Mutation testing (PIT): which small changes to the engine would make no
+    // compat case fail. Run through PIT's command line rather than its Gradle
+    // plugin, scoped by -PpitTargets (engine classes) and -PpitTests (compat
+    // test classes). Report-only, like coverage.
+    configurations { pitest }
+    dependencies {
+        pitest "org.pitest:pitest-command-line:1.19.1"
+    }
+    tasks.register('mutationReport', JavaExec) {
+        group = 'compat'
+        description = 'PIT mutation testing of engine classes by the compat corpus (report only)'
+        dependsOn tasks.named('testClasses')
+        mainClass = 'org.pitest.mutationtest.commandline.MutationCoverageReport'
+        // The engine's class directories come first so that PIT finds the classes
+        // it may mutate there rather than in the engine jars.
+        classpath = configurations.pitest + files(['gortools', 'model'].collectMany { m ->
+                ['java', 'scala'].collect { l -> project(":${m}").layout.buildDirectory.dir("classes/${l}/main") } }) +
+                sourceSets.test.runtimeClasspath
+        workingDir = projectDir
+        def engineSources = ['gortools', 'model'].collectMany { m ->
+            ['java', 'scala'].collect { l -> "${project(":${m}").projectDir}/src/main/${l}" } }
+        doFirst {
+            args = ['--reportDir', layout.buildDirectory.dir('reports/pitest').get().asFile.path,
+                    '--targetClasses', project.findProperty('pitTargets') ?: 'gorsat.Analysis.*',
+                    '--targetTests', project.findProperty('pitTests') ?: 'org.gorpipe.compat.UTestSpecSuite',
+                    '--sourceDirs', engineSources.join(','),
+                    // The engine reaches the test classpath as jars; PIT mutates only
+                    // classes in the code paths named here.
+                    '--mutableCodePaths', ['gortools', 'model'].collectMany { m ->
+                        ['java', 'scala'].collect { l ->
+                            project(":${m}").layout.buildDirectory.dir("classes/${l}/main").get().asFile.path } }.join(','),
+                    '--outputFormats', 'XML,HTML',
+                    '--timestampedReports', 'false',
+                    '--threads', project.findProperty('pitThreads') ?: '4',
+                    // CREATE, PGOR, PARTGOR and PARALLEL run on the engine's parallel
+                    // executor, whose threads fail under PIT's instrumentation (an NPE
+                    // in the minion's uncaught-exception handler) although the same
+                    // cases pass in :compat:test.
+                    // They are skipped rather than failing the run.
+                    '--skipFailingTests', 'true',
+                    // Methods Scala generates for a case class (equals, hashCode,
+                    // copy, productElement ...) are not reachable from a query; the
+                    // spike counted 60 such unreachable mutants against 20 real ones.
+                    '--excludedMethods', 'equals,hashCode,toString,canEqual,copy*,product*,unapply,apply,readResolve,writeReplace',
+                    '--avoidCallsTo', 'scala.Product,scala.runtime,org.slf4j',
+                    // Minions must not log at DEBUG: ConfigManager would print the environment.
+                    '--jvmArgs', "-Dlogback.configurationFile=${projectDir}/src/main/resources/logback.xml"]
+        }
+    }
+
+    tasks.register('crashScan', JavaExec) {
+        group = 'compat'
+        description = 'Run every case and fail on a new kind of internal crash (nightly lane)'
+        mainClass = 'org.gorpipe.compat.CrashScan'
+        classpath = sourceSets.main.runtimeClasspath
+        workingDir = projectDir
+        args = project.hasProperty('record') ? ['--record'] : []
+    }
+
     tasks.register('branchWorklist', JavaExec) {
         group = 'compat'
         description = 'Rank engine source files by branches the corpus never takes (run coverageReport first)'

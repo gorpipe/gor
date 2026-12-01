@@ -1,0 +1,11 @@
+# Crash signatures already known, one per line. CrashScan fails only on a
+# signature not listed here. Each is an engine defect: a query that should
+# get an error worded for the user crashes instead. Remove a line when its
+# defect is fixed. Written by CrashScan --record; the cases hitting each are
+# in build/reports/crash-scan.txt.
+Error in step: CALC a listnth('…',N)
+class java.lang.IndexOutOfBoundsException: start N, end N, length N
+class java.lang.NullPointerException: Cannot invoke "…" because the return value of "…" is null
+class java.lang.NullPointerException: Cannot read field "…" because the return value of "…" is null
+class java.lang.StringIndexOutOfBoundsException: begin N, end N, length N
+head of empty list
