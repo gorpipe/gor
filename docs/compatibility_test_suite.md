@@ -57,14 +57,14 @@ secrets, since the module generates its own fixtures.
 `compat-nightly.yml` runs the expensive half: daily, the coverage-guided mutation
 and grammar-fuzz generators followed by a crash scan that fails only on a new kind
 of internal crash, plus coverage and the branch worklist as artifacts; weekly, PIT
-mutation testing of the core engine packages. GitHub runs scheduled workflows only
-from the default branch, so until it is on `main` it is started by hand
-(workflow_dispatch).
+mutation testing of the core engine packages. GitHub runs a workflow, scheduled or
+started by hand, only once its file is on the default branch, so it first runs
+after this branch is merged to `main`.
 
 ## Current state and open work
 
-- Every reachable command but one (`IHE`) and every function that does not read
-  the clock or the machine has spec cases, and about 70% of command flags appear
+- Every reachable command and every function that does not read the clock or the
+  machine has spec cases, and about 70% of command flags appear
   in one. Some 1 300 spec cases, about 1 100 baseline cases (generated, and
   hand-written "pinned" cases for branches whose output could not be derived).
 - In code that defines query behaviour, the corpus takes about 58% of the

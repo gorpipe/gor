@@ -550,7 +550,7 @@ Not defects. Recorded so nobody re-derives the reason.
 | `RANGE` | Registered with no options, so refused in both GOR and NOR; no documentation page. Excluded |
 | `PLINKADJUSTMENT` | Shells out to `plink2` for any input row. Excluded |
 | `IOTEST` | Undocumented, reports bytes and elapsed time, and crashes (2.20). Excluded |
-| `IHE` | No documentation; needs 33 trio-pileup columns and a likelihood model nobody can derive by hand |
+| `IHE` pNIHE | Only the Mendelian dIHE column is derived by hand (`cmd.ihe.*`); the pNIHE likelihood model is undocumented, so it is pinned, not checked |
 | `GAVA` randomised branch | Uses an unseeded `new Random()`; only the exhaustive branch (C(n, controls) ≤ the iteration cap) is deterministic, and the cases are sized for it |
 | `GTLD` double heterozygotes | Need the EM phasing, whose convergence is undocumented; fixtures avoid them |
 | 12 input-source flags | Read as strings with no documented argument name — a value would be a guess. Listed in `inventory/gaps.txt` |
@@ -566,7 +566,8 @@ Limitations of the harness, worth knowing before trusting a number from it.
 - **What the coverage numbers measure.** `:compat:branchWorklist` counts branches
   in code that defines query behaviour (`:gortools` and `:model`), leaving out
   generated code and the equality methods Scala generates for case classes, which
-  are 2/3 of the raw branch count and unreachable from a query. On that measure
+  are about 40% of the raw branches in that code (two thirds in the analyses) and
+  unreachable from a query. On that measure
   the corpus takes 57.9% of 20 391 branches (46.5% before round 3). The raw JaCoCo
   totals for both modules (53.5% of lines, 32.6% of branches) include all of that.
 - **Pinned cases are change detection, not correctness.** `cases/pinned` holds
@@ -574,9 +575,10 @@ Limitations of the harness, worth knowing before trusting a number from it.
   not be derived independently. Their output is recorded by `:compat:accept` like
   a generated baseline.
 - **The fix branches were used as real mutants.** Merging each of the five fix
-  branches into this one turned at least one case red for every documented change,
+  branches into this one turned at least one case red for every defect they fix,
   and found a regression in one of them (COLUMNSORT -s dropping a column, fixed
-  on its branch). Three changes turned nothing red: GTSHARE on identical input
+  on its branch). Three of the other behaviour changes they describe turned
+  nothing red: GTSHARE on identical input
   (now pinned), the date functions' time-zone independence and NORIF's -dh fix
   (neither observable from a case).
 - **Mutation testing works per case but costs a full coverage pass.** PIT treats

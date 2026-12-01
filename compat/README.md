@@ -126,8 +126,8 @@ three tools look from different sides. None of them gates a build.
 
 - **`branchWorklist`** ranks the engine's behaviour code by branches the corpus
   never takes, naming the lines. Generated code and the equality methods Scala
-  writes for a case class are left out; together they were two thirds of the raw
-  branch count. Use it to pick the next cases to write.
+  writes for a case class are left out; together they were about 40% of the raw
+  branches in that code, and two thirds of those in the analyses. Use it to pick the next cases to write.
 - **`mutationReport`** runs PIT: it makes small changes to the engine (a flipped
   comparison, a removed call) and reports the ones no case notices. Scope it with
   `-PpitTargets`; the first coverage pass over the whole suite takes about 8
@@ -140,7 +140,8 @@ three tools look from different sides. None of them gates a build.
 
 The nightly workflow (`.github/workflows/compat-nightly.yml`) runs the mutation
 and grammar-fuzz generators and then the crash scan daily, and PIT over the core
-packages weekly, uploading the reports as artifacts.
+packages weekly, uploading the reports as artifacts. It runs only once the file
+is on the default branch.
 
 ## What the generators produce
 

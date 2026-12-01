@@ -13,8 +13,8 @@ name: Compat nightly
 #   corpus. Report only: the share of mutants killed is the measure of whether
 #   the suite would notice a change in behaviour.
 #
-# GitHub runs `schedule` only from the default branch; until this file is on main
-# use the workflow_dispatch button to run it.
+# GitHub runs a workflow, scheduled or by workflow_dispatch, only once its file is
+# on the default branch: this first runs after the branch is merged to main.
 
 on:
   schedule:
@@ -41,13 +41,16 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: 17
+      # On the committed corpus first: the nightly generators add cases with no
+      # committed output, which the corpus gates in :compat:test would reject.
+      - name: Coverage and branch worklist
+        run: ./gradlew --no-daemon --continue :compat:test :compat:coverageReport :compat:branchWorklist
       - name: Generate mutants and fuzz cases
+        if: always()
         run: ./gradlew --no-daemon :compat:generateNightly
       - name: Crash scan
-        run: ./gradlew --no-daemon :compat:crashScan
-      - name: Coverage and branch worklist
         if: always()
-        run: ./gradlew --no-daemon --continue :compat:test :compat:coverageReport :compat:branchWorklist
+        run: ./gradlew --no-daemon :compat:crashScan
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -60,6 +63,9 @@ jobs:
   mutation:
     if: github.event_name == 'workflow_dispatch' && inputs.lane != 'nightly' || github.event.schedule == '0 4 * * 0'
     runs-on: ubuntu-latest
+    # Not yet timed over these four packages: two small classes took 7.5 min,
+    # most of it the one-off coverage pass. If it outgrows the limit, split the
+    # targets across days.
     timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4

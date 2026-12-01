@@ -168,7 +168,8 @@ project(':compat') {
                     // Methods Scala generates for a case class (equals, hashCode,
                     // copy, productElement ...) are not reachable from a query; the
                     // spike counted 60 such unreachable mutants against 20 real ones.
-                    '--excludedMethods', 'equals,hashCode,toString,canEqual,copy*,product*,unapply,apply,readResolve,writeReplace',
+                    // `apply` stays in: a hand-written companion apply can hold logic.
+                    '--excludedMethods', 'equals,hashCode,toString,canEqual,copy*,product*,unapply,readResolve,writeReplace',
                     '--avoidCallsTo', 'scala.Product,scala.runtime,org.slf4j',
                     // Minions must not log at DEBUG: ConfigManager would print the environment.
                     '--jvmArgs', "-Dlogback.configurationFile=${projectDir}/src/main/resources/logback.xml"]
