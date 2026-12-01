@@ -1,0 +1,15 @@
+- id: cmd.leftwhere.keeps_matches_and_blanks_groups_without_one
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "A left-joined stream grouped on the left columns (through Alt). The 100 A>G group has right rows x and y: only y meets Tag = 'y' and is kept. The 200 C>T group has two right rows, neither y: one row with the right columns empty. The 300 G>A group has a single non-matching row: likewise blanked. Each left row appears at least once"
+  cites: ["documentation/src/command/LEFTWHERE.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/lj.gor | LEFTWHERE Alt Tag = 'y'"
+  inputs:
+    - path: "lj.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPosx\tTag\nchr1\t100\tA\tG\t100\tx\nchr1\t100\tA\tG\t101\ty\nchr1\t200\tC\tT\t200\tx\nchr1\t200\tC\tT\t201\tz\nchr1\t300\tG\tA\t300\tz\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Posx	Tag
+    chr1	100	A	G	101	y
+    chr1	200	C	T		
+    chr1	300	G	A		

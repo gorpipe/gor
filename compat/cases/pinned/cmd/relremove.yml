@@ -1,0 +1,32 @@
+- id: cmd.relremove.repeated_sample_keeps_only_last_row
+  tier: baseline
+  mode: exact
+  behavior: "Reaches RelRemove.scala:47-48,66: a PN seen before reuses its slot (iooa) and allRows(pni) is overwritten, so of two rows for sample 1 only one is emitted. Undocumented (doc assumes one row per sample); pinned as change detection only"
+  query: "nor ${ROOT}/pheno.tsv | RELREMOVE ${ROOT}/rel.tsv"
+  inputs:
+    - path: "pheno.tsv"
+      content: "#PN\tqt\n1\t1.0\n2\t2.0\n1\t3.0\n"
+    - path: "rel.tsv"
+      content: "#pn1\tpn2\n9\t8\n"
+
+- id: cmd.relremove.non_numeric_column_is_left_untouched
+  tier: baseline
+  mode: exact
+  behavior: "Reaches RelRemove.scala:156-159 (toDouble fails on a value starting with N that is not NA) and the illegal-trait branch: a column that is neither case-control nor numeric takes no part, so related samples are not eliminated. Undocumented; change detection only"
+  query: "nor ${ROOT}/pheno.tsv | RELREMOVE ${ROOT}/rel.tsv"
+  inputs:
+    - path: "pheno.tsv"
+      content: "#PN\tt\n1\tNone\n2\tabc\n3\tdef\n4\tghi\n"
+    - path: "rel.tsv"
+      content: "#pn1\tpn2\n1\t2\n2\t3\n"
+
+- id: cmd.relremove.zero_one_coding_treated_as_case_control
+  tier: baseline
+  mode: exact
+  behavior: "Reaches RelRemove.scala:176 cc cardinality 0,1 (non-Plink, 1 case, 0 control). 0/1 coding is not among the documented formats; the control 0 related to a case is expected to be removed and set to NA. Change detection only"
+  query: "nor ${ROOT}/pheno.tsv | RELREMOVE ${ROOT}/rel.tsv"
+  inputs:
+    - path: "pheno.tsv"
+      content: "#PN\tcc\n1\t1\n2\t0\n3\t1\n"
+    - path: "rel.tsv"
+      content: "#pn1\tpn2\n1\t2\n"

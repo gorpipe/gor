@@ -1,0 +1,235 @@
+- id: partgor.parts_option_gives_back_every_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Dictionary vars.gord: a.gor P1 (chr1 100, chr2 50), b.gor P2 (chr1 150), c.gor P3 (chr1 120), d.gor P4 (chr2 10). -parts 2 overrides the default partition split; the partitions together hold every tag once, so reading the result back gives every row of the dictionary in genomic order."
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -parts 2 <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  expected: |
+    Chrom	Pos	PN
+    chr1	100	P1
+    chr1	120	P3
+    chr1	150	P2
+    chr2	10	P4
+    chr2	50	P1
+
+- id: partgor.partscale_gives_back_every_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Dictionary vars.gord: a.gor P1 (chr1 100, chr2 50), b.gor P2 (chr1 150), c.gor P3 (chr1 120), d.gor P4 (chr2 10). -partscale 1 sets the part size from the largest bucket; whatever the split, every tag is in one part, so all rows come back."
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -partscale 1 <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  expected: |
+    Chrom	Pos	PN
+    chr1	100	P1
+    chr1	120	P3
+    chr1	150	P2
+    chr2	10	P4
+    chr2	50	P1
+
+- id: partgor.single_quoted_tags
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Dictionary vars.gord: a.gor P1 (chr1 100, chr2 50), b.gor P2 (chr1 150), c.gor P3 (chr1 120), d.gor P4 (chr2 10). PARTGOR.rst: #{tags:q} gives the tags single quoted, so they can be used as a string list: each partition keeps the rows whose PN is one of its tags; with -f P2,P3 only their rows come back."
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -f P2,P3 <(gor ${ROOT}/vars.gord | where PN in (#{tags:q}) | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  expected: |
+    Chrom	Pos	PN
+    chr1	120	P3
+    chr1	150	P2
+
+- id: partgor.double_quoted_tags
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Dictionary vars.gord: a.gor P1 (chr1 100, chr2 50), b.gor P2 (chr1 150), c.gor P3 (chr1 120), d.gor P4 (chr2 10). PARTGOR.rst: #{tags:dq} gives the tags double quoted. With -f P1 the only partition keeps P1's rows."
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -f P1 <(gor ${ROOT}/vars.gord | where PN in (#{tags:dq}) | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  expected: |
+    Chrom	Pos	PN
+    chr1	100	P1
+    chr2	50	P1
+
+- id: partgor.ff_file_restricts_the_tags
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Dictionary vars.gord: a.gor P1 (chr1 100, chr2 50), b.gor P2 (chr1 150), c.gor P3 (chr1 120), d.gor P4 (chr2 10). PARTGOR.rst: -ff is a file filter relation as for GOR; pns.tsv lists P1 and P4 under a #PN header line, so only their rows come back."
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -ff ${ROOT}/pns.tsv <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+    - path: "pns.tsv"
+      content: "#PN\nP1\nP4\n"
+  expected: |
+    Chrom	Pos	PN
+    chr1	100	P1
+    chr2	10	P4
+    chr2	50	P1
+
+- id: partgor.ff_nested_nor_query
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Dictionary vars.gord: a.gor P1 (chr1 100, chr2 50), b.gor P2 (chr1 150), c.gor P3 (chr1 120), d.gor P4 (chr2 10). parallelGOR.rst uses -ff <(nor ...) with PARTGOR: the tags are the first column of the nested NOR query, here P4 only."
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -ff <(nor ${ROOT}/pns.tsv | where PN = 'P4') <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+    - path: "pns.tsv"
+      content: "#PN\nP1\nP4\n"
+  expected: |
+    Chrom	Pos	PN
+    chr2	10	P4
+
+- id: partgor.dictionary_with_a_header_line
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Dictionary vars.gord: a.gor P1 (chr1 100, chr2 50), b.gor P2 (chr1 150), c.gor P3 (chr1 120), d.gor P4 (chr2 10). The same dictionary with a #File/Tags header line (vars_h.gord). A dictionary header is not a tag, so the partitions and the result are as without it: every row."
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -dict ${ROOT}/vars_h.gord -partsize 2 <(gor ${ROOT}/vars_h.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars_h.gord"
+      content: "#File	Tags\na.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  expected: |
+    Chrom	Pos	PN
+    chr1	100	P1
+    chr1	120	P3
+    chr1	150	P2
+    chr2	10	P4
+    chr2	50	P1
+
+- id: partgor.gordfolder_gives_back_every_row
+  tier: spec
+  mode: error
+  source: review
+  behavior: "Dictionary vars.gord: a.gor P1 (chr1 100, chr2 50), b.gor P2 (chr1 150), c.gor P3 (chr1 120), d.gor P4 (chr2 10). -gordfolder is registered but undocumented; by its name it writes the partitions as a dictionary folder instead of a .gord. Either way the result read back is every row. ENGINE DISAGREES: with a plain gor expression the engine fails reading a part it never wrote into the .gord folder (with pgor inside it works). Only the stable prefix is pinned. Pinned as the engine behaves; FINDINGS 2.27"
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -gordfolder -dict ${ROOT}/vars.gord -partsize 2 <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  errorContains: "Input source does not exist:${ROOT}/result_cache/"
+
+- id: partgor.gordfolder_with_pgor_inside
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Dictionary vars.gord: a.gor P1 (chr1 100, chr2 50), b.gor P2 (chr1 150), c.gor P3 (chr1 120), d.gor P4 (chr2 10). -gordfolder (undocumented, see gordfolder_gives_back_every_row) with PGOR inside the expression, which parallelGOR.rst allows. Summing the per-partition chromosome counts gives chr1 3 and chr2 2, as without -gordfolder."
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = partgor -gordfolder -dict ${ROOT}/vars.gord -partsize 2 <(pgor ${ROOT}/vars.gord -f #{tags} | group chrom -count); gor [#t#] | group chrom -sum -ic allcount | select 1,2,sum_allcount"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+  expected: |
+    Chrom	bpStart	sum_allCount
+    chr1	0	3
+    chr2	0	2
+
+- id: partgor.statement_without_create
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "PGOR.rst: PGOR is syntactic sugar for a query with a CREATE statement; PARTGOR is used the same way (MacroInfo standardGorPreProcessing). Without CREATE, the PARTGOR statement is the query: every row of the dictionary vars.gord (a.gor P1 chr1 100, b.gor P2 chr1 150)."
+  cites: ["documentation/src/command/PARTGOR.rst", "documentation/src/command/PGOR.rst"]
+  query: "partgor -dict ${ROOT}/vars.gord <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN)"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+  expected: |
+    Chrom	Pos	PN
+    chr1	100	P1
+    chr1	150	P2

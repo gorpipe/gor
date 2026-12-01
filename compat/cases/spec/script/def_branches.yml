@@ -1,0 +1,167 @@
+- id: script.def.plain_names_in_an_in_list
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "materializedViews.rst: a macro name without # is replaced only where it stands surrounded by non-word characters such as (, ',', ), |, whitespace, or the start or end of the statement. a.gor: chr1 100, chr1 300, chr2 50 (PN P1). a1, a2 and a3 stand after '(' and before ',', between commas, and after ',' before ')': where Ref in ('A','T','G') keeps chr1 100 (A) and chr2 50 (G), not chr1 300 (C)."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def a1 = 'A'; def a2 = 'T'; def a3 = 'G'; gor ${ROOT}/a.gor | where Ref in (a1,a2,a3)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt
+    chr1	100	P1	A	G
+    chr2	50	P1	G	A
+
+- id: script.def.plain_name_after_a_parenthesis_and_at_the_end
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "materializedViews.rst: a macro name without # is replaced only where it stands surrounded by non-word characters such as (, ',', ), |, whitespace, or the start or end of the statement. a.gor: chr1 100, chr1 300, chr2 50 (PN P1). lim follows '(' and precedes a space; one ends the statement: where (60 < Pos) | top 1 keeps chr1 100."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def lim = 60; def one = 1; gor ${ROOT}/a.gor | where (lim < Pos) | top one"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt
+    chr1	100	P1	A	G
+
+- id: script.def.plain_name_before_a_closing_parenthesis
+  tier: spec
+  mode: error
+  source: review
+  behavior: "materializedViews.rst: a macro name without # is replaced only where it stands surrounded by non-word characters such as (, ',', ), |, whitespace, or the start or end of the statement. a.gor: chr1 100, chr1 300, chr2 50 (PN P1). lim follows a space and precedes ')': where (Pos > 60) keeps chr1 100 and chr1 300. ENGINE DISAGREES: the expansion builds a regular expression from ' name)' without escaping the parenthesis, so the query fails with a regex error (MacroUtilities.zeroParCmdReplacer). Pinned as the engine behaves; FINDINGS 2.27"
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def lim = 60; gor ${ROOT}/a.gor | where (Pos > lim)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  errorContains: "Unmatched closing ')'"
+
+- id: script.def.plain_name_starts_the_statement
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "materializedViews.rst: a macro name without # is replaced only where it stands surrounded by non-word characters such as (, ',', ), |, whitespace, or the start or end of the statement. a.gor: chr1 100, chr1 300, chr2 50 (PN P1). The statement starts with src, which expands to the source: gor a.gor | top 1."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def src = gor ${ROOT}/a.gor; src | top 1"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt
+    chr1	100	P1	A	G
+
+- id: script.def.plain_name_between_pipes_without_spaces
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "materializedViews.rst: a macro name without # is replaced only where it stands surrounded by non-word characters such as (, ',', ), |, whitespace, or the start or end of the statement. a.gor: chr1 100, chr1 300, chr2 50 (PN P1). tp stands between two | with no spaces: top 2 then select 1,2."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def tp = top 2; gor ${ROOT}/a.gor|tp|select 1,2"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos
+    chr1	100
+    chr1	300
+
+- id: script.def.plain_names_next_to_a_pipe_and_a_space
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "materializedViews.rst: a macro name without # is replaced only where it stands surrounded by non-word characters such as (, ',', ), |, whitespace, or the start or end of the statement. a.gor: chr1 100, chr1 300, chr2 50 (PN P1). t2 follows | and precedes a space, s12 follows a space and precedes |: top 2, select 1,2, then calc z 1."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def t2 = top 2; def s12 = select 1,2; gor ${ROOT}/a.gor |t2 | s12|calc z 1"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	z
+    chr1	100	1
+    chr1	300	1
+
+- id: script.def.plain_name_ends_a_comma_list
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "materializedViews.rst: a macro name without # is replaced only where it stands surrounded by non-word characters such as (, ',', ), |, whitespace, or the start or end of the statement. a.gor: chr1 100, chr1 300, chr2 50 (PN P1). c ends the statement after a comma: select 1,2,PN on the first row."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def c = PN; gor ${ROOT}/a.gor | top 1 | select 1,2,c"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	PN
+    chr1	100	P1
+
+- id: script.def.three_parameter_macro
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "materializedViews.rst: DEF defines macros with any number of input variables $1, $2, ...; each $i in the body is replaced by the i-th argument. rng(60,300,'P1') becomes where Pos >= 60 and Pos <= 300 and PN = 'P1': chr1 100 and chr1 300."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def rng($1,$2,$3) = where Pos >= $1 and Pos <= $2 and PN = $3; gor ${ROOT}/a.gor | rng(60,300,'P1')"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt
+    chr1	100	P1	A	G
+    chr1	300	P1	C	T
+
+- id: script.def.four_parameter_macro_after_a_parenthesis_and_a_comma
+  tier: spec
+  mode: error
+  source: review
+  behavior: "materializedViews.rst: macros with any number of variables, replaced where the name stands after non-word characters such as ( and ','. (s4(1,2,3,4))*2 = (1+2+3+4)*2 = 20; max(0,s4(1,1,1,1)) = max(0,4) = 4. ENGINE DISAGREES: a parameterised macro directly after '(' is never expanded: nParCmdReplacer passes the prefix escaped, so prefixParCmdReplacer's prefix == \"(\" test fails, and CALC sees the bare name. Pinned as the engine behaves; FINDINGS 2.27"
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def s4($1,$2,$3,$4) = $1+$2+$3+$4; gor ${ROOT}/a.gor | top 1 | calc x (s4(1,2,3,4))*2 | calc y max(0,s4(1,1,1,1)) | select 1,2,x,y"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  errorContains: "Invalid Float/Double variable name: s4"
+
+- id: script.def.parameter_macro_after_a_comma
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "materializedViews.rst: a name is replaced where it stands after non-word characters such as ','. max(0,s4(1,1,1,1)) = max(0,4) = 4."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def s4($1,$2,$3,$4) = $1+$2+$3+$4; gor ${ROOT}/a.gor | top 1 | calc y max(0,s4(1,1,1,1)) | select 1,2,y"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	y
+    chr1	100	4
+
+- id: script.def.five_and_six_parameter_macros
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "materializedViews.rst: macros with any number of variables. c5(1,2,3,4,5) is calc s5 1+2+3+4+5 = 15; c6(1,2,3,1,2,1) is calc s6 1*2*3*1*2*1 = 12."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def c5($1,$2,$3,$4,$5) = calc s5 $1+$2+$3+$4+$5; def c6($1,$2,$3,$4,$5,$6) = calc s6 $1*$2*$3*$4*$5*$6; gor ${ROOT}/a.gor | top 1 | c5(1,2,3,4,5) | c6(1,2,3,1,2,1) | select 1,2,s5,s6"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	s5	s6
+    chr1	100	15	12
+
+- id: script.def.parameter_macro_starts_the_statement
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "materializedViews.rst: a name at the start of the statement is replaced. g(<path>) becomes gor <path>, then top 1."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/DEF.rst"]
+  query: "def g($1) = gor $1; g(${ROOT}/a.gor) | top 1"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt
+    chr1	100	P1	A	G

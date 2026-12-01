@@ -1,0 +1,17 @@
+- id: model.parquet.typed_columns_reprint_their_values
+  tier: baseline
+  mode: exact
+  behavior: "Reaches ParquetFileIterator/ParquetRowReader on columns the parquet writer types as integer and double: Z holds 007/010 and D holds 1.50/2.0. Whether a typed round trip keeps the text is undocumented; change detection only."
+  query: "create xx = gor ${ROOT}/typed.gor | write ${ROOT}/t.parquet; gor [xx] | top 0 | merge ${ROOT}/t.parquet"
+  inputs:
+    - path: "typed.gor"
+      content: "Chrom	Pos	Z	D\nchr1	1	007	1.50\nchr1	2	010	2.0\n"
+
+- id: model.parquet.nor_reads_a_parquet_file
+  tier: baseline
+  mode: exact
+  behavior: "Reaches ParquetFileIterator.headerInit nor branch and NorParquetRowReader: NOR on o.parquet written by a CREATE the main query does not refer to (the CREATE still runs). Pinned rather than spec because it relies on an unreferenced CREATE being executed."
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; nor ${ROOT}/o.parquet"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"

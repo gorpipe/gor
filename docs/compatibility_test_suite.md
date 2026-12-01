@@ -54,37 +54,37 @@ cases.
 `build.yml` workflow. It needs neither the test-data submodule nor integration
 secrets, since the module generates its own fixtures.
 
-The nightly generators (coverage-filtered mutants and grammar fuzz,
-`:compat:generateNightly`) and `:compat:coverageReport` exist but are **not
-currently scheduled** in any CI workflow.
+`compat-nightly.yml` runs the expensive half: daily, the coverage-guided mutation
+and grammar-fuzz generators followed by a crash scan that fails only on a new kind
+of internal crash, plus coverage and the branch worklist as artifacts; weekly, PIT
+mutation testing of the core engine packages. GitHub runs scheduled workflows only
+from the default branch, so until it is on `main` it is started by hand
+(workflow_dispatch).
 
 ## Current state and open work
 
-- Every reachable command but one (`IHE`), and every function except those that
-  read the clock or the machine, has at least one spec case; `:compat:report`
-  prints this as the `CORRECT` line. Below that, about 70% of command flags and
-  55% of input-source flags appear in a spec case; the rest are reached only by
-  baselines. Somewhat over half of spec cases are `source: docs`:
-  the expectation follows from the documentation. The rest are `source: review`:
-  derived by hand where the documentation is silent, or read from the source where
-  a command or function has no page at all. A `review` case taken from the source
-  shows the engine is consistent with itself, not that it is right. Most
-  expectations were written before the query was run; the exceptions are cases
-  split out of a disagreement after the fact, and error messages, which are pinned
-  from the engine once the error itself was expected.
-- About 80 baselines record only an error. About half are the documented answer
-  (flags that exclude each other, a bare invocation of a command that requires
-  arguments). The rest are fixture gaps still open: JOIN's segment and stop flags
-  on point fixtures, CSVSEL/CSVCC options that need a VCF-style bucket fixture,
-  four flags GOR declares and then rejects (`-c`, `-g`, `-q`, `-w`), and a few
-  others.
-- Writing those spec cases found engine output that is wrong without failing —
-  permutation p-values in GAVA, BETAC, GTLD's D′, COLLECT's variance, REGRESSION
-  on its default input encoding, joins that silently miss matches (JOIN `-rstop`,
-  VARJOIN's default span), grouping that crosses chromosomes under `-ordered`,
-  among others — and many documentation errors.
-  They are pinned and listed in [FINDINGS.md §2](../compat/FINDINGS.md), and need
-  decisions, not more cases.
+- Every reachable command but one (`IHE`) and every function that does not read
+  the clock or the machine has spec cases, and about 70% of command flags appear
+  in one. Some 1 300 spec cases, about 1 100 baseline cases (generated, and
+  hand-written "pinned" cases for branches whose output could not be derived).
+- In code that defines query behaviour, the corpus takes about 58% of the
+  branches (`:compat:branchWorklist`). `:model`'s core classes are the weakest
+  large area, at about a third.
+- Spec cases were written from the documentation or by hand before running; where
+  the engine disagreed and the case was right, the case pins the engine
+  (`source: review`) and states the correct answer. Those disagreements — wrong
+  statistics, joins that miss matches, GORZ column compression and Parquet
+  pushdown that change data, crashes — are listed in
+  [FINDINGS.md §2](../compat/FINDINGS.md). Five fix branches are open for the
+  first batch (ENGKNOW-4388 … 4392); when they land, the cases that pin those
+  defects change to the correct answers.
+- Not yet done: sampling real queries to weight the suite toward what users run.
+  The plan: take query text (not results) from the query-service logs over a
+  period, strip literals that can carry identifiers (sample ids, accession
+  numbers, file paths under project folders) before the text leaves the
+  production boundary, aggregate to command, flag and function frequencies, and
+  use those counts to order the worklist. Raw production queries must not be
+  copied into fixtures: they can contain patient identifiers.
 
 Run `./gradlew :compat:report` for current counts rather than trusting any number
 written into a document.

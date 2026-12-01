@@ -1,0 +1,17 @@
+- id: cmd.liftover_annotate.var_aligned_counts_the_run_and_the_minus_orientation
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Chain from LIFTOVER_ANNOTATE.rst: chr1 100-200 -> chr1 1100-1200 +, 200-300 -> 1200-1300 + (abutting, same chain), 400-500 -> chr1 5000-5100 -, 600-700 -> chr2 2100-2200 +, 800-900 -> 8800-8900 and 850-950 -> 9850-9950 (overlapping, equal score 500), chrM 300-3100 -> 298-3098. A 1-based position p is the base [p-1,p); on a - block base x lifts to qEnd-1-(x-tStart). LIFTOVER_ANNOTATE -var -aligned adds liftover_aligned_left/right after liftover_strand (extent as in LIFTOVER.rst Aligned extent). 150 A>G lifts to 1150 through 100-200, which abuts 200-300 in both builds, so the alignment is target 1101-1300: 49 left, 150 right. 451 AC>G,T on the - block: lifted REF starts at 5049 (source base 452), block target 5001-5100: 48 left, 51 right (the other REF base, 5050, counts on the right). 200 AC spans two blocks without a filled gap: unmapped, 0 and 0."
+  cites: ["documentation/src/command/LIFTOVER.rst", "documentation/src/command/LIFTOVER_ANNOTATE.rst"]
+  query: "gor ${ROOT}/vars.gor | LIFTOVER_ANNOTATE ${ROOT}/chain.gor -var -overlap best -aligned"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	150	A	G\nchr1	200	AC	G\nchr1	451	AC	G,T\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	1000\nchr1	200	300	chr1	1200	1300	+	1000\nchr1	400	500	chr1	5000	5100	-	900\nchr1	600	700	chr2	2100	2200	+	800\nchr1	800	900	chr1	8800	8900	+	500\nchr1	850	950	chr1	9850	9950	+	500\nchrM	300	3100	chrM	298	3098	+	100\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	liftover_status	liftover_chrom	liftover_pos	liftover_ref	liftover_alt	liftover_strand	liftover_aligned_left	liftover_aligned_right
+    chr1	150	A	G	mapped	chr1	1150	A	G	+	49	150
+    chr1	200	AC	G	unmapped		0				0	0
+    chr1	451	AC	G,T	mapped	chr1	5049	GT	C,A	-	48	51

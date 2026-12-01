@@ -1,0 +1,111 @@
+- id: cmd.pileup.cigar_clips_deletions_and_skips_place_bases
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Test build chr1 is ACGT repeated (1 A, 2 C, 3 G, 4 T, ...). Read at 3 with CIGAR 1S2M1D1M2N1M1H and SEQ CGTCA: the soft-clipped C is not aligned, GT lie on 3-4, 5 is deleted (counted in Depth and Dels, no base so the alleles are ?), C on 6, 7-8 skipped (N, no rows), A on 9, the hard clip consumes nothing. A second read 10M (two-digit length) TACGTACGTA covers 20-29, all matching the reference. CIGAR semantics are the SAM ones; PILEUP.rst does not restate them"
+  cites: ["documentation/src/command/PILEUP.rst", "documentation/src/command/CIGARSEGS.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/reads.gor | PILEUP | select Chrom,Pos,RefBase,MajorAllele,SecondAllele,Depth,Adepth,Cdepth,Gdepth,Tdepth,Dels,Ins"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom\tPos\tFlag\tMapQ\tCigar\tSeq\tQual\tiSize\tmrnm\tmpos\nchr1\t3\t0\t60\t1S2M1D1M2N1M1H\tCGTCA\tIIIII\t0\tchr1\t0\nchr1\t20\t0\t60\t10M\tTACGTACGTA\tIIIIIIIIII\t0\tchr1\t0\n"
+  expected: |
+    Chrom	Pos	RefBase	MajorAllele	SecondAllele	Depth	Adepth	Cdepth	Gdepth	Tdepth	Dels	Ins
+    chr1	3	G	G	G	1	0	0	1	0	0	0
+    chr1	4	T	T	T	1	0	0	0	1	0	0
+    chr1	5	A	?	?	1	0	0	0	0	1	0
+    chr1	6	C	C	C	1	0	1	0	0	0	0
+    chr1	9	A	A	A	1	1	0	0	0	0	0
+    chr1	20	T	T	T	1	0	0	0	1	0	0
+    chr1	21	A	A	A	1	1	0	0	0	0	0
+    chr1	22	C	C	C	1	0	1	0	0	0	0
+    chr1	23	G	G	G	1	0	0	1	0	0	0
+    chr1	24	T	T	T	1	0	0	0	1	0	0
+    chr1	25	A	A	A	1	1	0	0	0	0	0
+    chr1	26	C	C	C	1	0	1	0	0	0	0
+    chr1	27	G	G	G	1	0	0	1	0	0	0
+    chr1	28	T	T	T	1	0	0	0	1	0	0
+    chr1	29	A	A	A	1	1	0	0	0	0	0
+
+- id: cmd.pileup.gc_gives_a_row_per_group_and_position
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Test build chr1 is ACGT repeated (1 A, 2 C, 3 G, 4 T, ...). -gc PN: one row per position and PN, the PN column after Pos. p2's read GT covers 3-4, p1's read TA covers 4-5, so 4 has a row for each, in PN order"
+  cites: ["documentation/src/command/PILEUP.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/reads.gor | PILEUP -depth -gc PN"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom\tPos\tFlag\tMapQ\tCigar\tSeq\tQual\tiSize\tmrnm\tmpos\tPN\nchr1\t3\t0\t60\t2M\tGT\tII\t0\tchr1\t0\tp2\nchr1\t4\t0\t60\t2M\tTA\tII\t0\tchr1\t0\tp1\n"
+  expected: |
+    Chrom	Pos	PN	RefBase	Depth
+    chr1	3	p2	G	1
+    chr1	4	p1	T	1
+    chr1	4	p2	T	1
+    chr1	5	p1	A	1
+
+- id: cmd.pileup.df_applies_the_default_flag_filter
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Test build chr1 is ACGT repeated (1 A, 2 C, 3 G, 4 T, ...). -df keeps a read only if it is a proper pair (0x2), not QC-failed (0x200), not a duplicate (0x400) and has iSize != 0 (formula in PILEUP.rst). Of four reads GT at 3: flag 2 iSize 100 is kept; flag 0 (not proper), flag 1026 (duplicate) and flag 2 with iSize 0 are dropped. Depth 1 at 3 and 4"
+  cites: ["documentation/src/command/PILEUP.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/reads.gor | PILEUP -depth -df"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom\tPos\tFlag\tMapQ\tCigar\tSeq\tQual\tiSize\tmrnm\tmpos\nchr1\t3\t2\t60\t2M\tGT\tII\t100\tchr1\t200\nchr1\t3\t0\t60\t2M\tGT\tII\t100\tchr1\t200\nchr1\t3\t1026\t60\t2M\tGT\tII\t100\tchr1\t200\nchr1\t3\t2\t60\t2M\tGT\tII\t0\tchr1\t200\n"
+  expected: |
+    Chrom	Pos	RefBase	Depth
+    chr1	3	G	1
+    chr1	4	T	1
+
+- id: cmd.pileup.soc_counts_overlapping_mates_once
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Test build chr1 is ACGT repeated (1 A, 2 C, 3 G, 4 T, ...). -soc: overlapping bases of a read pair are not double counted. Mates GTAC at 3-6 (mate at 5) and ACGT at 5-8 (mate at 3) overlap on 5-6; each position is covered once by the pair, so Depth 1 at 3..8 (without -soc 5 and 6 would be 2)"
+  cites: ["documentation/src/command/PILEUP.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/reads.gor | PILEUP -depth -soc"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom\tPos\tFlag\tMapQ\tCigar\tSeq\tQual\tiSize\tmrnm\tmpos\nchr1\t3\t0\t60\t4M\tGTAC\tIIII\t6\tchr1\t5\nchr1\t5\t0\t60\t4M\tACGT\tIIII\t-6\tchr1\t3\n"
+  expected: |
+    Chrom	Pos	RefBase	Depth
+    chr1	3	G	1
+    chr1	4	T	1
+    chr1	5	A	1
+    chr1	6	C	1
+    chr1	7	G	1
+    chr1	8	T	1
+
+- id: cmd.pileup.gt_calls_hom_alt_snp_and_ref
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Test build chr1 is ACGT repeated (1 A, 2 C, 3 G, 4 T, ...). -gt calls genotypes with a Bayesian model. 21 reads read T at 5 (reference A) and C at 6 (reference C), base quality I (error 1e-4). Hom T is overwhelmingly likeliest at 5 despite the 0.99 reference prior, so GT T and SNP 1 (GT differs from the reference); at 6 GT C, SNP 0. pGT, LOD and GT2 are not asserted (GT2 ties between the three T-heterozygotes)"
+  cites: ["documentation/src/command/PILEUP.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/reads.gor | PILEUP -gt | select Chrom,Pos,RefBase,Depth,GT,SNP"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom\tPos\tFlag\tMapQ\tCigar\tSeq\tQual\tiSize\tmrnm\tmpos\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\nchr1\t5\t0\t60\t2M\tTC\tII\t0\tchr1\t0\n"
+  expected: |
+    Chrom	Pos	RefBase	Depth	GT	SNP
+    chr1	5	A	21	T	1
+    chr1	6	C	21	C	0
+
+- id: cmd.pileup.unknown_cigar_operation_is_an_error
+  tier: spec
+  mode: error
+  source: review
+  behavior: "CIGAR operation Q does not exist in the SAM specification; the read cannot be placed, so PILEUP fails rather than skipping it"
+  cites: ["documentation/src/command/PILEUP.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/reads.gor | PILEUP -depth"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom\tPos\tFlag\tMapQ\tCigar\tSeq\tQual\tiSize\tmrnm\tmpos\nchr1\t3\t0\t60\t2Q\tGT\tII\t0\tchr1\t0\n"
+  errorContains: "unknown symbol in cigar string"

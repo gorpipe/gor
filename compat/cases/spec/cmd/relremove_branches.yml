@@ -1,0 +1,110 @@
+- id: cmd.relremove.plink_control_related_to_case_is_eliminated_first
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "RELREMOVE.rst: in a case-control relationship the control is eliminated first. Plink 2/1 coding (2 case, 1 control) with no unknown value present: control 2 is set to the unknown value NA (the 2/1/NA format). Reaches the control branch of setupForColumn and the plink cardinality 1,2"
+  cites: ["documentation/src/command/RELREMOVE.rst"]
+  query: "nor ${ROOT}/pheno.tsv | RELREMOVE ${ROOT}/rel.tsv"
+  inputs:
+    - path: "pheno.tsv"
+      content: "#PN\tcc\n1\t2\n2\t1\n"
+    - path: "rel.tsv"
+      content: "#pn1\tpn2\n1\t2\n"
+  expected: |
+    ChromNOR	PosNOR	PN	cc
+    chrN	0	1	2
+    chrN	0	2	NA
+
+- id: cmd.relremove.plink_zero_coding_uses_zero_as_unknown
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "RELREMOVE.rst lists the Plink format (2/1/0) and says an eliminated sample takes the column's own unknown value, here 0. Sample 1 (case) and 2 (control) are related, so control 2 is eliminated and set to 0; 3 is already unknown"
+  cites: ["documentation/src/command/RELREMOVE.rst"]
+  query: "nor ${ROOT}/pheno.tsv | RELREMOVE ${ROOT}/rel.tsv"
+  inputs:
+    - path: "pheno.tsv"
+      content: "#PN\tcc\n1\t2\n2\t1\n3\t0\n"
+    - path: "rel.tsv"
+      content: "#pn1\tpn2\n1\t2\n"
+  expected: |
+    ChromNOR	PosNOR	PN	cc
+    chrN	0	1	2
+    chrN	0	2	0
+    chrN	0	3	0
+
+- id: cmd.relremove.case_ctrl_excl_words_exclude_the_control
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "RELREMOVE.rst format CASE/CTRL/EXCL. EXCL samples are unknown and take no part, so the relation b-c does not count; in a-b the control b is eliminated first and set to the column's unknown value EXCL"
+  cites: ["documentation/src/command/RELREMOVE.rst"]
+  query: "nor ${ROOT}/pheno.tsv | RELREMOVE ${ROOT}/rel.tsv"
+  inputs:
+    - path: "pheno.tsv"
+      content: "#PN\tcc\na\tCASE\nb\tCTRL\nc\tEXCL\n"
+    - path: "rel.tsv"
+      content: "#pn1\tpn2\na\tb\nb\tc\n"
+  expected: |
+    ChromNOR	PosNOR	PN	cc
+    chrN	0	a	CASE
+    chrN	0	b	EXCL
+    chrN	0	c	EXCL
+
+- id: cmd.relremove.non_integer_weight_counts_as_zero
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "RELREMOVE.rst -weightcol: integer weights 0-100, larger is less likely to be removed, non-integers count as zero, above 100 as 100. A (weight 2.5 -> 0) vs B (weight 1): A is removed. C (weight x -> 0) vs D (weight 150 -> 100): C is removed. The weight column itself is not treated as a phenotype and is left as given; E is already NA. QT column, so removed samples become NA"
+  cites: ["documentation/src/command/RELREMOVE.rst"]
+  query: "nor ${ROOT}/pheno.tsv | RELREMOVE ${ROOT}/rel.tsv -weightcol w"
+  inputs:
+    - path: "pheno.tsv"
+      content: "#PN\tqt\tw\nA\t1.5\t2.5\nB\t2.5\t1\nC\t3.0\tx\nD\t4.0\t150\nE\tNA\t0\n"
+    - path: "rel.tsv"
+      content: "#pn1\tpn2\nA\tB\nC\tD\n"
+  expected: |
+    ChromNOR	PosNOR	PN	qt	w
+    chrN	0	A	NA	2.5
+    chrN	0	B	2.5	1
+    chrN	0	C	NA	x
+    chrN	0	D	4.0	150
+    chrN	0	E	NA	0
+
+- id: cmd.relremove.unknown_self_and_repeated_relations_are_ignored
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Relations are a set of pairs between phenotype samples (RELREMOVE.rst: need not be symmetric). A-Z names a sample not in the phenotype input, B-B pairs a sample with itself and C-A repeats A-C reversed; none of these adds a relative. What remains is the chain A-C-B: C has the most relatives and is the only one removed. Counting B-B or C-A would make B or C's count wrong and change who goes"
+  cites: ["documentation/src/command/RELREMOVE.rst"]
+  query: "nor ${ROOT}/pheno.tsv | RELREMOVE ${ROOT}/rel.tsv"
+  inputs:
+    - path: "pheno.tsv"
+      content: "#PN\tqt\nA\t1\nB\t2\nC\t3\n"
+    - path: "rel.tsv"
+      content: "#pn1\tpn2\nA\tZ\nB\tB\nA\tC\nC\tA\nC\tB\n"
+  expected: |
+    ChromNOR	PosNOR	PN	qt
+    chrN	0	A	1
+    chrN	0	B	2
+    chrN	0	C	NA
+
+- id: cmd.relremove.counts_are_updated_after_each_elimination
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Greedy with updated counts (RELREMOVE.rst). Plink 2/1: X ctrl related to A ctrl, B, C cases; A also related to D case. X has 3 relatives and goes first. A then has one relative left (D, a case), so in the A-D pair the control A goes. B, C and D are left with no relatives and are kept. Reaches the re-ranking of a sample whose relative was removed but which still has a living relative (RelRemove.scala relativeElimination needCheck)"
+  cites: ["documentation/src/command/RELREMOVE.rst"]
+  query: "nor ${ROOT}/pheno.tsv | RELREMOVE ${ROOT}/rel.tsv"
+  inputs:
+    - path: "pheno.tsv"
+      content: "#PN\tcc\nX\t1\nA\t1\nB\t2\nC\t2\nD\t2\n"
+    - path: "rel.tsv"
+      content: "#pn1\tpn2\nX\tA\nX\tB\nX\tC\nA\tD\n"
+  expected: |
+    ChromNOR	PosNOR	PN	cc
+    chrN	0	X	NA
+    chrN	0	A	NA
+    chrN	0	B	2
+    chrN	0	C	2
+    chrN	0	D	2

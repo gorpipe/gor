@@ -1,0 +1,108 @@
+- id: cmd.prgtgen.osep_with_th_separates_hard_calls
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-th 0.9 writes hard calls; -osep ',' puts the separator between the genotypes. Certain GP triplets give 0, 1 and 2 whatever the prior; P4 is in the bucket without row or coverage, so 3 (missing)"
+  cites: ["documentation/src/command/PRGTGEN.rst", "documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/in.gor | PRGTGEN -gc ref,alt -th 0.9 -osep ',' ${ROOT}/buckets.tsv ${ROOT}/cov.gor | select Chrom,Pos,Ref,Alt,Bucket,Values"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tGP\nchr1\t100\tA\tC\tP1\t1;0;0\nchr1\t100\tA\tC\tP2\t0;1;0\nchr1\t100\tA\tC\tP3\t0;0;1\n"
+    - path: "buckets.tsv"
+      content: "#PN\tbucket\nP1\tb1\nP2\tb1\nP3\tb1\nP4\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\tdepth\nchr1\t50\t250\tP1\t30\nchr1\t50\t250\tP2\t30\nchr1\t50\t250\tP3\t30\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	100	A	C	b1	0,1,2,3
+
+- id: cmd.prgtgen.osep_without_th_writes_probability_triplets
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-osep without -th writes each tag's probability triplet (PRGTGEN.rst: 'in case the triplets should be written out'), triplet values separated by -psep (default ;), tags by ','. Certain GPs stay certain whatever the prior: posterior = prior x likelihood normalised, so 1 and 0 exactly; formatted %5.5g as PRGTGEN prints AF (1.0000, 0.0000). The uncovered P4 has no probabilities: empty triplet ';;'. The values are derived; the layout (%5.5g numbers, and ;; for a tag without coverage) is not documented and was taken from PrGtGenAnalysis.scala, so only the values are an independent claim"
+  cites: ["documentation/src/command/PRGTGEN.rst", "documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/in.gor | PRGTGEN -gc ref,alt -osep ',' ${ROOT}/buckets.tsv ${ROOT}/cov.gor | select Chrom,Pos,Ref,Alt,Bucket,Values"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tGP\nchr1\t100\tA\tC\tP1\t1;0;0\nchr1\t100\tA\tC\tP2\t0;1;0\nchr1\t100\tA\tC\tP3\t0;0;1\n"
+    - path: "buckets.tsv"
+      content: "#PN\tbucket\nP1\tb1\nP2\tb1\nP3\tb1\nP4\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\tdepth\nchr1\t50\t250\tP1\t30\nchr1\t50\t250\tP2\t30\nchr1\t50\t250\tP3\t30\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	100	A	C	b1	1.0000;0.0000;0.0000,0.0000;1.0000;0.0000,0.0000;0.0000;1.0000,;;
+
+- id: cmd.prgtgen.pl_column_gives_hard_calls
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-pl PL: phred-scaled likelihoods 0;90;90, 90;0;90, 90;90;0 make one genotype 10^9 times likelier than the others, so with -th 0.9 the calls are 0, 1 and 2; P4 uncovered is 3"
+  cites: ["documentation/src/command/PRGTGEN.rst", "documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/in.gor | PRGTGEN -gc ref,alt -th 0.9 -pl PL ${ROOT}/buckets.tsv ${ROOT}/cov.gor | select Chrom,Pos,Ref,Alt,Bucket,Values"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tPL\nchr1\t100\tA\tC\tP1\t0;90;90\nchr1\t100\tA\tC\tP2\t90;0;90\nchr1\t100\tA\tC\tP3\t90;90;0\n"
+    - path: "buckets.tsv"
+      content: "#PN\tbucket\nP1\tb1\nP2\tb1\nP3\tb1\nP4\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\tdepth\nchr1\t50\t250\tP1\t30\nchr1\t50\t250\tP2\t30\nchr1\t50\t250\tP3\t30\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	100	A	C	b1	0123
+
+- id: cmd.prgtgen.gl_column_gives_hard_calls
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gl GL: log10 likelihoods 0;-9;-9, -9;0;-9, -9;-9;0 make one genotype 10^9 times likelier, so with -th 0.9 the calls are 0, 1 and 2; P4 uncovered is 3"
+  cites: ["documentation/src/command/PRGTGEN.rst", "documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/in.gor | PRGTGEN -gc ref,alt -th 0.9 -gl GL ${ROOT}/buckets.tsv ${ROOT}/cov.gor | select Chrom,Pos,Ref,Alt,Bucket,Values"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tGL\nchr1\t100\tA\tC\tP1\t0;-9;-9\nchr1\t100\tA\tC\tP2\t-9;0;-9\nchr1\t100\tA\tC\tP3\t-9;-9;0\n"
+    - path: "buckets.tsv"
+      content: "#PN\tbucket\nP1\tb1\nP2\tb1\nP3\tb1\nP4\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\tdepth\nchr1\t50\t250\tP1\t30\nchr1\t50\t250\tP2\t30\nchr1\t50\t250\tP3\t30\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	100	A	C	b1	0123
+
+- id: cmd.prgtgen.call_ratio_and_depth_give_hard_calls
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-crc CR -ld D: genotype from read depth and call ratio (alt reads = depth x ratio). Depth 30 with ratio 0, 0.5 and 1 and error rate 0 (the -e default): 0 alt reads rules out hom-alt and makes het 0.5^30 as likely, 15 of 30 rules out both homozygotes, 30 of 30 rules out hom-ref and het. Calls 0, 1, 2; P4 uncovered 3"
+  cites: ["documentation/src/command/PRGTGEN.rst", "documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/in.gor | PRGTGEN -gc ref,alt -th 0.9 -crc CR -ld D ${ROOT}/buckets.tsv ${ROOT}/cov.gor | select Chrom,Pos,Ref,Alt,Bucket,Values"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tCR\tD\nchr1\t100\tA\tC\tP1\t0\t30\nchr1\t100\tA\tC\tP2\t0.5\t30\nchr1\t100\tA\tC\tP3\t1\t30\n"
+    - path: "buckets.tsv"
+      content: "#PN\tbucket\nP1\tb1\nP2\tb1\nP3\tb1\nP4\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\tdepth\nchr1\t50\t250\tP1\t30\nchr1\t50\t250\tP2\t30\nchr1\t50\t250\tP3\t30\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	100	A	C	b1	0123
+
+- id: cmd.prgtgen.covered_tags_without_a_call_are_hom_ref
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "A row with an empty PN marks a variant with no calls (PRGTGEN reads it as a placeholder). At 200 only coverage is known: P1-P3 covered at depth 30 with no alt read, so hom-ref (0); P4 uncovered, missing (3). Two positions also check that each is called on its own: 100 keeps 0123"
+  cites: ["documentation/src/command/PRGTGEN.rst", "documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/in.gor | PRGTGEN -gc ref,alt -th 0.9 ${ROOT}/buckets.tsv ${ROOT}/cov.gor | select Chrom,Pos,Ref,Alt,Bucket,Values"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tGP\nchr1\t100\tA\tC\tP1\t1;0;0\nchr1\t100\tA\tC\tP2\t0;1;0\nchr1\t100\tA\tC\tP3\t0;0;1\nchr1\t200\tG\tT\t\t\n"
+    - path: "buckets.tsv"
+      content: "#PN\tbucket\nP1\tb1\nP2\tb1\nP3\tb1\nP4\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\tdepth\nchr1\t50\t250\tP1\t30\nchr1\t50\t250\tP2\t30\nchr1\t50\t250\tP3\t30\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	100	A	C	b1	0123
+    chr1	200	G	T	b1	0003

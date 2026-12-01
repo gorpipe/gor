@@ -1,0 +1,21 @@
+- id: fn.int.fraction_dropped_and_long_in_range_converted
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "INT of a floating point value drops the fraction, toward zero as a cast does: int(2.7) is 2 and int(-2.7) is -2 (the documented example only shows int(5.0) = 5). INT of a long within range converts (3000000001-3000000000 is 1), and LONG of 2.7 and of 5 are 2 and 5. Reaches TypeConversionFunctions.double2Int/long2Int/double2Long/int2Long in range"
+  cites: ["documentation/src/functions/int.rst"]
+  query: "norrows 1 | calc a int(2.7) | calc b int(-2.7) | calc c int(3000000001-3000000000) | calc d long(2.7) | calc e long(5)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c	d	e
+    chrN	0	0	2	-2	1	2	5
+
+- id: fn.regsel.no_match_is_empty
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "REGSEL extracts the substring bound by the single bracket pair (functions.rst); when the pattern does not match the value there is nothing to extract and the result is empty, while a matching value gives its group (abc with a(.)c is b)"
+  cites: ["documentation/src/functions/regsel.rst", "documentation/src/functions.rst"]
+  query: "norrows 1 | calc a regsel('abc','x(.)') | calc b regsel('abc','a(.)c')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0		b

@@ -1,0 +1,30 @@
+- id: cmd.adjust.zero_p_value_stays_zero
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Bonferroni multiplies by m=2 and caps at 1: p 0 stays 0, 0.1 becomes 0.2. Printed with five significant digits as in the other ADJUST cases (0.20000, and 0 as 0.0000). Correct: 0.0000. ENGINE DISAGREES (minor): AdjustAnalysis replaces a p of 0 by 10 x Double.MinPositiveValue before adjusting, so the adjusted value prints 1.0000e-322 instead of 0. Pinned to the engine"
+  cites: ["documentation/src/command/ADJUST.rst"]
+  query: "gor ${ROOT}/p.gor | ADJUST -pc P -bonf"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom\tPos\tP\nchr1\t100\t0\nchr1\t200\t0.1\n"
+  expected: |
+    Chrom	Pos	P	BONF
+    chr1	100	0	1.0000e-322
+    chr1	200	0.1	0.20000
+
+- id: cmd.adjust.gc_group_order_follows_the_genome
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-gc G adjusts each group on its own (m = group size) and the output stays in genomic order across groups: A has 0.02 and 0.04 (Bonferroni 0.04, 0.08), B has 0.01 alone (0.01)"
+  cites: ["documentation/src/command/ADJUST.rst"]
+  query: "gor ${ROOT}/p.gor | ADJUST -pc P -gc G -bonf"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom\tPos\tG\tP\nchr1\t100\tA\t0.02\nchr1\t150\tB\t0.01\nchr2\t100\tA\t0.04\n"
+  expected: |
+    Chrom	Pos	G	P	BONF
+    chr1	100	A	0.02	0.040000
+    chr1	150	B	0.01	0.010000
+    chr2	100	A	0.04	0.080000

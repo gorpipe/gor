@@ -1,0 +1,60 @@
+- id: cmd.liftover.allelefix_pads_across_a_build_deletion_plus
+  tier: baseline
+  mode: exact
+  behavior: "Reaches AlleleFix.java:535-554 (3' anchor in the build deletion, pad to the next block), 217-221 and 233-242 (pad realignment: clipShift, nw, shift), 252-267 (swap 0 path and the plain-lift comparison) and 501-533 (5' anchor in the deletion, negative pad). Source chr1 GATCCGTAGC TTGACCAGTA CGGATCAGTC; the target lacks source bases 11-13 (TTG), chain 0-10 -> 0-10 and 13-30 -> 10-27. 10 C>CG and 10 C>CT end in the deletion, 14 A>AA extends left into it. The exact rewritten alleles depend on the BCFtools pad realignment, which the documentation does not spell out: change detection only."
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	CG\nchr1	10	C	CT\nchr1	14	A	AA\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	13	30	chr1	10	27	+	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GATCCGTAGCACCAGTACGGATCAGTC"
+
+- id: cmd.liftover.allelefix_pads_across_a_build_deletion_minus
+  tier: baseline
+  mode: exact
+  behavior: "Reaches AlleleFix.java:224-228 (reverse complement of the pad and npad sign flip) together with the pad paths 510-554 on a - chain. As allelefix_pads_across_a_build_deletion_plus with the target reverse complemented (chain 0-10 -> 17-27 -, 13-30 -> 0-17 -). Change detection only."
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	CG\nchr1	10	C	CT\nchr1	14	A	AA\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	17	27	-	100\nchr1	13	30	chr1	0	17	-	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GACTGATCCGTACTGGTGCTACGGATC"
+
+- id: cmd.liftover.allelefix_two_base_equal_gap_is_not_merged
+  tier: baseline
+  mode: exact
+  behavior: "Reaches AlleleFix.java:402-403: an anchor in a filled equal gap longer than 1 base (MAX_SNP_GAP) does not lift, so the pad path runs. Chain 0-10 -> 0-10 and 12-30 -> 12-30, target bases 11-12 CA instead of TT. 10 C>CG extends into the gap; 13 G>GA has both anchors in block 2. Change detection only."
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	CG\nchr1	13	G	GA\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	12	30	chr1	12	30	+	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GATCCGTAGCCAGACCAGTACGGATCAGTC"
+
+- id: cmd.liftover.allelefix_left_pad_at_the_contig_start_is_unresolved
+  tier: baseline
+  mode: exact
+  behavior: "Reaches AlleleFix.java:295-296 and 316-317: 1 A>TA has different first bases, so the alleles need a base before base 1 of the contig. LIFTOVER.rst only says the repeat extension stops at the contig start; what a left pad there gives is undocumented. Change detection only."
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr2.txt tgt/chr2.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	1	A	TA\nchr2	5	G	GG\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr2	0	10	chr2	0	10	+	100\n"
+    - path: "src/chr2.txt"
+      content: "AAAAGCTTCA"
+    - path: "tgt/chr2.txt"
+      content: "AAAAGCTTCA"
+

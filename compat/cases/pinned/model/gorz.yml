@@ -1,0 +1,21 @@
+- id: "model.gorz_read.gori_with_unknown_version_fails"
+  tier: baseline
+  mode: error
+  behavior: "Reaches GorIndexFile.Loader.invoke default branch (version not GORIv1/GORIv2): a .gori beside blocks.gorz declaring GORIv9; -p makes the reader load the index. Message pinned."
+  query: "gor -p chr2:110230-110240 ${ROOT}/blocks.gorz"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+    - path: "blocks.gorz.gori"
+      content: "## fileformat=GORIv9\nchr2	110240	5\n"
+
+- id: "model.gorz_read.gori_without_header_fails"
+  tier: baseline
+  mode: error
+  behavior: "Reaches GorIndexFile.Loader.processHeader with no '##' line, so version stays empty and the default branch throws. Message pinned."
+  query: "gor -p chr2:110230-110240 ${ROOT}/blocks.gorz"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+    - path: "blocks.gorz.gori"
+      content: "chr2	110240	5\n"

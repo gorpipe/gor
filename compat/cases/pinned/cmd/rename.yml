@@ -1,0 +1,35 @@
+- id: cmd.rename.by_column_number
+  tier: baseline
+  mode: exact
+  behavior: "Reaches Rename.getColumnIndex (lines 62-82): a name that matches no column as a regular expression falls back to the column-list reader, so #3 renames column 3. Undocumented; pinned for change detection only"
+  query: "gor ${ROOT}/p.gor | RENAME #3 First"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom\tPos\tCola\tColb\nchr1\t1\ta\tb\n"
+
+- id: cmd.rename.column_range_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches Rename.getColumnIndex line 82: a column range is refused (use a regular expression). Error path; pinned for change detection only"
+  query: "gor ${ROOT}/p.gor | RENAME 3-4 X"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom\tPos\tCola\tColb\nchr1\t1\ta\tb\n"
+
+- id: cmd.rename.binding_beyond_the_groups_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches Rename.checkExtraBindings line 92: #{2} with a one-group pattern is reported as an invalid binding. Error path; pinned for change detection only"
+  query: "gor ${ROOT}/p.gor | RENAME Col(.) X#{2}"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom\tPos\tCola\tColb\nchr1\t1\ta\tb\n"
+
+- id: cmd.rename.seven_groups_rename_nothing
+  tier: baseline
+  mode: exact
+  behavior: "Reaches Rename's fall-through case: a pattern with seven groups matches none of the six-group cases, and with a #{..} binding in the new name the column is silently left as it was. Pinned for change detection only (a user would expect abcdefg renamed)"
+  query: "gor ${ROOT}/s.gor | RENAME (a)(b)(c)(d)(e)(f)(g) #{7}"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom\tPos\tabcdefg\nchr1\t1\t1\n"

@@ -1,0 +1,26 @@
+- id: script.def.dollar_n_parameter_macro
+  tier: baseline
+  mode: exact
+  behavior: "Reaches MacroUtilities.scala:186-201 (oneParCmdReplacer): a DEF with the parameter $n, which the documentation does not mention (only $1, $2, ...). Change detection only."
+  query: "def pf($n) = PREFIX #4 $n; gor ${ROOT}/a.gor | top 1 | pf(X)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: script.def.wrong_argument_count_leaves_the_call
+  tier: baseline
+  mode: error
+  behavior: "Reaches MacroUtilities.scala:168-169: a call with one argument to a two-parameter macro is not expanded, so the query fails on the unexpanded name. Undocumented message. Change detection only."
+  query: "def p2($1,$2) = PREFIX #4 $1 | PREFIX #5 $2; gor ${ROOT}/a.gor | top 1 | p2(A)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: script.def.self_growing_macro_hits_the_expansion_limit
+  tier: baseline
+  mode: error
+  behavior: "Reaches MacroUtilities.scala:244-247 (replaceAllAliases limits): a macro whose body contains its own name grows on every iteration until the expansion or iteration limit fails the query. Change detection only."
+  query: "def ##a## = ##a##x; gor ${ROOT}/a.gor | where PN = '##a##'"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"

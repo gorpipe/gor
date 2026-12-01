@@ -1,0 +1,52 @@
+- id: cmd.atmax.s_last_takes_the_last_of_tied_strings
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s compares V as text and -last returns the last of several maximums: c at 200 and c at 400 tie, so 400 (r4) is returned"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "gor ${ROOT}/v.gor | ATMAX 1000 V -s -last"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom\tPos\tV\tL\tG\nchr1\t100\tb\tr1\tX\nchr1\t200\tc\tr2\tY\nchr1\t300\ta\tr3\tX\nchr1\t400\tc\tr4\tX\nchr1\t500\ta\tr5\tY\n"
+  expected: |
+    Chrom	Pos	V	L	G
+    chr1	400	c	r4	X
+
+- id: cmd.atmax.s_with_gc_per_group
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s -gc G: the text maximum per group within the bin. X has b,a,c -> c (r4); Y has c,a -> c (r2). Rows in genomic order"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "gor ${ROOT}/v.gor | ATMAX 1000 V -s -gc G"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom\tPos\tV\tL\tG\nchr1\t100\tb\tr1\tX\nchr1\t200\tc\tr2\tY\nchr1\t300\ta\tr3\tX\nchr1\t400\tc\tr4\tX\nchr1\t500\ta\tr5\tY\n"
+  expected: |
+    Chrom	Pos	V	L	G
+    chr1	200	c	r2	Y
+    chr1	400	c	r4	X
+
+- id: cmd.atmax.binsize_in_nor_is_an_error
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "ATMAX.rst: in NOR the usage is ATMAX column, with no binsize; giving one is refused"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "nor ${ROOT}/v.tsv | ATMAX 1000 V"
+  inputs:
+    - path: "v.tsv"
+      content: "#V\tL\n1\ta\n2\tb\n"
+  errorContains: "Cannot have binSize option when running a nor query"
+
+- id: cmd.atmax.gor_without_binsize_is_an_error
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "ATMAX.rst: in GOR the usage is ATMAX binsize column; with only a column the call is refused"
+  cites: ["documentation/src/command/ATMAX.rst"]
+  query: "gor ${ROOT}/v.gor | ATMAX V"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom\tPos\tV\tL\tG\nchr1\t100\tb\tr1\tX\nchr1\t200\tc\tr2\tY\nchr1\t300\ta\tr3\tX\nchr1\t400\tc\tr4\tX\nchr1\t500\ta\tr5\tY\n"
+  errorContains: "Too few input arguments"

@@ -1,0 +1,45 @@
+- id: parallel.limit_allows_that_many_tasks
+  tier: spec
+  mode: error
+  source: review
+  behavior: "PARALLEL.rst: -limit sets a maximum number of parallel tasks. Two part rows make two tasks, within -limit 2, so the result is as without it: each part keeps its own PN (P1 1 from p1.tsv, P2 2 from p2.tsv). ENGINE DISAGREES: -limit 2 refuses two parts: the check runs after the task is counted, so -limit N allows N-1. Pinned as the engine behaves; FINDINGS 2.27"
+  cites: ["documentation/src/command/PARALLEL.rst", "documentation/src/parallelGOR.rst"]
+  query: "create pnlist = nor ${ROOT}/pns.tsv; create #t# = parallel -parts [pnlist] -limit 2 <(nor ${ROOT}/#{col:pn_file} | where pn = '#{col:pn}'); nor [#t#] | sort -c pn"
+  inputs:
+    - path: "pns.tsv"
+      content: "#pn	pn_file\nP1	p1.tsv\nP2	p2.tsv\n"
+    - path: "p1.tsv"
+      content: "#pn	val\nP1	1\nX	9\n"
+    - path: "p2.tsv"
+      content: "#pn	val\nP2	2\nP1	7\n"
+  errorContains: "Maximum number of concurrent tasks limit exceeded"
+
+- id: parallel.without_create_on_a_nor_expression
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "PARALLEL.rst shows the CREATE form; like PGOR, a PARALLEL statement can also be the query itself. With a NOR expression the parts are read back as NOR: one part row (P1, p1.tsv) gives P1 1. (First run used two parts and a trailing SORT, which a PARALLEL statement appends to every part, not to the result; the part order of a NOR dictionary is not defined, so that expectation was wrong.)"
+  cites: ["documentation/src/command/PARALLEL.rst", "documentation/src/parallelGOR.rst"]
+  query: "create pnlist = nor ${ROOT}/pns1.tsv; parallel -parts [pnlist] <(nor ${ROOT}/#{col:pn_file} | where pn = '#{col:pn}')"
+  inputs:
+    - path: "pns1.tsv"
+      content: "#pn	pn_file\nP1	p1.tsv\n"
+    - path: "p1.tsv"
+      content: "#pn	val\nP1	1\nX	9\n"
+  expected: |
+    ChromNOR	PosNOR	pn	val
+    chrN	0	P1	1
+
+- id: parallel.gordfolder_reads_back_the_parts
+  tier: spec
+  mode: error
+  source: review
+  behavior: "-gordfolder is registered on PARALLEL but undocumented; by its name the parts are written to a dictionary folder. The parallelGOR.rst region example read back gives the same counts: chr1:100-200 covers 100, 150, 200 (3), chr2:1-100 covers 60 (1). ENGINE DISAGREES: the engine fails with a resource error naming the result .gord folder (whose cache hash changes per run, so only the stable prefix is pinned). Pinned as the engine behaves; FINDINGS 2.27"
+  cites: ["documentation/src/command/PARALLEL.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #splits# = gor ${ROOT}/genes.gor; create #t# = parallel -gordfolder -parts [#splits#] <(gor -p #{col:chrom}:#{col:start}-#{col:stop} ${ROOT}/snps.gor | group chrom -count); gor [#t#] | select 1,2,allCount"
+  inputs:
+    - path: "genes.gor"
+      content: "chrom	start	stop	gene\nchr1	100	200	G1\nchr2	1	100	G2\n"
+    - path: "snps.gor"
+      content: "Chrom	Pos\nchr1	50\nchr1	100\nchr1	150\nchr1	200\nchr1	250\nchr2	60\nchr2	150\n"
+  errorContains: "URI: ${ROOT}/result_cache/"

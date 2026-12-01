@@ -1,0 +1,80 @@
+- id: cmd.selwhere.integer_division_keeps_the_fraction
+  tier: baseline
+  mode: exact
+  behavior: "Reaches CalcLambdaVariable.divide(int) (integer column, lines ~291-297). DISAGREEMENT, pinned for change detection only: CALC divides two integers in floating point (cmd.calc.division_is_floating_point) and SELWHERE evaluates the same expression language, so colnum/2 = 2 should hold for column 4 only (5/2 is 2.5) giving Chrom Pos BB. SELWHERE's CalcCompiler returns an integer quotient, so 5/2 = 2 and CCC is kept too"
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colnum/2 = 2"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+
+- id: cmd.selwhere.concatenation_and_constant_on_the_left
+  tier: baseline
+  mode: error
+  behavior: "Reaches CalcLambdaStringConstant.compare (lines ~249-251). DISAGREEMENT, pinned for change detection only: a string constant may stand on either side of a comparison (WHERE accepts 'CCC' = colname), so the answer is Chrom Pos BB CCC. SELWHERE refuses with Incompatible types because CalcLambdaStringConstant.compare accepts only a StringType on its right and a column variable is not one ('CCC' = colname + '' works)"
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colname + 'x' = 'BBx' or 'CCC' = colname"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+
+- id: cmd.selwhere.not_and_in
+  tier: baseline
+  mode: exact
+  behavior: "Reaches CalcCompiler.visitNot_rel_expr. DISAGREEMENT, pinned for change detection only: WHERE.rst writes NOT (expr), the NOT applying to the bracketed condition, so not (colnum > 2) or colname in ('CCC','A') should keep Chrom, Pos, A and CCC. In the ANTLR grammar NOT takes the whole rel_expr that follows (not_rel_expr: NOT rel_expr), so the OR is swallowed into the negation and only Chrom and Pos are kept"
+  query: "gor ${ROOT}/sw6.gor | SELWHERE not (colnum > 2) or colname in ('CCC','A')"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+
+- id: cmd.selwhere.unknown_name_suggests_the_closest
+  tier: baseline
+  mode: error
+  behavior: "Reaches CalcCompiler.visitVariable: an unknown variable name is refused with the closest known name (colname) suggested. Error path whose message is the only observable; pinned for change detection only"
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colnam = 'A'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+
+- id: cmd.selwhere.number_compared_with_a_string_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches CalcLambdaNumeric.compare: a computed number compared with a string is refused (Number can only be compared to another number). Error path whose message is the only observable; pinned for change detection only"
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colnum*1 = 'A'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+
+- id: cmd.selwhere.negating_a_string_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches CalcLambdaVariable/CalcLambdaString negate: unary minus on a string column is refused. Error path whose message is the only observable; pinned for change detection only"
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or -colname = 'A'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+
+- id: cmd.selwhere.if_with_mixed_result_types_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches CalcCompiler.visitIf_expr: an IF whose branches are an integer and a string constant matches no result type and is refused (Incompatible types). Error path whose message is the only observable; pinned for change detection only"
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or if(colnum > 2,1,'x') = 1"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+
+- id: cmd.selwhere.string_minus_number_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches CalcLambdaVariable.subtract(int) on a string column throws Incompatible types. Error path whose message is the only observable; pinned for change detection only"
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colname - 1 = 2"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+
+- id: cmd.selwhere.hash_with_a_non_number_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches CalcCompiler.visitVariable: #x is not a column number, refused with Variable '#X' not found. Error path whose message is the only observable; pinned for change detection only"
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or #x = 'A'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"

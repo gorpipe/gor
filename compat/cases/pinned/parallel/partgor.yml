@@ -1,0 +1,218 @@
+- id: partgor.ff_and_f_together_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches AnalysisUtilities.scala:234: -ff and -f are mutually exclusive (undocumented message). Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -f P1 -ff ${ROOT}/pns.tsv <(gor ${ROOT}/vars.gord -f #{tags}); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+    - path: "pns.tsv"
+      content: "PN\nP1\n"
+
+- id: partgor.unknown_tag_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches PartGor.scala:136-137 (validateTags): -f names a tag the dictionary does not have. Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -f P1,P9 <(gor ${ROOT}/vars.gord -f #{tags}); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+
+- id: partgor.two_split_methods_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches PartGor.scala:150: only one of -parts, -partsize, -partscale may be given. Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -parts 2 -partsize 2 <(gor ${ROOT}/vars.gord -f #{tags}); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+
+- id: partgor.missing_dict_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches PartGor.scala:166-169: PARTGOR without -dict. Change detection only."
+  query: "create #t# = partgor -parts 2 <(gor ${ROOT}/vars.gord -f #{tags}); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+
+- id: partgor.single_column_dictionary_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches PartGor.scala:178: a dictionary with one column has no tags. Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/one.gord <(gor ${ROOT}/vars.gord -f #{tags}); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+    - path: "one.gord"
+      content: "a.gor\nb.gor\n"
+
+- id: partgor.ff_nested_gor_query_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches AnalysisUtilities.scala:250: a nested -ff query must be a NOR query. Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -ff <(gor ${ROOT}/a.gor | select 1,2,PN) <(gor ${ROOT}/vars.gord -f #{tags}); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+
+- id: partgor.non_nested_expression_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches PartGor.scala:67-70: the expression is not a nested query. Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord ${ROOT}/a.gor; gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+
+- id: partgor.steps_after_the_expression
+  tier: baseline
+  mode: exact
+  behavior: "Reaches PartGor.scala:102 and MacroUtilities.getExtraStepsFromQuery: steps after the nested expression in the CREATE are appended to every partition query (undocumented). Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -partsize 2 <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN) | where Pos > 100; gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+
+- id: partgor.seven_column_dictionary
+  tier: baseline
+  mode: exact
+  behavior: "Reaches PartGor.scala:186 and getMultiTagBucketMap (239-244): a 7-column dictionary (file, alias, range, tags). Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/vars7.gord -partsize 2 <(gor ${ROOT}/vars7.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars7.gord"
+      content: "a.gor	P1	chr1	0	chr2	1000	P1\nb.gor	P2	chr1	0	chr2	1000	P2\nc.gor	P3	chr1	0	chr2	1000	P3\nd.gor	P4	chr1	0	chr2	1000	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+
+- id: partgor.bucketed_dictionary
+  tier: baseline
+  mode: exact
+  behavior: "Reaches PartGor.scala:202-205 (bucket after '|') and the bucket-aware split (splitIntoPartitions with bucketed and unbucketed tags, 301-312). bkt1.gor holds P1 and P2 with a source column. Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/varsb.gord <(gor ${ROOT}/varsb.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "varsb.gord"
+      content: "a.gor|bkt1.gor	P1\nb.gor|bkt1.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+    - path: "bkt1.gor"
+      content: "Chrom	Pos	PN	Source\nchr1	100	P1	P1\nchr1	150	P2	P2\nchr2	50	P1	P1\n"
+
+- id: partgor.nested_expression_without_gor
+  tier: baseline
+  mode: exact
+  behavior: "Reaches PartGor.scala:95-96: a nested expression that does not start with gor gets 'gor ' prepended (undocumented). Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord <(${ROOT}/vars.gord -f #{tags} | select 1,2,PN); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\nc.gor	P3\nd.gor	P4\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\nchr2	50	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN\nchr1	120	P3\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN\nchr2	10	P4\n"
+- id: partgor.unknown_option_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches MacroInfo.scala:57-58: an option PARTGOR does not have. Change detection only."
+  query: "create #t# = partgor -dict ${ROOT}/vars.gord -zz <(gor ${ROOT}/vars.gord -f #{tags}); gor [#t#]"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+
+- id: partgor.statement_without_create_ending_in_write
+  tier: baseline
+  mode: exact
+  behavior: "Reaches MacroInfo.scala:102-103: a PARTGOR statement whose last step is WRITE; the summary query becomes 'top 0'. Change detection only."
+  query: "partgor -dict ${ROOT}/vars.gord <(gor ${ROOT}/vars.gord -f #{tags} | select 1,2,PN) | write ${ROOT}/out.gorz"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN\nchr1	100	P1\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN\nchr1	150	P2\n"
+

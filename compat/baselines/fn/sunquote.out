@@ -3,3 +3,7 @@
 ChromNOR	PosNOR	RowNum	X
 chrN	0	0	a
 <<<
+>>> fn.sunquote.lone_quote_and_escaped_closing_quote_are_kept
+ChromNOR	PosNOR	RowNum	a	b	c	d
+chrN	0	0	'	'ab\'	"	"ab\"
+<<<

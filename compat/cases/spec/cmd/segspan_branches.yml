@@ -1,0 +1,16 @@
+- id: cmd.segspan.gc_maxseg_cuts_long_spans_into_pieces
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "SEGSPAN.rst: -maxseg can be used to ensure the output segments are not too large. Group a: 100-180 and 150-260 span 100-260 (2 segments), longer than -maxseg 100, so it is cut into 100-200 and 200-260, each from the same 2 segments. 400-450 stands alone. On chr2 the group starts again: 10-20 (1). Expectation reasoned (the page does not show a cut)"
+  cites: ["documentation/src/command/SEGSPAN.rst"]
+  query: "gor ${ROOT}/s.gor | SEGSPAN -gc G -maxseg 100"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom\tbpStart\tbpStop\tG\nchr1\t100\t180\ta\nchr1\t150\t260\ta\nchr1\t400\t450\ta\nchr2\t10\t20\ta\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount	G
+    chr1	100	200	2	a
+    chr1	200	260	2	a
+    chr1	400	450	1	a
+    chr2	10	20	1	a

@@ -1,0 +1,80 @@
+- id: model.link.unsupported_version_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches LinkFile.create default branch: '## VERSION = 2'. Message pinned."
+  query: "gor ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 2\n#File	Timestamp	MD5	Serial	Info\nv1.gor	2024-01-01T00:00:00Z		1	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+
+- id: model.link.time_before_every_entry
+  tier: baseline
+  mode: error
+  behavior: "Reaches LinkFile.getEntry index < 0 (no entry at or before -time 2023-01-01). Undocumented outcome; pinned."
+  query: "gor -time 2023-01-01T00:00:00Z ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv1.gor	2024-01-01T00:00:00Z		1	\nv2.gor	2024-06-01T00:00:00Z		2	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"
+
+- id: model.link.entry_without_a_file_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches LinkFileEntryV1.parseLine empty first column. Message pinned."
+  query: "gor ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv1.gor	2024-01-01T00:00:00Z		1	\n	2024-06-01T00:00:00Z		2	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+
+- id: model.link.entry_with_a_bad_timestamp_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches LinkFileEntryV1.parseLine with an unparsable Timestamp ('June'). Message pinned."
+  query: "gor ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv1.gor	2024-01-01T00:00:00Z		1	\nv2.gor	June		2	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"
+
+- id: model.link.rewriting_the_same_target_with_new_content
+  tier: baseline
+  mode: exact
+  behavior: "Exercises LinkFileV1.appendEntry on a second write to the same target o1.gor (different rows, same -link); whether the duplicate-URL check in validateEntry fires is not observable from the output. Undocumented; pinned."
+  query: "create a = gor ${ROOT}/in1.gor | write ${ROOT}/o1.gor -link ${ROOT}/o.gor.link; create b = gor [a] | top 0 | merge ${ROOT}/in2.gor | write ${ROOT}/o1.gor -link ${ROOT}/o.gor.link; gor [b] | top 0 | merge ${ROOT}/o.gor.link"
+  inputs:
+    - path: "in1.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\nchr2	5	b\n"
+    - path: "in2.gor"
+      content: "Chrom	Pos	V\nchr1	7	c\n"
+
+- id: model.link.rewriting_the_same_content_reuses_the_entry
+  tier: baseline
+  mode: exact
+  behavior: "Exercises LinkFileV1.appendEntry/handleRepeatedEntries with two writes of the same rows (-m, o1.gor then o2.gor, same -link); whether the entry is reused is not observable from the output. Undocumented; pinned."
+  query: "create a = gor ${ROOT}/in1.gor | write -m ${ROOT}/o1.gor -link ${ROOT}/o.gor.link; create b = gor [a] | top 0 | merge ${ROOT}/in1.gor | write -m ${ROOT}/o2.gor -link ${ROOT}/o.gor.link; gor [b] | top 0 | merge ${ROOT}/o.gor.link"
+  inputs:
+    - path: "in1.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\nchr2	5	b\n"
+
+- id: model.link.v1_entry_without_timestamp
+  tier: baseline
+  mode: exact
+  behavior: "Reaches LinkFileEntryV1.parseLine empty-Timestamp branch (timestamp 0): v2.gor's entry has no time, v1.gor's is 2024-01-01; read without -time. Which entry is newest is undocumented; pinned."
+  query: "gor ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv1.gor	2024-01-01T00:00:00Z		1	\nv2.gor			2	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"

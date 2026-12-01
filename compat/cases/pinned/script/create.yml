@@ -1,0 +1,57 @@
+- id: script.create.two_final_queries_last_one_wins
+  tier: baseline
+  mode: exact
+  behavior: "ScriptExecutionEngine.scala:61 means to refuse a second final (non-CREATE) statement with Only one final command is allowed, but tests creates.contains(\"[]\"), which on a ConcurrentHashMap checks the values, not the keys, so it never fires and the second statement silently replaces the first. Records which statement wins (code finding). Change detection only."
+  query: "gor ${ROOT}/a.gor | top 1; gor ${ROOT}/a.gor | top 2"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: script.create.name_with_a_bracket_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches ScriptExecutionEngine.scala:75-76: a CREATE name containing '['. Change detection only."
+  query: "create [x] = gor ${ROOT}/a.gor; gor [[x]]"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: script.create.reference_to_an_undefined_relation_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches ScriptExecutionEngine.scala:241-246 (postValidateExecution): the final query reads [#y#], which no CREATE defines, while #x# is unused. Change detection only."
+  query: "create #x# = gor ${ROOT}/a.gor; gor [#y#]"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: script.create.external_virtual_relation_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches ScriptExecutionEngine.scala:217-224 (preValidateExecution): a [file:...] external virtual relation that nothing resolves. Change detection only."
+  query: "create #x# = gor [file:${ROOT}/a.gor]; gor [#x#]"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: script.include.injects_the_creates_of_a_file
+  tier: baseline
+  mode: exact
+  behavior: "Reaches ScriptExecutionEngine.scala:105-114 (injectIncludes): INCLUDE (undocumented) inserts the CREATE statements of inc.gorq, dropping its last statement; inc.gorq reads a.gor relative to the project root. Change detection only."
+  query: "include ${ROOT}/inc.gorq; gor [#x#] | calc y 1"
+  inputs:
+    - path: "inc.gorq"
+      content: "create #x# = gor a.gor | top 2;\ngor [#x#]\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: script.include.circular_include_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches ScriptExecutionEngine.scala:106: an include file that includes itself hits the level limit. Change detection only."
+  query: "include ${ROOT}/loop.gorq; gor ${ROOT}/a.gor"
+  inputs:
+    - path: "loop.gorq"
+      content: "include loop.gorq;\ncreate #x# = gor a.gor;\ngor [#x#]\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"

@@ -3,3 +3,15 @@
 ChromNOR	PosNOR	RowNum	X
 chrN	0	0	1
 <<<
+>>> fn.int.double_beyond_the_integer_range_is_refused
+ERROR: Error in step: CALC a int(3.5e9)
+3.5E9 is too large for an int value
+Header: ChromNOR	PosNOR	RowNum
+Row: chrN	0	0
+<<<
+>>> fn.int.long_beyond_the_integer_range_is_refused
+ERROR: Error in step: CALC a int(3000000000+1)
+3000000001 is too large for an int value
+Header: ChromNOR	PosNOR	RowNum
+Row: chrN	0	0
+<<<

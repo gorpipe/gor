@@ -1,0 +1,52 @@
+- id: cmd.varjoin.i_returns_each_included_left_row_once
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-i returns only the left rows included in the overlap, without right columns. Under -norm a match needs equal position, ref and alt: 10 C>G matches two right rows but is returned once; 14 C>A does not match 14 C>T (different alt); 20 T>A matches. Reaches the inclusOnly branch of VarJoinAnalysis.SegVarOverlap and the exact-join comparison failing on alt"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/vl.gor | VARJOIN -norm -i ${ROOT}/vr.gor"
+  inputs:
+    - path: "vl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tC\tG\nchr1\t14\tC\tA\nchr1\t20\tT\tA\n"
+    - path: "vr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tC\tG\tr1\nchr1\t10\tC\tG\tr2\nchr1\t14\tC\tT\tr3\nchr1\t20\tT\tA\tr4\n"
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	10	C	G
+    chr1	20	T	A
+
+- id: cmd.varjoin.ic_counts_every_matching_right_row
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ic: every left row with OverlapCount, the number of right rows that overlap. Same rows as the -i case under -norm: 10 C>G has two equal right rows (2), 14 C>A none (0), 20 T>A one (1)"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/vl.gor | VARJOIN -norm -ic ${ROOT}/vr.gor"
+  inputs:
+    - path: "vl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tC\tG\nchr1\t14\tC\tA\nchr1\t20\tT\tA\n"
+    - path: "vr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tC\tG\tr1\nchr1\t10\tC\tG\tr2\nchr1\t14\tC\tT\tr3\nchr1\t20\tT\tA\tr4\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	OverlapCount
+    chr1	10	C	G	2
+    chr1	14	C	A	0
+    chr1	20	T	A	1
+
+- id: cmd.varjoin.long_left_stream_keeps_buffered_right_rows
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "10010 left rows (A>C at every position 1..10010) against three right rows. Only equal variants join (-norm): 5 A>C and 10005 A>C; 10006 A>G differs in alt. The left stream passes 10000 rows, where VarJoinAnalysis prunes its per-group right-row buffers (groupClean); the case runs through that point and checks the joins on either side of it (the 10005 row is read after the prune, so it does not prove a buffered row survives pruning)"
+  cites: ["documentation/src/command/VARJOIN.rst", "documentation/src/variantData.rst", "documentation/src/command/GORROWS.rst"]
+  needsReference: true
+  query: "gorrows -p chr1:1-10011 | calc Ref 'A' | calc Alt 'C' | VARJOIN -norm ${ROOT}/vr.gor"
+  inputs:
+    - path: "vr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t5\tA\tC\tx\nchr1\t10005\tA\tC\ty\nchr1\t10006\tA\tG\tz\n"
+  expected: |
+    chrom	pos	Ref	Alt	Posx	Refx	Altx	Tag
+    chr1	5	A	C	5	A	C	x
+    chr1	10005	A	C	10005	A	C	y

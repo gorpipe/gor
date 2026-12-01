@@ -1,0 +1,103 @@
+- id: cmd.sort.nor_numeric_reverse
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-c V:rn sorts numerically in reverse (SORT.rst): 100, 10, 9"
+  cites: ["documentation/src/command/SORT.rst"]
+  query: "nor ${ROOT}/s.tsv | sort -c V:rn"
+  inputs:
+    - path: "s.tsv"
+      content: "#K\tV\na\t10\nb\t9\nc\t100\n"
+  expected: |
+    ChromNOR	PosNOR	K	V
+    chrN	0	c	100
+    chrN	0	a	10
+    chrN	0	b	9
+
+- id: cmd.sort.nr_is_the_same_as_rn
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The qualifiers may be written in either order: :nr, like the documented :rn, sorts numerically in reverse (undocumented spelling, accepted by the parser)"
+  cites: ["documentation/src/command/SORT.rst"]
+  query: "nor ${ROOT}/s.tsv | sort -c V:nr"
+  inputs:
+    - path: "s.tsv"
+      content: "#K\tV\na\t10\nb\t9\nc\t100\n"
+  expected: |
+    ChromNOR	PosNOR	K	V
+    chrN	0	c	100
+    chrN	0	a	10
+    chrN	0	b	9
+
+- id: cmd.sort.r_alone_is_reverse_text_order
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: ":r without n reverses the alphabetical (text) order, in which 10 < 100 < 9, so the rows come out 9, 100, 10 rather than in reverse numeric order"
+  cites: ["documentation/src/command/SORT.rst"]
+  query: "nor ${ROOT}/s2.tsv | sort -c W:r"
+  inputs:
+    - path: "s2.tsv"
+      content: "#K\tW\na\t10\nb\t9\nc\t100\n"
+  expected: |
+    ChromNOR	PosNOR	K	W
+    chrN	0	b	9
+    chrN	0	c	100
+    chrN	0	a	10
+
+- id: cmd.sort.chrom_orders_a_whole_chromosome
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SORT chrom sorts over an entire chromosome (SORT.rst). After making Pos2 the position column the rows of chr1 come out in Pos2 order 100, 200, 300, then chr2"
+  cites: ["documentation/src/command/SORT.rst"]
+  query: "gor ${ROOT}/x.gor | select Chrom,Pos2,Pos | sort chrom"
+  inputs:
+    - path: "x.gor"
+      content: "Chrom\tPos\tPos2\nchr1\t1\t300\nchr1\t2\t100\nchr1\t3\t200\nchr2\t1\t50\n"
+  expected: |
+    Chrom	Pos2	Pos
+    chr1	100	2
+    chr1	200	3
+    chr1	300	1
+    chr2	50	1
+
+- id: cmd.sort.genome_orders_everything
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "SORT genome sorts over the entire genome (SORT.rst); on this input the result is the same as SORT chrom"
+  cites: ["documentation/src/command/SORT.rst"]
+  query: "gor ${ROOT}/x.gor | select Chrom,Pos2,Pos | sort genome"
+  inputs:
+    - path: "x.gor"
+      content: "Chrom\tPos\tPos2\nchr1\t1\t300\nchr1\t2\t100\nchr1\t3\t200\nchr2\t1\t50\n"
+  expected: |
+    Chrom	Pos2	Pos
+    chr1	100	2
+    chr1	200	3
+    chr1	300	1
+    chr2	50	1
+
+- id: cmd.calc.equals_sign_between_name_and_expression
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CALC.rst: 'The CALC command also allows equal sign, e.g. calc colname = expression'"
+  cites: ["documentation/src/command/CALC.rst"]
+  query: "norrows 1 | calc x = 1+1"
+  expected: |
+    ChromNOR	PosNOR	RowNum	x
+    chrN	0	0	2
+
+- id: cmd.calc.several_columns_in_one_step
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "CALC colname1,colname2 expression1,expression2 (CALC.rst usage) adds one column per expression, in order; a comma inside a function call does not split the expressions"
+  cites: ["documentation/src/command/CALC.rst"]
+  query: "norrows 1 | calc a,b,c 1+1,'x',left('abc',2)"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	2	x	ab

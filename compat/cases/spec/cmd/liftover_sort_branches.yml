@@ -1,0 +1,28 @@
+- id: cmd.liftover.relocate_sorts_more_rows_than_one_sort_buffer
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LIFTOVER re-orders the entire output (LIFTOVER.rst: a blocking operation similar to SORT genome). 1,500,000 positions chr1 1..1500000 (GORROWS -p is half-open) lifted through one - block chr1 0-2000000 -> 0-2000000 arrive in descending target order: p -> 2000001-p. The sort holds 500,000 rows per buffer, so the output is merged from three sorted spill files (SortGenome, MultiFileSource, DuoSourceGen). VERIFYORDER passes and all 1,500,000 rows come back."
+  cites: ["documentation/src/command/LIFTOVER.rst", "documentation/src/command/LIFTOVER_ANNOTATE.rst"]
+  query: "gorrows -p chr1:1-1500001 | LIFTOVER ${ROOT}/chain.gor -snp | verifyorder | group chrom -count | select 1,2,allCount"
+  inputs:
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	2000000	chr1	0	2000000	-	100\n"
+  expected: |
+    chrom	bpStart	allCount
+    chr1	0	1500000
+
+- id: cmd.liftover.relocate_merged_spill_starts_at_the_smallest_lifted_position
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "As relocate_sorts_more_rows_than_one_sort_buffer: after the merge of the spill files the first row is the smallest target position, source 1500000 -> 2000001-1500000 = 500001."
+  cites: ["documentation/src/command/LIFTOVER.rst", "documentation/src/command/LIFTOVER_ANNOTATE.rst"]
+  query: "gorrows -p chr1:1-1500001 | LIFTOVER ${ROOT}/chain.gor -snp | top 1 | select 1,2,hgold_pos,hgold_qStrand"
+  inputs:
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	2000000	chr1	0	2000000	-	100\n"
+  expected: |
+    chrom	pos	hgold_pos	hgold_qStrand
+    chr1	500001	1500000	-
+

@@ -1,0 +1,26 @@
+- id: format.vcf_plain.contig_header_p_finds_chr10
+  tier: baseline
+  mode: error
+  behavior: "kc.vcf is a plain (uncompressed) VCF whose ##contig lines declare chr1, chr2, chr10, chrX in that (karyotypic) order, and whose rows follow it: chr1 100 k1, chr1 200 k2, chr2 150 k3, chr10 50 k4, chr10 300 k5, chrX 10 k6. The file is ordered by its own declared contig order, so a range read must find every row in the range. -p chr10 gives k4 and k5. Reaches VcfGzGenomicIterator.seek, which refuses: 'Cant seek to .vcf files without an index.' GOR.rst lists GORZ, BAM and Tabix as genomic ordered files, not plain or unindexed VCF, so whether -p should work here is a design question; pinned."
+  query: "gor -p chr10 ${ROOT}/kc.vcf | select 1-3"
+  inputs:
+    - path: "kc.vcf"
+      content: "##fileformat=VCFv4.2\n##contig=<ID=chr1,length=1000>\n##contig=<ID=chr2,length=1000>\n##contig=<ID=chr10,length=1000>\n##contig=<ID=chrX,length=1000>\n#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO\nchr1	100	k1	A	C	.	.	.\nchr1	200	k2	G	T	.	.	.\nchr2	150	k3	C	G	.	.	.\nchr10	50	k4	T	A	.	.	.\nchr10	300	k5	A	G	.	.	.\nchrX	10	k6	G	C	.	.	.\n"
+
+- id: format.vcf_plain.bgzip_without_index_p_range
+  tier: baseline
+  mode: error
+  behavior: "vars.vcf.gz is the bgzipped VCF of compat/data/formats (rows chr1 103 rs1, chr1 300 '.', chr2 153 rs3) given here without its .tbi index, so it can only be read front to back. -p chr2 still gives the chr2 row, rs3. Reaches VcfGzGenomicIterator.seek, which refuses: 'Cant seek to .vcf files without an index.' GOR.rst lists GORZ, BAM and Tabix as genomic ordered files, not plain or unindexed VCF, so whether -p should work here is a design question; pinned."
+  query: "gor -p chr2 ${ROOT}/v.vcf.gz | select 1-3"
+  inputs:
+    - path: "v.vcf.gz"
+      contentFile: "formats/vars.vcf.gz"
+
+- id: format.vcf_plain.contig_header_full_read_order
+  tier: baseline
+  mode: exact
+  behavior: "Reads a plain VCF whose ##contig lines are in karyotypic order (VcfIteratorFactory plain-VCF path; -p on the same file fails in VcfGzGenomicIterator.seek, so VcfSeekableIterator is not the reader here). Whether it streams file order or GOR order is undocumented; pinned."
+  query: "gor ${ROOT}/kc.vcf | select 1-3"
+  inputs:
+    - path: "kc.vcf"
+      content: "##fileformat=VCFv4.2\n##contig=<ID=chr1,length=1000>\n##contig=<ID=chr2,length=1000>\n##contig=<ID=chr10,length=1000>\n##contig=<ID=chrX,length=1000>\n#CHROM	POS	ID	REF	ALT	QUAL	FILTER	INFO\nchr1	100	k1	A	C	.	.	.\nchr1	200	k2	G	T	.	.	.\nchr2	150	k3	C	G	.	.	.\nchr10	50	k4	T	A	.	.	.\nchr10	300	k5	A	G	.	.	.\nchrX	10	k6	G	C	.	.	.\n"

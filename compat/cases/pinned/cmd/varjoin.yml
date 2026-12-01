@@ -1,0 +1,143 @@
+- id: cmd.varjoin.xl_without_xr_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches VarJoin.scala:121: an equi-join column on one side only is refused (You must specify both -xl and -xr). Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN -xl Ref ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\n"
+  needsReference: true
+
+- id: cmd.varjoin.left_source_with_three_columns_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches VarJoin.scala:124: a left source with fewer than four columns cannot carry chrom, pos, ref and alt. Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\nchr1\t10\tA\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\n"
+  needsReference: true
+
+- id: cmd.varjoin.right_source_with_three_columns_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches VarJoin.scala:127: the same check for the right source. Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\nchr1\t10\tA\n"
+  needsReference: true
+
+- id: cmd.varjoin.ambiguous_left_reference_columns_are_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches VarJoin.scala:130: a left source with both Ref and Reference needs -ref or -refl. Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tReference\tAlt\nchr1\t10\tA\tA\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\n"
+  needsReference: true
+
+- id: cmd.varjoin.ambiguous_right_reference_columns_are_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches VarJoin.scala:133: the same for the right source. The message prints the LEFT header although the right one is ambiguous. Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tReference\tAlt\nchr1\t10\tA\tA\tC\n"
+  needsReference: true
+
+- id: cmd.varjoin.ambiguous_left_alt_columns_are_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches VarJoin.scala:136: a left source with both Alt and Call needs -alt or -altl. Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tAlt\tCall\nchr1\t10\tA\tC\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\n"
+  needsReference: true
+
+- id: cmd.varjoin.ambiguous_right_alt_columns_are_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches VarJoin.scala:139: a right source with both Alt and Allele needs -alt or -altr; again the message prints the left header. Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tAllele\nchr1\t10\tA\tC\tC\n"
+  needsReference: true
+
+- id: cmd.varjoin.ic_with_l_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches VarJoin.scala:142: -ic cannot be combined with -l, -n, -i or -ir. Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN -ic -l ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\n"
+  needsReference: true
+
+- id: cmd.varjoin.ir_with_n_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches VarJoin.scala:145: -ir cannot be combined with -l, -n, -i or -ic. Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN -ir -n ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\n"
+  needsReference: true
+
+- id: cmd.varjoin.allele_column_is_an_alt
+  tier: baseline
+  mode: exact
+  behavior: "Reaches VarJoin.scala:155-162: a column named Allele is taken as the alt when there is no Alt or Call (undocumented; VARJOIN.rst names only Alt and Call). Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN -norm ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tAllele\tTag\nchr1\t10\tA\tC\tr1\n"
+  needsReference: true
+
+- id: cmd.varjoin.p_with_open_end_range
+  tier: baseline
+  mode: exact
+  behavior: "Reaches VarJoin.scala:73-76: -p with a start and an open end (chr1:5-). Undocumented range form; -p is known not to restrict a file right source (cmd.varjoin.p_does_not_restrict_a_file_right_source). Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN -norm -p chr1:5- ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\n"
+  needsReference: true
+
+- id: cmd.varjoin.p_with_chromosome_only
+  tier: baseline
+  mode: exact
+  behavior: "Reaches VarJoin.scala:73-74: -p naming a chromosome only. Pinned for change detection only"
+  query: "gor ${ROOT}/pl.gor | VARJOIN -norm -p chr1 ${ROOT}/pr.gor"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\n"
+    - path: "pr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\n"
+  needsReference: true

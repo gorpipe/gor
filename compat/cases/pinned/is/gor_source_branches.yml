@@ -1,0 +1,52 @@
+- id: "is.gor.ff_nor_tag_file_reads_the_third_column"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches GorOptions.readTags isNorFile branch (tag file named .nor: the tag is cut from the second tab, which yields an empty tag and the empty-tag error). Undocumented; pinned."
+  query: "gor -ff ${ROOT}/tags.nor ${ROOT}/vars.gord"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+    - path: "tags.nor"
+      content: "#a	b	PN\nx	y	P2\n"
+
+- id: "is.gor.p_given_twice_uses_the_last"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches GorOptions -p 'last range wins' (allRanges[length-1]). Undocumented; pinned."
+  query: "gor -p chr1 -p chr2 ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: "is.gor.p_with_a_bare_number_chromosome"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches GorOptions -p isAllDigit branch: -p 1:1-1000 on a file with chr1. Undocumented; pinned."
+  query: "gor -p 1:1-1000 ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: "is.gor.s_same_file_name_in_two_folders"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches GorOptions.setUniqueSourceNames disambiguation (x/a.gor and y/a.gor). Undocumented; pinned."
+  query: "gor -s Src ${ROOT}/x/a.gor ${ROOT}/y/a.gor"
+  inputs:
+    - path: "x/a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+    - path: "y/a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+
+- id: "is.gor.s_same_file_twice"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches GorOptions.setUniqueSourceNames numeric suffix branch (the same path twice). Undocumented; pinned."
+  query: "gor -s Src ${ROOT}/a.gor ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"

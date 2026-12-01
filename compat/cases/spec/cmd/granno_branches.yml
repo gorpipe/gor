@@ -1,0 +1,172 @@
+- id: cmd.granno.sc_min_max_compare_strings
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-sc S with -min/-max and no list option: per 1000bp bin the smallest and largest string. chr1 S b,a,c,b -> a and c; chr2 z,y,x -> x and z. Reaches AggregateState's string min/max updates without list collection (RangeAggregate.scala:491,496,606,615)"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -sc S -min -max | select Chrom,Pos,S,min_S,max_S"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tG\tV\tF\tS\nchr1\t100\ta\t4\t1.5\tb\nchr1\t200\tb\t1\t2.5\ta\nchr1\t300\ta\t7\t0.5\tc\nchr1\t400\ta\t3\t1.5\tb\nchr2\t100\ta\t5\tNA\tz\nchr2\t200\tb\tx\tNA\ty\nchr2\t300\ta\t6\tNA\tx\n"
+  expected: |
+    Chrom	Pos	S	min_S	max_S
+    chr1	100	b	a	c
+    chr1	200	a	a	c
+    chr1	300	c	a	c
+    chr1	400	b	a	c
+    chr2	100	z	x	z
+    chr2	200	y	x	z
+    chr2	300	x	x	z
+
+- id: cmd.granno.sc_med_is_the_middle_string
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-sc S -med: median of the strings in the bin. chr1 sorted a,b,b,c: both middle values are b; chr2 sorted x,y,z -> y. Values chosen so the median is unambiguous"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -sc S -med | select Chrom,Pos,med_S"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tG\tV\tF\tS\nchr1\t100\ta\t4\t1.5\tb\nchr1\t200\tb\t1\t2.5\ta\nchr1\t300\ta\t7\t0.5\tc\nchr1\t400\ta\t3\t1.5\tb\nchr2\t100\ta\t5\tNA\tz\nchr2\t200\tb\tx\tNA\ty\nchr2\t300\ta\t6\tNA\tx\n"
+  expected: |
+    Chrom	Pos	med_S
+    chr1	100	b
+    chr1	200	b
+    chr1	300	b
+    chr1	400	b
+    chr2	100	y
+    chr2	200	y
+    chr2	300	y
+
+- id: cmd.granno.fc_min_max_set_lis_and_empty_when_no_number
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-fc F with -min -max -set -lis. chr1 F 1.5,2.5,0.5,1.5 -> min 0.5, max 2.5, set 0.5,1.5,2.5 (distinct, sorted), list in row order. On chr2 every F is NA, so there is no value to aggregate and each annotation is empty (GRANNO.rst does not say what an all-missing bin gives; empty is the reasoned answer, as for GROUP)"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -fc F -min -max -set -lis | select Chrom,Pos,min_F,max_F,set_F,lis_F"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tG\tV\tF\tS\nchr1\t100\ta\t4\t1.5\tb\nchr1\t200\tb\t1\t2.5\ta\nchr1\t300\ta\t7\t0.5\tc\nchr1\t400\ta\t3\t1.5\tb\nchr2\t100\ta\t5\tNA\tz\nchr2\t200\tb\tx\tNA\ty\nchr2\t300\ta\t6\tNA\tx\n"
+  expected: |
+    Chrom	Pos	min_F	max_F	set_F	lis_F
+    chr1	100	0.5	2.5	0.5,1.5,2.5	1.5,2.5,0.5,1.5
+    chr1	200	0.5	2.5	0.5,1.5,2.5	1.5,2.5,0.5,1.5
+    chr1	300	0.5	2.5	0.5,1.5,2.5	1.5,2.5,0.5,1.5
+    chr1	400	0.5	2.5	0.5,1.5,2.5	1.5,2.5,0.5,1.5
+    chr2	100				
+    chr2	200				
+    chr2	300				
+
+- id: cmd.granno.gc_group_with_only_non_numbers_gets_empty_values
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-gc G -ic V -min -sum -avg per bin and group. chr1 a 4,7,3 -> 3, 14, 4.666666666666667; chr1 b 1 -> 1, 1, 1.0; chr2 a 5,6 -> 5, 11, 5.5; chr2 b has only x, not a number, so its annotations are empty. Empty for a group with no numeric value is reasoned, GRANNO.rst does not cover it"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -gc G -ic V -min -sum -avg | select Chrom,Pos,G,min_V,avg_V,sum_V"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tG\tV\tF\tS\nchr1\t100\ta\t4\t1.5\tb\nchr1\t200\tb\t1\t2.5\ta\nchr1\t300\ta\t7\t0.5\tc\nchr1\t400\ta\t3\t1.5\tb\nchr2\t100\ta\t5\tNA\tz\nchr2\t200\tb\tx\tNA\ty\nchr2\t300\ta\t6\tNA\tx\n"
+  expected: |
+    Chrom	Pos	G	min_V	avg_V	sum_V
+    chr1	100	a	3	4.666666666666667	14
+    chr1	200	b	1	1.0	1
+    chr1	300	a	3	4.666666666666667	14
+    chr1	400	a	3	4.666666666666667	14
+    chr2	100	a	5	5.5	11
+    chr2	200	b			
+    chr2	300	a	5	5.5	11
+
+- id: cmd.granno.annotation_columns_follow_input_column_order
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-fc F -ic V -sum: two input columns given in the opposite order to the input. GRANNO.rst: one result column per input column named option_input; they come in input-column order (V before F) and each holds its own column's sum: chr1 V 15, F 6.0; chr2 V 11 (x ignored), F empty (all NA)"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/g.gor | GRANNO 1000 -fc F -ic V -sum | select Chrom,Pos,sum_V,sum_F"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tG\tV\tF\tS\nchr1\t100\ta\t4\t1.5\tb\nchr1\t200\tb\t1\t2.5\ta\nchr1\t300\ta\t7\t0.5\tc\nchr1\t400\ta\t3\t1.5\tb\nchr2\t100\ta\t5\tNA\tz\nchr2\t200\tb\tx\tNA\ty\nchr2\t300\ta\t6\tNA\tx\n"
+  expected: |
+    Chrom	Pos	sum_V	sum_F
+    chr1	100	15	6.0
+    chr1	200	15	6.0
+    chr1	300	15	6.0
+    chr1	400	15	6.0
+    chr2	100	11	
+    chr2	200	11	
+    chr2	300	11	
+
+- id: cmd.granno.range_int_stats_per_group
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-range 100 -gc G: each group spans at most 100bp, so a group is all its rows on the chromosome. a on chr1 has V 3,9,5 and NA (ignored): min 3, med 5, max 9, avg 17/3, sum 17. b on chr1 V 7. b on chr2 is a new group (other chromosome) whose only V is x, so its annotations are empty. Reaches RangeAggregate's integer statistics and empty-group output, which no case took"
+  cites: ["documentation/src/command/GRANNO.rst", "documentation/src/groupingAndAggregation.rst"]
+  query: "gor ${ROOT}/r.gor | GRANNO 100 -range -gc G -ic V -min -med -max -avg -sum | select Chrom,Pos,G,min_V,med_V,max_V,avg_V,sum_V"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom\tPos\tG\tV\tF\tS\nchr1\t100\ta\t3\t1.5\tq\nchr1\t110\ta\t9\t0.5\tp\nchr1\t120\ta\t5\t2.5\tq\nchr1\t130\tb\t7\t2.0\tr\nchr1\t140\ta\tNA\tNA\ts\nchr2\t100\tb\tx\tx\tt\n"
+  expected: |
+    Chrom	Pos	G	min_V	med_V	max_V	avg_V	sum_V
+    chr1	100	a	3	5	9	5.666666666666667	17
+    chr1	110	a	3	5	9	5.666666666666667	17
+    chr1	120	a	3	5	9	5.666666666666667	17
+    chr1	130	b	7	7	7	7.0	7
+    chr1	140	a	3	5	9	5.666666666666667	17
+    chr2	100	b					
+
+- id: cmd.granno.range_float_min_max_set_lis_dis
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-range -gc G -fc F: a's F 1.5,0.5,2.5 (NA ignored) -> min 0.5, max 2.5, set 0.5,1.5,2.5, list in row order 1.5,0.5,2.5, 3 distinct; b on chr1 2.0; b on chr2 has no number, empty annotations"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/r.gor | GRANNO 100 -range -gc G -fc F -min -max -set -lis -dis | select Chrom,Pos,G,min_F,max_F,set_F,lis_F,dis_F"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom\tPos\tG\tV\tF\tS\nchr1\t100\ta\t3\t1.5\tq\nchr1\t110\ta\t9\t0.5\tp\nchr1\t120\ta\t5\t2.5\tq\nchr1\t130\tb\t7\t2.0\tr\nchr1\t140\ta\tNA\tNA\ts\nchr2\t100\tb\tx\tx\tt\n"
+  expected: |
+    Chrom	Pos	G	min_F	max_F	set_F	lis_F	dis_F
+    chr1	100	a	0.5	2.5	0.5,1.5,2.5	1.5,0.5,2.5	3
+    chr1	110	a	0.5	2.5	0.5,1.5,2.5	1.5,0.5,2.5	3
+    chr1	120	a	0.5	2.5	0.5,1.5,2.5	1.5,0.5,2.5	3
+    chr1	130	b	2.0	2.0	2.0	2.0	1
+    chr1	140	a	0.5	2.5	0.5,1.5,2.5	1.5,0.5,2.5	3
+    chr2	100	b					
+
+- id: cmd.granno.range_string_stats_count_and_cdist
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-range -gc G -sc S with every string annotation plus -count -cdist. a on chr1: S q,p,q,s over 4 distinct rows -> count 4, cdist 4, min p, med q (sorted p,q,q,s: both middles q), max s, set p,q,s, list q,p,q,s, 3 distinct. b on chr1 and b on chr2 are separate one-row groups"
+  cites: ["documentation/src/command/GRANNO.rst"]
+  query: "gor ${ROOT}/r.gor | GRANNO 100 -range -gc G -sc S -count -cdist -min -med -max -set -lis -dis | select Chrom,Pos,G,allCount,distCount,min_S,med_S,max_S,set_S,lis_S,dis_S"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom\tPos\tG\tV\tF\tS\nchr1\t100\ta\t3\t1.5\tq\nchr1\t110\ta\t9\t0.5\tp\nchr1\t120\ta\t5\t2.5\tq\nchr1\t130\tb\t7\t2.0\tr\nchr1\t140\ta\tNA\tNA\ts\nchr2\t100\tb\tx\tx\tt\n"
+  expected: |
+    Chrom	Pos	G	allCount	distCount	min_S	med_S	max_S	set_S	lis_S	dis_S
+    chr1	100	a	4	4	p	q	s	p,q,s	q,p,q,s	3
+    chr1	110	a	4	4	p	q	s	p,q,s	q,p,q,s	3
+    chr1	120	a	4	4	p	q	s	p,q,s	q,p,q,s	3
+    chr1	130	b	1	1	r	r	r	r	r	1
+    chr1	140	a	4	4	p	q	s	p,q,s	q,p,q,s	3
+    chr2	100	b	1	1	t	t	t	t	t	1
+
+- id: cmd.granno.range_std_is_population
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-range -gc G -ic V -std: a has V 1,3 -> population standard deviation 1.0 (GRANNO.rst does not say sample or population; GROUP and binned GRANNO divide by n); b has one value -> 0.0"
+  cites: ["documentation/src/command/GRANNO.rst", "documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/s.gor | GRANNO 100 -range -gc G -ic V -std"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom\tPos\tG\tV\nchr1\t100\ta\t1\nchr1\t120\tb\t5\nchr1\t150\ta\t3\n"
+  expected: |
+    Chrom	Pos	G	V	std_V
+    chr1	100	a	1	1.0
+    chr1	120	b	5	0.0
+    chr1	150	a	3	1.0

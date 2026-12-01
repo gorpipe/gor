@@ -1,0 +1,51 @@
+- id: cmd.dagmap.walks_every_level_and_marks_missing_keys
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Chain root->a->b->c given as a nested query: key root reaches itself (0), a (1), b (2) and c (3), one node per level, listed by distance. Key x is not in the graph, so with -m NA it gets DAG_node NA instead of being dropped"
+  cites: ["documentation/src/command/DAGMAP.rst"]
+  query: "gor ${ROOT}/in.gor | DAGMAP -c G -m NA <(nor ${ROOT}/dag.tsv) | select Chrom,Pos,G,DAG_node"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom\tPos\tG\nchr1\t1\troot\nchr1\t2\tx\n"
+    - path: "dag.tsv"
+      content: "#parent\tchild\nroot\ta\na\tb\nb\tc\n"
+  expected: |
+    Chrom	Pos	G	DAG_node
+    chr1	1	root	root
+    chr1	1	root	a
+    chr1	1	root	b
+    chr1	1	root	c
+    chr1	2	x	NA
+
+- id: cmd.dagmap.cycle_is_reported_as_not_a_dag
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "DAGMAP.rst: the DAG distance can never go over 20. a->b->a is a cycle, so walking from a never ends; it is refused as not a DAG rather than looping"
+  cites: ["documentation/src/command/DAGMAP.rst"]
+  query: "gor ${ROOT}/in.gor | DAGMAP -c G ${ROOT}/cyc.tsv"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom\tPos\tG\nchr1\t1\ta\n"
+    - path: "cyc.tsv"
+      content: "#parent\tchild\na\tb\nb\ta\n"
+  errorContains: "most likely not a DAG"
+
+- id: cmd.dagmap.indag_tests_membership_below_a_node
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "col INDAG('file','node') is true when the value is the node or reachable from it in the parent-child relation (indag.rst is empty; the form and its case-insensitive match are from ParseArith.scala). Below b are b and c: rows b and C pass (C matching c regardless of case), root and a are above b, z is not in the graph. The second INDAG of the same file and node (on H) only adds row 6, whose H is c"
+  cites: ["documentation/src/functions/indag.rst", "gortools/src/main/scala/gorsat/parser/ParseArith.scala"]
+  query: "gor ${ROOT}/in.gor | where G indag('${ROOT}/dag.tsv','b') or H indag('${ROOT}/dag.tsv','b')"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom\tPos\tG\tH\nchr1\t1\troot\t-\nchr1\t2\ta\t-\nchr1\t3\tb\t-\nchr1\t4\tC\t-\nchr1\t5\tz\t-\nchr1\t6\tz\tc\n"
+    - path: "dag.tsv"
+      content: "#parent\tchild\nroot\ta\na\tb\nb\tc\n"
+  expected: |
+    Chrom	Pos	G	H
+    chr1	3	b	-
+    chr1	4	C	-
+    chr1	6	z	c

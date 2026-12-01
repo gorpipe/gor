@@ -1,0 +1,224 @@
+- id: model.gorz_columns.integer_columns_round_trip_in_every_shape
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "WRITE -c stores a .gorz with column store compression; compression must not change the data, so reading the file back returns every row byte for byte. The query writes in a CREATE and reads the written file back in the main query. Each chromosome is its own block (the writer ends a block at every chromosome change), and each block's N column has a different integer shape: a constant step (chrA), a constant (chrB), small rising steps (chrC), small steps both ways (chrD), a jump over 127 inside a range under 256 (chrE), rising steps over 255 (chrF), steps both ways over 127 (chrG), a jump over 32767 inside a range under 65536 (chrH), rising steps over 65535 (chrI), steps both ways over 65535 (chrJ), a range over 2^32 (chrK), negative values (chrL), a missing value (chrM), decimals (chrN) and a two-row block (chrO). All must read back unchanged."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write -c ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	N	Tag\nchrA	1	10	t\nchrA	2	20	t\nchrA	3	30	t\nchrB	1	5	t\nchrB	2	5	t\nchrB	3	5	t\nchrC	1	1	t\nchrC	2	2	t\nchrC	3	4	t\nchrD	1	5	t\nchrD	2	3	t\nchrD	3	4	t\nchrE	1	0	t\nchrE	2	200	t\nchrE	3	10	t\nchrF	1	0	t\nchrF	2	300	t\nchrF	3	1000	t\nchrG	1	0	t\nchrG	2	1000	t\nchrG	3	500	t\nchrH	1	0	t\nchrH	2	40000	t\nchrH	3	100	t\nchrI	1	0	t\nchrI	2	100000	t\nchrI	3	300000	t\nchrJ	1	0	t\nchrJ	2	100000	t\nchrJ	3	50	t\nchrK	1	0	t\nchrK	2	10000000000	t\nchrK	3	5	t\nchrL	1	-5	t\nchrL	2	-7	t\nchrL	3	-6	t\nchrM	1	1	t\nchrM	2		t\nchrM	3	3	t\nchrN	1	1.5	t\nchrN	2	2.25	t\nchrN	3	1e3	t\nchrO	5	7	t\nchrO	9	8	t\n"
+  expected: |
+    Chrom	Pos	N	Tag
+    chrA	1	10	t
+    chrA	2	20	t
+    chrA	3	30	t
+    chrB	1	5	t
+    chrB	2	5	t
+    chrB	3	5	t
+    chrC	1	1	t
+    chrC	2	2	t
+    chrC	3	4	t
+    chrD	1	5	t
+    chrD	2	3	t
+    chrD	3	4	t
+    chrE	1	0	t
+    chrE	2	200	t
+    chrE	3	10	t
+    chrF	1	0	t
+    chrF	2	300	t
+    chrF	3	1000	t
+    chrG	1	0	t
+    chrG	2	1000	t
+    chrG	3	500	t
+    chrH	1	0	t
+    chrH	2	40000	t
+    chrH	3	100	t
+    chrI	1	0	t
+    chrI	2	100000	t
+    chrI	3	300000	t
+    chrJ	1	0	t
+    chrJ	2	100000	t
+    chrJ	3	50	t
+    chrK	1	0	t
+    chrK	2	10000000000	t
+    chrK	3	5	t
+    chrL	1	-5	t
+    chrL	2	-7	t
+    chrL	3	-6	t
+    chrM	1	1	t
+    chrM	2		t
+    chrM	3	3	t
+    chrN	1	1.5	t
+    chrN	2	2.25	t
+    chrN	3	1e3	t
+    chrO	5	7	t
+    chrO	9	8	t
+
+- id: model.gorz_columns.extreme_long_values_round_trip
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE -c stores a .gorz with column store compression; compression must not change the data, so reading the file back returns every row byte for byte. The query writes in a CREATE and reads the written file back in the main query. N holds the largest and smallest 64-bit integers with 0 between them, in one block. Their difference does not fit in 64 bits; the values must still read back unchanged. ENGINE DISAGREES (pinned as the engine behaves): the engine stores the column as offsets from the minimum in one byte (the 64-bit range overflows to -1) and reads back -9223372036854775553, -9223372036854775808, -9223372036854775808 (BlockPacker LongColType range overflow). Correct output: Chrom Pos N Tag / chr1 1 9223372036854775807 t / chr1 2 0 t / chr1 3 -9223372036854775808 t."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write -c ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	N	Tag\nchr1	1	9223372036854775807	t\nchr1	2	0	t\nchr1	3	-9223372036854775808	t\n"
+  expected: |
+    Chrom	Pos	N	Tag
+    chr1	1	-9223372036854775553	t
+    chr1	2	-9223372036854775808	t
+    chr1	3	-9223372036854775808	t
+
+- id: model.gorz_columns.leading_zeros_in_a_number_column_survive
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE -c stores a .gorz with column store compression; compression must not change the data, so reading the file back returns every row byte for byte. The query writes in a CREATE and reads the written file back in the main query. N is 007, 008, 009: text that parses as integers. Compression must keep the text, leading zeros included, not reprint the parsed number. ENGINE DISAGREES (pinned as the engine behaves): the engine reads back 7, 8, 9 (BlockPacker encodes any all-integer column numerically and reprints it). Correct output: Chrom Pos N Tag / chr1 1 007 t / chr1 2 008 t / chr1 3 009 t."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write -c ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	N	Tag\nchr1	1	007	t\nchr1	2	008	t\nchr1	3	009	t\n"
+  expected: |
+    Chrom	Pos	N	Tag
+    chr1	1	7	t
+    chr1	2	8	t
+    chr1	3	9	t
+
+- id: model.gorz_columns.plus_signs_and_negative_zero_survive
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE -c stores a .gorz with column store compression; compression must not change the data, so reading the file back returns every row byte for byte. The query writes in a CREATE and reads the written file back in the main query. N is +5, +6, +8 on chr1 and -0 three times on chr2: text that parses as integers. Compression must keep the sign characters, not reprint the parsed number. ENGINE DISAGREES (pinned as the engine behaves): the engine reads back 5, 6, 8 and 0, 0, 0 (BlockPacker encodes any all-integer column numerically and reprints it). Correct output: Chrom Pos N Tag / chr1 1 +5 t / chr1 2 +6 t / chr1 3 +8 t / chr2 1 -0 t / chr2 2 -0 t / chr2 3 -0 t."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write -c ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	N	Tag\nchr1	1	+5	t\nchr1	2	+6	t\nchr1	3	+8	t\nchr2	1	-0	t\nchr2	2	-0	t\nchr2	3	-0	t\n"
+  expected: |
+    Chrom	Pos	N	Tag
+    chr1	1	5	t
+    chr1	2	6	t
+    chr1	3	8	t
+    chr2	1	0	t
+    chr2	2	0	t
+    chr2	3	0	t
+
+- id: model.gorz_columns.text_columns_round_trip_in_every_shape
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "WRITE -c stores a .gorz with column store compression; compression must not change the data, so reading the file back returns every row byte for byte. The query writes in a CREATE and reads the written file back in the main query. Each chromosome is its own block with a different text shape in T: one repeated value (chr1), two values repeating (chr2), all distinct values (chr3), an all-empty column (chr4), a value alternating with empty (chr5), and values already seen in an earlier block (chr6). U is constant. All must read back unchanged."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write -c ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	T	U\nchr1	1	same	u\nchr1	2	same	u\nchr1	3	same	u\nchr2	1	aa	u\nchr2	2	bb	u\nchr2	3	aa	u\nchr2	4	bb	u\nchr2	5	aa	u\nchr3	1	alpha	u\nchr3	2	beta	u\nchr3	3	gamma	u\nchr4	1		u\nchr4	2		u\nchr5	1	a	u\nchr5	2		u\nchr5	3	a	u\nchr5	4		u\nchr6	1	bb	u\nchr6	2	aa	u\nchr6	3	bb	u\n"
+  expected: |
+    Chrom	Pos	T	U
+    chr1	1	same	u
+    chr1	2	same	u
+    chr1	3	same	u
+    chr2	1	aa	u
+    chr2	2	bb	u
+    chr2	3	aa	u
+    chr2	4	bb	u
+    chr2	5	aa	u
+    chr3	1	alpha	u
+    chr3	2	beta	u
+    chr3	3	gamma	u
+    chr4	1		u
+    chr4	2		u
+    chr5	1	a	u
+    chr5	2		u
+    chr5	3	a	u
+    chr5	4		u
+    chr6	1	bb	u
+    chr6	2	aa	u
+    chr6	3	bb	u
+
+- id: model.gorz_columns.text_lookup_after_the_first_sixteen_blocks
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "WRITE -c stores a .gorz with column store compression; compression must not change the data, so reading the file back returns every row byte for byte. The query writes in a CREATE and reads the written file back in the main query. Contigs c01-c17 hold one row each, so the file has 17 one-row blocks before c18 (the writer ends a block at every contig change). c18 repeats two new values, aa and bb, in a block written after the first sixteen. All rows must read back unchanged."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write -c ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	T\nc01	1	k1\nc02	1	k2\nc03	1	k3\nc04	1	k4\nc05	1	k5\nc06	1	k6\nc07	1	k7\nc08	1	k8\nc09	1	k9\nc10	1	k10\nc11	1	k11\nc12	1	k12\nc13	1	k13\nc14	1	k14\nc15	1	k15\nc16	1	k16\nc17	1	k17\nc18	1	aa\nc18	2	bb\nc18	3	aa\nc18	4	bb\nc18	5	aa\n"
+  expected: |
+    Chrom	Pos	T
+    c01	1	k1
+    c02	1	k2
+    c03	1	k3
+    c04	1	k4
+    c05	1	k5
+    c06	1	k6
+    c07	1	k7
+    c08	1	k8
+    c09	1	k9
+    c10	1	k10
+    c11	1	k11
+    c12	1	k12
+    c13	1	k13
+    c14	1	k14
+    c15	1	k15
+    c16	1	k16
+    c17	1	k17
+    c18	1	aa
+    c18	2	bb
+    c18	3	aa
+    c18	4	bb
+    c18	5	aa
+
+- id: model.gorz_columns.a_first_block_with_130_repeating_values
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "WRITE -c stores a .gorz with column store compression; compression must not change the data, so reading the file back returns every row byte for byte. The query writes in a CREATE and reads the written file back in the main query. GORROWS makes chr1 positions 1-260 (the end is exclusive) and T = 'w' + pos mod 130: 130 distinct values, each twice, in one block at the start of the file. ok is 1 where T is still the value it was written with, so sum_ok equals allCount only if every row survived."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst", "documentation/src/command/GORROWS.rst", "documentation/src/command/GROUP.rst"]
+  query: "create xx = gorrows -p chr1:1-261 | calc T 'w'+str(mod(pos,130)) | write -c ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz | calc ok if(T = 'w'+str(mod(pos,130)),1,0) | group 100000 -count -ic ok -sum"
+  expected: |
+    chrom	bpStart	bpStop	allCount	sum_ok
+    chr1	0	100000	260	260
+
+- id: model.gorz_columns.a_late_block_with_130_repeating_values
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "WRITE -c stores a .gorz with column store compression; compression must not change the data, so reading the file back returns every row byte for byte. The query writes in a CREATE and reads the written file back in the main query. small.gor gives 17 one-row contigs c01-c17, each its own block; MERGE adds c19 positions 1-260 (GORROWS end exclusive) with T = 'w' + pos mod 130, 130 distinct values each twice, in a block written after the first sixteen. The WHERE keeps c19 only. ok is 1 where T is still the value it was written with, so sum_ok equals allCount only if every row survived."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst", "documentation/src/command/GORROWS.rst", "documentation/src/command/GROUP.rst"]
+  query: "create xx = gor ${ROOT}/small.gor | merge <(gorrows -p c19:1-261 | calc T 'w'+str(mod(pos,130))) | write -c ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz | where Chrom = 'c19' | calc ok if(T = 'w'+str(mod(pos,130)),1,0) | group 100000 -count -ic ok -sum"
+  inputs:
+    - path: "small.gor"
+      content: "Chrom	Pos	T\nc01	1	k1\nc02	1	k2\nc03	1	k3\nc04	1	k4\nc05	1	k5\nc06	1	k6\nc07	1	k7\nc08	1	k8\nc09	1	k9\nc10	1	k10\nc11	1	k11\nc12	1	k12\nc13	1	k13\nc14	1	k14\nc15	1	k15\nc16	1	k16\nc17	1	k17\n"
+  expected: |
+    Chrom	bpStart	bpStop	allCount	sum_ok
+    c19	0	100000	260	260
+
+- id: model.gorz_columns.a_chromosome_over_two_blocks_with_1001_distinct_values
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "WRITE -c stores a .gorz with column store compression; compression must not change the data, so reading the file back returns every row byte for byte. The query writes in a CREATE and reads the written file back in the main query. GORROWS makes chr1 positions 1-3003 (end exclusive) and T = 'z' + pos mod 1001: 1001 distinct values, each three times. At about 15 bytes a row that is over 32768 bytes, so the writer has to cut the chromosome into more than one block. ok is 1 where T is still the value it was written with, so sum_ok equals allCount only if every row survived."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst", "documentation/src/command/GORROWS.rst", "documentation/src/command/GROUP.rst"]
+  query: "create xx = gorrows -p chr1:1-3004 | calc T 'z'+str(mod(pos,1001)) | write -c ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz | calc ok if(T = 'z'+str(mod(pos,1001)),1,0) | group 100000 -count -ic ok -sum"
+  expected: |
+    chrom	bpStart	bpStop	allCount	sum_ok
+    chr1	0	100000	3003	3003
+
+- id: model.gorz_columns.p_seeks_inside_a_column_compressed_file
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "WRITE -c stores a .gorz with column store compression; compression must not change the data, so reading the file back returns every row byte for byte. The query writes in a CREATE and reads the written file back in the main query. GORROWS makes chr1 positions 1-5000 with T = 'w' + pos mod 7 and U = 3*pos, over 32768 bytes so more than one block. -p chr1:2500-2502 includes both ends, so rows 2500, 2501, 2502 come back: T w1, w2, w3 (2500 = 7*357+1) and U 7500, 7503, 7506."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst", "documentation/src/command/GORROWS.rst"]
+  query: "create xx = gorrows -p chr1:1-5001 | calc T 'w'+str(mod(pos,7)) | calc U pos*3 | write -c ${ROOT}/o.gorz; gor [xx] | top 0 | merge <(gor -p chr1:2500-2502 ${ROOT}/o.gorz)"
+  expected: |
+    chrom	pos	T	U
+    chr1	2500	w1	7500
+    chr1	2501	w2	7503
+    chr1	2502	w3	7506

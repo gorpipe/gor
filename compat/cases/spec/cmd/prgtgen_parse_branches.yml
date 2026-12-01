@@ -1,0 +1,35 @@
+- id: cmd.prgtgen.pl_triplets_with_large_phred_values
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "PRGTGEN.rst: the triplet may be Phred scaled in a column named PL. A Phred value q is the probability 10^(-q/10), so 0;255;255 is certainly Ref-Ref, 255;0;255 Ref-Alt and 255;255;0 Alt-Alt (10^-25.5 is nothing at -th 0.9). The hard calls are 0, 1, 2 and AF (0+1+2)/6 = 0.5, as in the GP case cmd.prgtgen.th_writes_hard_calls_and_marks_uncovered_tags_missing."
+  cites: ["documentation/src/command/PRGTGEN.rst", "documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/pl.gor | PRGTGEN -gc ref,alt -th 0.9 ${ROOT}/buckets.tsv ${ROOT}/cov.gor | select Chrom,Pos,Ref,Alt,AF,Bucket,Values"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom	Pos	Ref	Alt	PN	PL\nchr1	100	A	C	P1	0;255;255\nchr1	100	A	C	P2	255;0;255\nchr1	100	A	C	P3	255;255;0\n"
+    - path: "buckets.tsv"
+      content: "#PN	bucket\nP1	b1\nP2	b1\nP3	b1\n"
+    - path: "cov.gor"
+      content: "Chrom	bpStart	bpStop	PN	depth\nchr1	50	150	P1	30\nchr1	50	150	P2	30\nchr1	50	150	P3	30\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	AF	Bucket	Values
+    chr1	100	A	C	0.50000	b1	012
+
+- id: cmd.prgtgen.gl_triplets_with_decimals_and_exponents
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "PRGTGEN.rst: the triplet may be log10 likelihoods in a column named GL. 0;-10;-10 makes Ref-Ref 10^10 times likelier than the others, -1.5e1;0;-2.5E1 (that is -15;0;-25) makes Ref-Alt certain, and -20.0;-20.0;0 Alt-Alt. Hard calls at -th 0.9: 0, 1, 2; AF 0.5."
+  cites: ["documentation/src/command/PRGTGEN.rst", "documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/gl.gor | PRGTGEN -gc ref,alt -th 0.9 ${ROOT}/buckets.tsv ${ROOT}/cov.gor | select Chrom,Pos,Ref,Alt,AF,Bucket,Values"
+  inputs:
+    - path: "gl.gor"
+      content: "Chrom	Pos	Ref	Alt	PN	GL\nchr1	100	A	C	P1	0;-10;-10\nchr1	100	A	C	P2	-1.5e1;0;-2.5E1\nchr1	100	A	C	P3	-20.0;-20.0;0\n"
+    - path: "buckets.tsv"
+      content: "#PN	bucket\nP1	b1\nP2	b1\nP3	b1\n"
+    - path: "cov.gor"
+      content: "Chrom	bpStart	bpStop	PN	depth\nchr1	50	150	P1	30\nchr1	50	150	P2	30\nchr1	50	150	P3	30\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	AF	Bucket	Values
+    chr1	100	A	C	0.50000	b1	012

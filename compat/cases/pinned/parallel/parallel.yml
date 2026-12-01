@@ -1,0 +1,64 @@
+- id: parallel.limit_exceeded_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches Parallel.scala:123: more part rows than -limit 1 allows. Change detection only."
+  query: "create pnlist = nor ${ROOT}/pns.tsv; create #t# = parallel -parts [pnlist] -limit 1 <(nor ${ROOT}/#{col:pn_file} | where pn = '#{col:pn}'); nor [#t#]"
+  inputs:
+    - path: "pns.tsv"
+      content: "#pn	pn_file\nP1	p1.tsv\nP2	p2.tsv\n"
+
+- id: parallel.expression_without_column_tags_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches Parallel.scala:93: the expression has no #{col:...} tag. Change detection only."
+  query: "create pnlist = nor ${ROOT}/pns.tsv; create #t# = parallel -parts [pnlist] <(nor ${ROOT}/p1.tsv); nor [#t#]"
+  inputs:
+    - path: "pns.tsv"
+      content: "#pn	pn_file\nP1	p1.tsv\nP2	p2.tsv\n"
+    - path: "p1.tsv"
+      content: "#pn	val\nP1	1\nX	9\n"
+
+- id: parallel.non_nested_expression_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches Parallel.scala:55: the expression is not a nested query. Change detection only."
+  query: "create pnlist = nor ${ROOT}/pns.tsv; create #t# = parallel -parts [pnlist] ${ROOT}/p1.tsv; nor [#t#]"
+  inputs:
+    - path: "pns.tsv"
+      content: "#pn	pn_file\nP1	p1.tsv\nP2	p2.tsv\n"
+    - path: "p1.tsv"
+      content: "#pn	val\nP1	1\nX	9\n"
+
+- id: parallel.two_expressions_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches MacroInfo.scala:66: PARALLEL takes one expression. Change detection only."
+  query: "create pnlist = nor ${ROOT}/pns.tsv; create #t# = parallel -parts [pnlist] <(nor ${ROOT}/#{col:pn_file}) <(nor ${ROOT}/p1.tsv); nor [#t#]"
+  inputs:
+    - path: "pns.tsv"
+      content: "#pn	pn_file\nP1	p1.tsv\nP2	p2.tsv\n"
+    - path: "p1.tsv"
+      content: "#pn	val\nP1	1\nX	9\n"
+
+- id: parallel.statement_without_expression_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches Parallel.scala:157-158 (preProcessCommand): a PARALLEL statement with no nested query. Change detection only."
+  query: "create pnlist = nor ${ROOT}/pns.tsv; parallel -parts [pnlist]"
+  inputs:
+    - path: "pns.tsv"
+      content: "#pn	pn_file\nP1	p1.tsv\nP2	p2.tsv\n"
+
+- id: parallel.steps_after_the_expression
+  tier: baseline
+  mode: exact
+  behavior: "Reaches Parallel.scala:113: steps after the expression in the CREATE are appended to every part. Change detection only."
+  query: "create pnlist = nor ${ROOT}/pns.tsv; create #t# = parallel -parts [pnlist] <(nor ${ROOT}/#{col:pn_file}) | where val > 1; nor [#t#] | sort -c pn,val"
+  inputs:
+    - path: "pns.tsv"
+      content: "#pn	pn_file\nP1	p1.tsv\nP2	p2.tsv\n"
+    - path: "p1.tsv"
+      content: "#pn	val\nP1	1\nX	9\n"
+    - path: "p2.tsv"
+      content: "#pn	val\nP2	2\nP1	7\n"
+

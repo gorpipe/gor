@@ -1,0 +1,18 @@
+- id: cmd.gava.casefile_and_ctrlfile_read_the_subject_lists
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GAVA.rst usage: -casefile and -ctrlfile name files holding the case and control subjects, the alternative to -caselist and -ctrllist. With the files holding the same subjects as cmd.gava.no_permutation_for_uninteresting_features gives on the command line, the result is the same: GB chi-square p 0.518540 with no permutations, GC p 1 (its only variant is protective)"
+  cites: ["documentation/src/command/GAVA.rst"]
+  query: "gor ${ROOT}/gava.gor | GAVA 1000 -casefile ${ROOT}/cases.txt -ctrlfile ${ROOT}/ctrls.txt -maxAf 0.9 | calc chi6 form(chiPVal,1,6) | calc p6 form(pVal,1,6) | hide chiPVal,pVal"
+  inputs:
+    - path: "gava.gor"
+      content: "Chrom\tgene_start\tgene_end\tgene_symbol\tPos\tRef\tAlt\tPN\tCallCopies\tPhase\tScore\nchr1\t300\t400\tGB\t350\tC\tT\tCASE1\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCASE2\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCTRL2\t1\t0\t1\nchr1\t500\t600\tGC\t550\tG\tA\tCASE1\t1\t0\t1\nchr1\t500\t600\tGC\t550\tG\tA\tCTRL1\t1\t0\t1\nchr1\t500\t600\tGC\t550\tG\tA\tCTRL2\t1\t0\t1\n"
+    - path: "cases.txt"
+      content: "CASE1\nCASE2\nCASE3\nCASE4\n"
+    - path: "ctrls.txt"
+      content: "CTRL1\nCTRL2\nCTRL3\nCTRL4\n"
+  expected: |
+    Chrom	gene_start	gene_end	gene_symbol	Iterations	chi6	p6
+    chr1	300	400	GB	0	0.518540	0.518540
+    chr1	500	600	GC	0	1.000000	1.000000

@@ -1,0 +1,14 @@
+- id: cmd.prgtgen.pl_all_above_the_lookup_and_a_prior_source
+  tier: baseline
+  mode: exact
+  behavior: "Reaches GPParser.java:26-30 (every Phred value >= 100 reads as probability 0, sum 0) and GTGen.java:102 and 197 (a prior source with AF and AN). What a sample with an all-zero likelihood triplet should get is undocumented; observed: the site AF becomes NaN and every sample, including the two certain ones, is written missing (3) - the same without the prior source (soft finding: one malformed PL triplet poisons the site). Change detection only."
+  query: "gor ${ROOT}/pl.gor | PRGTGEN -gc ref,alt -th 0.9 ${ROOT}/buckets.tsv ${ROOT}/prior.gor ${ROOT}/cov.gor | select Chrom,Pos,Ref,Alt,AF,Bucket,Values"
+  inputs:
+    - path: "pl.gor"
+      content: "Chrom	Pos	Ref	Alt	PN	PL\nchr1	100	A	C	P1	0;255;255\nchr1	100	A	C	P2	200;200;200\nchr1	100	A	C	P3	255;255;0\n"
+    - path: "prior.gor"
+      content: "Chrom	Pos	Ref	Alt	AF	AN	pAB	pBB\nchr1	100	A	C	0.3	100	0.42	0.09\n"
+    - path: "buckets.tsv"
+      content: "#PN	bucket\nP1	b1\nP2	b1\nP3	b1\n"
+    - path: "cov.gor"
+      content: "Chrom	bpStart	bpStop	PN	depth\nchr1	50	150	P1	30\nchr1	50	150	P2	30\nchr1	50	150	P3	30\n"

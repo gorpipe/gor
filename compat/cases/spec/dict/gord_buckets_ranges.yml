@@ -1,0 +1,168 @@
+- id: "dict.gord.bucketed_entries_read_as_the_table"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "a.gor holds P1's rows (chr1 100, chr2 50), b.gor P2's (chr1 150, chr2 60), c.gor P3's (chr1 120), d.gor P4's (chr1 130, chr2 70); each row's PN is its sample. A dictionary line file|bucket says the file's rows are also stored in the bucket file, which holds the rows of several files with a Source column naming each row's entry; file|D|bucket marks a file deleted from the table while its rows remain in the bucket (the dictionary line format read by Dictionary.parseDictionaryLine; undocumented). Whether the engine reads a bucket or the files, the table's content is the same: the rows of its active entries, with the Source column holding each entry's alias. P1, P2 and P4 are in bucket bk.gor, P3 is a plain file: all four samples' rows come back once each."
+  cites: ["documentation/src/basicGORqueries.rst", "documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor|bk.gor	P1\nb.gor|bk.gor	P2\nd.gor|bk.gor	P4\nc.gor	P3\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	120	P3	C	G\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	130	P4	G	T\nchr2	70	P4	T	A\n"
+    - path: "bk.gor"
+      content: "Chrom	Pos	PN	Ref	Alt	Source\nchr1	100	P1	A	G	P1\nchr1	130	P4	G	T	P4\nchr1	150	P2	T	C	P2\nchr2	50	P1	G	A	P1\nchr2	60	P2	A	T	P2\nchr2	70	P4	T	A	P4\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr1	100	P1	A	G	P1
+    chr1	120	P3	C	G	P3
+    chr1	130	P4	G	T	P4
+    chr1	150	P2	T	C	P2
+    chr2	50	P1	G	A	P1
+    chr2	60	P2	A	T	P2
+    chr2	70	P4	T	A	P4
+
+- id: "dict.gord.deleted_entry_rows_in_a_bucket_are_left_out"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "a.gor holds P1's rows (chr1 100, chr2 50), b.gor P2's (chr1 150, chr2 60), c.gor P3's (chr1 120), d.gor P4's (chr1 130, chr2 70); each row's PN is its sample. A dictionary line file|bucket says the file's rows are also stored in the bucket file, which holds the rows of several files with a Source column naming each row's entry; file|D|bucket marks a file deleted from the table while its rows remain in the bucket (the dictionary line format read by Dictionary.parseDictionaryLine; undocumented). Whether the engine reads a bucket or the files, the table's content is the same: the rows of its active entries, with the Source column holding each entry's alias. P2 is deleted from the table but its rows are still in bk.gor; the table is P1, P3 and P4, so P2's rows must not come back."
+  cites: ["documentation/src/basicGORqueries.rst", "documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor|bk.gor	P1\nb.gor|D|bk.gor	P2\nd.gor|bk.gor	P4\nc.gor	P3\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	120	P3	C	G\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	130	P4	G	T\nchr2	70	P4	T	A\n"
+    - path: "bk.gor"
+      content: "Chrom	Pos	PN	Ref	Alt	Source\nchr1	100	P1	A	G	P1\nchr1	130	P4	G	T	P4\nchr1	150	P2	T	C	P2\nchr2	50	P1	G	A	P1\nchr2	60	P2	A	T	P2\nchr2	70	P4	T	A	P4\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr1	100	P1	A	G	P1
+    chr1	120	P3	C	G	P3
+    chr1	130	P4	G	T	P4
+    chr2	50	P1	G	A	P1
+    chr2	70	P4	T	A	P4
+
+- id: "dict.gord.f_two_of_three_bucketed_tags"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "a.gor holds P1's rows (chr1 100, chr2 50), b.gor P2's (chr1 150, chr2 60), c.gor P3's (chr1 120), d.gor P4's (chr1 130, chr2 70); each row's PN is its sample. A dictionary line file|bucket says the file's rows are also stored in the bucket file, which holds the rows of several files with a Source column naming each row's entry; file|D|bucket marks a file deleted from the table while its rows remain in the bucket (the dictionary line format read by Dictionary.parseDictionaryLine; undocumented). Whether the engine reads a bucket or the files, the table's content is the same: the rows of its active entries, with the Source column holding each entry's alias. -f P1,P4 selects two of the three entries in bk.gor; only their rows come back, with Source P1 or P4."
+  cites: ["documentation/src/basicGORqueries.rst", "documentation/src/command/GOR.rst"]
+  query: "gor -f P1,P4 ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor|bk.gor	P1\nb.gor|bk.gor	P2\nd.gor|bk.gor	P4\nc.gor	P3\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	120	P3	C	G\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	130	P4	G	T\nchr2	70	P4	T	A\n"
+    - path: "bk.gor"
+      content: "Chrom	Pos	PN	Ref	Alt	Source\nchr1	100	P1	A	G	P1\nchr1	130	P4	G	T	P4\nchr1	150	P2	T	C	P2\nchr2	50	P1	G	A	P1\nchr2	60	P2	A	T	P2\nchr2	70	P4	T	A	P4\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr1	100	P1	A	G	P1
+    chr1	130	P4	G	T	P4
+    chr2	50	P1	G	A	P1
+    chr2	70	P4	T	A	P4
+
+- id: "dict.gord.f_one_bucketed_tag_and_a_plain_file"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "a.gor holds P1's rows (chr1 100, chr2 50), b.gor P2's (chr1 150, chr2 60), c.gor P3's (chr1 120), d.gor P4's (chr1 130, chr2 70); each row's PN is its sample. A dictionary line file|bucket says the file's rows are also stored in the bucket file, which holds the rows of several files with a Source column naming each row's entry; file|D|bucket marks a file deleted from the table while its rows remain in the bucket (the dictionary line format read by Dictionary.parseDictionaryLine; undocumented). Whether the engine reads a bucket or the files, the table's content is the same: the rows of its active entries, with the Source column holding each entry's alias. -f P2,P3 selects one bucketed entry and the plain file: P2's and P3's rows."
+  cites: ["documentation/src/basicGORqueries.rst", "documentation/src/command/GOR.rst"]
+  query: "gor -f P2,P3 ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor|bk.gor	P1\nb.gor|bk.gor	P2\nd.gor|bk.gor	P4\nc.gor	P3\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	120	P3	C	G\n"
+    - path: "d.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	130	P4	G	T\nchr2	70	P4	T	A\n"
+    - path: "bk.gor"
+      content: "Chrom	Pos	PN	Ref	Alt	Source\nchr1	100	P1	A	G	P1\nchr1	130	P4	G	T	P4\nchr1	150	P2	T	C	P2\nchr2	50	P1	G	A	P1\nchr2	60	P2	A	T	P2\nchr2	70	P4	T	A	P4\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr1	120	P3	C	G	P3
+    chr1	150	P2	T	C	P2
+    chr2	60	P2	A	T	P2
+
+- id: "dict.gord.p_with_file_ranges_reads_the_files_in_range"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "a.gor holds P1's rows (chr1 100, chr2 50), b.gor P2's (chr1 150, chr2 60), c.gor P3's (chr1 120), d.gor P4's (chr1 130, chr2 70); each row's PN is its sample. Columns 3-6 of a dictionary line give the genomic range a file covers (start chrom, start pos, stop chrom, stop pos; Dictionary.parseDictionaryLine, undocumented); a -p range outside it skips the file, which is only an optimisation: the rows are those of the files whose data falls in the range. Here a.gor and b.gor cover chr1-chr2, c.gor only chr1. -p chr2 gives the chr2 rows of P1 and P2."
+  cites: ["documentation/src/basicGORqueries.rst", "documentation/src/command/GOR.rst"]
+  query: "gor -p chr2 ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor	P1	chr1	0	chr2	1000\nb.gor	P2	chr1	0	chr2	1000\nc.gor	P3	chr1	0	chr1	1000\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	120	P3	C	G\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr2	50	P1	G	A	P1
+    chr2	60	P2	A	T	P2
+
+- id: "dict.gord.p_with_file_ranges_inside_one_file"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "a.gor holds P1's rows (chr1 100, chr2 50), b.gor P2's (chr1 150, chr2 60), c.gor P3's (chr1 120), d.gor P4's (chr1 130, chr2 70); each row's PN is its sample. Columns 3-6 of a dictionary line give the genomic range a file covers (start chrom, start pos, stop chrom, stop pos; Dictionary.parseDictionaryLine, undocumented); a -p range outside it skips the file, which is only an optimisation: the rows are those of the files whose data falls in the range. -p chr1:110-125 falls inside the ranges of all three files; only c.gor has a row there (chr1 120)."
+  cites: ["documentation/src/basicGORqueries.rst", "documentation/src/command/GOR.rst"]
+  query: "gor -p chr1:110-125 ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor	P1	chr1	0	chr2	1000\nb.gor	P2	chr1	0	chr2	1000\nc.gor	P3	chr1	0	chr1	1000\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	120	P3	C	G\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr1	120	P3	C	G	P3
+
+- id: "dict.gord.p_outside_every_file_range_gives_no_rows"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "a.gor holds P1's rows (chr1 100, chr2 50), b.gor P2's (chr1 150, chr2 60), c.gor P3's (chr1 120), d.gor P4's (chr1 130, chr2 70); each row's PN is its sample. Columns 3-6 of a dictionary line give the genomic range a file covers (start chrom, start pos, stop chrom, stop pos; Dictionary.parseDictionaryLine, undocumented); a -p range outside it skips the file, which is only an optimisation: the rows are those of the files whose data falls in the range. -p chr3 is outside every file's range, so no rows; the header is the table's, with the Source column."
+  cites: ["documentation/src/basicGORqueries.rst", "documentation/src/command/GOR.rst"]
+  query: "gor -p chr3 ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor	P1	chr1	0	chr2	1000\nb.gor	P2	chr1	0	chr2	1000\nc.gor	P3	chr1	0	chr1	1000\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	120	P3	C	G\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source

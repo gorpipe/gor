@@ -1,0 +1,44 @@
+- id: cmd.gava.no_cases_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches Gava.scala:46-48: without -caselist or -casefile there are no cases. Pinned for change detection only"
+  query: "gor ${ROOT}/gv.gor | GAVA 10 -ctrllist CTRL1"
+  inputs:
+    - path: "gv.gor"
+      content: "Chrom\tgene_start\tgene_end\tgene_symbol\tPos\tRef\tAlt\tPN\tCallCopies\tPhase\tScore\nchr1\t300\t400\tGB\t350\tC\tT\tCASE1\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCASE2\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCTRL2\t1\t0\t1\n"
+
+- id: cmd.gava.no_controls_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches Gava.scala:50-52: without -ctrllist or -ctrlfile there are no controls (the message still says cases). Pinned for change detection only"
+  query: "gor ${ROOT}/gv.gor | GAVA 10 -caselist CASE1"
+  inputs:
+    - path: "gv.gor"
+      content: "Chrom\tgene_start\tgene_end\tgene_symbol\tPos\tRef\tAlt\tPN\tCallCopies\tPhase\tScore\nchr1\t300\t400\tGB\t350\tC\tT\tCASE1\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCASE2\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCTRL2\t1\t0\t1\n"
+
+- id: cmd.gava.recessive_and_dominant_together_are_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches Gava.scala:60: the two inheritance models exclude each other. Pinned for change detection only"
+  query: "gor ${ROOT}/gv.gor | GAVA 10 -caselist CASE1,CASE2 -ctrllist CTRL1,CTRL2 -recessive -dominant"
+  inputs:
+    - path: "gv.gor"
+      content: "Chrom\tgene_start\tgene_end\tgene_symbol\tPos\tRef\tAlt\tPN\tCallCopies\tPhase\tScore\nchr1\t300\t400\tGB\t350\tC\tT\tCASE1\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCASE2\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCTRL2\t1\t0\t1\n"
+
+- id: cmd.gava.alternative_column_names_are_recognized
+  tier: baseline
+  mode: exact
+  behavior: "Reaches Gava.scala:76-99: the gene, ref, alt, subject and call-copies columns are also found under the names Gene, Reference, Call, Subject and Zygosity (undocumented). Pinned for change detection only"
+  query: "gor ${ROOT}/gv.gor | GAVA 1000 -caselist CASE1,CASE2,CASE3,CASE4 -ctrllist CTRL1,CTRL2,CTRL3,CTRL4 -maxAf 0.9 | calc chi6 form(chiPVal,1,6) | hide chiPVal,pVal"
+  inputs:
+    - path: "gv.gor"
+      content: "Chrom\tgene_start\tgene_end\tGene\tPos\tReference\tCall\tSubject\tZygosity\tPhase\tScore\nchr1\t300\t400\tGB\t350\tC\tT\tCASE1\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCASE2\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCTRL2\t1\t0\t1\n"
+
+- id: cmd.gava.all_options_set
+  tier: baseline
+  mode: exact
+  behavior: "Reaches Gava.scala:62-71: every value option and flag is parsed in one invocation (-dominant, -casepene, -ctrlpene, -noMaxAlleleCounts, -protective, -grouping, -bailout). Pinned for change detection only"
+  query: "gor ${ROOT}/gv.gor | GAVA 1000 -caselist CASE1,CASE2,CASE3,CASE4 -ctrllist CTRL1,CTRL2,CTRL3,CTRL4 -maxAf 0.9 -dominant -casepene 1 -ctrlpene 1 -noMaxAlleleCounts -protective -grouping 3 -bailout 5 | calc chi6 form(chiPVal,1,6) | hide chiPVal,pVal"
+  inputs:
+    - path: "gv.gor"
+      content: "Chrom\tgene_start\tgene_end\tgene_symbol\tPos\tRef\tAlt\tPN\tCallCopies\tPhase\tScore\nchr1\t300\t400\tGB\t350\tC\tT\tCASE1\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCASE2\t1\t0\t1\nchr1\t300\t400\tGB\t350\tC\tT\tCTRL2\t1\t0\t1\n"

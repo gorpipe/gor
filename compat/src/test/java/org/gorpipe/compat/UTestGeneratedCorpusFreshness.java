@@ -29,7 +29,9 @@ public class UTestGeneratedCorpusFreshness {
             intendedIds.addAll(cases.stream().map(c -> c.id).collect(Collectors.toList()));
         }
 
-        Set<String> onDiskIds = CaseLoader.loadAll().stream()
+        // Only cases/baseline belongs to the generators. Hand-written baseline-tier
+        // cases live in cases/pinned and are not the generators' to produce.
+        Set<String> onDiskIds = CaseLoader.loadFrom(CaseLoader.moduleRoot().resolve("cases/baseline")).stream()
                 .filter(CompatCase::isBaseline)
                 .map(c -> c.id)
                 .collect(Collectors.toCollection(TreeSet::new));

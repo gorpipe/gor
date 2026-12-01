@@ -1,0 +1,29 @@
+- id: cmd.pileup.insertion_is_counted_at_the_following_position
+  tier: baseline
+  mode: exact
+  behavior: "Reaches PileupAnalysis.scala:420-426 (cigar I): read 2M1I1M at 3, SEQ GTAA. Which reference position an insertion is reported on is not documented (samtools uses the preceding base); change detection only"
+  needsReference: true
+  query: "gor ${ROOT}/reads.gor | PILEUP | select Chrom,Pos,RefBase,MajorAllele,SecondAllele,Depth,Adepth,Cdepth,Gdepth,Tdepth,Dels,Ins"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom\tPos\tFlag\tMapQ\tCigar\tSeq\tQual\tiSize\tmrnm\tmpos\nchr1\t3\t0\t60\t2M1I1M\tGTAA\tIIII\t0\tchr1\t0\n"
+
+- id: cmd.pileup.depth_only_ignores_insertions_counts_deletions
+  tier: baseline
+  mode: exact
+  behavior: "Reaches PileupAnalysis.scala:172 (-depth skips I, counts D): read 1M1D1I1M at 3. Undocumented which events -depth counts; change detection only"
+  needsReference: true
+  query: "gor ${ROOT}/reads.gor | PILEUP -depth"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom\tPos\tFlag\tMapQ\tCigar\tSeq\tQual\tiSize\tmrnm\tmpos\nchr1\t3\t0\t60\t1M1D1I1M\tGAT\tIII\t0\tchr1\t0\n"
+
+- id: cmd.pileup.cigar_without_operation_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches PileupAnalysis.scala:335 (parseCigar runs off the end: a count with no operation). Error message pinned as change detection"
+  needsReference: true
+  query: "gor ${ROOT}/reads.gor | PILEUP -depth"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom\tPos\tFlag\tMapQ\tCigar\tSeq\tQual\tiSize\tmrnm\tmpos\nchr1\t3\t0\t60\t2\tGT\tII\t0\tchr1\t0\n"

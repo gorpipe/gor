@@ -1,0 +1,28 @@
+- id: cmd.atmin.s_last_with_gc_takes_the_last_tied_minimum
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s -last -gc G: text minimum per group, the last of ties. Group Y has c,a -> a (r5). Group X has b,a,c -> a at 300 (r3); there is no tie in X, so -last changes nothing there"
+  cites: ["documentation/src/command/ATMIN.rst"]
+  query: "gor ${ROOT}/v.gor | ATMIN 1000 V -s -last -gc G"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom\tPos\tV\tL\tG\nchr1\t100\tb\tr1\tX\nchr1\t200\tc\tr2\tY\nchr1\t300\ta\tr3\tX\nchr1\t400\tc\tr4\tX\nchr1\t500\ta\tr5\tY\n"
+  expected: |
+    Chrom	Pos	V	L	G
+    chr1	300	a	r3	X
+    chr1	500	a	r5	Y
+
+- id: cmd.atmin.s_first_of_tied_minimums
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-s without -last: a at 300 and a at 500 tie for the text minimum; the first, 300 (r3), is returned"
+  cites: ["documentation/src/command/ATMIN.rst"]
+  query: "gor ${ROOT}/v.gor | ATMIN 1000 V -s"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom\tPos\tV\tL\tG\nchr1\t100\tb\tr1\tX\nchr1\t200\tc\tr2\tY\nchr1\t300\ta\tr3\tX\nchr1\t400\tc\tr4\tX\nchr1\t500\ta\tr5\tY\n"
+  expected: |
+    Chrom	Pos	V	L	G
+    chr1	300	a	r3	X

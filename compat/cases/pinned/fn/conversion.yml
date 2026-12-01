@@ -1,0 +1,29 @@
+- id: fn.int.double_beyond_the_integer_range_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches TypeConversionFunctions.double2Int line 143: INT of a floating point value outside the 32-bit range fails at the row (too large for an int value) rather than clamping or wrapping. Error path; pinned for change detection only"
+  query: "norrows 1 | calc a int(3.5e9)"
+
+- id: fn.int.long_beyond_the_integer_range_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches TypeConversionFunctions.long2Int line 153: INT of a long outside the 32-bit range fails at the row. Error path; pinned for change detection only"
+  query: "norrows 1 | calc a int(3000000000+1)"
+
+- id: fn.long.double_beyond_the_long_range_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches TypeConversionFunctions.double2Long line 175: LONG of 1e19 is beyond the 64-bit range. Error path; pinned for change detection only"
+  query: "norrows 1 | calc a long(1.0e19)"
+
+- id: fn.regsel.two_groups_give_an_empty_result
+  tier: baseline
+  mode: exact
+  behavior: "Reaches StringFunctions.regsel line 71: the pattern must hold a single bracket pair; with two the extraction fails silently and the result is empty. Undocumented; pinned for change detection only"
+  query: "norrows 1 | calc a regsel('ab12','([a-z]+)([0-9]+)')"
+
+- id: fn.sunquote.lone_quote_and_escaped_closing_quote_are_kept
+  tier: baseline
+  mode: exact
+  behavior: "Reaches StringFunctions.sunquote/dunquote lines 273 and 290: a single quote character alone, and a value whose closing quote is escaped, are returned unchanged. Undocumented edge; pinned for change detection only"
+  query: "norrows 1 | calc a sunquote(\"'\") | calc b sunquote(\"'ab\\\\'\") | calc c dunquote('\"') | calc d dunquote('\"ab\\\\\"')"

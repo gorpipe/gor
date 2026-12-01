@@ -35,3 +35,20 @@ chr1	50	150	regionA	A	G	unmapped		0
 chr1	180	260	regionB	A	G	mapped	chr1	1180	A	G	+
 chr2	100	200	regionC	A	G	unmapped		0			
 <<<
+>>> cmd.liftover_annotate.seg_dash_end_cell_is_an_error
+ERROR: LIFTOVER_ANNOTATE: column #3 (End) is not an integer: '-' at chr1:150
+Header: Chrom	Start	End	Name
+Row: chr1	150	-	g
+Column: 3
+<<<
+>>> cmd.liftover_annotate.seg_empty_end_cell_is_an_error
+ERROR: LIFTOVER_ANNOTATE: column #3 (End) is empty at chr1:150
+Header: Chrom	Start	End	Name
+Row: chr1	150		g
+Column: 3
+<<<
+>>> cmd.liftover_annotate.seg_end_before_start_is_an_error
+ERROR: LIFTOVER_ANNOTATE: invalid interval [150,140] at chr1:150
+Header: Chrom	Start	End	Name
+Row: chr1	150	140	g
+<<<

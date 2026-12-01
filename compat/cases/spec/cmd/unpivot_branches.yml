@@ -1,0 +1,29 @@
+- id: cmd.unpivot.int_and_float_columns_give_a_numeric_value
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Unpivoting an integer column V (1) and a float column F (2.5) puts both in Col_Value, which must still be usable as a number: Col_Value+1 is computed on a floating point column, giving 2.0 and 3.5. A narrower integer type would fail on 2.5"
+  cites: ["documentation/src/command/UNPIVOT.rst", "documentation/src/command/CALC.rst"]
+  query: "gor ${ROOT}/u.gor | UNPIVOT V,F | CALC x Col_Value+1"
+  inputs:
+    - path: "u.gor"
+      content: "Chrom\tPos\tV\tF\tS\nchr1\t1\t1\t2.5\tq\n"
+  expected: |
+    Chrom	Pos	S	Col_Name	Col_Value	x
+    chr1	1	q	V	1	2.0
+    chr1	1	q	F	2.5	3.5
+
+- id: cmd.unpivot.string_and_number_columns_give_a_string_value
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Unpivoting a string S (q) and an integer V (1): Col_Value holds both, so it is a string column and + concatenates: Col_Value+'!' gives q! and 1!"
+  cites: ["documentation/src/command/UNPIVOT.rst", "documentation/src/command/CALC.rst"]
+  query: "gor ${ROOT}/u.gor | UNPIVOT S,V | CALC x Col_Value+'!'"
+  inputs:
+    - path: "u.gor"
+      content: "Chrom\tPos\tV\tF\tS\nchr1\t1\t1\t2.5\tq\n"
+  expected: |
+    Chrom	Pos	F	Col_Name	Col_Value	x
+    chr1	1	2.5	S	q	q!
+    chr1	1	2.5	V	1	1!

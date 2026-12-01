@@ -7,6 +7,15 @@ chr1	102	N	G	G	0.0	1	0	0	1	0	0	0
 chr1	103	N	T	T	0.0	1	0	0	0	1	0	0
 chr1	200	N	A	A	0.0	1	1	0	0	0	0	0
 <<<
+>>> cmd.pileup.cigar_without_operation_is_an_error
+ERROR: cigar error in 2
+<<<
+>>> cmd.pileup.depth_only_ignores_insertions_counts_deletions
+Chrom	Pos	RefBase	Depth
+chr1	3	G	1
+chr1	4	T	1
+chr1	5	A	1
+<<<
 >>> cmd.pileup.flag_bq
 Chrom	Pos	RefBase	MajorAllele	SecondAllele	Chi	Depth	Adepth	Cdepth	Gdepth	Tdepth	Dels	Ins
 chr1	100	N	A	A	0.0	1	1	0	0	0	0	0
@@ -105,4 +114,10 @@ chr1	101	N	C	C	0.0	1	0	1	0	0	0	0
 chr1	102	N	G	G	0.0	1	0	0	1	0	0	0
 chr1	103	N	T	T	0.0	1	0	0	0	1	0	0
 chr1	200	N	A	A	0.0	1	1	0	0	0	0	0
+<<<
+>>> cmd.pileup.insertion_is_counted_at_the_following_position
+Chrom	Pos	RefBase	MajorAllele	SecondAllele	Depth	Adepth	Cdepth	Gdepth	Tdepth	Dels	Ins
+chr1	3	G	G	G	1	0	0	1	0	0	0
+chr1	4	T	T	T	1	0	0	0	1	0	0
+chr1	5	A	A	A	1	1	0	0	0	0	1
 <<<

@@ -1,0 +1,66 @@
+- id: cmd.write.fork_without_fork_placeholder_is_an_error
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "WRITE.rst: with -f, #{fork} has to appear in the filename template. o.gor has none, so the write is refused (ForkWrite.FileHolder) rather than writing every fork value into one file"
+  cites: ["documentation/src/command/WRITE.rst"]
+  query: "gor ${ROOT}/a.gor | write -f G ${ROOT}/o.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom\tPos\tG\tV\nchr1\t1\ta\t1\nchr1\t2\tb\t2\nchr1\t3\ta\t3\n"
+  errorContains: "missing from filename"
+
+- id: cmd.write.fork_r_drops_the_fork_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-f G -r: one file per G value with the fork column eliminated (WRITE.rst example data_#{fork}.gor -f PID -r). o_a.gor holds the a rows 1 and 3 with columns Chrom Pos V. Read back in the same script: the create runs the WRITE first, and merging the (empty) create output only forces that order"
+  cites: ["documentation/src/command/WRITE.rst"]
+  query: "create #w# = gor ${ROOT}/a.gor | write -f G -r ${ROOT}/o_#{fork}.gor; gor ${ROOT}/o_a.gor | merge <(gor [#w#] | select 1,2)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom\tPos\tG\tV\nchr1\t1\ta\t1\nchr1\t2\tb\t2\nchr1\t3\ta\t3\n"
+  expected: |
+    Chrom	Pos	V
+    chr1	1	1
+    chr1	3	3
+
+- id: cmd.write.fork_t_creates_files_for_absent_tags
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-t 'a,b,c': WRITE ensures a file is created for every listed tag. No row has G=c, so o_c.gor is written with the header only. Read back in the same script: the create runs the WRITE first, and merging the (empty) create output only forces that order"
+  cites: ["documentation/src/command/WRITE.rst"]
+  query: "create #w# = gor ${ROOT}/a.gor | write -f G -t 'a,b,c' ${ROOT}/o_#{fork}.gor; gor ${ROOT}/o_c.gor | merge <(gor [#w#] | select 1,2)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom\tPos\tG\tV\nchr1\t1\ta\t1\nchr1\t2\tb\t2\nchr1\t3\ta\t3\n"
+  expected: |
+    Chrom	Pos	G	V
+
+- id: cmd.write.fork_keeps_rows_past_the_row_buffer
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "2500 rows (GORROWS chr1:1-2501 stops before 2501) split on G = mod(pos,2): the odd fork gets 1250 rows, more than the 1000 rows ForkWrite buffers per fork before it opens the file, so the file is opened mid-stream and later rows are written straight to it. The odd file must hold 1,3,...,2499; its first two and last two rows are shown. Read back in the same script: the create runs the WRITE first, and merging the (empty) create output only forces that order"
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GORROWS.rst"]
+  query: "create #w# = gorrows -p chr1:1-2501 | calc G mod(pos,2) | write -f G ${ROOT}/o_#{fork}.gor; gor ${ROOT}/o_1.gor | merge <(gor [#w#] | select 1,2) | where pos <= 3 or pos >= 2497"
+  expected: |
+    chrom	pos	G
+    chr1	1	1
+    chr1	3	1
+    chr1	2497	1
+    chr1	2499	1
+
+- id: cmd.write.empty_stream_still_writes_the_header
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Writing a stream with no rows still creates the file, with the header only, so a later read finds it (WRITE.rst does not say; ForkWrite.finish writes an empty file when nothing was written). Read back in the same script: the create runs the WRITE first, and merging the (empty) create output only forces that order"
+  cites: ["documentation/src/command/WRITE.rst"]
+  query: "create #w# = gor ${ROOT}/a.gor | where 2=3 | write ${ROOT}/e.gor; gor ${ROOT}/e.gor | merge <(gor [#w#] | select 1,2)"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom\tPos\tG\tV\nchr1\t1\ta\t1\nchr1\t2\tb\t2\nchr1\t3\ta\t3\n"
+  expected: |
+    Chrom	Pos	G	V

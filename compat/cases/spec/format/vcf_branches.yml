@@ -1,0 +1,15 @@
+- id: format.vcf_plain.bgzip_without_index_reads_every_row
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "vars.vcf.gz is the bgzipped VCF of compat/data/formats (rows chr1 103 rs1, chr1 300 '.', chr2 153 rs3) given here without its .tbi index, so it can only be read front to back. Read whole, all three rows in file order."
+  cites: ["documentation/src/command/GOR.rst", "documentation/src/command/SELECT.rst"]
+  query: "gor ${ROOT}/v.vcf.gz | select 1-3"
+  inputs:
+    - path: "v.vcf.gz"
+      contentFile: "formats/vars.vcf.gz"
+  expected: |
+    CHROM	POS	ID
+    chr1	103	rs1
+    chr1	300	.
+    chr2	153	rs3

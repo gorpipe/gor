@@ -1,0 +1,27 @@
+- id: cmd.segwhere.segments_end_at_each_chromosome
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "A segment cannot cross chromosomes. chr1's three true rows 10,20,30 run to the end of chr1: 10-30. chr2 5 is false, 15 and 25 true, 35 false: 15-25; chr2 then ends outside a segment. chr3 20 and 40 are true and the stream ends inside the run: 20-40"
+  cites: ["documentation/src/command/SEGWHERE.rst"]
+  query: "gor ${ROOT}/p.gor | SEGWHERE -minseg 1 v = 1"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom\tPos\tv\nchr1\t10\t1\nchr1\t20\t1\nchr1\t30\t1\nchr2\t5\t0\nchr2\t15\t1\nchr2\t25\t1\nchr2\t35\t0\nchr3\t10\t0\nchr3\t20\t1\nchr3\t40\t1\n"
+  expected: |
+    Chrom	bpStart	bpStop
+    chr1	10	30
+    chr2	15	25
+    chr3	20	40
+
+- id: cmd.segwhere.sh_eh_at_chromosome_edges_use_the_row_position
+  tier: spec
+  mode: error
+  source: review
+  behavior: "SEGWHERE.rst: with -sh a segment whose first available row meets the condition starts at that row; with -eh one whose last available row meets it ends there. chr1: 10 false, 20 and 30 true, last row of chr1: 15-30. chr2 starts true at 10, 20 true, 30 false: 10-25. Correct output: chr1 15-30, chr2 10-25. ENGINE DISAGREES: at the chromosome change lastRow is reset to null and -sh then reads lastRow.pos for chr2's first (true) row: NullPointerException, the same defect as cmd.segwhere.sh_crashes_when_the_first_row_is_true reached at a chromosome start. Pinned to the engine's error"
+  cites: ["documentation/src/command/SEGWHERE.rst"]
+  query: "gor ${ROOT}/p.gor | SEGWHERE -minseg 1 -sh -eh v = 1"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom\tPos\tv\nchr1\t10\t0\nchr1\t20\t1\nchr1\t30\t1\nchr2\t10\t1\nchr2\t20\t1\nchr2\t30\t0\n"
+  errorContains: "SegWhereAnalysis.lastRow()"

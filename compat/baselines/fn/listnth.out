@@ -3,3 +3,9 @@
 ChromNOR	PosNOR	RowNum	X
 chrN	0	0	a
 <<<
+>>> fn.listnth.past_the_end_is_empty
+ERROR: Error in step: CALC a listnth('a,b,c',4)
+null
+Header: ChromNOR	PosNOR	RowNum
+Row: chrN	0	0
+<<<

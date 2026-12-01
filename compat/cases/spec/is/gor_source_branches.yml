@@ -1,0 +1,77 @@
+- id: "is.gor.ff_tag_file_uses_the_first_column_and_skips_comments"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "a.gor holds P1's rows (chr1 100, chr1 300, chr2 50), b.gor P2's (chr1 150, chr2 60); vars.gord lists a.gor as P1 and b.gor as P2. -ff reads the filter tags from a file: one tag per line, a # line is a comment, and only the first tab-separated column is the tag (surrounding spaces trimmed). The file names P2 only, so only b.gor's rows come back. Comment and extra-column handling are not documented (source: review)."
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -ff ${ROOT}/tags.txt ${ROOT}/vars.gord"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+    - path: "tags.txt"
+      content: "#tag	note\n P2 	second sample\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr1	150	P2	T	C	P2
+    chr2	60	P2	A	T	P2
+
+- id: "is.gor.ff_nested_query_takes_its_first_data_column"
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "a.gor holds P1's rows (chr1 100, chr1 300, chr2 50), b.gor P2's (chr1 150, chr2 60); vars.gord lists a.gor as P1 and b.gor as P2. -ff also accepts a nested query; its first column after ChromNOR/PosNOR (here PN of a two-column table) gives the tags: P2."
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -ff <(nor ${ROOT}/tags.tsv) ${ROOT}/vars.gord"
+  inputs:
+    - path: "vars.gord"
+      content: "a.gor	P1\nb.gor	P2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+    - path: "tags.tsv"
+      content: "#PN	X\nP2	q\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Source
+    chr1	150	P2	T	C	P2
+    chr2	60	P2	A	T	P2
+
+- id: "is.gor.quoted_file_name_is_read"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "a.gor holds P1's rows (chr1 100, chr1 300, chr2 50), b.gor P2's (chr1 150, chr2 60); vars.gord lists a.gor as P1 and b.gor as P2. A file name in single quotes is the same file; only a.gor is read, and a single plain file gets no Source column."
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor '${ROOT}/a.gor'"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt
+    chr1	100	P1	A	G
+    chr1	300	P1	C	T
+    chr2	50	P1	G	A
+
+- id: "is.gor.s_names_plain_files_by_file_name"
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "a.gor holds P1's rows (chr1 100, chr1 300, chr2 50), b.gor P2's (chr1 150, chr2 60); vars.gord lists a.gor as P1 and b.gor as P2. -s with a name adds a source column of that name holding each file's name (GOR.rst: alias if present in a dictionary, else filename)."
+  cites: ["documentation/src/command/GOR.rst"]
+  query: "gor -s Src ${ROOT}/a.gor ${ROOT}/b.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt	Src
+    chr1	100	P1	A	G	a.gor
+    chr1	150	P2	T	C	b.gor
+    chr1	300	P1	C	T	a.gor
+    chr2	50	P1	G	A	a.gor
+    chr2	60	P2	A	T	b.gor

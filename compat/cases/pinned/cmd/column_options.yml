@@ -1,0 +1,86 @@
+- id: cmd.hide.wildcard_not_at_the_end_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches CommandParseUtilities.columnsFromHeader line 457-466: a * anywhere but at the end of a column name is refused. Error path; pinned for change detection only"
+  query: "gor ${ROOT}/h.gor | HIDE Co*a"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tCola\tColb\nchr1\t1\ta\tb\n"
+
+- id: cmd.hide.empty_field_in_a_column_list_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches CommandParseUtilities.columnsFromHeader line 452: an empty entry between two commas is refused. Error path; pinned for change detection only"
+  query: "gor ${ROOT}/h.gor | HIDE 3,,4"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tCola\tColb\nchr1\t1\ta\tb\n"
+
+- id: cmd.hide.column_number_beyond_the_header_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches CommandParseUtilities.columnNumber lines 428-438: a column number past the last column is refused with the header listed. Error path; pinned for change detection only"
+  query: "gor ${ROOT}/h.gor | HIDE 9"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tCola\tColb\nchr1\t1\ta\tb\n"
+
+- id: cmd.calc.numeric_column_name_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches CommandParseUtilities.validateColumn line 377: a new column cannot be named by a number. Error path; pinned for change detection only"
+  query: "norrows 1 | calc 3 1"
+
+- id: cmd.calc.fewer_expressions_than_names_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches Calc.scala line 56: two column names but one expression. Error path; pinned for change detection only"
+  query: "norrows 1 | calc a,b 1"
+
+- id: cmd.calc.more_expressions_than_names_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches Calc.scala line 58: one column name but two expressions. Error path; pinned for change detection only"
+  query: "norrows 1 | calc a 1,2"
+
+- id: cmd.calc.as_between_name_and_expression
+  tier: baseline
+  mode: exact
+  behavior: "Reaches Calc.scala line 51: AS is accepted in place of = between the column name and the expression (undocumented; CALC.rst mentions only =). Pinned for change detection only"
+  query: "norrows 1 | calc x as 1+1"
+
+- id: cmd.sort.binsize_in_nor_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches Sort.scala line 37: NOR has no genomic order, so a bin size is refused. Error path; pinned for change detection only"
+  query: "nor ${ROOT}/s.tsv | sort 10"
+  inputs:
+    - path: "s.tsv"
+      content: "#K\tV\na\t10\n"
+
+- id: cmd.sort.gor_without_binsize_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches Sort.scala line 41: in GOR the bin size (or chrom/genome) is required. Error path; pinned for change detection only"
+  query: "gor ${ROOT}/x.gor | sort -c Pos2"
+  inputs:
+    - path: "x.gor"
+      content: "Chrom\tPos\tPos2\nchr1\t1\t300\n"
+
+- id: cmd.sort.unknown_sort_column_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches Sort.scala lines 88-90: a -c column that is not in the header is reported as Illegal columns. Error path; pinned for change detection only"
+  query: "gor ${ROOT}/x.gor | sort 1 -c Nope:n"
+  inputs:
+    - path: "x.gor"
+      content: "Chrom\tPos\tPos2\nchr1\t1\t300\n"
+
+- id: cmd.bases.readlength_above_the_maximum_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches CommandParseUtilities range check (lines 337-347): BASES -readlength accepts 1 to 1000. Error path; pinned for change detection only"
+  query: "gor ${ROOT}/reads.gor | BASES -readlength 2000"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom\tPos\tEnd\tQName\tFlag\tMAPQ\tCIGAR\tSEQ\tQUAL\nchr1\t10\t13\tr1\t0\t60\t4M\tACGT\tIIII\n"

@@ -1,0 +1,69 @@
+- id: cmd.rename.second_group_of_two
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "RENAME.rst: '(.*)_VEP(.*) VEP#{2} will rename columns like set_VEPa and lis_VEPb to VEPa and VEPb'. Columns the pattern does not match keep their names"
+  cites: ["documentation/src/command/RENAME.rst"]
+  query: "gor ${ROOT}/v.gor | RENAME (.*)_VEP(.*) VEP#{2}"
+  inputs:
+    - path: "v.gor"
+      content: "Chrom\tPos\tset_VEPa\tlis_VEPb\tother\nchr1\t1\ta\tb\tc\n"
+  expected: |
+    Chrom	Pos	VEPa	VEPb	other
+    chr1	1	a	b	c
+
+- id: cmd.rename.upper_and_lower_case_bindings
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "RENAME.rst: '(.*)_VEP_(.*) #{U:1}_VEP#{l:2} will rename columns like set_VEP_a and lis_VEP_b to SET_VEPa and LIS_VEPb'; here the second part is written B so the lower-casing is visible"
+  cites: ["documentation/src/command/RENAME.rst"]
+  query: "gor ${ROOT}/v2.gor | RENAME (.*)_VEP_(.*) #{U:1}_VEP#{l:2}"
+  inputs:
+    - path: "v2.gor"
+      content: "Chrom\tPos\tset_VEP_a\tlis_VEP_B\nchr1\t1\ta\tb\n"
+  expected: |
+    Chrom	Pos	SET_VEPa	LIS_VEPb
+    chr1	1	a	b
+
+- id: cmd.rename.lower_case_every_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "RENAME.rst: '(.*) #{l:1} will lowercase name of all columns'"
+  cites: ["documentation/src/command/RENAME.rst"]
+  query: "gor ${ROOT}/v3.gor | RENAME (.*) #{l:1}"
+  inputs:
+    - path: "v3.gor"
+      content: "Chrom\tPos\tAbC\nchr1\t1\tx\n"
+  expected: |
+    chrom	pos	abc
+    chr1	1	x
+
+- id: cmd.rename.three_to_six_groups_reorder
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "#{n} is the n-th group of the pattern (RENAME.rst uses #{1} and #{2}). Patterns with three, four, five and six single-character groups, each written back in reverse: abc to cba, abcd to dcba, abcde to edcba, abcdef to fedcba. The engine matches up to six groups"
+  cites: ["documentation/src/command/RENAME.rst"]
+  query: "gor ${ROOT}/g.gor | RENAME (x)(y)(z) #{3}#{2}#{1} | RENAME (k)(l)(m)(n) #{4}#{3}#{2}#{1} | RENAME (p)(q)(r)(s)(t) #{5}#{4}#{3}#{2}#{1} | RENAME (a)(b)(c)(d)(e)(f) #{6}#{5}#{4}#{3}#{2}#{1}"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\txyz\tklmn\tpqrst\tabcdef\nchr1\t1\t1\t2\t3\t4\n"
+  expected: |
+    Chrom	Pos	zyx	nmlk	tsrqp	fedcba
+    chr1	1	1	2	3	4
+
+- id: cmd.rename.plain_name_without_groups
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "RENAME oldColname newColname (RENAME.rst usage) with no regular-expression groups renames the one column; the match is case-insensitive like other column references"
+  cites: ["documentation/src/command/RENAME.rst"]
+  query: "gor ${ROOT}/p.gor | RENAME colb NewB"
+  inputs:
+    - path: "p.gor"
+      content: "Chrom\tPos\tCola\tColb\nchr1\t1\ta\tb\n"
+  expected: |
+    Chrom	Pos	Cola	NewB
+    chr1	1	a	b

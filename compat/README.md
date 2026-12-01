@@ -30,6 +30,12 @@ cannot pass unnoticed.
 ./gradlew :compat:accept      # re-record baseline outputs (never runs in CI)
 ./gradlew :compat:inventory   # regenerate inventory/surface.json
 ./gradlew :compat:report      # print coverage and documentation diagnostics
+
+# Measurement (report only; never gates a build)
+./gradlew :compat:test :compat:coverageReport   # JaCoCo over :gortools and :model
+./gradlew :compat:branchWorklist                # behaviour code ranked by branches never taken
+./gradlew :compat:mutationReport -PpitTargets='gorsat.Analysis.TopN*'   # PIT: would a change be caught?
+./gradlew :compat:crashScan                     # run every case; fail on a new kind of internal crash
 ```
 
 ## When the build fails
@@ -100,6 +106,42 @@ from zero, how ROUND breaks a tie — say so in `behavior` and pin the engine's
 answer deliberately. That is still worth asserting, because it is compatibility
 surface either way; it just is not a claim the documentation supports.
 
+## Pinned cases
+
+`cases/pinned/` holds hand-written cases of the baseline tier: a query that reaches
+a branch the corpus never took, where no expected output could be derived
+independently (an undocumented behaviour, an error path whose message is the only
+observable). They have no `expected` block; `:compat:accept` records their output
+in `baselines/` like a generated case, and the build fails if it changes. They are
+change detection, not a claim of correctness, and say in `behavior` which source
+lines they reach. Prefer a spec case whenever the answer can be derived.
+
+The generators own `cases/baseline/` and delete anything there they did not write;
+`cases/pinned/` is never touched by them.
+
+## Measuring what the suite catches
+
+Coverage says what code a case runs, not whether a wrong result would fail it, so
+three tools look from different sides. None of them gates a build.
+
+- **`branchWorklist`** ranks the engine's behaviour code by branches the corpus
+  never takes, naming the lines. Generated code and the equality methods Scala
+  writes for a case class are left out; together they were two thirds of the raw
+  branch count. Use it to pick the next cases to write.
+- **`mutationReport`** runs PIT: it makes small changes to the engine (a flipped
+  comparison, a removed call) and reports the ones no case notices. Scope it with
+  `-PpitTargets`; the first coverage pass over the whole suite takes about 8
+  minutes, after which each mutant runs only the cases that reach it.
+- **`crashScan`** runs every case and fails if a query ends in an internal crash
+  (a NullPointerException, an index out of bounds, a Scala MatchError, an
+  exception with no message) whose signature is not in
+  `inventory/known-crashes.txt`. Each line there is an engine defect; remove it
+  when the defect is fixed. `-Precord` rewrites the list.
+
+The nightly workflow (`.github/workflows/compat-nightly.yml`) runs the mutation
+and grammar-fuzz generators and then the crash scan daily, and PIT over the core
+packages weekly, uploading the reports as artifacts.
+
 ## What the generators produce
 
 - **Flag matrix** — one case per command flag, plus a bare invocation per command
@@ -144,6 +186,8 @@ the rest. Each is curated deliberately; nothing here is guessed.
 - `inventory/macro-args.yml` — the same, for macros.
 - `inventory/function-args.yml` — argument lists for CALC functions whose
   per-type samples are not valid input.
+- `inventory/known-crashes.txt` — internal-crash signatures already known, so the
+  crash scan fails only on a new one.
 - `inventory/exclusions.yml` — surface deliberately left uncovered, each entry with
   a reason. Every generator reads this file, so leaving out a command (`cmd.CMD`),
   a function (`fn.SYSTEM`), an input source (`is.SQL`) or a macro

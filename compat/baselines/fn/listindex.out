@@ -3,3 +3,7 @@
 ChromNOR	PosNOR	RowNum	X
 chrN	0	0	2
 <<<
+>>> fn.listindex.of_an_empty_list
+ChromNOR	PosNOR	RowNum	a	b
+chrN	0	0	1	-1
+<<<

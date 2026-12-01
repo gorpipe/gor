@@ -1,0 +1,118 @@
+- id: model.link.v1_link_without_time_reads_the_newest_entry
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A versioned (VERSION 1) link file lists File, Timestamp, MD5, Serial, Info per entry; a read without -time resolves the link to the newest entry, and -time picks the newest entry whose timestamp is not after the time (WRITE.rst -link; the -time semantics as in is.gor.time_picks_the_link_entry_valid_then). v1.gor (2024-01-01) holds one row Ver v1, v2.gor (2024-06-01) two rows Ver v2. Without -time the newest entry, v2.gor, is read."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv1.gor	2024-01-01T00:00:00Z		1	\nv2.gor	2024-06-01T00:00:00Z		2	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"
+  expected: |
+    Chrom	Pos	Ver
+    chr1	100	v2
+    chr1	200	v2
+
+- id: model.link.v1_entries_are_ordered_by_timestamp_not_by_line
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A versioned (VERSION 1) link file lists File, Timestamp, MD5, Serial, Info per entry; a read without -time resolves the link to the newest entry, and -time picks the newest entry whose timestamp is not after the time (WRITE.rst -link; the -time semantics as in is.gor.time_picks_the_link_entry_valid_then). v1.gor (2024-01-01) holds one row Ver v1, v2.gor (2024-06-01) two rows Ver v2. The file lists the June entry before the January one; the newest is still v2.gor."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv2.gor	2024-06-01T00:00:00Z		2	\nv1.gor	2024-01-01T00:00:00Z		1	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"
+  expected: |
+    Chrom	Pos	Ver
+    chr1	100	v2
+    chr1	200	v2
+
+- id: model.link.v1_entries_out_of_line_order_with_time
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A versioned (VERSION 1) link file lists File, Timestamp, MD5, Serial, Info per entry; a read without -time resolves the link to the newest entry, and -time picks the newest entry whose timestamp is not after the time (WRITE.rst -link; the -time semantics as in is.gor.time_picks_the_link_entry_valid_then). v1.gor (2024-01-01) holds one row Ver v1, v2.gor (2024-06-01) two rows Ver v2. The file lists the June entry first; -time 2024-03-01 still picks the January entry, v1.gor."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst"]
+  query: "gor -time 2024-03-01T00:00:00Z ${ROOT}/data.gor.link"
+  inputs:
+    - path: "data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\nv2.gor	2024-06-01T00:00:00Z		2	\nv1.gor	2024-01-01T00:00:00Z		1	\n"
+    - path: "v1.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v1\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"
+  expected: |
+    Chrom	Pos	Ver
+    chr1	100	v1
+
+- id: model.link.v1_entry_in_a_subfolder_resolves_against_the_link_folder
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A versioned (VERSION 1) link file lists File, Timestamp, MD5, Serial, Info per entry; a read without -time resolves the link to the newest entry, and -time picks the newest entry whose timestamp is not after the time (WRITE.rst -link; the -time semantics as in is.gor.time_picks_the_link_entry_valid_then). v1.gor (2024-01-01) holds one row Ver v1, v2.gor (2024-06-01) two rows Ver v2. The link is lnk/data.gor.link and its entry ../v2.gor is relative to the link's folder, so the root's v2.gor is read."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst"]
+  query: "gor ${ROOT}/lnk/data.gor.link"
+  inputs:
+    - path: "lnk/data.gor.link"
+      content: "## VERSION = 1\n#File	Timestamp	MD5	Serial	Info\n../v2.gor	2024-06-01T00:00:00Z		2	\n"
+    - path: "v2.gor"
+      content: "Chrom	Pos	Ver\nchr1	100	v2\nchr1	200	v2\n"
+  expected: |
+    Chrom	Pos	Ver
+    chr1	100	v2
+    chr1	200	v2
+
+- id: model.link.write_link_then_read_through_the_link
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "WRITE -link writes a versioned link file pointing to the written file (WRITE.rst). The CREATEs write and the main query reads through the link. One write of in1.gor to o1.gor; the link resolves to o1.gor and gives in1's rows."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create a = gor ${ROOT}/in1.gor | write ${ROOT}/o1.gor -link ${ROOT}/o.gor.link; gor [a] | top 0 | merge ${ROOT}/o.gor.link"
+  inputs:
+    - path: "in1.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\nchr2	5	b\n"
+  expected: |
+    Chrom	Pos	V
+    chr1	1	a
+    chr2	5	b
+
+- id: model.link.second_write_link_becomes_the_newest_version
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "WRITE -link writes a versioned link file pointing to the written file (WRITE.rst). The CREATEs write and the main query reads through the link. CREATE a writes in1.gor to o1.gor with -link o.gor.link; CREATE b, which depends on a, writes in2.gor to o2.gor with the same link. Read without -time the link gives the newest version, in2's single row."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create a = gor ${ROOT}/in1.gor | write ${ROOT}/o1.gor -link ${ROOT}/o.gor.link; create b = gor [a] | top 0 | merge ${ROOT}/in2.gor | write ${ROOT}/o2.gor -link ${ROOT}/o.gor.link; gor [b] | top 0 | merge ${ROOT}/o.gor.link"
+  inputs:
+    - path: "in1.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\nchr2	5	b\n"
+    - path: "in2.gor"
+      content: "Chrom	Pos	V\nchr1	7	c\n"
+  expected: |
+    Chrom	Pos	V
+    chr1	7	c
+
+- id: model.link.write_link_without_a_file_name_reads_back
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE -link writes a versioned link file pointing to the written file (WRITE.rst). The CREATEs write and the main query reads through the link. Here WRITE has no file name, only -link p.gorz.link: the data file name is made up from the link name (undocumented), and reading through the link gives in1's rows."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create a = gor ${ROOT}/in1.gor | write -link ${ROOT}/p.gorz.link; gor [a] | top 0 | merge ${ROOT}/p.gorz.link"
+  inputs:
+    - path: "in1.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\nchr2	5	b\n"
+  expected: |
+    Chrom	Pos	V
+    chr1	1	a
+    chr2	5	b

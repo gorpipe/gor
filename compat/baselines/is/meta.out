@@ -7,3 +7,19 @@ chrN	0	SOURCE	DATA_TYPE	GOR
 chrN	0	SOURCE	TYPE	FILE
 chrN	0	SOURCE	PROTOCOLS	file:,
 <<<
+>>> is.meta.colon_separated_property
+ChrN	PosN	source	name	value
+chrN	0	GOR	BUILD	hg38
+chrN	0	GOR	SERIAL	0
+<<<
+>>> is.meta.column_header_line
+ChrN	PosN	source	name	value
+chrN	0	GOR	COLUMNS	Chrom,Pos,V
+chrN	0	GOR	SERIAL	0
+chrN	0	GOR	TAGS	a
+<<<
+>>> is.meta.columns_property_takes_precedence
+ChrN	PosN	source	name	value
+chrN	0	GOR	COLUMNS	Chrom,Pos,V
+chrN	0	GOR	SERIAL	0
+<<<

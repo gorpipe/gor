@@ -1,0 +1,76 @@
+- id: "model.gorz_write.i_full_index_serves_p_seeks"
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GORROWS makes chr1 and chr2 positions 1-3000 each (end exclusive), T = 'w' + pos mod 7 and U = 3*pos; at about 20 bytes a row each chromosome spans two GORZ blocks. WRITE -i FULL also writes a .gori index beside the .gorz (WRITE.rst); a later -p read finds the same rows with it as without it. -p chr2:1500-1501 includes both ends: T w2, w3 (1500 = 7*214+2), U 4500, 4503."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst", "documentation/src/command/GORROWS.rst"]
+  query: "create xx = gorrows -p chr1:1-3001 | merge <(gorrows -p chr2:1-3001) | calc T 'w'+str(mod(pos,7)) | calc U pos*3 | write -i FULL ${ROOT}/o.gorz; gor [xx] | top 0 | merge <(gor -p chr2:1500-1501 ${ROOT}/o.gorz)"
+  expected: |
+    chrom	pos	T	U
+    chr2	1500	w2	4500
+    chr2	1501	w3	4503
+
+- id: "model.gorz_write.i_chrom_index_serves_p_seeks"
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GORROWS makes chr1 and chr2 positions 1-3000 each (end exclusive), T = 'w' + pos mod 7 and U = 3*pos; at about 20 bytes a row each chromosome spans two GORZ blocks. WRITE -i CHROM also writes a .gori index beside the .gorz (WRITE.rst); a later -p read finds the same rows with it as without it. -p chr2:1500-1501 includes both ends: T w2, w3 (1500 = 7*214+2), U 4500, 4503."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst", "documentation/src/command/GORROWS.rst"]
+  query: "create xx = gorrows -p chr1:1-3001 | merge <(gorrows -p chr2:1-3001) | calc T 'w'+str(mod(pos,7)) | calc U pos*3 | write -i CHROM ${ROOT}/o.gorz; gor [xx] | top 0 | merge <(gor -p chr2:1500-1501 ${ROOT}/o.gorz)"
+  expected: |
+    chrom	pos	T	U
+    chr2	1500	w2	4500
+    chr2	1501	w3	4503
+
+- id: "model.gorz_write.i_full_with_c_index_serves_p_seeks"
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GORROWS makes chr1 and chr2 positions 1-3000 each (end exclusive), T = 'w' + pos mod 7 and U = 3*pos; at about 20 bytes a row each chromosome spans two GORZ blocks. WRITE -c -i FULL writes a column compressed .gorz and its .gori index; -p chr1:2999-3000 is the last two rows of chr1: T w3, w4 (2999 = 7*428+3), U 8997, 9000."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst", "documentation/src/command/GORROWS.rst"]
+  query: "create xx = gorrows -p chr1:1-3001 | merge <(gorrows -p chr2:1-3001) | calc T 'w'+str(mod(pos,7)) | calc U pos*3 | write -c -i FULL ${ROOT}/o.gorz; gor [xx] | top 0 | merge <(gor -p chr1:2999-3000 ${ROOT}/o.gorz)"
+  expected: |
+    chrom	pos	T	U
+    chr1	2999	w3	8997
+    chr1	3000	w4	9000
+
+- id: "model.gorz_write.l0_compression_level_reads_back_every_row"
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GORROWS makes chr1 and chr2 positions 1-3000 each (end exclusive), T = 'w' + pos mod 7 and U = 3*pos; at about 20 bytes a row each chromosome spans two GORZ blocks. WRITE -l 0 sets the compression level (0-9, WRITE.rst); the level changes only the size, so every row reads back: ok is 1 where T and U still match pos, so each chromosome has allCount 3000 and sum_ok 3000."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst", "documentation/src/command/GORROWS.rst", "documentation/src/command/GROUP.rst"]
+  query: "create xx = gorrows -p chr1:1-3001 | merge <(gorrows -p chr2:1-3001) | calc T 'w'+str(mod(pos,7)) | calc U pos*3 | write -l 0 ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz | calc ok if(T = 'w'+str(mod(pos,7)) and U = pos*3,1,0) | group 100000 -count -ic ok -sum"
+  expected: |
+    chrom	bpStart	bpStop	allCount	sum_ok
+    chr1	0	100000	3000	3000
+    chr2	0	100000	3000	3000
+
+- id: "model.gorz_write.l9_compression_level_reads_back_every_row"
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "GORROWS makes chr1 and chr2 positions 1-3000 each (end exclusive), T = 'w' + pos mod 7 and U = 3*pos; at about 20 bytes a row each chromosome spans two GORZ blocks. WRITE -l 9 sets the compression level (0-9, WRITE.rst); the level changes only the size, so every row reads back: ok is 1 where T and U still match pos, so each chromosome has allCount 3000 and sum_ok 3000."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst", "documentation/src/command/GORROWS.rst", "documentation/src/command/GROUP.rst"]
+  query: "create xx = gorrows -p chr1:1-3001 | merge <(gorrows -p chr2:1-3001) | calc T 'w'+str(mod(pos,7)) | calc U pos*3 | write -l 9 ${ROOT}/o.gorz; gor [xx] | top 0 | merge ${ROOT}/o.gorz | calc ok if(T = 'w'+str(mod(pos,7)) and U = pos*3,1,0) | group 100000 -count -ic ok -sum"
+  expected: |
+    chrom	bpStart	bpStop	allCount	sum_ok
+    chr1	0	100000	3000	3000
+    chr2	0	100000	3000	3000
+
+- id: "model.gorz_write.version1_gori_index_is_ignored"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "blocks.gorz holds 64-byte rows, 512 to a GORZ block and a new block at each chromosome change (compat/data/edge/make.sh): row i of a chromosome is at Pos 100000+10*i, g is the row number over the file (chr2 row i is g=2048+i), Id = r+g, N = g mod 10. A .gori index beside it declaring '## fileformat=GORIv1' is an old format the reader is meant to skip (undocumented; GorIndexFile reads only GORIv2), so its bogus entry must not change what -p finds: chr2:110230-110240 is chr2 rows 1023 and 1024 (g 3071, 3072)."
+  cites: ["documentation/src/command/GOR.rst", "compat/data/edge/make.sh"]
+  query: "gor -p chr2:110230-110240 ${ROOT}/blocks.gorz | select 1-4"
+  inputs:
+    - path: "blocks.gorz"
+      contentFile: "edge/blocks.gorz"
+    - path: "blocks.gorz.gori"
+      content: "## fileformat=GORIv1\nchr2	110240	5\n"
+  expected: |
+    Chrom	Pos	Id	N
+    chr2	110230	r03071	1
+    chr2	110240	r03072	2

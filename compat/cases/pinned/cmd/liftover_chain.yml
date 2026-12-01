@@ -1,0 +1,328 @@
+- id: cmd.liftover.chain_tend_not_after_tstart
+  tier: baseline
+  mode: error
+  behavior: "Reaches ContigIndexBuilder.java:149: LIFTOVER.rst says the chain is validated on load; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	200	100	chr1	1100	1200	+	100\n"
+
+- id: cmd.liftover.chain_negative_qstart
+  tier: baseline
+  mode: error
+  behavior: "Reaches ContigIndexBuilder.java:155: LIFTOVER.rst says the chain is validated on load; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	-100	0	+	100\n"
+
+- id: cmd.liftover.chain_gapped_block
+  tier: baseline
+  mode: error
+  behavior: "Reaches ContigIndexBuilder.java:161: LIFTOVER.rst says the chain is validated on load; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1250	+	100\n"
+
+- id: cmd.liftover.chain_invalid_strand
+  tier: baseline
+  mode: error
+  behavior: "Reaches ContigIndexBuilder.java:164: LIFTOVER.rst says the chain is validated on load; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	*	100\n"
+
+- id: cmd.liftover.chain_nan_score
+  tier: baseline
+  mode: error
+  behavior: "Reaches ContigIndexBuilder.java:167: LIFTOVER.rst says the chain is validated on load; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	NaN\n"
+
+- id: cmd.liftover.chain_empty_qstart
+  tier: baseline
+  mode: error
+  behavior: "Reaches ContigIndexBuilder.java:127: LIFTOVER.rst says the chain is validated on load; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1		1200	+	100\n"
+
+- id: cmd.liftover.chain_dash_qend
+  tier: baseline
+  mode: error
+  behavior: "Reaches ContigIndexBuilder.java:130: LIFTOVER.rst says the chain is validated on load; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	-	+	100\n"
+
+- id: cmd.liftover.chain_empty_qchrom
+  tier: baseline
+  mode: error
+  behavior: "Reaches ContigIndexBuilder.java:127 (requireCell) for qChrom: LIFTOVER.rst says the chain is validated on load; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200		1100	1200	+	100\n"
+
+- id: cmd.liftover.chain_non_numeric_score
+  tier: baseline
+  mode: error
+  behavior: "Reaches ContigIndexBuilder.java:addRow NumberFormatException: LIFTOVER.rst says the chain is validated on load; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	high\n"
+
+- id: cmd.liftover.chain_unsorted_blocks
+  tier: baseline
+  mode: error
+  behavior: "Reaches ContigIndexBuilder.java:170: LIFTOVER.rst says the chain is validated on load; the message is undocumented. The second chr1 block starts before the first. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	300	400	chr1	1300	1400	+	100\nchr1	100	200	chr1	1100	1200	+	100\n"
+
+- id: cmd.liftover.chain_header_only_has_no_blocks
+  tier: baseline
+  mode: error
+  behavior: "Reaches FileChainSource.java:206 (requireNonEmpty): LIFTOVER.rst says a chain with no blocks is an error; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\n"
+
+- id: cmd.liftover.chain_file_not_found
+  tier: baseline
+  mode: error
+  behavior: "Reaches FileChainSource.java:76: the chain file does not exist. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/nochain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+
+- id: cmd.liftover.chain_nested_nor_query_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches FileChainSource.java:64 and 86: a nested chain must be a gor query, a nor query is refused. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER <(nor ${ROOT}/chain.gor) -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\n"
+
+- id: cmd.liftover.chain_nested_query_is_validated_as_a_whole
+  tier: baseline
+  mode: error
+  behavior: "LIFTOVER.rst: a chain given as a nested query is read and validated as a whole, so the bad chr2 block (tEnd < tStart) fails the query although every row is on chr1 (compare the spec case relocate_ignores_a_bad_block_on_an_unused_contig, the same chain as a file). The message is undocumented. Reaches NestedChainSource and ContigIndexBuilder.java:149. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER <(gor ${ROOT}/chain.gor) -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\nchr2	300	200	chr2	300	400	+	100\n"
+
+- id: cmd.liftover.chain_missing_qend_column
+  tier: baseline
+  mode: error
+  behavior: "Reaches ChainColumns.fromHeader: LIFTOVER.rst says the chain needs a qEnd column; the message is undocumented. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qStrand	qScore\nchr1	100	200	chr1	1100	+	100\n"
+
+- id: cmd.liftover.relocate_seg_end_before_start_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverRelocateAnalysis.java:258-259: LIFTOVER.rst says end < start is an invalid interval and an error for -seg; message undocumented. Change detection only."
+  query: "gor ${ROOT}/segs.gor | LIFTOVER ${ROOT}/chain.gor -seg"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	Start	End	Name\nchr1	150	140	g\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\nchr1	200	300	chr1	1200	1300	+	100\n"
+
+- id: cmd.liftover.relocate_bam_end_before_junction_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverRelocateAnalysis.java:255-259 for -bam: End < Pos - 1 is an invalid interval (LIFTOVER.rst); message undocumented. Change detection only."
+  query: "gor ${ROOT}/reads.gor | LIFTOVER ${ROOT}/chain.gor -bam"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom	Pos	End	CIGAR	MPOS	SEQ	QUAL\nchr1	150	148	1M	0	A	I\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\nchr1	200	300	chr1	1200	1300	+	100\n"
+
+- id: cmd.liftover.relocate_seg_empty_end_cell_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverRelocateAnalysis.java:316-317: an empty end column is refused rather than read as 0. Undocumented message. Change detection only."
+  query: "gor ${ROOT}/segs.gor | LIFTOVER ${ROOT}/chain.gor -seg"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	Start	End	Name\nchr1	150		g\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\nchr1	200	300	chr1	1200	1300	+	100\n"
+
+- id: cmd.liftover.relocate_seg_dash_end_cell_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverRelocateAnalysis.java:321-322 and 325-327: a lone '-' end is refused as an illegal position. Undocumented message. Change detection only."
+  query: "gor ${ROOT}/segs.gor | LIFTOVER ${ROOT}/chain.gor -seg"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	Start	End	Name\nchr1	150	-	g\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\nchr1	200	300	chr1	1200	1300	+	100\n"
+
+- id: cmd.liftover_annotate.seg_empty_end_cell_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverAnnotateAnalysis.java:186-188 (empty end column). Undocumented message. Change detection only."
+  query: "gor ${ROOT}/segs.gor | LIFTOVER_ANNOTATE ${ROOT}/chain.gor -seg"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	Start	End	Name\nchr1	150		g\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\nchr1	200	300	chr1	1200	1300	+	100\n"
+
+- id: cmd.liftover_annotate.seg_dash_end_cell_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverAnnotateAnalysis.java:191-192 (a lone '-' end). Undocumented message. Change detection only."
+  query: "gor ${ROOT}/segs.gor | LIFTOVER_ANNOTATE ${ROOT}/chain.gor -seg"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	Start	End	Name\nchr1	150	-	g\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\nchr1	200	300	chr1	1200	1300	+	100\n"
+
+- id: cmd.liftover_annotate.seg_end_before_start_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverAnnotateAnalysis.java:254-256: end < start for -seg. Undocumented message. Change detection only."
+  query: "gor ${ROOT}/segs.gor | LIFTOVER_ANNOTATE ${ROOT}/chain.gor -seg"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	Start	End	Name\nchr1	150	140	g\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\nchr1	200	300	chr1	1200	1300	+	100\n"
+
+- id: cmd.liftover.relocate_bam_mrnm_without_chr_prefix_names_the_same_contig
+  tier: baseline
+  mode: exact
+  behavior: "Reaches LiftoverRelocateAnalysis.java:372-378 (contigKey): MRNM 1, CHR1 and MT/M spellings. Whether MRNM 1 names chr1 is undocumented (LIFTOVER.rst only says * or another contig gives 0). Change detection only."
+  query: "gor ${ROOT}/reads.gor | LIFTOVER ${ROOT}/chain.gor -bam"
+  inputs:
+    - path: "reads.gor"
+      content: "Chrom	Pos	End	MRNM	MPOS	CIGAR	SEQ	QUAL\nchr1	121	125	1	150	5M	ACGTT	IIIJK\nchr1	131	135	CHR1	160	5M	ACGTT	IIIJK\nchr1	141	145	MT	170	5M	ACGTT	IIIJK\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\nchr1	200	300	chr1	1200	1300	+	100\n"
+
+- id: cmd.liftover.args_repeated_mapped
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverArgs.java:45: LIFTOVER.rst documents the rule (each option once; a contig not in both lists; -tolerance only with -seg and -bam; -failon statuses checked against the input type), not the message. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp -mapped chr1 -mapped chr2"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\n"
+
+- id: cmd.liftover.args_contig_in_mapped_and_passthrough
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverArgs.java:61-62: LIFTOVER.rst documents the rule (each option once; a contig not in both lists; -tolerance only with -seg and -bam; -failon statuses checked against the input type), not the message. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp -mapped chr1,chrM -passthrough chrM"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\n"
+
+- id: cmd.liftover.args_empty_contig_in_list
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverArgs.java:80: LIFTOVER.rst documents the rule (each option once; a contig not in both lists; -tolerance only with -seg and -bam; -failon statuses checked against the input type), not the message. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp -mapped chr1,,chr2"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\n"
+
+- id: cmd.liftover.args_duplicate_contig_in_list
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverArgs.java:83: LIFTOVER.rst documents the rule (each option once; a contig not in both lists; -tolerance only with -seg and -bam; -failon statuses checked against the input type), not the message. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp -passthrough chrM,chrM"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\n"
+
+- id: cmd.liftover.args_tolerance_with_snp
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverArgs.java:101: LIFTOVER.rst documents the rule (each option once; a contig not in both lists; -tolerance only with -seg and -bam; -failon statuses checked against the input type), not the message. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp -tolerance 0.1"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\n"
+
+- id: cmd.liftover.args_failon_status_of_another_type
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverArgs.java:124: LIFTOVER.rst documents the rule (each option once; a contig not in both lists; -tolerance only with -seg and -bam; -failon statuses checked against the input type), not the message. Change detection only."
+  query: "gor ${ROOT}/snps.gor | LIFTOVER ${ROOT}/chain.gor -snp -failon start_unmapped"
+  inputs:
+    - path: "snps.gor"
+      content: "Chrom	Pos	Name\nchr1	150	s1\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\n"
+
+- id: cmd.liftover.args_tolerance_out_of_range
+  tier: baseline
+  mode: error
+  behavior: "Reaches LiftoverArgs.java:105: LIFTOVER.rst says -tolerance is a number in [0,1); 1 is outside. Message undocumented. Change detection only."
+  query: "gor ${ROOT}/segs.gor | LIFTOVER ${ROOT}/chain.gor -seg -tolerance 1"
+  inputs:
+    - path: "segs.gor"
+      content: "Chrom	Start	End	Name\nchr1	120	180	g\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	100	200	chr1	1100	1200	+	100\nchr1	200	300	chr1	1200	1300	+	100\n"
+

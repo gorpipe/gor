@@ -3,3 +3,7 @@
 ChromNOR	PosNOR	RowNum	X
 chrN	0	0	
 <<<
+>>> fn.regsel.two_groups_give_an_empty_result
+ChromNOR	PosNOR	RowNum	a
+chrN	0	0	
+<<<

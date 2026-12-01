@@ -1,0 +1,92 @@
+- id: cmd.gtgen.alleles_positions_and_chromosomes_each_get_their_row
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Two alleles at chr1:100 are separate -gc groups, each row giving its tag's call and coverage the rest: A>G PN001=1, PN002 and PN003 covered -> 100; A>T -> 010. chr1:300 is beyond every chr1 coverage segment (50,250], so only PN001's call: 133. chr2:100: PN001 covered (50,150] -> 0, PN002 not covered -> 3, PN003 = 2: 032. Reaches a second group in one position, a coverage segment reused for the next row, and the seek to a new chromosome in GtGenAnalysis"
+  cites: ["documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/g.gor | GTGEN -gc Ref,Alt ${ROOT}/tb.tsv ${ROOT}/cov.gor"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tGT\nchr1\t100\tA\tG\tPN001\t1\nchr1\t100\tA\tT\tPN002\t1\nchr1\t300\tA\tC\tPN001\t1\nchr2\t100\tC\tT\tPN003\t2\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\nchr1\t50\t250\tPN001\nchr1\t50\t250\tPN002\nchr1\t50\t250\tPN003\nchr2\t50\t150\tPN001\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	100	A	G	b1	100
+    chr1	100	A	T	b1	010
+    chr1	300	A	C	b1	133
+    chr2	100	C	T	b1	032
+
+- id: cmd.gtgen.bucket_relation_can_be_a_nested_query
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The tag-bucket relation given as a nested NOR query <(nor tb.tsv) instead of the file must give the same result. Two alleles at chr1:100 are separate -gc groups, each row giving its tag's call and coverage the rest: A>G PN001=1, PN002 and PN003 covered -> 100; A>T -> 010. chr1:300 is beyond every chr1 coverage segment (50,250], so only PN001's call: 133. chr2:100: PN001 covered (50,150] -> 0, PN002 not covered -> 3, PN003 = 2: 032"
+  cites: ["documentation/src/command/GTGEN.rst", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/g.gor | GTGEN -gc Ref,Alt <(nor ${ROOT}/tb.tsv) ${ROOT}/cov.gor"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tGT\nchr1\t100\tA\tG\tPN001\t1\nchr1\t100\tA\tT\tPN002\t1\nchr1\t300\tA\tC\tPN001\t1\nchr2\t100\tC\tT\tPN003\t2\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\nchr1\t50\t250\tPN001\nchr1\t50\t250\tPN002\nchr1\t50\t250\tPN003\nchr2\t50\t150\tPN001\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	100	A	G	b1	100
+    chr1	100	A	T	b1	010
+    chr1	300	A	C	b1	133
+    chr2	100	C	T	b1	032
+
+- id: cmd.gtgen.row_without_tag_takes_values_from_coverage
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A row with an empty PN carries no call (a placeholder for a variant). Its values come from coverage alone: all three tags covered at chr1:150 -> 000. Undocumented; reasoned from GTGEN's coverage rule"
+  cites: ["documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/g.gor | GTGEN -gc Ref,Alt ${ROOT}/tb.tsv ${ROOT}/cov.gor"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tGT\nchr1\t150\tG\tA\t\t\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\nchr1\t50\t250\tPN001\nchr1\t50\t250\tPN002\nchr1\t50\t250\tPN003\nchr2\t50\t150\tPN001\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values
+    chr1	150	G	A	b1	000
+
+- id: cmd.gtgen.tag_missing_from_bucket_relation_is_an_error
+  tier: spec
+  mode: error
+  source: review
+  behavior: "A call for PN009, which the tag-bucket relation does not place in any bucket, cannot be put in a values column; GTGEN refuses it rather than dropping the call"
+  cites: ["documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/g.gor | GTGEN -gc Ref,Alt ${ROOT}/tb.tsv ${ROOT}/cov.gor"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tGT\nchr1\t100\tA\tG\tPN009\t1\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\nchr1\t50\t250\tPN001\nchr1\t50\t250\tPN002\nchr1\t50\t250\tPN003\nchr2\t50\t150\tPN001\n"
+  errorContains: "No bucket information found"
+
+- id: cmd.gtgen.empty_input_gives_no_rows
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "No variant rows, so no output rows, only the header"
+  cites: ["documentation/src/command/GTGEN.rst"]
+  query: "gor ${ROOT}/g.gor | where 2=3 | GTGEN -gc Ref,Alt ${ROOT}/tb.tsv ${ROOT}/cov.gor"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tRef\tAlt\tPN\tGT\nchr1\t100\tA\tG\tPN001\t1\nchr1\t100\tA\tT\tPN002\t1\nchr1\t300\tA\tC\tPN001\t1\nchr2\t100\tC\tT\tPN003\t2\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n"
+    - path: "cov.gor"
+      content: "Chrom\tbpStart\tbpStop\tPN\nchr1\t50\t250\tPN001\nchr1\t50\t250\tPN002\nchr1\t50\t250\tPN003\nchr2\t50\t150\tPN001\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Bucket	Values

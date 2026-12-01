@@ -1,0 +1,35 @@
+- id: cmd.pedpivot.siblings_share_the_parents_rows
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "K1 and K2 have the same parents F1 and M1, so the parents' rows at chr1:100 are pivoted beside each child: K1 0/1 and K2 1/1, each with F1 0/0 and M1 0/1. Row order within a position is not documented, so the query sorts on P_PN"
+  cites: ["documentation/src/command/PEDPIVOT.rst"]
+  query: "gor ${ROOT}/gt.gor | PEDPIVOT PN ${ROOT}/ped.tsv | sort 1 -c P_PN"
+  inputs:
+    - path: "gt.gor"
+      content: "Chrom\tPos\tPN\tGT\nchr1\t100\tF1\t0/0\nchr1\t100\tK1\t0/1\nchr1\t100\tK2\t1/1\nchr1\t100\tM1\t0/1\n"
+    - path: "ped.tsv"
+      content: "#PN\tFather\tMother\nK1\tF1\tM1\nK2\tF1\tM1\n"
+  expected: |
+    Chrom	Pos	P_PN	P_GT	F_PN	F_GT	M_PN	M_GT
+    chr1	100	K1	0/1	F1	0/0	M1	0/1
+    chr1	100	K2	1/1	F1	0/0	M1	0/1
+
+- id: cmd.pedpivot.a_with_siblings_adds_each_parent_once
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-a includes the parents as index persons: F1 and M1 appear once each (although each is a parent of two children) with unknown parents ?, besides K1 and K2 with theirs. Sorted on P_PN"
+  cites: ["documentation/src/command/PEDPIVOT.rst"]
+  query: "gor ${ROOT}/gt.gor | PEDPIVOT PN ${ROOT}/ped.tsv -a | sort 1 -c P_PN"
+  inputs:
+    - path: "gt.gor"
+      content: "Chrom\tPos\tPN\tGT\nchr1\t100\tF1\t0/0\nchr1\t100\tK1\t0/1\nchr1\t100\tK2\t1/1\nchr1\t100\tM1\t0/1\n"
+    - path: "ped.tsv"
+      content: "#PN\tFather\tMother\nK1\tF1\tM1\nK2\tF1\tM1\n"
+  expected: |
+    Chrom	Pos	P_PN	P_GT	F_PN	F_GT	M_PN	M_GT
+    chr1	100	F1	0/0	?	?	?	?
+    chr1	100	K1	0/1	F1	0/0	M1	0/1
+    chr1	100	K2	1/1	F1	0/0	M1	0/1
+    chr1	100	M1	0/1	?	?	?	?

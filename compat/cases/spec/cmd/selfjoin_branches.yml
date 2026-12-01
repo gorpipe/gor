@@ -1,0 +1,67 @@
+- id: cmd.selfjoin.twenty_rows_in_one_bin_keep_distance_and_pos_columns
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "SELFJOIN is undocumented. Its answer must not depend on how many rows share a bin. SelfJoinAnalysis bins rows in windows of 2*(2+f/100)=4 bp; when a bin holds left*right >= 400 rows (20 rows at one position here) it switches from its own nested loop to the snp-snp SegOverlap (Analysis/SegOverlap.scala) instead of the small-bin loop the other cases reach. -x Tag on a unique tag makes every row join only itself, so the output must be the 20 rows each with distance 0, Posx 100 and its own Tagx, the same shape the header announces (distance, Posx, Tagx) and the small-bin path gives (correct: chr1 100 tNN 0 100 tNN). ENGINE DISAGREES: with fuzz 0 SegOverlap takes its no-distance branch and appends only the right row from column 3 on, so each row is chr1 100 tNN tNN, two columns short of the header. Expected pinned to the engine; the correct answer was derived first from SelfJoin.scala's header and JOIN -snpsnp semantics"
+  cites: ["gortools/src/main/scala/gorsat/Commands/SelfJoin.scala", "gortools/src/main/scala/gorsat/Analysis/SelfJoinAnalysis.scala", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/sj20.gor | SELFJOIN -x Tag"
+  inputs:
+    - path: "sj20.gor"
+      content: "Chrom\tPos\tTag\nchr1\t100\tt01\nchr1\t100\tt02\nchr1\t100\tt03\nchr1\t100\tt04\nchr1\t100\tt05\nchr1\t100\tt06\nchr1\t100\tt07\nchr1\t100\tt08\nchr1\t100\tt09\nchr1\t100\tt10\nchr1\t100\tt11\nchr1\t100\tt12\nchr1\t100\tt13\nchr1\t100\tt14\nchr1\t100\tt15\nchr1\t100\tt16\nchr1\t100\tt17\nchr1\t100\tt18\nchr1\t100\tt19\nchr1\t100\tt20\n"
+  expected: |
+    Chrom	Pos	Tag	distance	Posx	Tagx
+    chr1	100	t01	t01
+    chr1	100	t02	t02
+    chr1	100	t03	t03
+    chr1	100	t04	t04
+    chr1	100	t05	t05
+    chr1	100	t06	t06
+    chr1	100	t07	t07
+    chr1	100	t08	t08
+    chr1	100	t09	t09
+    chr1	100	t10	t10
+    chr1	100	t11	t11
+    chr1	100	t12	t12
+    chr1	100	t13	t13
+    chr1	100	t14	t14
+    chr1	100	t15	t15
+    chr1	100	t16	t16
+    chr1	100	t17	t17
+    chr1	100	t18	t18
+    chr1	100	t19	t19
+    chr1	100	t20	t20
+
+- id: cmd.selfjoin.twenty_rows_in_one_bin_with_fuzz_gives_signed_distance
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Same >=400-row bin switch with -f 3 (bin of 4 bp: positions 101-104 share bin 25, and every row's window 98-107 lands its right copy there too, so 20 left x 20 right rows). Only tag a occurs twice (101 and 104, 3 apart, inside the inclusive fuzz window JOIN.rst documents), so every row joins itself and the two a rows join each other. Distance is right Pos minus left Pos: +3 for (101,104), -3 for (104,101), as JOIN -snpsnp -f 3 gives. Expectation reasoned, not run"
+  cites: ["gortools/src/main/scala/gorsat/Commands/SelfJoin.scala", "gortools/src/main/scala/gorsat/Analysis/SelfJoinAnalysis.scala", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/sjf.gor | SELFJOIN -f 3 -x Tag"
+  inputs:
+    - path: "sjf.gor"
+      content: "Chrom\tPos\tTag\nchr1\t101\ta\nchr1\t101\tb01\nchr1\t101\tb02\nchr1\t101\tb03\nchr1\t101\tb04\nchr1\t101\tb05\nchr1\t101\tb06\nchr1\t101\tb07\nchr1\t101\tb08\nchr1\t101\tb09\nchr1\t101\tb10\nchr1\t101\tb11\nchr1\t101\tb12\nchr1\t101\tb13\nchr1\t101\tb14\nchr1\t101\tb15\nchr1\t101\tb16\nchr1\t101\tb17\nchr1\t101\tb18\nchr1\t104\ta\n"
+  expected: |
+    Chrom	Pos	Tag	distance	Posx	Tagx
+    chr1	101	a	0	101	a
+    chr1	101	a	3	104	a
+    chr1	101	b01	0	101	b01
+    chr1	101	b02	0	101	b02
+    chr1	101	b03	0	101	b03
+    chr1	101	b04	0	101	b04
+    chr1	101	b05	0	101	b05
+    chr1	101	b06	0	101	b06
+    chr1	101	b07	0	101	b07
+    chr1	101	b08	0	101	b08
+    chr1	101	b09	0	101	b09
+    chr1	101	b10	0	101	b10
+    chr1	101	b11	0	101	b11
+    chr1	101	b12	0	101	b12
+    chr1	101	b13	0	101	b13
+    chr1	101	b14	0	101	b14
+    chr1	101	b15	0	101	b15
+    chr1	101	b16	0	101	b16
+    chr1	101	b17	0	101	b17
+    chr1	101	b18	0	101	b18
+    chr1	104	a	-3	101	a
+    chr1	104	a	0	104	a

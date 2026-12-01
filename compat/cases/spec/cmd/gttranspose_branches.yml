@@ -1,0 +1,56 @@
+- id: cmd.gttranspose.vs_cols_gives_a_column_per_marker
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-vs 1 -cols: fixed-width values, one output column per marker (named from the marker columns joined with _, as in the -sep -cols case). PN001 has 2 at chr2:50 and 0 at chr1:100; PN003 1 and 2. chr1:200 is not a marker and the row for bucket b9, which the tag-bucket relation does not know, is ignored"
+  cites: ["documentation/src/command/GTTRANSPOSE.rst"]
+  query: "gor ${ROOT}/h.gor | GTTRANSPOSE -vs 1 -cols ${ROOT}/tb.tsv ${ROOT}/pn.tsv ${ROOT}/mk.gor"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tRef\tAlt\tBucket\tValues\nchr1\t100\tA\tG\tb1\t012\nchr1\t100\tA\tG\tb9\t99\nchr1\t200\tC\tT\tb1\t110\nchr2\t50\tG\tA\tb1\t201\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n"
+    - path: "pn.tsv"
+      content: "#PN\nPN001\nPN003\n"
+    - path: "mk.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr2\t50\tG\tA\nchr1\t100\tA\tG\n"
+  expected: |
+    CHROM	POS	PN	chr2_50_G_A	chr1_100_A_G
+    chrA	1	PN001	2	0
+    chrA	1	PN003	1	2
+
+- id: cmd.gttranspose.vs_and_sep_together_is_an_error
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "GTTRANSPOSE.rst: -vs is for fixed-width values, -sep for separated ones; the values cannot be both, so giving both is refused"
+  cites: ["documentation/src/command/GTTRANSPOSE.rst"]
+  query: "gor ${ROOT}/h.gor | GTTRANSPOSE -vs 1 -sep , ${ROOT}/tb.tsv ${ROOT}/pn.tsv ${ROOT}/mk.gor"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tRef\tAlt\tBucket\tValues\nchr1\t100\tA\tG\tb1\t012\nchr1\t100\tA\tG\tb9\t99\nchr1\t200\tC\tT\tb1\t110\nchr2\t50\tG\tA\tb1\t201\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n"
+    - path: "pn.tsv"
+      content: "#PN\nPN001\nPN003\n"
+    - path: "mk.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr2\t50\tG\tA\nchr1\t100\tA\tG\n"
+  errorContains: "can not both be set"
+
+- id: cmd.gttranspose.neither_vs_nor_sep_is_an_error
+  tier: spec
+  mode: error
+  source: docs
+  behavior: "Without -vs or -sep the values cannot be split into genotypes; refused"
+  cites: ["documentation/src/command/GTTRANSPOSE.rst"]
+  query: "gor ${ROOT}/h.gor | GTTRANSPOSE ${ROOT}/tb.tsv ${ROOT}/pn.tsv ${ROOT}/mk.gor"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tRef\tAlt\tBucket\tValues\nchr1\t100\tA\tG\tb1\t012\nchr1\t100\tA\tG\tb9\t99\nchr1\t200\tC\tT\tb1\t110\nchr2\t50\tG\tA\tb1\t201\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n"
+    - path: "pn.tsv"
+      content: "#PN\nPN001\nPN003\n"
+    - path: "mk.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr2\t50\tG\tA\nchr1\t100\tA\tG\n"
+  errorContains: "Either separator or width must be set"

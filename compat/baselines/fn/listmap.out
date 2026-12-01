@@ -3,3 +3,12 @@
 ChromNOR	PosNOR	RowNum	X
 chrN	0	0	2,4,6
 <<<
+>>> fn.listmap.documented_numeric_example_adds_one
+ERROR: Error in step: CALC a listmap('1,2,3','x+1')
+Expression compiled as String
+Invalid String variable name: 1.
+x+1
+x+1 <-- 
+Header: ChromNOR	PosNOR	RowNum
+Row: All rows.
+<<<

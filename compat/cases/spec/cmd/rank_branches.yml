@@ -1,0 +1,15 @@
+- id: cmd.rank.z_of_identical_values_is_zero
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-z = (x-mean)/std. With -gc g: group a has 3,3 (std 0, every value equals the mean) and group b a single value 8; in both the deviation from the mean is 0, so z is 0 rather than a division by zero. Printed with four decimals as in the other -z case"
+  cites: ["documentation/src/command/RANK.rst"]
+  query: "gor ${ROOT}/z.gor | RANK genome v -gc g -z"
+  inputs:
+    - path: "z.gor"
+      content: "Chrom\tPos\tg\tv\nchr1\t100\ta\t3\nchr1\t200\tb\t8\nchr2\t100\ta\t3\n"
+  expected: |
+    Chrom	Pos	g	v	rank_v	z_v
+    chr1	100	a	3	1	0.0000
+    chr1	200	b	8	1	0.0000
+    chr2	100	a	3	1	0.0000

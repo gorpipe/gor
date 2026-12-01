@@ -1,0 +1,38 @@
+- id: pgor.split_window_variables_with_a_nested_split
+  tier: baseline
+  mode: exact
+  behavior: "Reaches SplitManager.scala:146-171 (parseNestedSplit) and patternReplace: #{CHROM}, #{BPSTART}, #{BPSTOP}, #{RANGETAG} from a nested -split query. Which base the start gets (the region row's start plus 1) is undocumented. Change detection only."
+  query: "pgor -split <(gor ${ROOT}/regions.gor) ${ROOT}/a.gor | calc r '#{CHROM}:#{BPSTART}-#{BPSTOP}' | calc t '#{RANGETAG}'"
+  inputs:
+    - path: "regions.gor"
+      content: "chrom	start	stop	tag\nchr1	0	200	R1\nchr2	0	100	R2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: pgor.split_too_small_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches SplitManager.scala:113-116: PGOR.rst says no more than 100 partitions per chromosome when the split is in bases; 1 Mb gives more on chr1. Message undocumented. Change detection only."
+  query: "pgor -split 1000000 ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: pgor.split_overlap_too_large_is_an_error
+  tier: baseline
+  mode: error
+  behavior: "Reaches SplitManager.scala:119: an overlap larger than half the split size. Change detection only."
+  query: "pgor -split 100000000:60000000 ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+
+- id: pgor.nowithin
+  tier: baseline
+  mode: exact
+  behavior: "Reaches PGor.scala:107-108: -nowithin (undocumented) makes each partition gor -nowithin -p. Change detection only."
+  query: "pgor -nowithin ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+

@@ -1,0 +1,8 @@
+- id: cmd.ihe.pnihe_from_called_genotypes
+  tier: baseline
+  mode: exact
+  behavior: "Reaches IheAnalysis.scala:127-176 (prob2GT and inheritanceErrorProb): pNIHE for a consistent CCC trio and an AA child of CC parents, each with pGT 1, LOD 10 and GT2 M. A hand calculation from that code gives 1.00e+00 and 3.00e-20, but the probability model is only in the source, so this is change detection only"
+  query: "gor ${ROOT}/trio.gor | IHE | select Chrom,Pos,dIHE,pNIHE"
+  inputs:
+    - path: "trio.gor"
+      content: "Chrom\tPos\tMajorAllele\tSecondAllele\tDepth\tAdepth\tCdepth\tGdepth\tTdepth\tMajorAllelex\tSecondAllelex\tDepthx\tAdepthx\tCdepthx\tGdepthx\tTdepthx\tMajorAllelexx\tSecondAllelexx\tDepthxx\tAdepthxx\tCdepthxx\tGdepthxx\tTdepthxx\tGT\tpGT\tLOD\tGT2\tGTx\tpGTx\tLODx\tGT2x\tGTxx\tpGTxx\tLODxx\tGT2xx\nchr1\t100\tC\tC\t20\t0\t20\t0\t0\tC\tC\t20\t0\t20\t0\t0\tC\tC\t20\t0\t20\t0\t0\tC\t1.0\t10\tM\tC\t1.0\t10\tM\tC\t1.0\t10\tM\nchr1\t200\tA\tA\t20\t20\t0\t0\t0\tC\tC\t20\t0\t20\t0\t0\tC\tC\t20\t0\t20\t0\t0\tA\t1.0\t10\tM\tC\t1.0\t10\tM\tC\t1.0\t10\tM\n"

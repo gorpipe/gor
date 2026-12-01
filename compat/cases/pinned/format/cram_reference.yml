@@ -1,0 +1,10 @@
+- id: "format.cram_reference.no_reference_is_refused"
+  tier: baseline
+  mode: error
+  behavior: "Reaches CramIterator.createReferenceSource with no -ref, no .ref link beside the file, no config reference: 'No cram reference found'. Message pinned."
+  query: "gor ${ROOT}/reads.cram | select 1-4"
+  inputs:
+    - path: "reads.cram"
+      contentFile: "formats/reads.cram"
+    - path: "reads.cram.crai"
+      contentFile: "formats/reads.cram.crai"

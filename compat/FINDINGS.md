@@ -486,6 +486,56 @@ across block boundaries (`cases/spec/edge`, fixtures in `data/edge`). What it fo
   karyotypic order silently loses chr10 under `-p` and JOIN — a documented hazard,
   but silent.
 
+### 2.27 Scripts, macros and parallel queries
+
+Found by writing cases for the branches the corpus never took (round 3). Each case
+states the correct answer and pins what the engine does, `source: review`.
+
+| Surface | What happens | Case |
+|---|---|---|
+| `DEF` before `)` | `def lim = 60; … where (Pos > lim)` fails with a regex error, "Unmatched closing ')'": the expansion builds a pattern from ` lim)` without escaping the parenthesis | `script.def.plain_name_before_a_closing_parenthesis` |
+| `DEF` with parameters after `(` | `calc x (s4(1,2,3,4))*2` is never expanded, so CALC sees the bare name `s4`; after a comma it works | `script.def.four_parameter_macro_after_a_parenthesis_and_a_comma` |
+| `PARALLEL -limit N` | Allows N−1 tasks: the check runs after the task is counted. The page gives the default as 1000; the code uses 10000 | `parallel.limit_allows_that_many_tasks` |
+| `PGOR -split size:overlap` with `##WHERE_SPLIT_WINDOW##` | Rows in the overlap come back twice: the filter uses the overlapped bounds, contrary to parallelGOR.rst | `pgor.split_overlap_with_the_split_window_keeps_each_row_once` |
+| `PARTGOR -gordfolder`, `PARALLEL -gordfolder` | Fail reading parts they never wrote (with `pgor` inside, PARTGOR works) | `partgor.gordfolder_gives_back_every_row`, `parallel.gordfolder_reads_back_the_parts` |
+| A script with two final statements | The "only one final command" check tests the map's values, not its keys, so it never fires and the last statement silently wins | pinned `script.create.two_final_queries_last_one_wins` |
+| `PARTGOR` | Prints debug lines (`splitSize …`) to standard output | — |
+
+### 2.28 Expressions and list functions
+
+| Surface | What happens | Case |
+|---|---|---|
+| `#3f` (column by number, read as float) | Fails "For input string: 1.5": registered as a long variable | pinned `calc.colref.type_suffixes_choose_the_reading` |
+| `^` | `2^31` is 2147483647 (clamped to Int) and `2^-1` is 0 | pinned `calc.power.past_the_integer_range`, `calc.power.negative_integer_exponent_keeps_the_fraction` |
+| `LIKE` | Regex metacharacters are not escaped: `'B.CA*'` matches `BRCA1` | pinned `calc.like.a_dot_in_the_pattern_is_literal` |
+| `WHERE x ~ 'p'` | Case-insensitive, though filteringStreams.rst calls it LIKE; SELWHERE's `~` is case-sensitive | pinned `calc.like.tilde_is_the_same_as_like` |
+| `SELWHERE` | `NOT` swallows the rest of the expression; `colnum/2` is integer division; `'CCC' = colname` is refused as incompatible types | pinned `cmd.selwhere.not_and_in`, `cmd.selwhere.integer_division_keeps_the_fraction`, `cmd.selwhere.concatenation_and_constant_on_the_left` |
+| `LISTSIZE` etc. | A separator of two or more characters is read as a regular expression: `listsize('a..b..c','..')` is 4 | pinned `fn.listsize.separator_is_not_a_regular_expression` |
+| `LISTNTH` | Exactly one past the end crashes with the message `null`; further past gives empty | pinned `fn.listnth.past_the_end_is_empty` |
+| `LISTMAP` | The documented example `'x+1'` is refused: `x` is string-only | pinned `fn.listmap.documented_numeric_example_adds_one` |
+| `RENAME` | With 7 groups it silently renames nothing (6 are supported) | pinned `cmd.rename.*` |
+
+### 2.29 Storage formats that change data
+
+| Surface | What happens | Case |
+|---|---|---|
+| `WRITE -c` (column-compressed GORZ) | Does not round-trip: `007` comes back as `7`, `+5` and `-0` lose their signs, and Long.MAX, 0, Long.MIN come back wrong (the value range overflows). Silent data change | `model.*` in `cases/spec/model/gorz_column_encoding.yml` |
+| Parquet WHERE pushdown | Drops the last character of the compared value: `B > 15` keeps every row, `B = 20` and `B <= 20` keep none, `C > 2.5` keeps 2.5, and some comparisons fail "For input string" | `cases/spec/model/parquet.yml` |
+| `.nord` | A column named `SourceType` suppresses the Source column (substring match); a nested `.nord` as the first entry fails "Headers do not match" | `cases/spec/dict/nord_entries.yml` |
+| Tabix `.gor.gz` | `-p` on a chromosome the file does not hold fails "Wrong position received after seek" instead of returning no rows | `cases/spec/model/gor_gz_tabix.yml` |
+| CRAM `-ref <folder>` | Without a `ref.dict` in the folder the engine fetches reference data from ebi.ac.uk over the network (EBIReferenceSource). The suite's case stays offline only because its folder has a matching `ref.dict`. For a clinical deployment, an unannounced outbound call is a design question | `cases/spec/format/cram_reference.yml` |
+| File sources | Many reads are closed by the finalizer, not explicitly ("Datasource closed via finalize method"): file handles stay open until garbage collection | — |
+
+### 2.30 Analysis edge cases
+
+| Surface | What happens | Case |
+|---|---|---|
+| `SELFJOIN`, 20+ rows in one bin | Switches to another algorithm that, with no fuzz, drops the distance and Posx columns: rows two columns narrower than the header | `cmd.selfjoin.twenty_rows_in_one_bin_keep_distance_and_pos_columns` |
+| `CSVCC -probunphased` without `-threshold` | A blank genotype is counted in the integer counter only, so it is missing from the output | `cmd.csvcc.probunphased_counts_blank_and_missing_bucket_as_unknown` |
+| `VARMERGE` | A multi-allelic row that cannot be minimised as a whole is returned on the full merged reference (`10 CGTACG CTTACG,TGTACG` for `10 CG CT,TG`) | `cmd.varmerge.alleles_that_minimise_differently_stay_whole` |
+| `ADJUST` | A p-value of 0 is replaced by 10×Double.MIN_VALUE, so `-bonf` prints `1.0000e-322` | `cmd.adjust.zero_p_value_stays_zero` |
+| `SEGWHERE -sh` | Also crashes at the first row of a later chromosome (2.20) | `cmd.segwhere.sh_eh_at_chromosome_edges_use_the_row_position` |
+
 ---
 
 ## 3. Not reached, and why
@@ -512,6 +562,30 @@ Not defects. Recorded so nobody re-derives the reason.
 ## 4. Notes on the suite itself
 
 Limitations of the harness, worth knowing before trusting a number from it.
+
+- **What the coverage numbers measure.** `:compat:branchWorklist` counts branches
+  in code that defines query behaviour (`:gortools` and `:model`), leaving out
+  generated code and the equality methods Scala generates for case classes, which
+  are 2/3 of the raw branch count and unreachable from a query. On that measure
+  the corpus takes 57.9% of 20 391 branches (46.5% before round 3). The raw JaCoCo
+  totals for both modules (53.5% of lines, 32.6% of branches) include all of that.
+- **Pinned cases are change detection, not correctness.** `cases/pinned` holds
+  hand-written baseline-tier cases that reach a branch whose correct output could
+  not be derived independently. Their output is recorded by `:compat:accept` like
+  a generated baseline.
+- **The fix branches were used as real mutants.** Merging each of the five fix
+  branches into this one turned at least one case red for every documented change,
+  and found a regression in one of them (COLUMNSORT -s dropping a column, fixed
+  on its branch). Three changes turned nothing red: GTSHARE on identical input
+  (now pinned), the date functions' time-zone independence and NORIF's -dh fix
+  (neither observable from a case).
+- **Mutation testing works per case but costs a full coverage pass.** PIT treats
+  each parameterised case as its own test, so a mutant runs only the cases that
+  reach it; the first pass over the whole suite takes about 8 minutes. On RowNum
+  and Skip it killed 14 mutants and 6 survived, two of them real gaps. Cases that
+  go through the parallel executor (CREATE, PGOR, PARTGOR, PARALLEL) fail under
+  PIT's instrumentation and are skipped there. It runs weekly, not per pull
+  request (`compat-nightly.yml`).
 
 - **Some functions differ by platform in the last bit.** `java.lang.Math` lets
   `sin`, `cos` and the like be one ulp off, and the result differs between macOS on

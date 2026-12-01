@@ -1,0 +1,85 @@
+- id: cmd.varjoin.reference_and_call_columns_are_found_by_name
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "VARJOIN.rst: 'By default, ref and alt are in columns named Ref and Alt, Reference and Call or columns #3 and #4'. The left source names them Reference and Call, the right Ref and Alt; A>C at 10 is in both, G>T and G>A at 20 differ in the alt. The right Pos collides with the left one and is renamed Posx"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/rl.gor | VARJOIN -norm ${ROOT}/rr.gor"
+  inputs:
+    - path: "rl.gor"
+      content: "Chrom\tPos\tReference\tCall\nchr1\t10\tA\tC\nchr1\t20\tG\tT\n"
+    - path: "rr.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\nchr1\t20\tG\tA\tr2\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Reference	Call	Posx	Ref	Alt	Tag
+    chr1	10	A	C	10	A	C	r1
+
+- id: cmd.varjoin.unnamed_columns_three_and_four_are_ref_and_alt
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "With no Ref/Alt or Reference/Call column the ref and alt are columns #3 and #4 (VARJOIN.rst). The left source calls them X and Y; the right uses Reference and Call. A>C at 10 joins, G>T and G>A at 20 do not"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/ul.gor | VARJOIN -norm ${ROOT}/ur.gor"
+  inputs:
+    - path: "ul.gor"
+      content: "Chrom\tPos\tX\tY\nchr1\t10\tA\tC\nchr1\t20\tG\tT\n"
+    - path: "ur.gor"
+      content: "Chrom\tPos\tReference\tCall\tTag\nchr1\t10\tA\tC\tr1\nchr1\t20\tG\tA\tr2\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	X	Y	Posx	Reference	Call	Tag
+    chr1	10	A	C	10	A	C	r1
+
+- id: cmd.varjoin.i_keeps_matched_left_rows_without_right_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-i: 'Return only rows from leftfile.gor that are included in the overlap (without the columns from the right-source)'. Of the two left variants only A>C at 10 has an equivalent right row; the header is the left header"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/il2.gor | VARJOIN -norm -i ${ROOT}/ir2.gor"
+  inputs:
+    - path: "il2.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\nchr1\t20\tG\tT\n"
+    - path: "ir2.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\nchr1\t20\tG\tA\tr2\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt
+    chr1	10	A	C
+
+- id: cmd.varjoin.ir_with_norm_returns_the_right_rows
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ir returns the right-source rows that overlap the left source, with the right header; under -norm only the identical A>C at 10 is equivalent. (With -norm no re-sorting step is added after the join)"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/il2.gor | VARJOIN -norm -ir ${ROOT}/ir2.gor"
+  inputs:
+    - path: "il2.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\nchr1\t20\tG\tT\n"
+    - path: "ir2.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\nchr1\t20\tG\tA\tr2\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	Tag
+    chr1	10	A	C	r1
+
+- id: cmd.varjoin.ic_with_norm_counts_equivalent_right_rows
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-ic adds OverlapCount, the number of right rows that match each left row: 1 for A>C at 10 and 0 for G>T at 20 (the right G>A differs in alt)"
+  cites: ["documentation/src/command/VARJOIN.rst"]
+  query: "gor ${ROOT}/il2.gor | VARJOIN -norm -ic ${ROOT}/ir2.gor"
+  inputs:
+    - path: "il2.gor"
+      content: "Chrom\tPos\tRef\tAlt\nchr1\t10\tA\tC\nchr1\t20\tG\tT\n"
+    - path: "ir2.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tA\tC\tr1\nchr1\t20\tG\tA\tr2\n"
+  needsReference: true
+  expected: |
+    Chrom	Pos	Ref	Alt	OverlapCount
+    chr1	10	A	C	1
+    chr1	20	G	T	0

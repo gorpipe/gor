@@ -5,6 +5,9 @@ chr1	100	A	G
 chr1	200	C	T
 chr2	150	G	A
 <<<
+>>> is.gor.ff_nor_tag_file_reads_the_third_column
+ERROR: Invalid Source Filter for dictionary file: ${ROOT}/vars.gord. Empty tag is not allowed
+<<<
 >>> is.gor.flag_b
 Chrom	Pos	Ref	Alt
 chr1	100	A	G
@@ -86,4 +89,28 @@ Chrom	Pos	Ref	Alt
 chr1	100	A	G
 chr1	200	C	T
 chr2	150	G	A
+<<<
+>>> is.gor.p_given_twice_uses_the_last
+Chrom	Pos	PN	Ref	Alt
+chr2	50	P1	G	A
+<<<
+>>> is.gor.p_with_a_bare_number_chromosome
+Chrom	Pos	PN	Ref	Alt
+<<<
+>>> is.gor.s_same_file_name_in_two_folders
+Chrom	Pos	PN	Ref	Alt	Src
+chr1	100	P1	A	G	x/a.gor
+chr1	150	P2	T	C	y/a.gor
+chr1	300	P1	C	T	x/a.gor
+chr2	50	P1	G	A	x/a.gor
+chr2	60	P2	A	T	y/a.gor
+<<<
+>>> is.gor.s_same_file_twice
+Chrom	Pos	PN	Ref	Alt	Src
+chr1	100	P1	A	G	${ROOT}/a.gor
+chr1	100	P1	A	G	${ROOT}/a.gor_2
+chr1	300	P1	C	T	${ROOT}/a.gor
+chr1	300	P1	C	T	${ROOT}/a.gor_2
+chr2	50	P1	G	A	${ROOT}/a.gor
+chr2	50	P1	G	A	${ROOT}/a.gor_2
 <<<

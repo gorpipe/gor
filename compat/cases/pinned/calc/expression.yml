@@ -1,0 +1,38 @@
+- id: calc.like.a_dot_in_the_pattern_is_literal
+  tier: baseline
+  mode: exact
+  behavior: "Reaches ParseArith.spredicomp LIKE (lines 618-622). DISAGREEMENT, pinned for change detection only: LIKE patterns use ? and * notation (WHERE.rst), so the dot should stand for itself and 'B.CA*' should match only B.CA9. The engine turns * and ? into a regular expression without escaping anything else, so the dot matches any character and BRCA1 is kept as well"
+  query: "nor ${ROOT}/g.tsv | where G like 'B.CA*'"
+  inputs:
+    - path: "g.tsv"
+      content: "#G\nBRCA1\nbrca2\nBRCX\nB.CA9\n"
+
+- id: calc.like.tilde_is_the_same_as_like
+  tier: baseline
+  mode: exact
+  behavior: "Reaches ParseArith.spredicomp ~ (lines 630-635). DISAGREEMENT with the documentation, pinned for change detection only: filteringStreams.rst says ~ is equivalent to LIKE, which would give brca2 only for 'brca*'. The engine upper-cases value and pattern for ~ (and not for LIKE), so ~ is a case-insensitive LIKE and BRCA1 is kept too. Either the page or the operator is wrong"
+  query: "nor ${ROOT}/g.tsv | where G ~ 'brca*'"
+  inputs:
+    - path: "g.tsv"
+      content: "#G\nBRCA1\nbrca2\nBRCX\nB.CA9\n"
+
+- id: calc.colref.type_suffixes_choose_the_reading
+  tier: baseline
+  mode: error
+  behavior: "Reaches ParseArith.setColumnNamesAndTypes (the #nF entry of longVariableMap) and lexpr. DISAGREEMENT, pinned for change detection only: CALC.rst says #4f reads column 4 as floating point, so #3f*2 should be D*2 = 3.0, 5.0, 7.0 (x and z as #2i+1 and #1s+'!'). The parser also registers #nF as a LONG variable and tries the long grammar before the double one, so #3f*2 compiles as long arithmetic and fails at the first row (For input string: 1.5). #3f*2.0 or #3f > 2.0 work because the long grammar cannot take the literal"
+  query: "nor ${ROOT}/t.tsv | calc x #2i+1 | calc y #3f*2 | calc z #1s+'!' | hide I,D,S"
+  inputs:
+    - path: "t.tsv"
+      content: "#N\tI\tD\tS\na\t1\t1.5\tx\nb\t2\t2.5\ty\nc\t3\t3.5\tz\n"
+
+- id: calc.power.past_the_integer_range
+  tier: baseline
+  mode: exact
+  behavior: "Reaches ParseArith.ixfactor (int ^, lines 682-690). DISAGREEMENT, pinned for change detection only: 2^31 is 2147483648. The int grammar computes Math.pow and converts with toInt, which clamps, so the engine prints 2147483647: neither the widened value (as a literal beyond the range is widened) nor the wrap that + and * give"
+  query: "norrows 1 | calc a 2^31"
+
+- id: calc.power.negative_integer_exponent_keeps_the_fraction
+  tier: baseline
+  mode: exact
+  behavior: "Reaches ParseArith.ixfactor (int ^ with a negative exponent). DISAGREEMENT, pinned for change detection only: 2^-1 is 0.5, and CALC does not truncate 1/2 (cmd.calc.division_is_floating_point). Both operands are integers, so the int grammar takes it and truncates Math.pow's 0.5 to 0"
+  query: "norrows 1 | calc a 2^-1"

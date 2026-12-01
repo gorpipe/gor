@@ -5,3 +5,32 @@ chr1	100	A
 chr1	200	C
 chr2	150	G
 <<<
+>>> cmd.selwhere.concatenation_and_constant_on_the_left
+ERROR: Incompatible types
+<<<
+>>> cmd.selwhere.hash_with_a_non_number_is_refused
+ERROR: Variable '#X' not found
+<<<
+>>> cmd.selwhere.if_with_mixed_result_types_is_refused
+ERROR: Incompatible types
+<<<
+>>> cmd.selwhere.integer_division_keeps_the_fraction
+Chrom	Pos	BB	CCC
+chr1	1	b	c
+<<<
+>>> cmd.selwhere.negating_a_string_is_refused
+ERROR: Negation not applicable for string
+<<<
+>>> cmd.selwhere.not_and_in
+Chrom	Pos
+chr1	1
+<<<
+>>> cmd.selwhere.number_compared_with_a_string_is_refused
+ERROR: Number can only be compared to another number
+<<<
+>>> cmd.selwhere.string_minus_number_is_refused
+ERROR: Incompatible types
+<<<
+>>> cmd.selwhere.unknown_name_suggests_the_closest
+ERROR: Variable name 'colnam' not found - did you mean: colname?
+<<<

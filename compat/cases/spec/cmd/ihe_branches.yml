@@ -1,0 +1,26 @@
+- id: cmd.ihe.flags_a_child_genotype_its_parents_cannot_give
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "IHE is undocumented; IHE.scala/IheAnalysis.scala (read to learn its purpose) take a trio pileup (child, father x, mother xx: alleles, depths, called GT with pGT, LOD and second genotype GT2) and add dIHE, 1 when the child's pileup genotype breaks Mendelian inheritance, and pNIHE, the probability of a consistent trio from the called genotypes. At 100 all are CC: consistent, dIHE 0. At 200 the child is AA, parents CC: dIHE 1. Only dIHE is asserted: it follows from Mendelian rules alone; pNIHE depends on IheAnalysis's own probability model and is pinned separately (pinned/cmd/ihe.yml)"
+  cites: ["gortools/src/main/scala/gorsat/Commands/IHE.scala", "gortools/src/main/scala/gorsat/Analysis/IheAnalysis.scala"]
+  query: "gor ${ROOT}/trio.gor | IHE | select Chrom,Pos,dIHE"
+  inputs:
+    - path: "trio.gor"
+      content: "Chrom\tPos\tMajorAllele\tSecondAllele\tDepth\tAdepth\tCdepth\tGdepth\tTdepth\tMajorAllelex\tSecondAllelex\tDepthx\tAdepthx\tCdepthx\tGdepthx\tTdepthx\tMajorAllelexx\tSecondAllelexx\tDepthxx\tAdepthxx\tCdepthxx\tGdepthxx\tTdepthxx\tGT\tpGT\tLOD\tGT2\tGTx\tpGTx\tLODx\tGT2x\tGTxx\tpGTxx\tLODxx\tGT2xx\nchr1\t100\tC\tC\t20\t0\t20\t0\t0\tC\tC\t20\t0\t20\t0\t0\tC\tC\t20\t0\t20\t0\t0\tC\t1.0\t10\tM\tC\t1.0\t10\tM\tC\t1.0\t10\tM\nchr1\t200\tA\tA\t20\t20\t0\t0\t0\tC\tC\t20\t0\t20\t0\t0\tC\tC\t20\t0\t20\t0\t0\tA\t1.0\t10\tM\tC\t1.0\t10\tM\tC\t1.0\t10\tM\n"
+  expected: |
+    Chrom	Pos	dIHE
+    chr1	100	0
+    chr1	200	1
+
+- id: cmd.ihe.missing_trio_columns_is_an_error
+  tier: spec
+  mode: error
+  source: review
+  behavior: "IHE needs the trio pileup columns (MajorAllele ... Tdepthxx); a plain pileup without the parents' columns is refused"
+  cites: ["gortools/src/main/scala/gorsat/Commands/IHE.scala"]
+  query: "gor ${ROOT}/trio.gor | IHE"
+  inputs:
+    - path: "trio.gor"
+      content: "Chrom\tPos\tMajorAllele\tSecondAllele\tDepth\tAdepth\tCdepth\tGdepth\tTdepth\nchr1\t100\tC\tC\t20\t0\t20\t0\t0\n"
+  errorContains: "MAJORALLELEX is not in header"

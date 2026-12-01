@@ -1,0 +1,263 @@
+- id: dict.nord.reads_every_entry_with_its_alias_as_source
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). NOR on a .nord reads the listed files one after another in dictionary order and appends a Source column holding each entry's alias (NOR.rst -s: the alias is the source name; Source is the default column name)."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1\np2.tsv	P2\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Source
+    chrN	0	height	180	P1
+    chrN	0	height	165	P2
+    chrN	0	weight	60	P2
+    chrN	0	height	172	P3
+
+- id: dict.nord.commented_out_entry_is_ignored
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). A dictionary line starting with # is not an entry (NordIterator class doc: '#./nor/file4.tsv Patient_4 -> Ignored'), so P2 contributes nothing."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1\n#p2.tsv	P2\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Source
+    chrN	0	height	180	P1
+    chrN	0	height	172	P3
+
+- id: dict.nord.commented_out_first_entry_is_ignored
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). As above with the commented-out entry on the first line: it is still not an entry, and the header comes from the files."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "#p2.tsv	P2\np1.tsv	P1\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Source
+    chrN	0	height	180	P1
+    chrN	0	height	172	P3
+
+- id: dict.nord.empty_lines_are_skipped
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). Empty lines between entries are not entries."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1\n\n\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Source
+    chrN	0	height	180	P1
+    chrN	0	height	172	P3
+
+- id: dict.nord.deleted_entry_is_not_read
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). An entry written file|D|bucket is marked deleted (the D flag of the dictionary line format, DictionaryEntry.parseEntry); deleted entries are not part of the table, so P2's rows are absent."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1\np2.tsv|D|b1.tsv	P2\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Source
+    chrN	0	height	180	P1
+    chrN	0	height	172	P3
+
+- id: dict.nord.bucketed_entry_reads_its_own_file
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). An entry written file|bucket names a bucket, but NOR dictionaries do not read buckets (NordIterator class doc: 'Nor dictionaries do not support bucketization'), so P2 is read from p2.tsv; the bucket file does not exist."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1\np2.tsv|b1.tsv	P2\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Source
+    chrN	0	height	180	P1
+    chrN	0	height	165	P2
+    chrN	0	weight	60	P2
+
+- id: dict.nord.f_selects_by_a_tag_from_the_tags_column
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). A third column holds the entry's tags, comma separated. -f grp selects the entries tagged grp (P1 and P3); the Source column still holds the alias."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor -f grp ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1	grp,x\np2.tsv	P2	other\np3.tsv	P3	grp\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Source
+    chrN	0	height	180	P1
+    chrN	0	height	172	P3
+
+- id: dict.nord.f_on_a_deleted_entry_with_fs_reads_nothing_of_it
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). -f P1,P2 with -fs: P2's only entry is deleted, so it is not a valid tag; -fs makes that silent (NOR.rst) and only P1 is read."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor -fs -f P1,P2 ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1\np2.tsv|D|b1.tsv	P2\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Source
+    chrN	0	height	180	P1
+
+- id: dict.nord.source_column_property_names_the_column
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). A '## SOURCE_COLUMN = PN' property line in the dictionary names the source column (the dictionary header's SOURCE_COLUMN key; undocumented in the NOR page) when -s gives no name."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "## SOURCE_COLUMN = PN\np1.tsv	P1\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	PN
+    chrN	0	height	180	P1
+    chrN	0	height	172	P3
+
+- id: dict.nord.header_only_file_contributes_no_rows
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). e.tsv has a header and no rows; it adds nothing and the entries after it are still read."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1\ne.tsv	PE\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+    - path: "e.tsv"
+      content: "#Trait	Value\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Source
+    chrN	0	height	180	P1
+    chrN	0	height	172	P3
+
+- id: dict.nord.entries_resolve_relative_to_the_dictionary_folder
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). The dictionary is d/x.nord; its entries ../d/p1.tsv and ../p3.tsv resolve against the dictionary's own folder d, so they name d/p1.tsv and p3.tsv at the root."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor ${ROOT}/d/x.nord"
+  inputs:
+    - path: "d/x.nord"
+      content: "../d/p1.tsv	P1\n../p3.tsv	P3\n"
+    - path: "d/p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	Value	Source
+    chrN	0	height	180	P1
+    chrN	0	height	172	P3
+
+- id: dict.nord.source_column_added_when_a_file_column_only_starts_with_source
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). s1.tsv and s3.tsv have columns Trait and SourceType; no column is named Source, so the Source column holding the alias is still appended. ENGINE DISAGREES (pinned as the engine behaves): NordIterator.addOptionalSourceColumn tests header.contains(TAB + 'Source'), a substring match, so SourceType suppresses the Source column and the rows carry no alias. Correct output: ChromNOR PosNOR Trait SourceType Source / chrN 0 height lab P1 / chrN 0 height self P3."
+  cites: ["documentation/src/command/NOR.rst", "gortools/src/main/java/gorsat/process/NordIterator.java"]
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "s1.tsv	P1\ns3.tsv	P3\n"
+    - path: "s1.tsv"
+      content: "#Trait	SourceType\nheight	lab\n"
+    - path: "s3.tsv"
+      content: "#Trait	SourceType\nheight	self\n"
+  expected: |
+    ChromNOR	PosNOR	Trait	SourceType
+    chrN	0	height	lab
+    chrN	0	height	self
+
+- id: dict.nord.nested_nord_as_first_entry_is_read_through
+  tier: spec
+  mode: error
+  source: review
+  behavior: "p1.tsv holds height 180, p2.tsv height 165 and weight 60, p3.tsv height 172 (each with header #Trait Value). A dictionary may list other dictionaries (basicGORqueries.rst, Dictionary Tables note). x.nord lists sub.nord (listing p1.tsv and p2.tsv) and then p3.tsv; the rows of all three files come back in that order. SELECT Trait,Value leaves aside which alias nested rows carry. ENGINE DISAGREES (pinned as the engine behaves): the engine takes the expected header from the first entry read as a plain table (sub.nord gives col1 col2) and fails with 'Headers do not match between dictionary files for: S'. Correct output: ChromNOR PosNOR Trait Value / chrN 0 height 180 / chrN 0 height 165 / chrN 0 weight 60 / chrN 0 height 172."
+  cites: ["documentation/src/command/NOR.rst", "documentation/src/basicGORqueries.rst", "documentation/src/command/SELECT.rst"]
+  query: "nor ${ROOT}/x.nord | select Trait,Value"
+  errorContains: "Headers do not match between dictionary files"
+  inputs:
+    - path: "x.nord"
+      content: "sub.nord	S\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+    - path: "sub.nord"
+      content: "p1.tsv	P1\np2.tsv	P2\n"

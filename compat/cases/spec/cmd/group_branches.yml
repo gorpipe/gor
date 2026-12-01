@@ -1,0 +1,28 @@
+- id: cmd.group.group_without_any_number_gets_empty_aggregates
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-gc G -ic V with every numeric aggregate. Group a has V 4 and 6: min 4, max 6, 2 distinct, avg 5.0, population std 1.0 (as the other GROUP -std cases), sum 10. Group b's only V is x, not a number, so there is nothing to aggregate and each aggregate is empty (GROUP.rst does not cover a group without values; empty is reasoned)"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -gc G -ic V -min -max -dis -avg -std -sum"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tG\tV\nchr1\t100\ta\t4\nchr1\t200\tb\tx\nchr1\t300\ta\t6\n"
+  expected: |
+    Chrom	bpStart	bpStop	G	min_V	max_V	dis_V	avg_V	std_V	sum_V
+    chr1	0	1000	a	4	6	2	5.0	1.0	10
+    chr1	0	1000	b						
+
+- id: cmd.group.fc_set_and_lis
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "-fc F -set -lis -dis: F 1.5,2.5,0.5,1.5 gives the set of distinct values 0.5,1.5,2.5, the list in row order 1.5,2.5,0.5,1.5 and 3 distinct values"
+  cites: ["documentation/src/command/GROUP.rst"]
+  query: "gor ${ROOT}/g.gor | GROUP 1000 -fc F -set -lis -dis"
+  inputs:
+    - path: "g.gor"
+      content: "Chrom\tPos\tF\nchr1\t100\t1.5\nchr1\t200\t2.5\nchr1\t300\t0.5\nchr1\t400\t1.5\n"
+  expected: |
+    Chrom	bpStart	bpStop	set_F	lis_F	dis_F
+    chr1	0	1000	0.5,1.5,2.5	1.5,2.5,0.5,1.5	3

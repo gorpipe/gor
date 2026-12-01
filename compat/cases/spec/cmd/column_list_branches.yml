@@ -1,0 +1,111 @@
+- id: cmd.hide.hash_range
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Column-list notation from SELECT.rst (1,2,#3-#5,Cola,7-Colb,Info*,Cola[+1]-Colg[-1],Colm-), here through HIDE, which reads its list the same way: #3-#4 is columns 3 through 4 (the # prefix is optional), so Cola, Colb are hidden. Reaches CommandParseUtilities.columnsFromHeader/columnNumber"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/HIDE.rst"]
+  query: "gor ${ROOT}/h.gor | HIDE #3-#4"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tCola\tColb\tInfo1\tInfo2\tColg\tColm\tLast\nchr1\t1\ta\tb\ti1\ti2\tg\tm\tl\n"
+  expected: |
+    Chrom	Pos	Info1	Info2	Colg	Colm	Last
+    chr1	1	i1	i2	g	m	l
+
+- id: cmd.hide.offsets_from_named_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Column-list notation from SELECT.rst (1,2,#3-#5,Cola,7-Colb,Info*,Cola[+1]-Colg[-1],Colm-), here through HIDE, which reads its list the same way: Cola[+1]-Colg[-1] is the column right after Cola up to the column right before Colg, so Colb, Info1, Info2 are hidden. Reaches CommandParseUtilities.columnsFromHeader/columnNumber"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/HIDE.rst"]
+  query: "gor ${ROOT}/h.gor | HIDE Cola[+1]-Colg[-1]"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tCola\tColb\tInfo1\tInfo2\tColg\tColm\tLast\nchr1\t1\ta\tb\ti1\ti2\tg\tm\tl\n"
+  expected: |
+    Chrom	Pos	Cola	Colg	Colm	Last
+    chr1	1	a	g	m	l
+
+- id: cmd.hide.open_ended_range
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Column-list notation from SELECT.rst (1,2,#3-#5,Cola,7-Colb,Info*,Cola[+1]-Colg[-1],Colm-), here through HIDE, which reads its list the same way: Colm- runs from Colm to the end of the column list, so Colm, Last are hidden. Reaches CommandParseUtilities.columnsFromHeader/columnNumber"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/HIDE.rst"]
+  query: "gor ${ROOT}/h.gor | HIDE Colm-"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tCola\tColb\tInfo1\tInfo2\tColg\tColm\tLast\nchr1\t1\ta\tb\ti1\ti2\tg\tm\tl\n"
+  expected: |
+    Chrom	Pos	Cola	Colb	Info1	Info2	Colg
+    chr1	1	a	b	i1	i2	g
+
+- id: cmd.hide.wildcard_suffix
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Column-list notation from SELECT.rst (1,2,#3-#5,Cola,7-Colb,Info*,Cola[+1]-Colg[-1],Colm-), here through HIDE, which reads its list the same way: Info* is every column whose name starts with Info, so Info1, Info2 are hidden. Reaches CommandParseUtilities.columnsFromHeader/columnNumber"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/HIDE.rst"]
+  query: "gor ${ROOT}/h.gor | HIDE Info*"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tCola\tColb\tInfo1\tInfo2\tColg\tColm\tLast\nchr1\t1\ta\tb\ti1\ti2\tg\tm\tl\n"
+  expected: |
+    Chrom	Pos	Cola	Colb	Colg	Colm	Last
+    chr1	1	a	b	g	m	l
+
+- id: cmd.hide.number_to_name_range
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Column-list notation from SELECT.rst (1,2,#3-#5,Cola,7-Colb,Info*,Cola[+1]-Colg[-1],Colm-), here through HIDE, which reads its list the same way: 5-Colg runs from column 5 up to the column named Colg, so Info1, Info2, Colg are hidden. Reaches CommandParseUtilities.columnsFromHeader/columnNumber"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/HIDE.rst"]
+  query: "gor ${ROOT}/h.gor | HIDE 5-Colg"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tCola\tColb\tInfo1\tInfo2\tColg\tColm\tLast\nchr1\t1\ta\tb\ti1\ti2\tg\tm\tl\n"
+  expected: |
+    Chrom	Pos	Cola	Colb	Colm	Last
+    chr1	1	a	b	m	l
+
+- id: cmd.hide.open_range_then_more_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Column-list notation from SELECT.rst (1,2,#3-#5,Cola,7-Colb,Info*,Cola[+1]-Colg[-1],Colm-), here through HIDE, which reads its list the same way: An open-ended range may be followed by more columns: 8- is columns 8 to the end, then 3, so Cola, Colm, Last are hidden. Reaches CommandParseUtilities.columnsFromHeader/columnNumber"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/HIDE.rst"]
+  query: "gor ${ROOT}/h.gor | HIDE 8-,3"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tCola\tColb\tInfo1\tInfo2\tColg\tColm\tLast\nchr1\t1\ta\tb\ti1\ti2\tg\tm\tl\n"
+  expected: |
+    Chrom	Pos	Colb	Info1	Info2	Colg
+    chr1	1	b	i1	i2	g
+
+- id: cmd.hide.dollar_prefix
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Column-list notation from SELECT.rst (1,2,#3-#5,Cola,7-Colb,Info*,Cola[+1]-Colg[-1],Colm-), here through HIDE, which reads its list the same way: $3 is accepted like #3 (both prefixes are stripped before the column list is read), so Cola is hidden. Reaches CommandParseUtilities.columnsFromHeader/columnNumber"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/HIDE.rst"]
+  query: "gor ${ROOT}/h.gor | HIDE $3"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tCola\tColb\tInfo1\tInfo2\tColg\tColm\tLast\nchr1\t1\ta\tb\ti1\ti2\tg\tm\tl\n"
+  expected: |
+    Chrom	Pos	Colb	Info1	Info2	Colg	Colm	Last
+    chr1	1	b	i1	i2	g	m	l
+
+- id: cmd.hide.nor_open_range_counts_from_the_first_file_column
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "In NOR column 1 is the first column of the file (SELWHERE.rst and SELECT.rst number from the file's columns), so HIDE 2- hides B, C and D and keeps A"
+  cites: ["documentation/src/command/SELECT.rst", "documentation/src/command/HIDE.rst"]
+  query: "nor ${ROOT}/h.tsv | HIDE 2-"
+  inputs:
+    - path: "h.tsv"
+      content: "#A\tB\tC\tD\n1\t2\t3\t4\n"
+  expected: |
+    ChromNOR	PosNOR	A
+    chrN	0	1

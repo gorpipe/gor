@@ -114,3 +114,7 @@ Chrom	Pos	AF	AN	pAB	pBB	Bucket	Values
 chr1	100	0.27872	2	0.55005	0.0036906	b1	t~"~  
 chr1	200	0.49954	1	0.98913	0.0049763	b1	!~    
 <<<
+>>> cmd.prgtgen.pl_all_above_the_lookup_and_a_prior_source
+Chrom	Pos	Ref	Alt	AF	Bucket	Values
+chr1	100	A	C	  NaN	b1	333
+<<<

@@ -31,3 +31,6 @@ chr1	102	N	G	2	40	M
 chr1	103	N	T	3	40	M
 chr1	200	N	A	0	40	M
 <<<
+>>> cmd.bases.readlength_above_the_maximum_is_refused
+ERROR: Value 2000 for option -readlength cannot be greater than 1000
+<<<

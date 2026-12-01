@@ -1,0 +1,41 @@
+- id: fn.listmap.documented_numeric_example_adds_one
+  tier: baseline
+  mode: error
+  behavior: "Reaches ListFunctions.listMap compile of the sub-expression (ParseArith error path). DISAGREEMENT with the documentation, pinned for change detection only: listmap.rst says a numeric value can be added to numeric elements with 'x+1', which would give 2,3,4. In the sub-expression x is registered as a string only, so x+1 is refused (Invalid String variable name: 1); int(x)+1 is what works"
+  query: "norrows 1 | calc a listmap('1,2,3','x+1')"
+
+- id: fn.listsize.separator_is_not_a_regular_expression
+  tier: baseline
+  mode: exact
+  behavior: "Reaches ListFunctions.countArgs regex branch (lines 385-390). DISAGREEMENT, pinned for change detection only: the argument is documented as a separator, so '..' should split a..b..c into 3 and leave a.b as 1. A separator longer than one character (other than a backslash pair) is compiled as a regular expression, where . is any character, so the engine counts 4 and 2. The other list functions share this (listtail, listlast, listindex, listnth through IteratorCvp)"
+  query: "norrows 1 | calc a listsize('a..b..c','..') | calc b listsize('a.b','..')"
+
+- id: fn.listnth.past_the_end_is_empty
+  tier: baseline
+  mode: error
+  behavior: "Reaches ListFunctions.listNthInner (line 339) / IteratorCvp.next. DISAGREEMENT, pinned for change detection only: an index past the last element should give an empty value, as it does for 5 of a,b,c. Exactly one past the end (4 of a,b,c) walks the iterator to the end with i == N and then calls next() once more, so the query fails (message: null)"
+  query: "norrows 1 | calc a listnth('a,b,c',4) | calc b listnth('ab',5) | calc c listnth('a::b::c',2,'::')"
+
+- id: fn.listsize.backslash_escaped_separator
+  tier: baseline
+  mode: exact
+  behavior: "Reaches the dontTreatAsRegex branches of ListFunctions (countArgs 370-379, listTailInner 609-610, listLastInner 638-640, listIndexInner 691): '\\\\|' reaches the function as the two characters backslash and bar, which the code treats as a literal two-character separator rather than as the regular expression for |. Undocumented which reading is meant; pinned for change detection only"
+  query: "norrows 1 | calc a listsize('a|b\\\\|c','\\\\|') | calc b listtail('a|b\\\\|c','\\\\|') | calc c listlast('a|b\\\\|c','\\\\|') | calc d listindex('a|b\\\\|c','c','\\\\|')"
+
+- id: fn.listsize.empty_separator_counts_characters
+  tier: baseline
+  mode: exact
+  behavior: "Reaches the empty-delimiter branches (countArgs 359, listTailInner 608, listLastInner 634, listIndexInner 685-688, listNthInner 329, IteratorCvp empty delimiter): an empty separator treats each character as an element. Undocumented; pinned for change detection only"
+  query: "norrows 1 | calc a listsize('abc','') | calc b listtail('abc','') | calc c listlast('abc','') | calc d listindex('abc','b','') | calc e listnth('abc',2,'') | calc f listzip('ab','xyz','','-') | calc g listmap('abc','upper(x)','')"
+
+- id: fn.listindex.of_an_empty_list
+  tier: baseline
+  mode: exact
+  behavior: "Reaches ListFunctions.listIndexInner lines 682-683: in an empty list the empty string is reported at index 1 and anything else as -1, although LISTSIZE('') is 0. Undocumented; pinned for change detection only"
+  query: "norrows 1 | calc a listindex('','') | calc b listindex('','a')"
+
+- id: fn.fsvmap.length_not_a_multiple_of_the_size
+  tier: baseline
+  mode: error
+  behavior: "Reaches FixedSizeIteratorCvp line 43: a value whose length is not a multiple of the item size is refused (Column size incorrect for fixed size iteration). Error path; pinned for change detection only"
+  query: "norrows 1 | calc a fsvmap('abcde',2,'x',',')"

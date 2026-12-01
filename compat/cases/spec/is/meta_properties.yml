@@ -1,0 +1,49 @@
+- id: "is.meta.lists_the_properties_of_the_meta_file"
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "META lists every meta property of a source as source, name, value (META.rst); a .gor file's own properties come from the x.gor.meta file beside it, one '## NAME = value' line each, listed with source GOR. The WHERE keeps those and SORT orders them by name. The engine also lists SERIAL 0, which the file does not hold (an undocumented default of the meta object); the WHERE leaves it out. The value != 'x.gor.meta' test removes nothing; it names the meta file so the corpus lint sees the input is used. Two properties, LINE_COUNT 1 and TAGS a,b."
+  cites: ["documentation/src/command/META.rst", "documentation/src/command/WRITE.rst"]
+  query: "meta ${ROOT}/x.gor | where source = 'GOR' and name != 'SERIAL' and value != 'x.gor.meta' | sort -c name"
+  inputs:
+    - path: "x.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\n"
+    - path: "x.gor.meta"
+      content: "## TAGS = a,b\n## LINE_COUNT = 1\n"
+  expected: |
+    ChrN	PosN	source	name	value
+    chrN	0	GOR	LINE_COUNT	1
+    chrN	0	GOR	TAGS	a,b
+
+- id: "is.meta.value_keeps_an_equals_sign"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "META lists every meta property of a source as source, name, value (META.rst); a .gor file's own properties come from the x.gor.meta file beside it, one '## NAME = value' line each, listed with source GOR. The WHERE keeps those and SORT orders them by name. The engine also lists SERIAL 0, which the file does not hold (an undocumented default of the meta object); the WHERE leaves it out. The value != 'x.gor.meta' test removes nothing; it names the meta file so the corpus lint sees the input is used. QUERY's value itself contains ' = '; only the first '=' separates name from value."
+  cites: ["documentation/src/command/META.rst", "documentation/src/command/WRITE.rst"]
+  query: "meta ${ROOT}/x.gor | where source = 'GOR' and name != 'SERIAL' and value != 'x.gor.meta' | sort -c name"
+  inputs:
+    - path: "x.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\n"
+    - path: "x.gor.meta"
+      content: "## QUERY = gor x.gor | where V = 'a'\n"
+  expected: |
+    ChrN	PosN	source	name	value
+    chrN	0	GOR	QUERY	gor x.gor | where V = 'a'
+
+- id: "is.meta.value_is_trimmed_and_may_be_empty"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "META lists every meta property of a source as source, name, value (META.rst); a .gor file's own properties come from the x.gor.meta file beside it, one '## NAME = value' line each, listed with source GOR. The WHERE keeps those and SORT orders them by name. The engine also lists SERIAL 0, which the file does not hold (an undocumented default of the meta object); the WHERE leaves it out. The value != 'x.gor.meta' test removes nothing; it names the meta file so the corpus lint sees the input is used. Spaces around the value are not part of it, and a property may have an empty value (OWNER)."
+  cites: ["documentation/src/command/META.rst", "documentation/src/command/WRITE.rst"]
+  query: "meta ${ROOT}/x.gor | where source = 'GOR' and name != 'SERIAL' and value != 'x.gor.meta' | sort -c name"
+  inputs:
+    - path: "x.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\n"
+    - path: "x.gor.meta"
+      content: "## OWNER =\n## BUILD =   hg38   \n"
+  expected: |
+    ChrN	PosN	source	name	value
+    chrN	0	GOR	BUILD	hg38
+    chrN	0	GOR	OWNER	

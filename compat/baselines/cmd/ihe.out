@@ -7,3 +7,8 @@ ERROR: Column MAJORALLELE is not in header
 3: REF
 4: ALT
 <<<
+>>> cmd.ihe.pnihe_from_called_genotypes
+Chrom	Pos	dIHE	pNIHE
+chr1	100	0	1.00e+00
+chr1	200	1	3.00e-20
+<<<

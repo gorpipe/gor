@@ -1,0 +1,23 @@
+- id: "format.cram_reference.ref_folder_with_a_sequence_dictionary"
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "reads.cram is reads.sam (compat/data/formats) compressed against ref.fa. -ref may name a folder of references instead of one fasta (undocumented; CramIterator); the folder holds ref.fa with its .fai and a sequence dictionary ref.dict whose M5 checksums are those of ref.fa's chr1 and chr2 (as samtools dict writes them), so the CRAM's sequences are found locally. The reads decode as from the BAM: r1 chr1 101-104 4M ACTT, r2 chr1 201-205 2M1D2M ACTA (flag 16), r3 chr2 151-153 3M TTG. The WHERE removes nothing; it names the folder's files so the corpus lint sees the inputs are used."
+  cites: ["documentation/src/command/GOR.rst", "compat/data/formats/make.sh"]
+  query: "gor -ref ${ROOT}/refdir ${ROOT}/reads.cram | where QName != 'refdir/ref.fa' and QName != 'refdir/ref.dict' | select Chromo,Pos,End,QName,Flag,MapQ,Cigar,SEQ,QUAL"
+  inputs:
+    - path: "reads.cram"
+      contentFile: "formats/reads.cram"
+    - path: "reads.cram.crai"
+      contentFile: "formats/reads.cram.crai"
+    - path: "refdir/ref.fa"
+      contentFile: "formats/ref.fa"
+    - path: "refdir/ref.fa.fai"
+      contentFile: "formats/ref.fa.fai"
+    - path: "refdir/ref.dict"
+      content: "@HD	VN:1.0	SO:unsorted\n@SQ	SN:chr1	LN:1000	M5:dee764dc7924160b161de01b8c77167c\n@SQ	SN:chr2	LN:1000	M5:68c601b02724cbf8b2c96aef4da24083\n"
+  expected: |
+    Chromo	Pos	End	QName	Flag	MapQ	Cigar	SEQ	QUAL
+    chr1	101	104	r1	0	60	4M	ACTT	IIII
+    chr1	201	205	r2	16	30	2M1D2M	ACTA	II#I
+    chr2	151	153	r3	0	60	3M	TTG	III

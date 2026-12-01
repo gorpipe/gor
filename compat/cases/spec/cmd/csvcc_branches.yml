@@ -1,0 +1,117 @@
+- id: cmd.csvcc.every_value_is_counted_across_buckets_of_a_group
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-gc Ref,Alt with two buckets at the same variant: b1 (PN001-3) holds 3,4,5 and b2 (PN004-7) holds x,0,1,2; all seven are cases, so each value is counted once in the A>G group. Values 3-5 and the non-genotype x are counted as given, x after the numeric states (CSVCC.rst describes GT as the value's state; it does not restrict it to 0-3). A row for bucket b9, which the tag-bucket relation does not know, contributes nothing. Both relations are nested NOR queries"
+  cites: ["documentation/src/command/CSVCC.rst", "documentation/src/command/CSVSEL.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -s , -gc Ref,Alt <(nor ${ROOT}/tb.tsv) <(nor ${ROOT}/ph.tsv)"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tRef\tAlt\tbucket\tvalues\nchr1\t100\tA\tG\tb1\t3,4,5\nchr1\t100\tA\tG\tb2\tx,0,1,2\nchr1\t100\tA\tG\tb9\t1,1\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\nPN004\tb2\nPN005\tb2\nPN006\tb2\nPN007\tb2\n"
+    - path: "ph.tsv"
+      content: "#PN\tcc\nPN001\tCASE\nPN002\tCASE\nPN003\tCASE\nPN004\tCASE\nPN005\tCASE\nPN006\tCASE\nPN007\tCASE\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	CC	GT	GTcount
+    chr1	100	A	G	CASE	0	1
+    chr1	100	A	G	CASE	1	1
+    chr1	100	A	G	CASE	2	1
+    chr1	100	A	G	CASE	3	1
+    chr1	100	A	G	CASE	4	1
+    chr1	100	A	G	CASE	5	1
+    chr1	100	A	G	CASE	x	1
+
+- id: cmd.csvcc.vs_one_counts_every_character
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-vs 1: one character per tag. b1 '345' and b2 'x012' over seven cases: each of 0,1,2,3,4,5 and x is counted once, x after the numeric states"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -vs 1 ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tbucket\tvalues\nchr1\t100\tb1\t345\nchr1\t100\tb2\tx012\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\nPN004\tb2\nPN005\tb2\nPN006\tb2\nPN007\tb2\n"
+    - path: "ph.tsv"
+      content: "#PN\tcc\nPN001\tCASE\nPN002\tCASE\nPN003\tCASE\nPN004\tCASE\nPN005\tCASE\nPN006\tCASE\nPN007\tCASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	100	CASE	0	1
+    chr1	100	CASE	1	1
+    chr1	100	CASE	2	1
+    chr1	100	CASE	3	1
+    chr1	100	CASE	4	1
+    chr1	100	CASE	5	1
+    chr1	100	CASE	x	1
+
+- id: cmd.csvcc.probunphased_counts_blank_and_missing_bucket_as_unknown
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-vs 2 -probunphased -u 3: PN001 '~!' is gt 2 with probability 1; PN002 is two spaces, the probabilistic encoding of no data (as PRGTGEN writes uncovered tags), so unknown, gt 3; PN003's bucket b2 has no row at 100, so -u 3 counts it as 3 too. All cases: GT 2 count 1 and GT 3 count 2 (CSVCC.rst: GTcount is floating point with these options; whole numbers print without decimals as in the other probabilistic cases). Correct: GT 3 count 2. ENGINE DISAGREES: it gives GT 3 count 1; the blank tag is counted only in the integer counter, which the non-threshold probabilistic output does not read, so PN002 is silently dropped (GorCsvCC.scala:240-241). Expected pinned to the engine"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -vs 2 -probunphased -u 3 ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tbucket\tvalues\nchr1\t100\tb1\t~!  \n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb2\n"
+    - path: "ph.tsv"
+      content: "#PN\tcc\nPN001\tCASE\nPN002\tCASE\nPN003\tCASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	100	CASE	2	1
+    chr1	100	CASE	3	1
+
+- id: cmd.csvcc.threshold_calls_hom_alt_and_blank_is_unknown
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-vs 2 -probunphased -threshold 0.9: PN001 '~!' has Pr(gt=2) = 1 >= 0.9 so gt 2; PN002 has no data (two spaces), so gt 3"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -vs 2 -probunphased -threshold 0.9 ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tbucket\tvalues\nchr1\t100\tb1\t~!  \n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\n"
+    - path: "ph.tsv"
+      content: "#PN\tcc\nPN001\tCASE\nPN002\tCASE\n"
+  expected: |
+    Chrom	Pos	CC	GT	GTcount
+    chr1	100	CASE	2	1
+    chr1	100	CASE	3	1
+
+- id: cmd.csvcc.values_shorter_than_bucket_is_an_error
+  tier: spec
+  mode: error
+  source: review
+  behavior: "Bucket b1 has three tags but the values row holds only two; PN003 has no value, which is malformed input and must be reported, not counted as something"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -s , ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tbucket\tvalues\nchr1\t100\tb1\t0,1\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n"
+    - path: "ph.tsv"
+      content: "#PN\tcc\nPN001\tCASE\nPN002\tCASE\nPN003\tCASE\n"
+  errorContains: "Missing values in bucket"
+
+- id: cmd.csvcc.phenotype_row_with_four_columns_is_an_error
+  tier: spec
+  mode: error
+  source: review
+  behavior: "The phenotype relation is (tag, status) or (tag, phenotype, status). The header has two columns, but PN002's row has four; the row cannot be read and is refused (a four-column header is refused earlier, with a different message)"
+  cites: ["documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/h.gor | CSVCC -s , ${ROOT}/tb.tsv ${ROOT}/ph.tsv"
+  inputs:
+    - path: "h.gor"
+      content: "Chrom\tPos\tbucket\tvalues\nchr1\t100\tb1\t0,1\n"
+    - path: "tb.tsv"
+      content: "#PN\tbucket\nPN001\tb1\nPN002\tb1\n"
+    - path: "ph.tsv"
+      content: "#PN\tcc\nPN001\tCASE\nPN002\tA\tCASE\tz\n"
+  errorContains: "Incorrect number of columns in the phenostatus file"

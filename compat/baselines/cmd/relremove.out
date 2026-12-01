@@ -23,3 +23,21 @@ chrN	0	PN001	1	100
 chrN	0	PN002	NA	0
 chrN	0	PN003	1	0
 <<<
+>>> cmd.relremove.non_numeric_column_is_left_untouched
+ChromNOR	PosNOR	PN	t
+chrN	0	1	None
+chrN	0	2	abc
+chrN	0	3	def
+chrN	0	4	ghi
+<<<
+>>> cmd.relremove.repeated_sample_keeps_only_last_row
+ChromNOR	PosNOR	PN	qt
+chrN	0	1	3.0
+chrN	0	2	2.0
+<<<
+>>> cmd.relremove.zero_one_coding_treated_as_case_control
+ChromNOR	PosNOR	PN	cc
+chrN	0	1	1
+chrN	0	2	NA
+chrN	0	3	1
+<<<

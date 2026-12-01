@@ -1,0 +1,31 @@
+- id: cmd.segproj.shared_starts_and_stops_count_together
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "100-200 and 100-300 start together, 150-300 ends with the second. The projection has a piece per change in coverage: 100-150 covered by 2, 150-200 by 3, 200-300 by 2. No piece starts or ends at a position twice"
+  cites: ["documentation/src/command/SEGPROJ.rst"]
+  query: "gor ${ROOT}/s.gor | SEGPROJ"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom\tbpStart\tbpStop\nchr1\t100\t200\nchr1\t100\t300\nchr1\t150\t300\n"
+  expected: |
+    Chrom	bpStart	bpStop	segCount
+    chr1	100	150	2
+    chr1	150	200	3
+    chr1	200	300	2
+
+- id: cmd.segproj.gc_groups_with_shared_starts
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-gc G: in a, 100-200 and 100-300 give 100-200 (2) and 200-300 (1); b's 100-150 is projected alone (1). Group column before segCount as in the other -gc case; rows in genomic order, b's 100-150 placed by its start among a's pieces. The order of a and b pieces that start at the same position is not documented, so rows are sorted on G"
+  cites: ["documentation/src/command/SEGPROJ.rst"]
+  query: "gor ${ROOT}/s.gor | SEGPROJ -gc G | sort 1 -c G"
+  inputs:
+    - path: "s.gor"
+      content: "Chrom\tbpStart\tbpStop\tG\nchr1\t100\t200\ta\nchr1\t100\t150\tb\nchr1\t100\t300\ta\n"
+  expected: |
+    Chrom	bpStart	bpStop	G	segCount
+    chr1	100	200	a	2
+    chr1	100	150	b	1
+    chr1	200	300	a	1

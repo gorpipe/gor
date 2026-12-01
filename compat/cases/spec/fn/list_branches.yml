@@ -1,0 +1,148 @@
+- id: fn.listmap.index_gives_integer_double_and_long_results
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTMAP's expression may be numeric; i is the 1-based index of the element (as in LISTFILTER). i*10 gives integers, i*1.5 floating point values and i*3000000000 values beyond the 32-bit range, each printed in its own type. Reaches the I, D and L arms of the result-type match in ListFunctions.listMap and IteratorCvp.intValue/doubleValue/longValue for the index"
+  cites: ["documentation/src/functions/listmap.rst", "documentation/src/functions/listfilter.rst"]
+  query: "norrows 1 | calc a listmap('p,q,r','i*10') | calc b listmap('p,q','i*1.5') | calc c listmap('p,q','i*3000000000')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	10,20,30	1.5,3.0	3000000000,6000000000
+
+- id: fn.listmap.custom_separator_with_numeric_results
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTMAP with its third (separator) argument and numeric expressions: over p:q, i*2 is 2:4, i/2 is 0.5:1.0 (division is floating point) and i*3000000000 is 3000000000:6000000000; the result keeps the separator"
+  cites: ["documentation/src/functions/listmap.rst"]
+  query: "norrows 1 | calc a listmap('p:q','i*2',':') | calc b listmap('p:q','i/2',':') | calc c listmap('p:q','i*3000000000',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	2:4	0.5:1.0	3000000000:6000000000
+
+- id: fn.listmap.expression_reads_other_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "The expression may refer to other columns of the row (listfilter.rst compares x with column_1): with K = 10, D = 0.5 and S = '!', i+K is 11,12, i+D is 1.5,2.5 and x+S is p!,q!"
+  cites: ["documentation/src/functions/listmap.rst", "documentation/src/functions/listfilter.rst"]
+  query: "nor ${ROOT}/k.tsv | calc a listmap('p,q','i+K') | calc b listmap('p,q','i+D') | calc c listmap('p,q','x+S') | hide K,D,S"
+  inputs:
+    - path: "k.tsv"
+      content: "#K\tD\tS\n10\t0.5\t!\n"
+  expected: |
+    ChromNOR	PosNOR	a	b	c
+    chrN	0	11,12	1.5,2.5	p!,q!
+
+- id: fn.fsvmap.index_results_and_other_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "FSVMAP applies the expression to fixed-size values; as in LISTMAP, i is the 1-based index and other columns may be read. Over aabb in chunks of 2: i*10 is 10,20, i*1.5 is 1.5,3.0, i*3000000000 is 3000000000,6000000000, i+K (K = 10) is 11,12 and x+S (S = '!') is aa!,bb!. Reaches FixedSizeIteratorCvp.intValue/doubleValue/longValue for the index and for an outer column"
+  cites: ["documentation/src/functions.rst"]
+  query: "nor ${ROOT}/k.tsv | calc fa fsvmap('aabb',2,'i*10',',') | calc fb fsvmap('aabb',2,'i*1.5',',') | calc fc fsvmap('aabb',2,'i*3000000000',',') | calc fd fsvmap('aabb',2,'i+K',',') | calc fe fsvmap('aabb',2,'i+D',',') | calc ff fsvmap('aabb',2,'x+S',',') | hide K,D,S"
+  inputs:
+    - path: "k.tsv"
+      content: "#K\tD\tS\n10\t0.5\t!\n"
+  expected: |
+    ChromNOR	PosNOR	fa	fb	fc	fd	fe	ff
+    chrN	0	10,20	1.5,3.0	3000000000,6000000000	11,12	1.5,2.5	aa!,bb!
+
+- id: fn.listsize.empty_list_and_separators
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTSIZE counts the elements: an empty string is an empty list (0), a:b:c with ':' has 3, and a::b::c with the two-character separator '::' has 3"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc a listsize('') | calc b listsize('a:b:c',':') | calc c listsize('a::b::c','::')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	0	3	3
+
+- id: fn.listtail.multi_character_and_absent_separator
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTTAIL is all but the first element. With '::' the tail of a::b::c is b::c; a list without its separator is a single element, so its tail is empty, for a two-character separator as for a one-character one"
+  cites: ["documentation/src/functions/listtail.rst"]
+  query: "norrows 1 | calc a listtail('a::b::c','::') | calc b listtail('abc','::') | calc c listtail('abc',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	b::c		
+
+- id: fn.listlast.multi_character_separator_and_single_element
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTLAST with '::' gives c for a::b::c; a list without the separator is one element, which is also the last; an empty list gives an empty result"
+  cites: ["documentation/src/functions/listlast.rst"]
+  query: "norrows 1 | calc a listlast('a::b::c','::') | calc b listlast('abc','::') | calc c listlast('',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0	c	abc	
+
+- id: fn.listindex.whole_elements_with_a_multi_character_separator
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTINDEX matches whole elements, 1-based, -1 when absent: in a::bb::c ('::') c is element 3 and bb element 2, while b is only part of bb and so absent (-1); likewise b in a,bb,c"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc a listindex('a::bb::c','c','::') | calc b listindex('a::bb::c','bb','::') | calc c listindex('a::bb::c','b','::') | calc d listindex('a,bb,c','b')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c	d
+    chrN	0	0	3	2	-1	-1
+
+- id: fn.listsecond.short_lists_and_multi_character_separator
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTSECOND of a one-element list is empty, LISTFIRST of an empty list is empty, and with '::' the first and second of a::b::c are a and b"
+  cites: ["documentation/src/functions/listsecond.rst", "documentation/src/functions/listfirst.rst"]
+  query: "norrows 1 | calc a listsecond('a') | calc b listfirst('') | calc c listfirst('a::b::c','::') | calc d listsecond('a::b::c','::')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c	d
+    chrN	0	0			a	b
+
+- id: fn.listnumstd.of_one_value_is_zero
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The standard deviation of a single value is 0.0: there is no spread (the unbiased n-1 formula would divide by zero, so a single value is a case of its own)"
+  cites: ["documentation/src/functions.rst"]
+  query: "norrows 1 | calc a listnumstd('5')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a
+    chrN	0	0	0.0
+
+- id: fn.listadd.with_separator_to_an_empty_list
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTADD with a separator: adding e to an empty list gives e with no leading separator, and to a gives a:e"
+  cites: ["documentation/src/functions/listadd.rst"]
+  query: "norrows 1 | calc a listadd('','e',':') | calc b listadd('a','e',':')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b
+    chrN	0	0	e	a:e
+
+- id: fn.listnth.well_past_the_end_and_multi_character_separator
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTNTH beyond the last element is empty (5th of a,b,c; 5th of the one-element ab, shorter than the index), and with '::' the 2nd of a::b::c is b. (Split from fn.listnth.past_the_end_is_empty, whose 4th-of-three fails; the expected values are those written before that case ran)"
+  cites: ["documentation/src/functions/listnth.rst"]
+  query: "norrows 1 | calc a listnth('a,b,c',5) | calc b listnth('ab',5) | calc c listnth('a::b::c',2,'::')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c
+    chrN	0	0			b
+
+- id: fn.listzip.stops_at_the_shorter_list
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "LISTZIP pairs elements in order (A;X,B;Y,...) and has nothing to pair beyond the shorter list: a,b,c with x,y gives a;x,b;y, as does a,b with x,y,z; an empty list gives an empty result; and with the separator '::' and joiner '-' a::b and x::y give a-x::b-y"
+  cites: ["documentation/src/functions/listzip.rst"]
+  query: "norrows 1 | calc a listzip('a,b,c','x,y') | calc b listzip('a,b','x,y,z') | calc c listzip('','x') | calc d listzip('a::b','x::y','::','-')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	a	b	c	d
+    chrN	0	0	a;x,b;y	a;x,b;y		a-x::b-y

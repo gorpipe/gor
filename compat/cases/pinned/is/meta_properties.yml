@@ -1,0 +1,32 @@
+- id: "is.meta.colon_separated_property"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches BaseMeta.parsePropertyLine with ':' as the separator ('## BUILD: hg38'). Undocumented; pinned. (value != 'x.gor.meta' only names the input for the corpus lint.)"
+  query: "meta ${ROOT}/x.gor | where source = 'GOR' and value != 'x.gor.meta' | sort -c name"
+  inputs:
+    - path: "x.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\n"
+    - path: "x.gor.meta"
+      content: "## BUILD: hg38\n"
+
+- id: "is.meta.column_header_line"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches BaseMeta.parseHeaderLine: a '#Chrom<TAB>Pos<TAB>V' line in the meta file gives the columns. How they are listed is undocumented; pinned."
+  query: "meta ${ROOT}/x.gor | where source = 'GOR' and value != 'x.gor.meta' | sort -c name"
+  inputs:
+    - path: "x.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\n"
+    - path: "x.gor.meta"
+      content: "## TAGS = a\n#Chrom	Pos	V\n"
+
+- id: "is.meta.columns_property_takes_precedence"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches BaseMeta.parsePropertyLine COLUMNS branch and parseHeaderLine early return (COLUMNS already set) . Undocumented; pinned. (value != 'x.gor.meta' only names the input for the corpus lint.)"
+  query: "meta ${ROOT}/x.gor | where source = 'GOR' and value != 'x.gor.meta' | sort -c name"
+  inputs:
+    - path: "x.gor"
+      content: "Chrom	Pos	V\nchr1	1	a\n"
+    - path: "x.gor.meta"
+      content: "## COLUMNS = Chrom,Pos,V\n#A	B	C\n"

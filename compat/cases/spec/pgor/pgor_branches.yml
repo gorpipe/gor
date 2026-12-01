@@ -1,0 +1,68 @@
+- id: pgor.split_overlap_with_the_split_window_keeps_each_row_once
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "PGOR.rst: -split 100000000:1000 cuts the genome into 100 Mb partitions that overlap by 1000 bases, and ##WHERE_SPLIT_WINDOW## filters each partition's output to its own window (parallelGOR.rst uses it exactly so). chr1 99999990 and 100000010 lie in the overlap of the first two chr1 partitions, but with the filter each comes back once, in genomic order. ENGINE DISAGREES: rows in the overlap come back twice even with ##WHERE_SPLIT_WINDOW##: SplitEntry.getFilter uses the overlapped partition bounds, contrary to parallelGOR.rst. Pinned as the engine behaves; FINDINGS 2.27"
+  cites: ["documentation/src/command/PGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "pgor -split 100000000:1000 ${ROOT}/b.gor | where ##WHERE_SPLIT_WINDOW##"
+  inputs:
+    - path: "b.gor"
+      content: "Chrom	Pos\nchr1	99999990\nchr1	100000010\nchr2	50\n"
+  expected: |
+    Chrom	Pos
+    chr1	99999990
+    chr1	99999990
+    chr1	100000010
+    chr1	100000010
+    chr2	50
+
+- id: pgor.split_overlap_without_a_filter_repeats_rows_in_the_overlap
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "PGOR.rst: with an overlap the partitions overlap, and the window variables are what removes the repeats. Without the filter the two chr1 rows within 1000 bases of the 100 Mb cut are in both partitions and come back twice; chr2 50 once."
+  cites: ["documentation/src/command/PGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "pgor -split 100000000:1000 ${ROOT}/b.gor"
+  inputs:
+    - path: "b.gor"
+      content: "Chrom	Pos\nchr1	99999990\nchr1	100000010\nchr2	50\n"
+  expected: |
+    Chrom	Pos
+    chr1	99999990
+    chr1	99999990
+    chr1	100000010
+    chr1	100000010
+    chr2	50
+
+- id: pgor.split_by_a_nested_query_reads_only_its_regions
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "The ParallelQueries_PARALLEL notebook in the documentation uses pgor -split <(gor [#segs#]): one partition per region row. Regions chr1 0-200 and chr2 0-100 cover chr1 100 and chr2 50; chr1 300 is in no region and is not read."
+  cites: ["documentation/src/notebooks/ParallelQueries_PARALLEL.html", "documentation/src/command/PGOR.rst"]
+  query: "pgor -split <(gor ${ROOT}/regions.gor) ${ROOT}/a.gor"
+  inputs:
+    - path: "regions.gor"
+      content: "chrom	start	stop	tag\nchr1	0	200	R1\nchr2	0	100	R2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt
+    chr1	100	P1	A	G
+    chr2	50	P1	G	A
+
+- id: pgor.gordfolder_dict_reads_back_every_row
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "-gordfolder is registered on PGOR but undocumented; by its name the partitions are written to a dictionary folder. The result read back is the source's rows, as for plain PGOR."
+  cites: ["documentation/src/command/PGOR.rst", "documentation/src/parallelGOR.rst"]
+  query: "create #t# = pgor -gordfolder dict ${ROOT}/a.gor; gor [#t#]"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt
+    chr1	100	P1	A	G
+    chr1	300	P1	C	T
+    chr2	50	P1	G	A

@@ -1,0 +1,279 @@
+- id: cmd.selwhere.computed_integer_equality_forms
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "= and == both test equality on a computed integer (colnum*1): columns 3 (A) and 6 (DDDD) are added to Chrom and Pos. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colnum*1 = 3 or colnum*1 == 6"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	A	DDDD
+    chr1	1	a	d
+
+- id: cmd.selwhere.computed_integer_inequality_operators
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "!=, <>, > and >= on a computed integer: of columns 3-6 only 4 and 5 are neither 3 nor 6 and above 3. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or (colnum*1 != 3 and colnum*1 <> 6 and colnum*1 > 3 and colnum*1 >= 4)"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	BB	CCC
+    chr1	1	b	c
+
+- id: cmd.selwhere.computed_integer_less_than_operators
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "< and <= on a computed integer: of columns 3-6 only 3 is below 5 and at most 3. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or (colnum*1 < 5 and colnum*1 <= 3)"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	A
+    chr1	1	a
+
+- id: cmd.selwhere.floating_point_arithmetic_on_colnum
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "colnum mixed with floating point constants: 6*1.5 = 9.0 is the only product above 8.0, and 4/2.0 = 2.0. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colnum*1.5 > 8.0 or colnum/2.0 = 2.0"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	BB	DDDD
+    chr1	1	b	d
+
+- id: cmd.selwhere.long_constants_widen_colnum
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "colnum combined with constants beyond the 32-bit range is carried in 64 bits: +3000000000 exceeds 3000000004 for 5 and 6, 4*3000000000 = 12000000000, and 3-3000000000 = -2999999997. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colnum + 3000000000 > 3000000004 or colnum*3000000000 = 12000000000 or colnum - 3000000000 = -2999999997"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	A	BB	CCC	DDDD
+    chr1	1	a	b	c	d
+
+- id: cmd.selwhere.negation_power_and_subtraction
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Unary minus (-6 < -5), ^ (4^2 = 16) and subtraction (3-2 = 1) on colnum select columns 6, 4 and 3. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or -colnum < -5 or colnum^2 = 16 or colnum - 2 = 1"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	A	BB	DDDD
+    chr1	1	a	b	d
+
+- id: cmd.selwhere.colname_compares_lexically
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "String comparison on colname is lexical: Chrom, Pos, CCC and DDDD sort after 'C' (Chrom and CCC because they extend it), BB does not, and A is equal to 'A'. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colname > 'C' or colname = 'A'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	A	CCC	DDDD
+    chr1	1	a	c	d
+
+- id: cmd.selwhere.like_and_rlike_on_colname
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "LIKE 'C*' matches every name starting with C (Chrom and CCC) and RLIKE 'D+' the name made only of D's. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colname like 'C*' or colname rlike 'D+'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	CCC	DDDD
+    chr1	1	c	d
+
+- id: cmd.selwhere.tilde_is_like
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "filteringStreams.rst: ~ is equivalent to LIKE, which is case-sensitive, so 'c*' matches none of the names (they start with upper case); only Chrom and Pos are kept through colnum <= 2. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colname ~ 'c*'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos
+    chr1	1
+
+- id: cmd.selwhere.if_yields_each_result_type
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "IF with floating point, integer and string results inside a SELWHERE expression: the first holds for column 3, the second for 6, the third for 4. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or if(colnum = 3,1.5,0.5) > 1.0 or if(colnum > 5,1,0) = 1 or if(colnum = 4,'y','n') = 'y'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	A	BB	DDDD
+    chr1	1	a	b	d
+
+- id: cmd.selwhere.functions_of_colname_and_colnum
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Functions in SELWHERE (the documented example uses int(right(colname,4))): len(colname) = 3 is CCC, left(colname,1) = 'D' is DDDD, and a string function applied to colnum reads it as text, as CALC does with a numeric column (len of '4' is 1). Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or len(colname) = 3 or left(colname,1) = 'D' or (len(colnum) = 1 and colnum = 4)"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	BB	CCC	DDDD
+    chr1	1	b	c	d
+
+- id: cmd.selwhere.concatenation_with_colname
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "+ concatenates colname with a string constant: colname + 'x' = 'BBx' holds for BB only. (Split from cmd.selwhere.concatenation_and_constant_on_the_left; the expected answer is the one written for that case before it ran.) Reaches CalcLambdaVariable.add(String)"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colname + 'x' = 'BBx'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	BB
+    chr1	1	b
+
+- id: cmd.selwhere.more_integer_and_double_operations
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "3+1 = 4, 5+0.5 = 5.5 and 6*2 = 12 add columns 3, 5 and 6; BB (4) satisfies none. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colnum + 1 = 4 or colnum + 0.5 = 5.5 or colnum*2 = 12"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	A	CCC	DDDD
+    chr1	1	a	c	d
+
+- id: cmd.selwhere.double_subtraction_and_long_product
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "4-0.5 = 3.5, and 5*3000000000 = 15000000000 (carried in 64 bits). Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colnum - 0.5 = 3.5 or colnum*3000000000 = 15000000000"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	BB	CCC
+    chr1	1	b	c
+
+- id: cmd.selwhere.integer_constant_on_the_left
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Constants on the left of an operator: 1+3 = 4, 12/4 = 3 (12/5 and 12/6 are not 3 whichever way division rounds) and 3000000000+6 = 3000000006. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or 1 + colnum = 4 or 12 / colnum = 3 or 3000000000 + colnum = 3000000006"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	A	BB	DDDD
+    chr1	1	a	b	d
+
+- id: cmd.selwhere.double_and_long_constants_on_the_left
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "1.5*5 = 7.5, 10-3 = 7 and 3000000000-4 = 2999999996. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or 1.5 * colnum = 7.5 or 10 - colnum = 7 or 3000000000 - colnum = 2999999996"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	A	BB	CCC
+    chr1	1	a	b	c
+
+- id: cmd.selwhere.string_constant_prefix
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "A string constant concatenated in front of colname: 'C'+'CCC' = 'CCCC'. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or 'C' + colname = 'CCCC'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	CCC
+    chr1	1	c
+
+- id: cmd.selwhere.computed_string_comparisons
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Comparisons with a computed string on the left: A sorts before 'B', DDDD after 'D', CCC is equal, and no name differs from itself. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or colname + '' < 'B' or colname + '' > 'D' or colname + '' = 'CCC' or colname + '' <> colname"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	A	CCC	DDDD
+    chr1	1	a	c	d
+
+- id: cmd.selwhere.pattern_built_from_the_column
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "LIKE and RLIKE with a pattern computed per column: 'BBB' like 'BB*' holds for BB only (A* and C* and D* do not match BBB), and DDDD matches the regular expression D+ built from its first letter. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6). SELWHERE compiles its expression with the CalcCompiler, not CALC's parser"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/command/WHERE.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or 'BBB' like colname + '*' or (colname rlike left(colname,1) + '+' and colnum > 5)"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	BB	DDDD
+    chr1	1	b	d
+
+- id: cmd.selwhere.function_arguments_of_each_numeric_type
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Functions taking floating point, long and string arguments inside SELWHERE: sqrt(4*4.0) = 4.0 picks column 4, long(6)+3000000000 = 3000000006 picks column 6 and upper('CCC') = 'CCC' column 5. Reaches the CalcCompiler argument conversion to Double, Long and String lambdas and FunctionWrapper's Cvp*Lambda arms. Columns are Chrom(1) Pos(2) A(3) BB(4) CCC(5) DDDD(6)"
+  cites: ["documentation/src/command/SELWHERE.rst", "documentation/src/functions.rst"]
+  query: "gor ${ROOT}/sw6.gor | SELWHERE colnum <= 2 or sqrt(colnum*4.0) = 4.0 or long(colnum) + 3000000000 = 3000000006 or upper(colname) = 'CCC'"
+  inputs:
+    - path: "sw6.gor"
+      content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  expected: |
+    Chrom	Pos	BB	CCC	DDDD
+    chr1	1	b	c	d

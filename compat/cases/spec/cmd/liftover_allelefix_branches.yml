@@ -1,0 +1,233 @@
+- id: cmd.liftover.allelefix_rewrites_an_insertion_beside_a_build_insertion
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source chr1 (src/chr1.txt) is GATCCGTAGC TTGACCAGTA CGGATCAGTC (bases 1-30). Target (tgt/chr1.txt) is the source with AAA inserted after base 10; the chain maps source 0-10 to 0-10 and 10-30 to 13-33 on +, one chain (same contig, strand, score), so the target has a 3-base build insertion between source bases 10 and 11. Allele fix steps 1-4 by hand for 10 C>CG: the last bases differ, so the alleles are extended one base right (CT>CGT, source 10-11); base 10 lifts to 10 and base 11 to 14 (across the build insertion), so the new REF is the target 10-14 CAAAT; no allele has its inner bases, so the alleles CAAAT/CT/CGT are left aligned by trimming the shared last T: CAAA, C, CG at 10, and the source REF is dropped: 10 CAAA>CG rewritten. Check: target with CAAA>CG at 10 reads GATCCGTAGC G TTGACC..., the source with G inserted after base 10. The other rows keep the plain lift with none: 15 C>CG has no build indel in its window (lifts to 18), 3 T>G is an SNV, 21 CG>TT is an MNV (its wrong REF is not checked) and 22 G>A,T are SNVs."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	3	T	G\nchr1	10	C	CG\nchr1	15	C	CG\nchr1	21	CG	TT\nchr1	22	G	A,T\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	10	30	chr1	13	33	+	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GATCCGTAGCAAATTGACCAGTACGGATCAGTC"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alleleFix
+    chr1	3	T	G	chr1	3	+	mapped	none
+    chr1	10	CAAA	CG	chr1	10	+	mapped	rewritten
+    chr1	18	C	CG	chr1	15	+	mapped	none
+    chr1	24	CG	TT	chr1	21	+	mapped	none
+    chr1	25	G	A,T	chr1	22	+	mapped	none
+
+- id: cmd.liftover.allelefix_moves_a_repeat_deletion_across_the_build_insertion
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source chr1 (src/chr1.txt) is GATCCGTAGC TTGACCAGTA CGGATCAGTC (bases 1-30). Target (tgt/chr1.txt) is the source with AAA inserted after base 10; the chain maps source 0-10 to 0-10 and 10-30 to 13-33 on +, one chain (same contig, strand, score), so the target has a 3-base build insertion between source bases 10 and 11. 11 TT>T deletes one T of the TT repeat at 11-12; the plain lift is 14 TT>T. Step 1 extends it over the repeat: one base right (G, the first base that does not repeat) and one base left (C): 10 CTTG>CTG. Base 10 lifts to 10 and base 13 to 16, so the new REF is target 10-16 CAAATTG; left aligned with CTTG and CTG (trim the shared TG on the right, nothing on the left, the last bases T/T/C differ so no shift): 10 CAAAT>C rewritten. Check: target with CAAAT>C at 10 is GATCCGTAGC TGACC..., the source with one T deleted. 31 A>AT is past the chain: unmapped, placed at (chr1, 0), and a row that is not lifted has allele fix none."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	11	TT	T\nchr1	31	A	AT\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	10	30	chr1	13	33	+	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GATCCGTAGCAAATTGACCAGTACGGATCAGTC"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alleleFix
+    chr1	0	A	AT	chr1	31		unmapped	none
+    chr1	10	CAAAT	C	chr1	11	+	mapped	rewritten
+
+- id: cmd.liftover.allelefix_swap_when_the_target_carries_the_alt_and_ref_mismatch
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source chr1 (src/chr1.txt) is GATCCGTAGC TTGACCAGTA CGGATCAGTC (bases 1-30). Target (tgt/chr1.txt) is the source with AAA inserted after base 10; the chain maps source 0-10 to 0-10 and 10-30 to 13-33 on +, one chain (same contig, strand, score), so the target has a 3-base build insertion between source bases 10 and 11. 10 C>CAAA inserts exactly the bases the target build has: extended to CT>CAAAT, lifted span 10-14 is CAAAT, the ALT, so the fix is swap and the plain lift stands (10 C>CAAA). 5 G>GT is an indel whose REF is not the source base (C): ref_mismatch, plain lift."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	5	G	GT\nchr1	10	C	CAAA\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	10	30	chr1	13	33	+	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GATCCGTAGCAAATTGACCAGTACGGATCAGTC"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alleleFix
+    chr1	5	G	GT	chr1	5	+	mapped	ref_mismatch
+    chr1	10	C	CAAA	chr1	10	+	mapped	swap
+
+- id: cmd.liftover.allelefix_unresolved_for_multiallelic_indels_and_symbolic_alleles
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source chr1 (src/chr1.txt) is GATCCGTAGC TTGACCAGTA CGGATCAGTC (bases 1-30). Target (tgt/chr1.txt) is the source with AAA inserted after base 10; the chain maps source 0-10 to 0-10 and 10-30 to 13-33 on +, one chain (same contig, strand, score), so the target has a 3-base build insertion between source bases 10 and 11. LIFTOVER.rst Allele fix: several ALTs of which one is an indel (10 C>CG,T), a symbolic allele (12 T><DEL>) and a symbolic allele as long as REF (13 G>*) are unresolved and keep the plain lift (10, 15, 16)."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	CG,T\nchr1	12	T	<DEL>\nchr1	13	G	*\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	10	30	chr1	13	33	+	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GATCCGTAGCAAATTGACCAGTACGGATCAGTC"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alleleFix
+    chr1	10	C	CG,T	chr1	10	+	mapped	unresolved
+    chr1	15	T	<DEL>	chr1	12	+	mapped	unresolved
+    chr1	16	G	*	chr1	13	+	mapped	unresolved
+
+- id: cmd.liftover.allelefix_rewrites_on_a_minus_chain_in_target_orientation
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source chr1 (src/chr1.txt) is GATCCGTAGC TTGACCAGTA CGGATCAGTC (bases 1-30). Target (tgt/chr1.txt) is the reverse complement of the source with AAA inserted after base 10 (33 bases); the chain maps source 0-10 to 23-33 and 10-30 to 0-20 on -, one chain. 10 C>CG: extended to CT>CGT (10-11); base 10 lifts to 24 and base 11 to 20, so the span is target 20-24 = ATTTG; the alleles in target orientation are AG and ACG; left aligned (trim the shared G): 20 ATTT>AC, qStrand -. Check: ATTT>AC at 20 gives ...A C G..., the reverse complement of the source C G T. 15 C>CG has no build indel in its window: plain lift to 16 with each allele reverse complemented (G, CG), none."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	CG\nchr1	15	C	CG\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	23	33	-	100\nchr1	10	30	chr1	0	20	-	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GACTGATCCGTACTGGTCAATTTGCTACGGATC"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alleleFix
+    chr1	16	G	CG	chr1	15	-	mapped	none
+    chr1	20	ATTT	AC	chr1	10	-	mapped	rewritten
+
+- id: cmd.liftover.allelefix_with_aligned_keeps_the_plain_lift_extent
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source chr1 (src/chr1.txt) is GATCCGTAGC TTGACCAGTA CGGATCAGTC (bases 1-30). Target (tgt/chr1.txt) is the source with AAA inserted after base 10; the chain maps source 0-10 to 0-10 and 10-30 to 13-33 on +, one chain (same contig, strand, score), so the target has a 3-base build insertion between source bases 10 and 11. With -aligned the aligned extent is the plain lift's (LIFTOVER.rst Allele fix), and the alignedLeft/Right columns come before alleleFix. 10 C>CG is rewritten to 10 CAAA>CG (as without -aligned); its plain lift is base 10 of block 0-10, whose alignment ends at the build insertion: 9 target bases on the left, 0 on the right."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt -aligned"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	CG\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	10	30	chr1	13	33	+	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GATCCGTAGCAAATTGACCAGTACGGATCAGTC"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alignedLeft	hgold_alignedRight	hgold_alleleFix
+    chr1	10	CAAA	CG	chr1	10	+	mapped	9	0	rewritten
+
+- id: cmd.liftover.allelefix_unresolved_when_the_anchors_lift_through_different_chains
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source chr1 (src/chr1.txt) is GATCCGTAGC TTGACCAGTA CGGATCAGTC (bases 1-30). Target is the source with AAA after base 10, but the chain's second block (10-30 -> 13-33) has score 90, so it is another chain than the first (score 100). 10 C>CG extends to 10-11, whose anchors lift through different chains: unresolved, plain lift at 10 (LIFTOVER.rst: anchors that lift to different chains). 15 C>CG lies in one block: none, lifted to 18."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	CG\nchr1	15	C	CG\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	10	30	chr1	13	33	+	90\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GATCCGTAGCAAATTGACCAGTACGGATCAGTC"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alleleFix
+    chr1	10	C	CG	chr1	10	+	mapped	unresolved
+    chr1	18	C	CG	chr1	15	+	mapped	none
+
+- id: cmd.liftover.allelefix_unresolved_without_a_target_sequence
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source chr1 (src/chr1.txt) is GATCCGTAGC TTGACCAGTA CGGATCAGTC (bases 1-30). Target (tgt/chr1.txt) is the source with AAA inserted after base 10; the chain maps source 0-10 to 0-10 and 10-30 to 13-33 on +, one chain (same contig, strand, score), so the target has a 3-base build insertion between source bases 10 and 11. The -tgtseq directory exists but has no chr1 file (only chr2.txt), so the target reads as N: 10 C>CG, which needs a rewrite, is unresolved (LIFTOVER.rst: no target sequence) and keeps the plain lift; 15 C>CG needs no rewrite and is none, lifted to 18."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr2.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	CG\nchr1	15	C	CG\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	10	30	chr1	13	33	+	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr2.txt"
+      content: "GATCCGTAGCAAATTGACCAGTACGGATCAGTC"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alleleFix
+    chr1	10	C	CG	chr1	10	+	mapped	unresolved
+    chr1	18	C	CG	chr1	15	+	mapped	none
+
+- id: cmd.liftover.allelefix_none_across_an_equal_one_base_gap
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source chr1 (src/chr1.txt) is GATCCGTAGC TTGACCAGTA CGGATCAGTC (bases 1-30). Target (tgt/chr1.txt) is the source with base 11 changed from T to A; the chain maps 0-10 -> 0-10 and 11-30 -> 11-30 on +, leaving an equal 1-base gap on both sides. The gap is filled by default, so 11 lifts by offset. LIFTOVER.rst: a difference of bases (not length) between the builds is not a build indel and gives none; both 10 C>CG and 11 T>TG keep the plain lift (10 and 11) with none."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	CG\nchr1	11	T	TG\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	11	30	chr1	11	30	+	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GATCCGTAGCATGACCAGTACGGATCAGTC"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alleleFix
+    chr1	10	C	CG	chr1	10	+	mapped	none
+    chr1	11	T	TG	chr1	11	+	mapped	none
+
+- id: cmd.liftover.allelefix_nogapfill_does_not_change_the_fix
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source chr1 (src/chr1.txt) is GATCCGTAGC TTGACCAGTA CGGATCAGTC (bases 1-30). Target (tgt/chr1.txt) is the source with base 11 changed from T to A; the chain maps 0-10 -> 0-10 and 11-30 -> 11-30 on +, leaving an equal 1-base gap on both sides. With -nogapfill the 1-base gap is not filled: 11 T>TG is unmapped, placed at (chr1, 0), fix none. LIFTOVER.rst: -nogapfill does not change the rewrite, a 1-base equal gap lifts by offset either way, so 10 C>CG, whose extended alleles reach base 11, is still none at 10."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr1.txt tgt/chr1.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt -nogapfill"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr1	10	C	CG\nchr1	11	T	TG\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr1	0	10	chr1	0	10	+	100\nchr1	11	30	chr1	11	30	+	100\n"
+    - path: "src/chr1.txt"
+      content: "GATCCGTAGCTTGACCAGTACGGATCAGTC"
+    - path: "tgt/chr1.txt"
+      content: "GATCCGTAGCATGACCAGTACGGATCAGTC"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alleleFix
+    chr1	0	T	TG	chr1	11		unmapped	none
+    chr1	10	C	CG	chr1	10	+	mapped	none
+
+- id: cmd.liftover.allelefix_repeat_at_the_contig_start
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Source and target chr2 are both AAAAGCTTCA, chain chr2 0-10 -> chr2 0-10 +. 1 AA>A deletes an A of the run that starts at base 1; LIFTOVER.rst: the allele extension stops at the first base of a contig. Without a build indel the plain lift stands: 1 AA>A, none."
+  cites: ["documentation/src/command/LIFTOVER.rst"]
+  query: "gor ${ROOT}/vars.gor /* reference files src/chr2.txt tgt/chr2.txt */ | LIFTOVER ${ROOT}/chain.gor -var -haplotype -srcseq ${ROOT}/src -tgtseq ${ROOT}/tgt"
+  inputs:
+    - path: "vars.gor"
+      content: "Chrom	Pos	Ref	Alt\nchr2	1	AA	A\n"
+    - path: "chain.gor"
+      content: "Chrom	tStart	tEnd	qChrom	qStart	qEnd	qStrand	qScore\nchr2	0	10	chr2	0	10	+	100\n"
+    - path: "src/chr2.txt"
+      content: "AAAAGCTTCA"
+    - path: "tgt/chr2.txt"
+      content: "AAAAGCTTCA"
+  expected: |
+    Chrom	Pos	Ref	Alt	hgold_Chrom	hgold_Pos	hgold_qStrand	hgold_liftoverStatus	hgold_alleleFix
+    chr2	1	AA	A	chr2	1	+	mapped	none
+

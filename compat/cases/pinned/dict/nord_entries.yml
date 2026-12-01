@@ -1,0 +1,116 @@
+- id: dict.nord.alias_does_not_select_an_entry_that_has_tags
+  tier: baseline
+  mode: error
+  behavior: "Reaches DefaultTableAccessOptimizer.calcOptimizeFileList bad-tag branch via DictionaryEntry.getFilterTags (tags replace the alias as filter tags when the tags column is present): -f P1 where P1's entry carries tags grp. Undocumented; pinned."
+  query: "nor -f P1 ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1	grp\np3.tsv	P3	grp\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+
+- id: dict.nord.tab_separated_tags_are_not_read
+  tier: baseline
+  mode: error
+  behavior: "Reaches DictionaryEntry.parseEntry with more than three columns (tags in separate tab columns are skipped, so -f t2 is not a known tag). Undocumented; pinned."
+  query: "nor -f t2 ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1	t1	t2\np3.tsv	P3	t2	t3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+
+- id: dict.nord.f_orders_selected_entries_by_file_name
+  tier: baseline
+  mode: exact
+  behavior: "Reaches DictionaryEntries.getEntries(tags) (entries for tags are sorted by key, file:alias) rather than dictionary order: z.tsv is listed before a.tsv. NOR order is undocumented; pinned."
+  query: "nor -f PA,PZ ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "z.tsv	PZ\na.tsv	PA\n"
+    - path: "z.tsv"
+      content: "#Trait	Value\nz	1\n"
+    - path: "a.tsv"
+      content: "#Trait	Value\na	2\n"
+
+- id: dict.nord.nested_nord_after_a_file_is_read_through
+  tier: baseline
+  mode: exact
+  behavior: "Reaches NordIterator.prepareNextIterator nested-dictionary branch: x.nord lists p3.tsv (P3) then sub.nord (alias S, listing p1.tsv P1 and p2.tsv P2). Which alias the nested rows carry is undocumented; pinned."
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p3.tsv	P3\nsub.nord	S\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p2.tsv"
+      content: "#Trait	Value\nheight	165\nweight	60\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+    - path: "sub.nord"
+      content: "p1.tsv	P1\np2.tsv	P2\n"
+
+- id: dict.nord.self_referencing_nord_is_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches NordIterator.addToNested recursion check: x.nord lists itself. Message pinned."
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1\nx.nord	X\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+
+- id: dict.nord.files_with_different_headers_are_refused
+  tier: baseline
+  mode: error
+  behavior: "Reaches NordIterator.getHeaderFromIterator header mismatch (VALIDATE_FILES default true): p1.tsv has Trait/Value, q.tsv has A/B/C. Message pinned."
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1\nq.tsv	PQ\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "q.tsv"
+      content: "#A	B	C\n1	2	3\n"
+
+- id: dict.nord.validate_files_false_accepts_different_headers
+  tier: baseline
+  mode: exact
+  behavior: "Reaches TableInfoBase.isValidateFiles false branch ('## VALIDATE_FILES = false' in the dictionary): p1.tsv and q.tsv headers differ. Undocumented; pinned."
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "## VALIDATE_FILES = false\np1.tsv	P1\nq.tsv	PQ\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "q.tsv"
+      content: "#A	B\n1	2\n"
+
+- id: dict.nord.line_filter_false_drops_the_source_column
+  tier: baseline
+  mode: exact
+  behavior: "Reaches DictionaryTableReader.getLineFilter false ('## LINE_FILTER = false'): NordIterator adds no source column. Undocumented; pinned."
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "## LINE_FILTER = false\np1.tsv	P1\np3.tsv	P3\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"
+    - path: "p3.tsv"
+      content: "#Trait	Value\nheight	172\n"
+
+- id: dict.nord.missing_entry_file_fails
+  tier: baseline
+  mode: error
+  behavior: "Reaches NordIterator.prepareNextIterator on an entry whose file does not exist (nope.tsv). Message pinned."
+  query: "nor ${ROOT}/x.nord"
+  inputs:
+    - path: "x.nord"
+      content: "p1.tsv	P1\nnope.tsv	PN\n"
+    - path: "p1.tsv"
+      content: "#Trait	Value\nheight	180\n"

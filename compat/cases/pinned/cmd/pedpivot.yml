@@ -1,0 +1,10 @@
+- id: cmd.pedpivot.person_missing_from_pedigree
+  tier: baseline
+  mode: exact
+  behavior: "Reaches PedigreeLookup.scala:45: X has a row but is not in the pedigree file; the lookup falls back to treating X as an index person. Whether such a row should be output is undocumented; change detection only"
+  query: "gor ${ROOT}/gt.gor | PEDPIVOT PN ${ROOT}/ped.tsv | sort 1 -c P_PN"
+  inputs:
+    - path: "gt.gor"
+      content: "Chrom\tPos\tPN\tGT\nchr1\t100\tF1\t0/0\nchr1\t100\tK1\t0/1\nchr1\t100\tM1\t0/1\nchr1\t100\tX\t1/1\n"
+    - path: "ped.tsv"
+      content: "#PN\tFather\tMother\nK1\tF1\tM1\n"

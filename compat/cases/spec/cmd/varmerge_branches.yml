@@ -1,0 +1,92 @@
+- id: cmd.varmerge.multiallelic_row_is_minimised_allele_by_allele
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Test build chr1 is ACGT repeated (9 A, 10 C, 11 G, 12 T). (10,CG,CT,CA) and (11,G,T) overlap. Minimised, every allele of the first drops the shared C: 11 G>T,A; the second is already minimal. Both end on position 11; the order of rows sharing a position is not specified, so they are sorted on Tag"
+  cites: ["documentation/src/command/VARMERGE.rst", "documentation/src/variantData.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/vm.gor | VARMERGE Ref Alt | sort 1 -c Tag"
+  inputs:
+    - path: "vm.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tCG\tCT,CA\tx1\nchr1\t11\tG\tT\tx2\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Tag
+    chr1	11	G	T,A	x1
+    chr1	11	G	T	x2
+
+- id: cmd.varmerge.nonorm_gives_multiallelic_neighbours_the_merged_reference
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Test build chr1 is ACGT repeated (9 A, 10 C, 11 G, 12 T). With -nonorm the overlapping rows take the merged reference CG at 10 (variantData.rst example): (11,G,T) becomes (10,CG,CT); the multi-allelic row keeps CG>CT,CA. Rows sharing a position are sorted on Tag, their order not being specified"
+  cites: ["documentation/src/command/VARMERGE.rst", "documentation/src/variantData.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/vm.gor | VARMERGE Ref Alt -nonorm | sort 1 -c Tag"
+  inputs:
+    - path: "vm.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tCG\tCT,CA\tx1\nchr1\t11\tG\tT\tx2\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Tag
+    chr1	10	CG	CT,CA	x1
+    chr1	10	CG	CT	x2
+
+- id: cmd.varmerge.alleles_that_minimise_differently_stay_whole
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Test build chr1 is ACGT repeated (9 A, 10 C, 11 G, 12 T). (10,CG,CT,TG) and (14,CG,CT/CA) are within the 100bp merge span, so VARMERGE works on a merged reference 10-15, but minimising must bring each row back to its smallest common form. (10,CG,CT,TG) cannot be minimised further: CT shares the leading C, TG the trailing G, and no reference span is common to both, so the row is left as it is. (14,CG,CT/CA) with '/' between alleles minimises to 15 G>T/A, keeping the separator. Correct for z1: (10,CG,CT,TG). ENGINE DISAGREES: it returns z1 written on the whole merged reference, (10,CGTACG,CTTACG,TGTACG): when the alleles cannot be minimised together, MergeGenotypes.normalizeVariant gives back the merged form instead of the row's own minimal form. Expected pinned to the engine"
+  cites: ["documentation/src/command/VARMERGE.rst", "documentation/src/variantData.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/vm.gor | VARMERGE Ref Alt"
+  inputs:
+    - path: "vm.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tCG\tCT,TG\tz1\nchr1\t14\tCG\tCT/CA\tz2\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Tag
+    chr1	10	CGTACG	CTTACG,TGTACG	z1
+    chr1	15	G	T/A	z2
+
+- id: cmd.varmerge.nonorm_extends_the_reference_over_a_longer_overlap
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Test build chr1 is ACGT repeated (9 A, 10 C, 11 G, 12 T). (10,C,T) and the deletion (11,GT,G) touch: the merged reference runs 10-12, CGT. With -nonorm both are written on it: C>T becomes (10,CGT,TGT) and the deletion (10,CGT,CG). Sorted on Tag within the position"
+  cites: ["documentation/src/command/VARMERGE.rst", "documentation/src/variantData.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/vm.gor | VARMERGE Ref Alt -nonorm | sort 1 -c Tag"
+  inputs:
+    - path: "vm.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tC\tT\ty1\nchr1\t11\tGT\tG\ty2\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Tag
+    chr1	10	CGT	TGT	y1
+    chr1	10	CGT	CG	y2
+
+- id: cmd.varmerge.extended_reference_minimises_back
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "Test build chr1 is ACGT repeated (9 A, 10 C, 11 G, 12 T). The same pair minimised: TGT against CGT trims to (10,C,T) and CG against CGT to (11,GT,G), the rows as given"
+  cites: ["documentation/src/command/VARMERGE.rst", "documentation/src/variantData.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/vm.gor | VARMERGE Ref Alt"
+  inputs:
+    - path: "vm.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t10\tC\tT\ty1\nchr1\t11\tGT\tG\ty2\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Tag
+    chr1	10	C	T	y1
+    chr1	11	GT	G	y2
+
+- id: cmd.varmerge.unordered_input_is_an_error
+  tier: spec
+  mode: error
+  source: review
+  behavior: "A GOR stream must be in genomic order. Position 10 after 11 inside one overlapping range cannot be merged and is reported as out of order"
+  cites: ["documentation/src/command/VARMERGE.rst", "documentation/src/variantData.rst", "documentation/src/command/GOR.rst"]
+  needsReference: true
+  query: "gor ${ROOT}/vm.gor | VARMERGE Ref Alt"
+  inputs:
+    - path: "vm.gor"
+      content: "Chrom\tPos\tRef\tAlt\tTag\nchr1\t11\tGT\tG\tw1\nchr1\t10\tCG\tTG\tw2\n"
+  errorContains: "Wrong order observed"

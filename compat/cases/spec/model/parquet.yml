@@ -1,0 +1,160 @@
+- id: model.parquet.rows_read_back_unchanged
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. Read back whole, every row is as written."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/WHERE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | top 0 | merge <(gor ${ROOT}/o.parquet)"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+  expected: |
+    Chrom	Pos	A	B	C
+    chr1	1	x	10	1.5
+    chr1	2	y	20	2.5
+    chr1	4	w	25	4.5
+    chr2	5	z	30	3.5
+
+- id: model.parquet.where_integer_greater_than
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. WHERE B > 15 keeps the rows whose B exceeds 15: y, w, z. A WHERE directly on a parquet source is pushed into the parquet reader as a filter, which must keep the same meaning. ENGINE DISAGREES (pinned as the engine behaves): ParquetFileIterator.pushdownFilter cuts the last character off the compared value (B > 15 runs as B > 1) and returns all four rows. Correct output: Chrom Pos A B C / chr1 2 y 20 2.5 / chr1 4 w 25 4.5 / chr2 5 z 30 3.5."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/WHERE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | top 0 | merge <(gor ${ROOT}/o.parquet | where B > 15)"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+  expected: |
+    Chrom	Pos	A	B	C
+    chr1	1	x	10	1.5
+    chr1	2	y	20	2.5
+    chr1	4	w	25	4.5
+    chr2	5	z	30	3.5
+
+- id: model.parquet.where_integer_equals
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. WHERE B = 20 keeps row y only (pushed into the parquet reader as a filter). ENGINE DISAGREES (pinned as the engine behaves): ParquetFileIterator.pushdownFilter cuts the last character off the compared value (B = 2) and returns no rows. Correct output: Chrom Pos A B C / chr1 2 y 20 2.5."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/WHERE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | top 0 | merge <(gor ${ROOT}/o.parquet | where B = 20)"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+  expected: |
+    Chrom	Pos	A	B	C
+
+- id: model.parquet.where_integer_at_most
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. WHERE B <= 20 keeps x and y (pushed into the parquet reader as a filter). ENGINE DISAGREES (pinned as the engine behaves): ParquetFileIterator.pushdownFilter cuts the last character off the compared value (B <= 2) and returns no rows. Correct output: Chrom Pos A B C / chr1 1 x 10 1.5 / chr1 2 y 20 2.5."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/WHERE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | top 0 | merge <(gor ${ROOT}/o.parquet | where B <= 20)"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+  expected: |
+    Chrom	Pos	A	B	C
+
+- id: model.parquet.where_double_greater_than
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. WHERE C > 2.5 keeps w (4.5) and z (3.5) but not y, whose C is exactly 2.5 (pushed into the parquet reader as a filter). ENGINE DISAGREES (pinned as the engine behaves): ParquetFileIterator.pushdownFilter cuts the last character off the compared value (C > 2.) and returns y as well. Correct output: Chrom Pos A B C / chr1 4 w 25 4.5 / chr2 5 z 30 3.5."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/WHERE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | top 0 | merge <(gor ${ROOT}/o.parquet | where C > 2.5)"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+  expected: |
+    Chrom	Pos	A	B	C
+    chr1	2	y	20	2.5
+    chr1	4	w	25	4.5
+    chr2	5	z	30	3.5
+
+- id: model.parquet.where_position_at_least
+  tier: spec
+  mode: error
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. WHERE Pos >= 2 keeps y, w, z (pushed into the parquet reader as a filter). ENGINE DISAGREES (pinned as the engine behaves): ParquetFileIterator.pushdownFilter cuts the last character off the compared value; for Pos >= 2 nothing is left and the query fails with 'For input string: \"\"'. Correct output: Chrom Pos A B C / chr1 2 y 20 2.5 / chr1 4 w 25 4.5 / chr2 5 z 30 3.5."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/WHERE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | top 0 | merge <(gor ${ROOT}/o.parquet | where Pos >= 2)"
+  errorContains: "For input string"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+
+- id: model.parquet.where_string_equals
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. WHERE A = 'y' keeps row y (pushed into the parquet reader as a filter)."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/WHERE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | top 0 | merge <(gor ${ROOT}/o.parquet | where A = 'y')"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+  expected: |
+    Chrom	Pos	A	B	C
+    chr1	2	y	20	2.5
+
+- id: model.parquet.where_string_in_list
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. WHERE A in ('x','z') keeps rows x and z (pushed into the parquet reader as a filter)."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/WHERE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | top 0 | merge <(gor ${ROOT}/o.parquet | where A in ('x','z'))"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+  expected: |
+    Chrom	Pos	A	B	C
+    chr1	1	x	10	1.5
+    chr2	5	z	30	3.5
+
+- id: model.parquet.where_with_and_keeps_both_conditions
+  tier: spec
+  mode: error
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. WHERE B > 15 and A = 'z' keeps row z only. ENGINE DISAGREES (pinned as the engine behaves): ParquetFileIterator.pushdownFilter treats the whole expression as one comparison and fails with 'For input string: \"15andA='z\"'. Correct output: Chrom Pos A B C / chr2 5 z 30 3.5."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/WHERE.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | top 0 | merge <(gor ${ROOT}/o.parquet | where B > 15 and A = 'z')"
+  errorContains: "For input string"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+
+- id: model.parquet.p_seeks_a_range
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. -p chr1:2-4 includes both ends: rows y and w."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/GOR.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | top 0 | merge <(gor -p chr1:2-4 ${ROOT}/o.parquet)"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+  expected: |
+    Chrom	Pos	A	B	C
+    chr1	2	y	20	2.5
+    chr1	4	w	25	4.5
+
+- id: model.parquet.select_after_the_source
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "WRITE to a .parquet file stores the rows in Parquet (undocumented format; GOR writes it, and reads it back as a GOR source). in.gor has rows x (chr1 1, B 10, C 1.5), y (chr1 2, 20, 2.5), w (chr1 4, 25, 4.5), z (chr2 5, 30, 3.5); the CREATE writes them to o.parquet and the main query reads the file back. SELECT 1,2,4 keeps Chrom, Pos and B (the CREATE's empty result is narrowed the same way so MERGE sees one header)."
+  cites: ["documentation/src/command/WRITE.rst", "documentation/src/command/SELECT.rst", "documentation/src/command/CREATE.rst"]
+  query: "create xx = gor ${ROOT}/in.gor | write ${ROOT}/o.parquet; gor [xx] | select 1,2,4 | top 0 | merge <(gor ${ROOT}/o.parquet | select 1,2,4)"
+  inputs:
+    - path: "in.gor"
+      content: "Chrom	Pos	A	B	C\nchr1	1	x	10	1.5\nchr1	2	y	20	2.5\nchr1	4	w	25	4.5\nchr2	5	z	30	3.5\n"
+  expected: |
+    Chrom	Pos	B
+    chr1	1	10
+    chr1	2	20
+    chr1	4	25
+    chr2	5	30

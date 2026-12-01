@@ -1,0 +1,64 @@
+- id: cmd.vargroup.different_references_at_a_position_stay_apart
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "VARGROUP groups the lines with the same reference allele at a position. At 100 A>C and A>G share A and merge (s1 het C 0/1, s2 hom G 2/2); AT>A has another reference and stays its own row (0/0, 0/1). Row order within a position is not documented, so the query sorts on Ref"
+  cites: ["documentation/src/command/VARGROUP.rst", "documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/vg.gor | VARGROUP | sort 1 -c Ref"
+  inputs:
+    - path: "vg.gor"
+      content: "Chrom\tPos\tRef\tAlt\tValues\nchr1\t100\tA\tC\t10\nchr1\t100\tAT\tA\t01\nchr1\t100\tA\tG\t02\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Values
+    chr1	100	A	C,G	0/1,2/2
+    chr1	100	AT	A	0/0,0/1
+
+- id: cmd.vargroup.one_unknown_allele_leaves_half_the_genotype_unknown
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "s1 is unknown (3) for C but het (1) for G: one allele is G, the other is not known, ./2. s2 is unknown in both: ./."
+  cites: ["documentation/src/command/VARGROUP.rst", "documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/vg.gor | VARGROUP"
+  inputs:
+    - path: "vg.gor"
+      content: "Chrom\tPos\tRef\tAlt\tValues\nchr1\t100\tA\tC\t33\nchr1\t100\tA\tG\t13\n"
+  expected: |
+    Chrom	Pos	Ref	Alt	Values
+    chr1	100	A	C,G	./2,./.
+
+- id: cmd.vargroup.homozygous_for_two_alts_is_inconsistent
+  tier: spec
+  mode: error
+  source: review
+  behavior: "A diploid sample cannot be homozygous (2) for both C and G; the merge is refused"
+  cites: ["documentation/src/command/VARGROUP.rst", "documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/vg.gor | VARGROUP"
+  inputs:
+    - path: "vg.gor"
+      content: "Chrom\tPos\tRef\tAlt\tValues\nchr1\t100\tA\tC\t2\nchr1\t100\tA\tG\t2\n"
+  errorContains: "Inconsistent genotypes"
+
+- id: cmd.vargroup.values_of_different_length_are_refused
+  tier: spec
+  mode: error
+  source: review
+  behavior: "The C row has two samples and the G row one; they cannot be merged sample by sample"
+  cites: ["documentation/src/command/VARGROUP.rst", "documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/vg.gor | VARGROUP"
+  inputs:
+    - path: "vg.gor"
+      content: "Chrom\tPos\tRef\tAlt\tValues\nchr1\t100\tA\tC\t01\nchr1\t100\tA\tG\t0\n"
+  errorContains: "must have the same length"
+
+- id: cmd.vargroup.unknown_hardcall_is_refused
+  tier: spec
+  mode: error
+  source: review
+  behavior: "Hardcalls are 0-3 (CSVCC.rst); 9 has no genotype and is refused rather than written"
+  cites: ["documentation/src/command/VARGROUP.rst", "documentation/src/command/CSVCC.rst"]
+  query: "gor ${ROOT}/vg.gor | VARGROUP"
+  inputs:
+    - path: "vg.gor"
+      content: "Chrom\tPos\tRef\tAlt\tValues\nchr1\t100\tA\tC\t09\n"
+  errorContains: "Inconsistent genotypes"

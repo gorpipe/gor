@@ -1,0 +1,10 @@
+- id: fn.gtshare.identical_multi_allelic_genotypes_share_both_alleles
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "GTSHARE counts the alleles shared over all pairwise comparisons (functions.rst). A,C against the identical A,C shares both, so the answer is 2, as the same alleles in the other order (C,A) already give. The engine returns 1: compareVCFgt returns early for a row equal in position, ref and alleles. Pinned as the engine behaves; ENGKNOW-4392 (PR #188) fixes it, and this case then expects 2"
+  cites: ["documentation/src/functions.rst", "documentation/src/functions/gtshare.rst"]
+  query: "norrows 1 | calc A GTSHARE('chr1',100,'G','A,C',100,'G','A,C') | calc B GTSHARE('chr1',100,'G','A,C',100,'G','C,A')"
+  expected: |
+    ChromNOR	PosNOR	RowNum	A	B
+    chrN	0	0	1	2

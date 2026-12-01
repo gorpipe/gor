@@ -3,3 +3,9 @@
 ChromNOR	PosNOR	RowNum	X
 chrN	0	0	1
 <<<
+>>> fn.long.double_beyond_the_long_range_is_refused
+ERROR: Error in step: CALC a long(1.0e19)
+1.0E19 is too large for a long value
+Header: ChromNOR	PosNOR	RowNum
+Row: chrN	0	0
+<<<

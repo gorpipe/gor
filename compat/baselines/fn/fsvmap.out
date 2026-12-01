@@ -3,3 +3,9 @@
 ChromNOR	PosNOR	RowNum	X
 chrN	0	0	13;35;57
 <<<
+>>> fn.fsvmap.length_not_a_multiple_of_the_size
+ERROR: Error in step: CALC a fsvmap('abcde',2,'x',',')
+Column size incorrect for fixed size iteration
+Header: ChromNOR	PosNOR	RowNum
+Row: chrN	0	0
+<<<

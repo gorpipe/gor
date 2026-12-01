@@ -1,0 +1,118 @@
+- id: model.gor_gz.reads_every_row
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "t.gor.gz is a bgzipped, tabix-indexed .gor file (compat/data/model/make.sh): chr1 100 a1, chr1 200 a2, chr10 50 b1, chr2 150 c1, chr2 250 c2, chrX 10 x1. It reads as the .gor it compresses, and -p includes both ends. Read whole, all six rows in order."
+  cites: ["documentation/src/command/GOR.rst", "compat/data/model/make.sh"]
+  query: "gor ${ROOT}/t.gor.gz"
+  inputs:
+    - path: "t.gor.gz"
+      contentFile: "model/tabix.gor.gz"
+    - path: "t.gor.gz.tbi"
+      contentFile: "model/tabix.gor.gz.tbi"
+  expected: |
+    Chrom	Pos	Id
+    chr1	100	a1
+    chr1	200	a2
+    chr10	50	b1
+    chr2	150	c1
+    chr2	250	c2
+    chrX	10	x1
+
+- id: model.gor_gz.p_selects_a_chromosome
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "t.gor.gz is a bgzipped, tabix-indexed .gor file (compat/data/model/make.sh): chr1 100 a1, chr1 200 a2, chr10 50 b1, chr2 150 c1, chr2 250 c2, chrX 10 x1. It reads as the .gor it compresses, and -p includes both ends. -p chr2 gives c1 and c2."
+  cites: ["documentation/src/command/GOR.rst", "compat/data/model/make.sh"]
+  query: "gor -p chr2 ${ROOT}/t.gor.gz"
+  inputs:
+    - path: "t.gor.gz"
+      contentFile: "model/tabix.gor.gz"
+    - path: "t.gor.gz.tbi"
+      contentFile: "model/tabix.gor.gz.tbi"
+  expected: |
+    Chrom	Pos	Id
+    chr2	150	c1
+    chr2	250	c2
+
+- id: model.gor_gz.p_range_inside_a_chromosome
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "t.gor.gz is a bgzipped, tabix-indexed .gor file (compat/data/model/make.sh): chr1 100 a1, chr1 200 a2, chr10 50 b1, chr2 150 c1, chr2 250 c2, chrX 10 x1. It reads as the .gor it compresses, and -p includes both ends. -p chr1:150-250 gives a2 only."
+  cites: ["documentation/src/command/GOR.rst", "compat/data/model/make.sh"]
+  query: "gor -p chr1:150-250 ${ROOT}/t.gor.gz"
+  inputs:
+    - path: "t.gor.gz"
+      contentFile: "model/tabix.gor.gz"
+    - path: "t.gor.gz.tbi"
+      contentFile: "model/tabix.gor.gz.tbi"
+  expected: |
+    Chrom	Pos	Id
+    chr1	200	a2
+
+- id: model.gor_gz.p_on_chr10_between_chr1_and_chr2
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "t.gor.gz is a bgzipped, tabix-indexed .gor file (compat/data/model/make.sh): chr1 100 a1, chr1 200 a2, chr10 50 b1, chr2 150 c1, chr2 250 c2, chrX 10 x1. It reads as the .gor it compresses, and -p includes both ends. -p chr10:1-100 gives b1."
+  cites: ["documentation/src/command/GOR.rst", "compat/data/model/make.sh"]
+  query: "gor -p chr10:1-100 ${ROOT}/t.gor.gz"
+  inputs:
+    - path: "t.gor.gz"
+      contentFile: "model/tabix.gor.gz"
+    - path: "t.gor.gz.tbi"
+      contentFile: "model/tabix.gor.gz.tbi"
+  expected: |
+    Chrom	Pos	Id
+    chr10	50	b1
+
+- id: model.gor_gz.p_on_the_last_chromosome
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "t.gor.gz is a bgzipped, tabix-indexed .gor file (compat/data/model/make.sh): chr1 100 a1, chr1 200 a2, chr10 50 b1, chr2 150 c1, chr2 250 c2, chrX 10 x1. It reads as the .gor it compresses, and -p includes both ends. -p chrX gives x1."
+  cites: ["documentation/src/command/GOR.rst", "compat/data/model/make.sh"]
+  query: "gor -p chrX ${ROOT}/t.gor.gz"
+  inputs:
+    - path: "t.gor.gz"
+      contentFile: "model/tabix.gor.gz"
+    - path: "t.gor.gz.tbi"
+      contentFile: "model/tabix.gor.gz.tbi"
+  expected: |
+    Chrom	Pos	Id
+    chrX	10	x1
+
+- id: model.gor_gz.p_on_a_missing_chromosome_is_empty
+  tier: spec
+  mode: error
+  source: review
+  behavior: "t.gor.gz is a bgzipped, tabix-indexed .gor file (compat/data/model/make.sh): chr1 100 a1, chr1 200 a2, chr10 50 b1, chr2 150 c1, chr2 250 c2, chrX 10 x1. It reads as the .gor it compresses, and -p includes both ends. -p chr3 matches nothing. ENGINE DISAGREES (pinned as the engine behaves): the engine fails with 'Wrong position received after seek' (GorGzGenomicIterator.seek gets no tabix iterator for an absent chromosome and keeps reading from the current file position). Correct output: Chrom Pos Id."
+  cites: ["documentation/src/command/GOR.rst", "compat/data/model/make.sh"]
+  query: "gor -p chr3 ${ROOT}/t.gor.gz"
+  errorContains: "Wrong position received after seek"
+  inputs:
+    - path: "t.gor.gz"
+      contentFile: "model/tabix.gor.gz"
+    - path: "t.gor.gz.tbi"
+      contentFile: "model/tabix.gor.gz.tbi"
+
+- id: model.gor_gz.join_seeks_into_the_file
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "t.gor.gz is a bgzipped, tabix-indexed .gor file (compat/data/model/make.sh): chr1 100 a1, chr1 200 a2, chr10 50 b1, chr2 150 c1, chr2 250 c2, chrX 10 x1. It reads as the .gor it compresses, and -p includes both ends. As the right source of JOIN -snpsnp it is sought per left row: left rows chr10 50 and chr2 250 match b1 and c2 (JOIN.rst: the right source's other columns follow the left row's); chrX 11 has no match."
+  cites: ["documentation/src/command/GOR.rst", "compat/data/model/make.sh", "documentation/src/command/JOIN.rst"]
+  query: "gor ${ROOT}/left.gor | join -snpsnp ${ROOT}/t.gor.gz"
+  inputs:
+    - path: "left.gor"
+      content: "Chrom	Pos	L\nchr10	50	p\nchr2	250	q\nchrX	11	r\n"
+    - path: "t.gor.gz"
+      contentFile: "model/tabix.gor.gz"
+    - path: "t.gor.gz.tbi"
+      contentFile: "model/tabix.gor.gz.tbi"
+  expected: |
+    Chrom	Pos	L	Id
+    chr10	50	p	b1
+    chr2	250	q	c2

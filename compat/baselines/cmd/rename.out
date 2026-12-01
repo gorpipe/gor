@@ -5,9 +5,23 @@ chr1	100	A	G
 chr1	200	C	T
 chr2	150	G	A
 <<<
+>>> cmd.rename.binding_beyond_the_groups_is_refused
+ERROR: Invalid regex binding #{2}
+<<<
+>>> cmd.rename.by_column_number
+Chrom	Pos	First	Colb
+chr1	1	a	b
+<<<
+>>> cmd.rename.column_range_is_refused
+ERROR: Column range not allowed for RENAME - use a regular expression
+<<<
 >>> cmd.rename.flag_s
 Chrom	Pos	Reference	Alt
 chr1	100	A	G
 chr1	200	C	T
 chr2	150	G	A
+<<<
+>>> cmd.rename.seven_groups_rename_nothing
+Chrom	Pos	abcdefg
+chr1	1	1
 <<<

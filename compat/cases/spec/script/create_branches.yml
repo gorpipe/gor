@@ -1,0 +1,15 @@
+- id: script.create.unused_create_does_not_change_the_result
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "CREATE materialises a query for later reference (materializedViews.rst); a CREATE that the final query never references cannot change its result: the final query reads a.gor directly."
+  cites: ["documentation/src/materializedViews.rst", "documentation/src/command/CREATE.rst"]
+  query: "create #x# = gor ${ROOT}/a.gor | top 1; gor ${ROOT}/a.gor"
+  inputs:
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  expected: |
+    Chrom	Pos	PN	Ref	Alt
+    chr1	100	P1	A	G
+    chr1	300	P1	C	T
+    chr2	50	P1	G	A

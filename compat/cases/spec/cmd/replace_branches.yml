@@ -1,0 +1,56 @@
+- id: cmd.replace.one_expression_with_rc_over_several_columns
+  tier: spec
+  mode: exact
+  source: docs
+  behavior: "REPLACE.rst example: one expression applied to each listed column, #rc standing for the column being replaced. Columns given out of order (B,A): '.' becomes empty in both, other values stay"
+  cites: ["documentation/src/command/REPLACE.rst"]
+  query: "gor ${ROOT}/r.gor | REPLACE B,A IF(#rc in ('.',';'),'',#rc)"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom\tPos\tA\tB\tV\nchr1\t1\t.\tx\t1\nchr1\t2\ty\t.\t2\n"
+  expected: |
+    Chrom	Pos	A	B	V
+    chr1	1		x	1
+    chr1	2	y		2
+
+- id: cmd.replace.one_expression_per_column_pairs_by_position
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "Several comma-separated expressions, as many as columns: the n-th expression replaces the n-th listed column. B,A with 'b','a' puts b in B and a in A, even though the columns are listed against the header order. REPLACE.rst shows only the single-expression form"
+  cites: ["documentation/src/command/REPLACE.rst"]
+  query: "gor ${ROOT}/r.gor | REPLACE B,A 'b','a'"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom\tPos\tA\tB\tV\nchr1\t1\t.\tx\t1\nchr1\t2\ty\t.\t2\n"
+  expected: |
+    Chrom	Pos	A	B	V
+    chr1	1	a	b	1
+    chr1	2	a	b	2
+
+- id: cmd.replace.expression_count_must_match_columns
+  tier: spec
+  mode: error
+  source: review
+  behavior: "Three columns and two expressions cannot be paired; refused"
+  cites: ["documentation/src/command/REPLACE.rst"]
+  query: "gor ${ROOT}/r.gor | REPLACE A,B,V 'p','q'"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom\tPos\tA\tB\tV\nchr1\t1\t.\tx\t1\nchr1\t2\ty\t.\t2\n"
+  errorContains: "Number of expressions must match the number of columns"
+
+- id: cmd.replace.replaced_column_takes_the_expression_type
+  tier: spec
+  mode: exact
+  source: review
+  behavior: "V is an integer column; V+0.5 makes it floating point, and a following CALC must see the new values: 1.5*2 = 3.0, 2.5*2 = 5.0"
+  cites: ["documentation/src/command/REPLACE.rst", "documentation/src/command/CALC.rst"]
+  query: "gor ${ROOT}/r.gor | REPLACE V V+0.5 | CALC w V*2 | select Chrom,Pos,V,w"
+  inputs:
+    - path: "r.gor"
+      content: "Chrom\tPos\tA\tB\tV\nchr1\t1\t.\tx\t1\nchr1\t2\ty\t.\t2\n"
+  expected: |
+    Chrom	Pos	V	w
+    chr1	1	1.5	3.0
+    chr1	2	2.5	5.0

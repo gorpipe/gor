@@ -5,6 +5,12 @@ chr1	100	A	G
 chr1	200	C	T
 chr2	150	G	A
 <<<
+>>> cmd.hide.column_number_beyond_the_header_is_refused
+ERROR: Column number 9 is not in the following header with 4 columns: CHROM	POS	COLA	COLB
+<<<
+>>> cmd.hide.empty_field_in_a_column_list_is_refused
+ERROR: Illegal empty field in the column list: 3,,4
+<<<
 >>> cmd.hide.flag_sort
 Chrom	Pos	Ref	Alt
 chr1	100	A	G
@@ -16,4 +22,7 @@ Chrom	Pos	Ref	Alt
 chr1	100	A	G
 chr1	200	C	T
 chr2	150	G	A
+<<<
+>>> cmd.hide.wildcard_not_at_the_end_is_refused
+ERROR: Wildcard is only allowed in the end of the column name, e.g. X* and not as Co*a
 <<<

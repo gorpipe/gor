@@ -25,3 +25,8 @@ Chrom	Pos	Person_PN	Person_GT	Father_PN	Father_GT	Mother_PN	Mother_GT
 chr1	100	PN001	0/1	PN002	1/1	?	?
 chr1	200	PN001	0/0	?	?	?	?
 <<<
+>>> cmd.pedpivot.person_missing_from_pedigree
+Chrom	Pos	P_PN	P_GT	F_PN	F_GT	M_PN	M_GT
+chr1	100	K1	0/1	F1	0/0	M1	0/1
+chr1	100	X	1/1	?	?	?	?
+<<<

@@ -5,9 +5,18 @@ chr1	100	A	G
 chr1	200	C	T
 chr2	150	G	A
 <<<
+>>> cmd.sort.binsize_in_nor_is_refused
+ERROR: Cannot have binSize option when running a nor query: 10. Command has 1 input option but accepts none.
+<<<
 >>> cmd.sort.flag_c
 Chrom	Pos	Ref	Alt
 chr1	100	A	G
 chr1	200	C	T
 chr2	150	G	A
+<<<
+>>> cmd.sort.gor_without_binsize_is_refused
+ERROR: Too few input arguments supplied for sort.
+<<<
+>>> cmd.sort.unknown_sort_column_is_refused
+ERROR: Illegal columns: Nope:n
 <<<

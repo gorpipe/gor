@@ -1,0 +1,78 @@
+- id: "dict.gord.range_with_too_few_columns_is_refused"
+  tier: baseline
+  mode: error
+  behavior: "Reaches Dictionary.parseDictionaryLine 3-5 column branch ('Expected 4 columns for genomic range specification'). Message pinned."
+  query: "gor ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor	P1	chr1	0\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+
+- id: "dict.gord.line_starting_with_a_pipe_is_refused"
+  tier: baseline
+  mode: error
+  behavior: "Reaches Dictionary.parseDictionaryLine pipeIdx == 0. Message pinned."
+  query: "gor ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor	P1\n|bk.gor	P2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+
+- id: "dict.gord.dictionary_with_no_active_lines_fails"
+  tier: baseline
+  mode: error
+  behavior: "Reaches GorOptions.getIterators: no files and no table header ('Dictionary ... has no active lines'). Every line is deleted."
+  query: "gor ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor|D|bk.gor	P1\n"
+
+- id: "dict.gord.dictionary_with_no_active_lines_and_a_columns_header"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches GorOptions.getIterators EmptyIterator(tableHeader) branch: every line deleted, '## COLUMNS = Chrom,Pos,PN' gives the header. Undocumented; pinned."
+  query: "gor ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "## COLUMNS = Chrom,Pos,PN\na.gor|D|bk.gor	P1\n"
+
+- id: "dict.gord.entries_without_aliases_have_no_source_column"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches GorOptions.processDictionary with no valid tags (hasLocalDictonaryFile false, no Source inserted): lines name files only. Undocumented; pinned."
+  query: "gor ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor\nc.gor\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	120	P3	C	G\n"
+
+- id: "dict.gord.source_column_property_names_the_column"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches GorOptions.processDictionary sourceColName from '## SOURCE_COLUMN = Sample'. Undocumented; pinned."
+  query: "gor ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "## SOURCE_COLUMN = Sample\na.gor	P1\nc.gor	P3\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+    - path: "c.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	120	P3	C	G\n"
+
+- id: "dict.gord.tab_separated_tags_column"
+  tier: baseline
+  mode: exact
+  behavior: "Reaches Dictionary.parseDictionaryLine tags given in tab-separated columns 7+ (b.gor tagged T1 and T2): -f T2. Undocumented; pinned."
+  query: "gor -f T2 ${ROOT}/x.gord"
+  inputs:
+    - path: "x.gord"
+      content: "a.gor	P1	chr1	0	chr2	1000	T1\nb.gor	P2	chr1	0	chr2	1000	T1	T2\n"
+    - path: "a.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr2	50	P1	G	A\n"
+    - path: "b.gor"
+      content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
