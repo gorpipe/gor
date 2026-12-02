@@ -454,9 +454,12 @@ refined, its entry here is updated rather than a new one added.
        of where its output columns come from (`OpaqueAdapter` + `OldAnalysisAdapter`);
      - **group** adapters for a family of commands that behave alike: header-only commands
        (RENAME, PREFIX, CALCIFMISSING on an existing column) that only rename columns
-       (`HeaderOnlyAdapter`, run as a renaming `ProjectionExec`); column subsets (HIDE, TRYHIDE:
-       read nothing, copy the kept columns); commands appending computed columns (CALCIFMISSING:
-       read what the expression names);
+       (`HeaderOnlyAdapter`, run as a renaming `ProjectionExec`); column subsets and reorderings
+       (HIDE, TRYHIDE, TRYSELECT, COLUMNREORDER, COLUMNSORT: read nothing, copy the kept columns —
+       only while every output column is an input column by name and the position stays first);
+       row filters on one expression (TRYWHERE, UNTIL, THROWIF: read what the expression names);
+       rows skipped or counted (SKIP, ROWNUM: read nothing but ROWNUM's `-gc` columns); commands
+       appending computed columns (CALCIFMISSING: read what the expression names);
      - **per-command** adapters that describe one command exactly (REPLACE: reads the columns it
        replaces and what the expression names; WHERE, TOP, SORT -c run as old commands over row
        views in `AdapterPlanner`).
@@ -519,7 +522,8 @@ refined, its entry here is updated rather than a new one added.
 
 - Old commands other than those above have only the generic adapter: they read every column,
   which stops pruning and inference at them. More group and per-command adapters are added by
-  use.
+  use, each with a pruned parity case against old gorpipe; a wrong description gives wrong
+  answers silently, since a column it says is not read arrives as an empty cell.
 - `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, since old
   commands run unchanged and take rows one by one; that stays until a command is re-implemented.
   What is around it is lean — one text buffer reused for the input rows, the output cells read

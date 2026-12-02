@@ -14,11 +14,22 @@ import java.util
  * read, nothing known of its output.
  *
  * Described by what the commands have in common, most general first:
- *  - column subsets (HIDE, TRYHIDE): some of the input's columns, unchanged; nothing read;
+ *  - column subsets and reorderings (HIDE, TRYHIDE, TRYSELECT, COLUMNREORDER, COLUMNSORT): some
+ *    or all of the input's columns, unchanged; nothing read;
+ *  - row filters on one expression (TRYWHERE, UNTIL, THROWIF): every column unchanged; reads
+ *    what the expression names;
+ *  - rows skipped or counted (SKIP, ROWNUM): every column unchanged, ROWNUM appending the count;
+ *    nothing read but what ROWNUM groups by;
  *  - appended computed columns (CALCIFMISSING, when a column is missing): every input column,
  *    then new ones computed from expressions; reads what the expressions name;
  *  - and per command where nothing is shared: REPLACE, which makes new values for the columns it
  *    names, reading those and what its expression names.
+ *
+ * A description has to be right, not just plausible: a column it says is not read may be dropped
+ * before the command, which then sees an empty cell. So what is read comes from the command's
+ * own arguments, parsed the way the command parses them, and anything that does not fit the
+ * family's shape — an output column that is not an input column, say — is left to the generic
+ * adapter.
  *
  * A column a command makes is of a type gornew does not know — old gorpipe works it out from the
  * expression — so it is text, and unknown to the column flow.
@@ -38,8 +49,22 @@ object OldCommandAdapters {
   def describe(command: String, in: Seq[String], out: Seq[String], args: String,
                given: Seq[String], nor: Boolean): Option[Description] =
     command.toLowerCase match {
-      case "hide" | "tryhide" =>
-        Some(Description(copies(out.map(n => if (in.contains(n)) n else null)), new util.ArrayList()))
+      case "hide" | "tryhide" | "tryselect" | "columnreorder" | "columnsort" =>
+        subset(in, out, nor)
+
+      case "trywhere" | "until" | "throwif" if out == in =>
+        Some(Description(copies(in), expressionReads(args, in)))
+
+      case "skip" if out == in =>
+        Some(Description(copies(in), new util.ArrayList()))
+
+      case "rownum" if out.size == in.size + 1 && out.take(in.size) == in =>
+        val grouped = CommandParseUtilities
+          .columnsOfOptionWithNil(CommandRegistryAdapter.splitArgs(args), "-gc", given.mkString("\t"), nor)
+          .map(given(_)).toSet
+        val reads = new util.ArrayList[String]()
+        in.foreach(n => if (grouped.contains(n)) reads.add(n))
+        Some(Description(copies(in :+ null), reads))
 
       case "calcifmissing" if out.take(in.size) == in =>
         Some(Description(copies(in ++ Seq.fill(out.size - in.size)(null)),
@@ -61,6 +86,22 @@ object OldCommandAdapters {
 
       case _ => None
     }
+
+  /**
+   * Some of the input's columns, unchanged, in some order, read by nothing.
+   *
+   * Only when every output column is an input column by name, and names are not repeated, so the
+   * name says which column it is; and for genomic rows only when the position stays in front —
+   * moving other columns before it renames Chrom and Pos instead (COLUMNREORDER, COLUMNSORT).
+   */
+  private def subset(in: Seq[String], out: Seq[String], nor: Boolean): Option[Description] = {
+    val inUpper = in.map(_.toUpperCase)
+    val outUpper = out.map(_.toUpperCase)
+    val positionKept = nor || (out.size >= 2 && out.take(2) == in.take(2))
+    if (inUpper.distinct.size != in.size || outUpper.distinct.size != out.size
+        || !out.forall(in.contains) || !positionKept) None
+    else Some(Description(copies(out), new util.ArrayList()))
+  }
 
   private def copies(names: Seq[String]): util.List[String] = {
     val out = new util.ArrayList[String](names.size)

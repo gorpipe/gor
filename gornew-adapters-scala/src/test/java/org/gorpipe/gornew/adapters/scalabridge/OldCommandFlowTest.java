@@ -52,6 +52,21 @@ public class OldCommandFlowTest {
                 // A name that is not a plain word is still found in the expression.
                 {"calcifmissing Extra 1000G_AF+1 | select Chrom,Pos,Extra", "Chrom,Pos,1000G_AF"},
                 {"replace Word gnomAD.AF | select Chrom,Pos,Word", "Chrom,Pos,Word,gnomAD.AF"},
+                // Subsets and reorderings read nothing.
+                {"tryselect Chrom,Pos,Num,Word | select Chrom,Pos,Num", "Chrom,Pos,Num"},
+                {"columnreorder Chrom,Pos,Word,Num | select Chrom,Pos,Num", "Chrom,Pos,Num"},
+                // Moving other columns in front of the position renames Chrom and Pos.
+                {"columnreorder Word | select Chrom,Pos", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"},
+                {"columnsort Chrom,Pos,Word | select Chrom,Pos,Num", "Chrom,Pos,Num"},
+                // Filters read what their expression names.
+                {"trywhere Frac > 1 | select Chrom,Pos,Num", "Chrom,Pos,Num,Frac"},
+                {"until Num > 5 | select Chrom,Pos,Word", "Chrom,Pos,Num,Word"},
+                {"throwif Num > 100 -m 'stop' | select Chrom,Pos,Word", "Chrom,Pos,Num,Word"},
+                {"trywhere #3 > 1 | select Chrom,Pos,Num", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"},
+                // Counting and skipping rows reads only what rows are grouped by.
+                {"skip 3 | select Chrom,Pos,Num", "Chrom,Pos,Num"},
+                {"rownum | select Chrom,Pos,rownum", "Chrom,Pos"},
+                {"rownum -gc Word | select Chrom,Pos,rownum", "Chrom,Pos,Word"},
                 // A command with no adapter of its own reads everything.
                 {"distinct | select Chrom,Pos,Num", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"}};
         try (SimpleContext ctx = new SimpleContext(root, 1, "oldflow")) {
