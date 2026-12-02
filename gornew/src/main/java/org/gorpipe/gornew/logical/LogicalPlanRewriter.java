@@ -32,70 +32,58 @@ public final class LogicalPlanRewriter {
 
     public static LogicalPlan replace(LogicalPlan plan, LogicalPlan target, LogicalPlan replacement) {
         if (plan == target) return replacement;
+        List<LogicalPlan> children = plan.children();
+        if (children.isEmpty()) return plan;
+        List<LogicalPlan> rewritten = new ArrayList<>(children.size());
+        boolean changed = false;
+        for (LogicalPlan child : children) {
+            LogicalPlan r = replace(child, target, replacement);
+            changed |= r != child;
+            rewritten.add(r);
+        }
+        return changed ? withChildren(plan, rewritten) : plan;
+    }
+
+    /**
+     * The same step over different inputs, every other part of it unchanged.
+     *
+     * The one place that knows how to rebuild each kind of node, so that a rule rewriting a plan
+     * does not need its own copy — and so that the canonical constructors are used everywhere: a
+     * convenience constructor here once made PGOR's rewrite drop GROUP's -gc columns.
+     *
+     * @param children in {@link LogicalPlan#children()} order
+     */
+    public static LogicalPlan withChildren(LogicalPlan plan, List<LogicalPlan> children) {
         if (plan instanceof Scan) return plan;
-        if (plan instanceof Selection s) {
-            LogicalPlan ni = replace(s.input(), target, replacement);
-            return ni == s.input() ? s : new Selection(ni, s.predicate());
-        }
-        if (plan instanceof Projection p) {
-            LogicalPlan ni = replace(p.input(), target, replacement);
-            return ni == p.input() ? p : new Projection(ni, p.columns());
-        }
-        if (plan instanceof Limit l) {
-            LogicalPlan ni = replace(l.input(), target, replacement);
-            return ni == l.input() ? l : new Limit(ni, l.n());
-        }
-        if (plan instanceof Calc c) {
-            LogicalPlan ni = replace(c.input(), target, replacement);
-            return ni == c.input() ? c : new Calc(ni, c.columnName(), c.expr());
-        }
+        if (plan instanceof Selection s) return new Selection(children.get(0), s.predicate());
+        if (plan instanceof Projection p) return new Projection(children.get(0), p.columns());
+        if (plan instanceof Limit l) return new Limit(children.get(0), l.n());
+        if (plan instanceof Calc c) return new Calc(children.get(0), c.columnName(), c.expr());
         if (plan instanceof GroupWindow g) {
-            LogicalPlan ni = replace(g.input(), target, replacement);
-            // Every component, not the convenience constructor: defaulting groupCols here made
-            // PGOR's per-chromosome rewrite drop the -gc columns and collapse each chromosome to
-            // one bin.
-            return ni == g.input() ? g : new GroupWindow(ni, g.mode(), g.binSize(), g.aggs(),
+            return new GroupWindow(children.get(0), g.mode(), g.binSize(), g.aggs(),
                     g.groupCols(), g.setLen(), g.sep());
         }
-        if (plan instanceof Merge m) {
-            LogicalPlan nl = replace(m.left(), target, replacement);
-            LogicalPlan nr = replace(m.right(), target, replacement);
-            return (nl == m.left() && nr == m.right()) ? m : new Merge(nl, nr);
-        }
-        if (plan instanceof Write w) {
-            LogicalPlan ni = replace(w.input(), target, replacement);
-            return ni == w.input() ? w : new Write(ni, w.path());
-        }
+        if (plan instanceof Merge) return new Merge(children.get(0), children.get(1));
+        if (plan instanceof Write w) return new Write(children.get(0), w.path());
         if (plan instanceof Sort s) {
-            LogicalPlan ni = replace(s.input(), target, replacement);
             // Likewise: the one-argument constructor means GENOME with no tie-breakers, which is
             // not what a windowed or -c sort asked for.
-            return ni == s.input() ? s : new Sort(ni, s.mode(), s.window(), s.cols());
+            return new Sort(children.get(0), s.mode(), s.window(), s.cols());
         }
-        if (plan instanceof Join j) {
-            LogicalPlan nl = replace(j.left(), target, replacement);
-            LogicalPlan nr = replace(j.right(), target, replacement);
-            return (nl == j.left() && nr == j.right()) ? j : new Join(nl, nr, j.emptyValue());
-        }
+        if (plan instanceof Join j) return new Join(children.get(0), children.get(1), j.emptyValue());
         if (plan instanceof LeftJoin lj) {
-            LogicalPlan nl = replace(lj.left(), target, replacement);
-            LogicalPlan nr = replace(lj.right(), target, replacement);
-            return (nl == lj.left() && nr == lj.right()) ? lj : new LeftJoin(nl, nr, lj.emptyValue());
+            return new LeftJoin(children.get(0), children.get(1), lj.emptyValue());
         }
         if (plan instanceof VarJoin vj) {
-            LogicalPlan nl = replace(vj.left(), target, replacement);
-            LogicalPlan nr = replace(vj.right(), target, replacement);
-            return (nl == vj.left() && nr == vj.right()) ? vj : new VarJoin(nl, nr, vj.emptyValue());
+            return new VarJoin(children.get(0), children.get(1), vj.emptyValue());
         }
         if (plan instanceof AtExtrema a) {
-            LogicalPlan ni = replace(a.input(), target, replacement);
-            return ni == a.input() ? a : new AtExtrema(ni, a.binSize(), a.column(), a.isMax());
+            return new AtExtrema(children.get(0), a.binSize(), a.column(), a.isMax());
         }
         if (plan instanceof OldCommand oc) {
-            LogicalPlan ni = replace(oc.input(), target, replacement);
-            return ni == oc.input() ? oc : new OldCommand(ni, oc.commandName(), oc.args());
+            return new OldCommand(children.get(0), oc.commandName(), oc.args());
         }
-        return plan;
+        throw new IllegalArgumentException("Cannot rebuild " + plan.getClass().getSimpleName());
     }
 
     /** Locates the first Scan node in a left-deep traversal. Used by PGOR expansion. */

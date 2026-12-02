@@ -19,7 +19,7 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 
 /**
- * Regression tests for ProjectionPushdownRule. Column resolution is case-insensitive everywhere
+ * Regression tests for column pruning (ColumnPruningRule, formerly ProjectionPushdownRule). Column resolution is case-insensitive everywhere
  * else (Schema.indexOf), and a function argument is as much a column reference as a bare one —
  * the pushdown must agree, or it prunes a column the rest of the plan still reads and the planner
  * ends up indexing the batch with -1.

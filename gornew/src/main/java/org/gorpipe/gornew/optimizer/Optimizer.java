@@ -14,7 +14,7 @@ public final class Optimizer {
     public static Optimizer defaults() {
         return new Optimizer(List.of(
                 new PredicatePushdownRule(),
-                new ProjectionPushdownRule()
+                new ColumnPruningRule()
         ));
     }
 

@@ -222,29 +222,33 @@ public class ColumnFlowTest {
     // --- agreement with what already prunes columns ---
 
     @Test
-    public void whatSourcesMustDeliverMatchesProjectionPushdown() throws Exception {
-        // The existing rule handles SELECT, WHERE, CALC, TOP and GROUP; for queries made of only
-        // those, the flow's answer has to be the rule's answer.
+    public void sourcesDeliverWhatTheOldPushdownDidWhereItApplied() throws Exception {
+        // The rule the flow replaced handled SELECT, WHERE, CALC, TOP and GROUP. On queries made
+        // of only those, these are the columns it had each source deliver; the flow must agree.
         Path root = fixture();
-        List<String> handled = List.of(
-                "gor in.gor | select Chrom,Pos,Gene",
-                "gor in.gor | where Count > 500",
-                "gor in.gor | calc Score Pos * 2",
-                "gor in.gor | group 1000000 -gc Gene -count",
-                "gor in.gor | top 100",
-                "gor in.gor | where Gene >= 'GENE5'",
-                "gor in.gor | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,4)",
-                "gor in.gor | select Chrom,Pos,Count | calc Twice Count * 2",
-                "gor in.gor | calc Twice Count * 2 | select Chrom,Pos,Twice",
-                "gor in.gor | group 1000000 -sum -avg -min -max -ic Count");
+        List<String> all = List.of("Chrom", "Pos", "Ref", "Alt", "Gene", "Count", "Val");
+        Map<String, List<String>> expected = new java.util.LinkedHashMap<>();
+        expected.put("gor in.gor | select Chrom,Pos,Gene", List.of("Chrom", "Pos", "Gene"));
+        expected.put("gor in.gor | where Count > 500", all);
+        expected.put("gor in.gor | calc Score Pos * 2", all);
+        expected.put("gor in.gor | group 1000000 -gc Gene -count", List.of("Chrom", "Pos", "Gene"));
+        expected.put("gor in.gor | top 100", all);
+        expected.put("gor in.gor | where Gene >= 'GENE5'", all);
+        expected.put("gor in.gor | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,4)",
+                all);
+        expected.put("gor in.gor | select Chrom,Pos,Count | calc Twice Count * 2",
+                List.of("Chrom", "Pos", "Count"));
+        expected.put("gor in.gor | calc Twice Count * 2 | select Chrom,Pos,Twice",
+                List.of("Chrom", "Pos", "Count"));
+        expected.put("gor in.gor | group 1000000 -sum -avg -min -max -ic Count",
+                List.of("Chrom", "Pos", "Count"));
         try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
-            for (String query : handled) {
-                LogicalPlan parsed = new QueryParser(ctx).parse(query);
+            for (Map.Entry<String, List<String>> e : expected.entrySet()) {
+                LogicalPlan parsed = new QueryParser(ctx).parse(e.getKey());
                 Map<Scan, List<String>> needed = ColumnFlowAnalyzer.analyze(parsed).neededFromSources();
-                assertEquals(query, 1, needed.size());
-                List<String> fromFlow = needed.values().iterator().next();
-                List<String> fromRule = scanOf(Optimizer.defaults().optimize(parsed)).projection();
-                assertEquals(query, fromRule, fromFlow);
+                assertEquals(e.getKey(), e.getValue(), needed.values().iterator().next());
+                Scan delivered = scanOf(Optimizer.defaults().optimize(parsed));
+                assertEquals(e.getKey(), e.getValue(), names(delivered.schema()));
             }
         }
     }

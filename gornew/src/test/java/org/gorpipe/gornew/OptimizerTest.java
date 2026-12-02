@@ -10,7 +10,7 @@ import org.gorpipe.gornew.logical.Projection;
 import org.gorpipe.gornew.logical.Scan;
 import org.gorpipe.gornew.logical.Selection;
 import org.gorpipe.gornew.optimizer.Optimizer;
-import org.gorpipe.gornew.optimizer.ProjectionPushdownRule;
+import org.gorpipe.gornew.optimizer.ColumnPruningRule;
 import org.gorpipe.gornew.parser.QueryParser;
 import org.gorpipe.gornew.support.TestSources;
 import org.junit.Test;
@@ -34,7 +34,7 @@ public class OptimizerTest {
     @Test
     public void projectionPushdownNarrowsScan() {
         LogicalPlan plan = new QueryParser(ctx).parse("gor sample.gor | select Chrom,Pos");
-        LogicalPlan out = new ProjectionPushdownRule().apply(plan);
+        LogicalPlan out = new ColumnPruningRule().apply(plan);
         assertTrue(out instanceof Projection);
         Projection p = (Projection) out;
         Scan s = (Scan) p.input();
