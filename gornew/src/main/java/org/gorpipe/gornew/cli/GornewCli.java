@@ -97,20 +97,25 @@ public final class GornewCli implements Callable<Integer> {
     }
 
     private void explainScript(Script script, SimpleContext ctx) {
-        for (Statement s : script.statements()) {
-            System.out.println(s.isCreate() ? "-- CREATE " + s.name() + " --" : "-- MAIN --");
-            OldEngine.Session old = OldEngine.sessionFor(ctx);
-            LogicalPlan logical = OldEngine.parser(ctx, old).parse(s.body());
-            LogicalPlan optimized = Optimizer.defaults().optimize(logical);
-            PhysicalPlan physical = OldEngine.planner(old).plan(optimized);
-            System.out.print(logical.explainTree());
-            System.out.println("-- optimized --");
-            System.out.print(optimized.explainTree());
-            System.out.println("-- column flow --");
-            System.out.print(org.gorpipe.gornew.flow.ColumnFlowAnalyzer.analyze(optimized).describe());
-            System.out.println("-- physical --");
-            System.out.print(physical.explainTree());
+        try (OldEngine.Session old = OldEngine.sessionFor(ctx)) {
+            for (Statement s : script.statements()) {
+                explainStatement(s, ctx, old);
+            }
         }
+    }
+
+    private static void explainStatement(Statement s, SimpleContext ctx, OldEngine.Session old) {
+        System.out.println(s.isCreate() ? "-- CREATE " + s.name() + " --" : "-- MAIN --");
+        LogicalPlan logical = OldEngine.parser(ctx, old).parse(s.body());
+        LogicalPlan optimized = Optimizer.defaults().optimize(logical);
+        PhysicalPlan physical = OldEngine.planner(old).plan(optimized);
+        System.out.print(logical.explainTree());
+        System.out.println("-- optimized --");
+        System.out.print(optimized.explainTree());
+        System.out.println("-- column flow --");
+        System.out.print(org.gorpipe.gornew.flow.ColumnFlowAnalyzer.analyze(optimized).describe());
+        System.out.println("-- physical --");
+        System.out.print(physical.explainTree());
     }
 
     public static void main(String[] args) {

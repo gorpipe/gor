@@ -82,9 +82,9 @@ public class BatchSizeTest {
         List<String> over = new ArrayList<>();
         for (String model : MODELS) {
             for (String q : QUERIES) {
-                try (SimpleContext ctx = new SimpleContext(root, 2, "batch")) {
+                try (SimpleContext ctx = new SimpleContext(root, 2, "batch");
+                     var old = org.gorpipe.gornew.planner.OldEngine.sessionFor(ctx)) {
                     ctx.setRowModel(RowModels.require(model));
-                    var old = org.gorpipe.gornew.planner.OldEngine.sessionFor(ctx);
                     var logical = org.gorpipe.gornew.optimizer.Optimizer.defaults().optimize(
                             org.gorpipe.gornew.planner.OldEngine.parser(ctx, old)
                                     .parse(q));

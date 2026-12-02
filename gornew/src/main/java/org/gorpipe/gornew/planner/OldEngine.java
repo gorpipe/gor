@@ -16,17 +16,29 @@ import java.util.ServiceLoader;
  */
 public interface OldEngine {
 
-    /** What one query needs of old gorpipe, sharing one old session between them. */
-    interface Session {
+    /**
+     * What one query needs of old gorpipe, sharing one old session between them.
+     *
+     * Whoever asks for a session closes it, once the query's results have been read: old commands
+     * are set up again when a plan is executed, so the session has to outlive the iterator.
+     */
+    interface Session extends AutoCloseable {
 
         /** Asks old gorpipe for an old command's header while the query is parsed. */
         OldCommandResolver resolver();
 
         /** Plans the query, running old commands on old gorpipe. */
         QueryPlanner planner();
+
+        /** Releases the old session, if the query ever set one up. */
+        @Override
+        void close();
     }
 
-    /** A session for one query. Old gorpipe is set up only once the query uses it. */
+    /**
+     * A session for one query. Old gorpipe is set up only once the query uses it, rooted at the
+     * query's project root and carrying its security context to the storage drivers.
+     */
     Session session(ExecutionContext ctx);
 
     /** The registered old engine, or null when old gorpipe is not on the classpath. */

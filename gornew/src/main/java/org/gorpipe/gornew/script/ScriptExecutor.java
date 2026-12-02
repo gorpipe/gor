@@ -28,20 +28,17 @@ public final class ScriptExecutor {
 
     private final ExecutionContext base;
     private final Optimizer optimizer = Optimizer.defaults();
+    /** The planner every run uses, or null for the one of the run's old gorpipe session. */
     private final QueryPlanner planner;
-    /** Old gorpipe, for commands gornew does not implement; null when it is not available. */
-    private final OldEngine.Session old;
 
     /** Runs old gorpipe's commands too, when old gorpipe is on the classpath. */
     public ScriptExecutor(ExecutionContext base) {
-        this.base    = base;
-        this.old     = OldEngine.sessionFor(base);
-        this.planner = OldEngine.planner(old);
+        this(base, null);
     }
 
+    /** Plans with {@code planner}; old gorpipe still describes old commands while parsing. */
     public ScriptExecutor(ExecutionContext base, QueryPlanner planner) {
         this.base    = base;
-        this.old     = OldEngine.sessionFor(base);
         this.planner = planner;
     }
 
@@ -49,21 +46,27 @@ public final class ScriptExecutor {
         runCounting(scriptSource, sink);
     }
 
-    /** Same as {@link #run}, reporting how many rows the main statement produced. */
+    /**
+     * Same as {@link #run}, reporting how many rows the main statement produced.
+     *
+     * Each run has its own old gorpipe session, if it uses old gorpipe at all, closed once the
+     * results have been read.
+     */
     public long runCounting(String scriptSource, StdoutSink sink) {
         scriptSource = applyVariables(scriptSource, base);
         Script script = ScriptParser.parse(scriptSource, base.projectRoot());
         ScriptContext ctx = new ScriptContext(base);
         List<Path> tempFiles = new ArrayList<>();
-        try {
+        try (OldEngine.Session old = OldEngine.sessionFor(base)) {
+            QueryPlanner runPlanner = planner != null ? planner : OldEngine.planner(old);
             for (Statement s : script.creates()) {
-                Path tmp = materialize(s, ctx);
+                Path tmp = materialize(s, ctx, old, runPlanner);
                 tempFiles.add(tmp);
             }
             Statement main = script.main();
             LogicalPlan logical = OldEngine.parser(ctx, old).parse(main.body());
             LogicalPlan optimized = optimizer.optimize(logical);
-            PhysicalPlan physical = PgorExpansion.plan(optimized, planner);
+            PhysicalPlan physical = PgorExpansion.plan(optimized, runPlanner);
             try (CloseableBatchIterator it = physical.execute(ctx)) {
                 return sink.drainCounting(physical.schema(), it);
             }
@@ -91,7 +94,7 @@ public final class ScriptExecutor {
         return src;
     }
 
-    private Path materialize(Statement s, ScriptContext ctx) {
+    private Path materialize(Statement s, ScriptContext ctx, OldEngine.Session old, QueryPlanner planner) {
         // Apply variable substitution to the body for cache key computation
         String body = applyVariables(s.body(), ctx);
 

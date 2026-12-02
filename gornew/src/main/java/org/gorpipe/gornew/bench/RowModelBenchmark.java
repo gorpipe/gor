@@ -250,10 +250,14 @@ public final class RowModelBenchmark {
     private long lastHash;
 
     private long executePlan(String query, SimpleContext ctx) {
-        OldEngine.Session old = OldEngine.sessionFor(ctx);
-        LogicalPlan logical = OldEngine.parser(ctx, old).parse(query);
-        LogicalPlan optimized = Optimizer.defaults().optimize(logical);
-        PhysicalPlan physical = PgorExpansion.plan(optimized, OldEngine.planner(old));
+        try (OldEngine.Session old = OldEngine.sessionFor(ctx)) {
+            LogicalPlan logical = OldEngine.parser(ctx, old).parse(query);
+            LogicalPlan optimized = Optimizer.defaults().optimize(logical);
+            return executePlan(PgorExpansion.plan(optimized, OldEngine.planner(old)), ctx);
+        }
+    }
+
+    private long executePlan(PhysicalPlan physical, SimpleContext ctx) {
 
         if (render) {
             try (CloseableBatchIterator it = physical.execute(ctx)) {

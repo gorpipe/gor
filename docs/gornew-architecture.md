@@ -497,7 +497,9 @@ refined, its entry here is updated rather than a new one added.
 9. **The core does not depend on old gorpipe.** gornew compiles and publishes without it, and
    finds it at run time through `ServiceLoader` (`planner/OldEngine`). The command line's
    distribution, the benchmark and the tests carry the bridge; without it a query with an old
-   command fails to plan.
+   command fails to plan. Each run of a query has its own old session, set up only if the query
+   uses an old command, carrying the query's project root and security context
+   (`ExecutionContext.securityContext()`), and closed once the results have been read.
 
 ### Where it lives
 
@@ -521,8 +523,6 @@ refined, its entry here is updated rather than a new one added.
 - `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, and builds
   its output batches through the query's row model from the text old gorpipe wrote; it is the
   generic fallback, not a fast path.
-- The old gorpipe session a query uses is never closed, and is set up without the query's
-  credentials (`ExecutionContext.auth`).
 - GROUP reads its whole input before handing on the first group; its output is batched to the
   setting, but it does not stream.
 

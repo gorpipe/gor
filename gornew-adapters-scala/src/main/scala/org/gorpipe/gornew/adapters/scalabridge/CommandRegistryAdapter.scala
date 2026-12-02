@@ -65,9 +65,17 @@ object CommandRegistryAdapter {
    * stateless or session-tolerant commands. Callers that need project-rooted lookups should build
    * their own session via `GenericSessionFactory(root, cacheDir)`.
    */
-  def defaultContext(root: String = "", cacheDir: String = "/tmp/gornew-cache"): GorContext = {
+  def defaultContext(root: String = "", cacheDir: String = "/tmp/gornew-cache"): GorContext =
+    newSession(root, cacheDir, "").getGorContext
+
+  /**
+   * A new old-engine session rooted at `root`, whose file reader hands `securityContext` to the
+   * storage drivers. Whoever asks for it closes it (see `BridgedOldEngine`).
+   */
+  def newSession(root: String, cacheDir: String, securityContext: String): GorSession = {
     ensureRegistered()
-    val session: GorSession = new GenericSessionFactory(root, cacheDir).create()
-    session.getGorContext
+    val factory = new GenericSessionFactory(root, cacheDir)
+    factory.setSecurityContext(securityContext)
+    factory.create()
   }
 }
