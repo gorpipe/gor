@@ -50,7 +50,8 @@ case class TeeAnalysis(teeStep: Analysis) extends Analysis {
   }
 
   override def finish() : Unit = {
-    teeStep.securedFinish(null)
+    // The tee branch finishes with the same failure as this step, so a WRITE in it sees it.
+    teeStep.securedFinish(finishCause)
     super.finish()
   }
 }

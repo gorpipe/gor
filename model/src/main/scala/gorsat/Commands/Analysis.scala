@@ -33,6 +33,7 @@ abstract class Analysis() extends Processor with Cloneable {
   var nextProcessor: Processor = _
   var alreadyFinished = false
   var isInErrorState = false
+  var finishCause: Throwable = _ // The failure this step is finished after, null when finished without one.
   var rowHeader: RowHeader = _ // Input row header.
   var cloned : Analysis = _
   var isCloned = false
@@ -178,9 +179,11 @@ abstract class Analysis() extends Processor with Cloneable {
     if (alreadyFinished) return
     try {
       isInErrorState = oe != null
+      finishCause = oe
       finish()
     } catch {
       case e: Throwable =>
+        if (oe != null && (e ne oe)) oe.addSuppressed(e) // Rethrown as oe below, so keep this one with it
         if (oe != null && nextProcessor != null) nextProcessor.securedFinish(oe) // This exception happened first
         else if (nextProcessor != null) nextProcessor.securedFinish(e)
         if (oe != null) throw oe

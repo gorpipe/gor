@@ -332,6 +332,13 @@ case class ForkWrite(forkCol: Int,
     sh.out.finish()
   }
 
+  // False when the query failed to build: finish() then runs without setup().
+  private var setupRan = false
+
+  override def setup(): Unit = {
+    setupRan = true
+  }
+
   override def finish(): Unit = {
     forkMap.values.foreach(sh => {
       if (sh.fileOpen) {
@@ -345,6 +352,10 @@ case class ForkWrite(forkCol: Int,
         sh.fileOpen = false
       }
     })
+
+    // The query failed to build, so it never ran: write no empty file and no link, and leave an existing output and
+    // its link as they were (ENGKNOW-4294). A run that fails at runtime still writes, as before.
+    if (isInErrorState && !setupRan) return
 
     val isInsideGordFolder = DataUtil.isGord(PathUtils.getParent(fullFileName))
 
@@ -371,8 +382,9 @@ case class ForkWrite(forkCol: Int,
       })
     }
 
-    // Only write links for files that are NOT inside gord
-    if (options.useFolder.isEmpty && !isInsideGordFolder) {
+    // Only write links for files that are NOT inside gord, and only when the query succeeded: a failed run keeps the
+    // link on the last good output instead of repointing it at a partial or empty file (ENGKNOW-4294).
+    if (!isInErrorState && options.useFolder.isEmpty && !isInsideGordFolder) {
       if (useFork) {
         forkMap.values.foreach(sh => {
           val linkData = LinkFileUtil.extractLink(session.getProjectContext.getFileReader, sh.fileName,
