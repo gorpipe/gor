@@ -48,6 +48,23 @@ public class MergeSpellingTest {
         }
     }
 
+    @Test
+    public void rowsCopiedByAnInterleavingMergeKeepTheirSpelling() throws Exception {
+        // The merge above hands both one-row batches over whole; these two rows interleave, so
+        // every value is copied into a new batch — which is where a model with no byte copy
+        // parsed "0.3010" and rendered "0.301".
+        Path root = tmp.getRoot().toPath();
+        Files.writeString(root.resolve("b.gor"), "##types:S,I,D,I\n#Chrom\tPos\tVal\tN\n"
+                + "chr1\t100\t0.3010\t007\nchr1\t300\t0.5000\t010\n");
+
+        for (String model : RowModels.names()) {
+            assertEquals("model " + model,
+                    List.of("chr1\t100\t0.3010\t007", "chr1\t100\t0.3010\t007",
+                            "chr1\t300\t0.5000\t010", "chr1\t300\t0.5000\t010"),
+                    run(root, "gor b.gor | merge b.gor", model));
+        }
+    }
+
     private static List<String> run(Path root, String query, String model) {
         List<String> out = new ArrayList<>();
         StringBuilder sb = new StringBuilder();

@@ -24,7 +24,41 @@ import org.gorpipe.gornew.api.kernels.RunKernel;
  */
 final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
         PositionKernel, org.gorpipe.gornew.api.kernels.KeyKernel,
-        org.gorpipe.gornew.api.kernels.RenderKernel {
+        org.gorpipe.gornew.api.kernels.RenderKernel, org.gorpipe.gornew.api.kernels.CopyKernel {
+
+    // --- CopyKernel: a text cell moves as the UTF-8 it is stored as ---
+
+    /**
+     * Copies a cell held as text — a STRING column, or a numeric one still holding what was read —
+     * as its bytes.
+     *
+     * Without this, a row copied under this model went through the typed accessors, so a number
+     * kept as text was parsed and rendered again on the way: "0.3010" came out "0.301". The other
+     * models already moved such cells as bytes, so their answers differed from this one's.
+     */
+    @Override
+    public boolean copyCell(ColumnVector src, int srcRow,
+                            org.gorpipe.gornew.api.RowModel.BatchBuilder dst, int dstCol, int dstRow) {
+        if (!(ArrowColumns.vectorOf(src) instanceof org.apache.arrow.vector.VarCharVector v)) return false;
+        if (v.isNull(srcRow)) {
+            dst.setNull(dstCol, dstRow);
+            return true;
+        }
+        int start = v.getStartOffset(srcRow);
+        int len = v.getEndOffset(srcRow) - start;
+        byte[] buf = COPY_SCRATCH.get();
+        if (buf.length < len) {
+            buf = new byte[Integer.highestOneBit(Math.max(64, len)) * 2];
+            COPY_SCRATCH.set(buf);
+        }
+        v.getDataBuffer().getBytes(start, buf, 0, len);
+        dst.setFromText(dstCol, dstRow, buf, 0, len);
+        return true;
+    }
+
+    /** Per thread, since rows of one batch may be copied from more than one. */
+    private static final ThreadLocal<byte[]> COPY_SCRATCH = ThreadLocal.withInitial(() -> new byte[64]);
+
 
     static final ArrowKernels INSTANCE = new ArrowKernels();
 
