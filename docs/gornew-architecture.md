@@ -451,11 +451,20 @@ refined, its entry here is updated rather than a new one added.
      command. Adapters are layered, most general first:
      - a **generic** adapter that fits any command: it reads every column, and nothing is known
        of where its output columns come from (`OpaqueAdapter` + `OldAnalysisAdapter`);
-     - **group** adapters for a family of commands that behave alike, e.g. header-only commands
+     - **group** adapters for a family of commands that behave alike: header-only commands
        (RENAME, PREFIX, CALCIFMISSING on an existing column) that only rename columns
-       (`HeaderOnlyAdapter`, run as a renaming `ProjectionExec`);
-     - **per-command** adapters that describe one command exactly (WHERE, TOP, SORT -c run as old
-       commands over row views in `AdapterPlanner`).
+       (`HeaderOnlyAdapter`, run as a renaming `ProjectionExec`); column subsets (HIDE, TRYHIDE:
+       read only the position, hand on the kept columns); commands appending computed columns
+       (CALCIFMISSING: read what the expression names) — in Scala `OldCommandAdapters`;
+     - **per-command** adapters that describe one command exactly (REPLACE: reads the columns it
+       replaces and what the expression names; WHERE, TOP, SORT -c run as old commands over row
+       views in `AdapterPlanner`).
+
+     An adapter that says what an old command reads lets the optimizer drop columns before it.
+     The command is still set up for the header it was described with, and is fed an empty
+     cell for each column dropped. A column an old command computes is of a type gornew does not
+     know, so it is described as unknown. An expression that reaches columns without naming them
+     (`#3`, `$3`, `#rc`, COLS2LIST) is taken to read every column.
    - *Native*: a full re-implementation that makes full use of the columnar model (vectorized
      WHERE, CALC over arrays, MERGE, JOIN, GROUP, SORT).
 6. **Every step describes its columns.** For each input: the columns in (ordered header), the
@@ -496,8 +505,9 @@ refined, its entry here is updated rather than a new one added.
 
 - The batch size is per process, not per query.
 - `pgor` resolves a relative path against the working directory, not the project root.
-- Old commands with a step have only the generic adapter: they read every column, which stops
-  pruning and inference at them. Per-command and group adapters are to be added by use.
+- Old commands other than those above have only the generic adapter: they read every column,
+  which stops pruning and inference at them. More group and per-command adapters are added by
+  use.
 - `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, and builds
   its output batches through the query's row model from the text old gorpipe wrote; it is the
   generic fallback, not a fast path.

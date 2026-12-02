@@ -16,6 +16,9 @@ import scala.jdk.CollectionConverters._
  */
 class OldCommandHeaderResolver(gorContext: GorContext) extends OldCommandResolver {
 
+  // What old commands do with columns, so the column flow can go through them.
+  OldCommandAdapters.ensureRegistered()
+
   override def resolve(command: String, inputHeader: java.util.List[String], args: String): OldHeader = {
     val in      = inputHeader.asScala.toList
     val argsArr = if (args == null || args.trim.isEmpty) Array.empty[String] else args.trim.split("\\s+")

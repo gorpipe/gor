@@ -30,8 +30,18 @@ final class OldAnalysisAdapter(
     input: PhysicalPlan,
     analysisFactory: () => Analysis,
     outputSchema: Schema,
-    outBatchSize: Int = org.gorpipe.gornew.api.Batches.rows()
+    oldHeader: util.List[String],
+    layout: Array[Int],
+    outBatchSize: Int
 ) extends PhysicalPlan {
+
+  /** Fed the input's own header, filling batches of `outBatchSize` rows. */
+  def this(input: PhysicalPlan, analysisFactory: () => Analysis, outputSchema: Schema, outBatchSize: Int) =
+    this(input, analysisFactory, outputSchema, null, null, outBatchSize)
+
+  /** Fed the input's own header. */
+  def this(input: PhysicalPlan, analysisFactory: () => Analysis, outputSchema: Schema) =
+    this(input, analysisFactory, outputSchema, null, null, org.gorpipe.gornew.api.Batches.rows())
 
   private val rowsOutCount = new AtomicLong()
 
@@ -55,13 +65,16 @@ final class OldAnalysisAdapter(
     new BridgeIterator(inner, head, sink, inSchema, ctx.rowModel())
   }
 
+  /** The header the command sees: the one it was described with, typed from the input. */
   private def rowHeaderOf(schema: Schema): RowHeader = {
-    val names = new Array[String](schema.size())
-    val types = new Array[String](schema.size())
+    val n = if (layout == null) schema.size() else layout.length
+    val names = new Array[String](n)
+    val types = new Array[String](n)
     var i = 0
-    while (i < schema.size()) {
-      names(i) = schema.field(i).name()
-      types(i) = schema.field(i).`type`() match {
+    while (i < n) {
+      val from = if (layout == null) i else layout(i)
+      names(i) = if (layout == null) schema.field(i).name() else oldHeader.get(i)
+      types(i) = if (from < 0) "S" else schema.field(from).`type`() match {
         case DataType.INT => "I"
         case DataType.LONG => "L"
         case DataType.DOUBLE => "D"
@@ -153,14 +166,18 @@ final class OldAnalysisAdapter(
     }
   }
 
+  /** One row as old gorpipe text, laid out to the header the command was described with. */
   private def toOldRow(batch: RecordBatch, r: Int, inSchema: Schema): Row = {
     val sb = new java.lang.StringBuilder()
+    val n = if (layout == null) inSchema.size() else layout.length
     var c = 0
-    val ncols = inSchema.size()
-    while (c < ncols) {
+    while (c < n) {
       if (c > 0) sb.append('\t')
-      val v = batch.column(c)
-      if (!v.isNull(r)) sb.append(v.getString(r))
+      val from = if (layout == null) c else layout(c)
+      if (from >= 0) {
+        val v = batch.column(from)
+        if (!v.isNull(r)) sb.append(v.getString(r))
+      }
       c += 1
     }
     new RowBase(sb.toString)
@@ -193,6 +210,26 @@ final class OldAnalysisAdapter(
     } finally {
       builder.close()
     }
+  }
+}
+
+object OldAnalysisAdapter {
+
+  /**
+   * Where each column of `described` is in `input`: its position, or -1 when the column is no
+   * longer there. Names match exactly, each input column used once.
+   */
+  def layout(described: util.List[String], input: Schema): Array[Int] = {
+    val taken = new Array[Boolean](input.size())
+    val out = new Array[Int](described.size())
+    var k = 0
+    while (k < described.size()) {
+      var j = 0
+      while (j < input.size() && (taken(j) || input.field(j).name() != described.get(k))) j += 1
+      if (j < input.size()) { taken(j) = true; out(k) = j } else out(k) = -1
+      k += 1
+    }
+    out
   }
 }
 

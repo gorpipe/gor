@@ -37,7 +37,6 @@ class BridgedQueryPlanner(contextOf: () => GorContext) extends QueryPlanner {
   private def planOldCommand(oc: OldCommand): PhysicalPlan = {
     val child    = plan(oc.input())
     val inSchema = oc.input().schema()
-    val header   = schemaToHeader(inSchema)
     val argsStr  = oc.args()
     val argsArr  = if (argsStr == null || argsStr.trim.isEmpty) Array.empty[String]
                    else argsStr.trim.split("\\s+")
@@ -52,26 +51,23 @@ class BridgedQueryPlanner(contextOf: () => GorContext) extends QueryPlanner {
     // old gorpipe has nothing to do with the rows.
     if (oldHeader.headerOnly()) return QueryPlanner.renamed(child, outSchema)
 
+    // The command is set up for the header it was described with when the query was parsed.
+    // The optimizer may since have dropped input columns nothing needs — only ever ones the
+    // command's adapter said it does not read — so each row is laid out to that header, with an
+    // empty cell where a column was dropped.
+    val described = oldHeader.in()
+    val oldHeaderText = String.join("\t", described)
+    val layout = OldAnalysisAdapter.layout(described, inSchema)
+
     // Build the analysis factory. We re-invoke init() at execution time so that each
     // execution gets a fresh Analysis instance with its own state.
     val info = CommandRegistryAdapter.lookup(oc.commandName())
     val factory: () => Analysis = () => {
-      val r = info.init(gorContext, false, header, argsStr, argsArr)
+      val r = info.init(gorContext, false, oldHeaderText, argsStr, argsArr)
       if (r != null && r.step != null) r.step else new Analysis() {}
     }
 
-    new OldAnalysisAdapter(child, factory, outSchema)
-  }
-
-  /** Convert a [[Schema]] to a tab-separated column-name header expected by old-engine commands. */
-  private def schemaToHeader(schema: Schema): String = {
-    val sb = new java.lang.StringBuilder()
-    var i = 0
-    while (i < schema.size()) {
-      if (i > 0) sb.append('\t')
-      sb.append(schema.field(i).name())
-      i += 1
-    }
-    sb.toString
+    new OldAnalysisAdapter(child, factory, outSchema, described, layout,
+      org.gorpipe.gornew.api.Batches.rows())
   }
 }

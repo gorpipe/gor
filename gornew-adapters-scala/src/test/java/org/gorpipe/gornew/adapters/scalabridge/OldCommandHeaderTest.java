@@ -56,7 +56,17 @@ public class OldCommandHeaderTest {
             // Unfiltered, so decimals spelled 1.00 and empty cells reach the output.
             "hide Word", "hide Word | sort genome -c Num:n", "calcifmissing Extra 7",
             "calcifmissing Extra 7 | calc M Frac * 2",
-            "rename Num N | group 1000 -sum -ic N");
+            "rename Num N | group 1000 -sum -ic N",
+            // Old commands the optimizer prunes through: columns nothing reads are dropped
+            // before them, and they are fed empty cells in their place.
+            "hide Word | select Chrom,Pos,Num | where Num > 2",
+            "tryhide Word,Nope | select Chrom,Pos,Frac",
+            "replace Word upper(Word) | select Chrom,Pos,Word",
+            "replace Word upper(Word) | where Num > 2",
+            "replace Frac if(Frac='','none',Frac) | select Chrom,Pos,Frac",
+            "calcifmissing Extra Num+1 | select Chrom,Pos,Extra",
+            "calcifmissing Extra Num+1 | where Extra > 2",
+            "calcifmissing Extra #3 | select Chrom,Pos,Extra");
 
     @BeforeClass
     public static void oldEngine() {
