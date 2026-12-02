@@ -81,7 +81,7 @@ public final class LogicalPlanRewriter {
             return new AtExtrema(children.get(0), a.binSize(), a.column(), a.isMax());
         }
         if (plan instanceof OldCommand oc) {
-            return new OldCommand(children.get(0), oc.commandName(), oc.args());
+            return new OldCommand(children.get(0), oc.commandName(), oc.args(), oc.header());
         }
         throw new IllegalArgumentException("Cannot rebuild " + plan.getClass().getSimpleName());
     }

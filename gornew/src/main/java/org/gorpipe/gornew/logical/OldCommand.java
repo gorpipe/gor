@@ -4,11 +4,24 @@ import org.gorpipe.gornew.api.Schema;
 
 import java.util.List;
 
-public record OldCommand(LogicalPlan input, String commandName, String args) implements LogicalPlan {
+/**
+ * A command gornew does not implement itself, run on old gorpipe.
+ *
+ * {@code header} is what old gorpipe said the command's output header is, when the parser could
+ * ask it; without it the output is taken to be the input, which is right only for a command that
+ * leaves the header alone.
+ */
+public record OldCommand(LogicalPlan input, String commandName, String args, OldHeader header)
+        implements LogicalPlan {
+
+    public OldCommand(LogicalPlan input, String commandName, String args) {
+        this(input, commandName, args, null);
+    }
 
     @Override
     public Schema schema() {
-        return input.schema(); // approximation
+        Schema in = input.schema();
+        return header == null ? in : header.schema(in);
     }
 
     @Override

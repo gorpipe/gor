@@ -23,47 +23,53 @@ public final class ColumnFlowAnalyzer {
         Map<LogicalPlan, StepFlow> flows = new IdentityHashMap<>();
         Map<LogicalPlan, List<FlowColumn>> typed = new IdentityHashMap<>();
         List<LogicalPlan> order = new ArrayList<>();
-        visit(root, flows, typed, order);
+        visit(root, flows, typed, order, new int[1]);
         return new PlanFlow(root, order, flows, typed);
     }
 
     /** Children first, so the steps come out in the order rows pass through them. */
     private static void visit(LogicalPlan node, Map<LogicalPlan, StepFlow> flows,
-                              Map<LogicalPlan, List<FlowColumn>> typed, List<LogicalPlan> order) {
+                              Map<LogicalPlan, List<FlowColumn>> typed, List<LogicalPlan> order,
+                              int[] nextId) {
         if (flows.containsKey(node)) return;
         List<Schema> inputs = new ArrayList<>();
         for (LogicalPlan child : node.children()) {
-            visit(child, flows, typed, order);
+            visit(child, flows, typed, order, nextId);
             inputs.add(child.schema());
         }
-        String command = CommandAdapters.commandOf(node);
-        StepFlow flow = CommandAdapters.forCommand(command).flow(node, inputs);
+        StepFlow flow = CommandAdapters.forNode(node).flow(node, inputs);
         flows.put(node, flow);
-        typed.put(node, typeOut(node, flow, typed));
+        typed.put(node, typeOut(node, flow, typed, nextId));
         order.add(node);
     }
 
     /**
-     * The output's types, and whether each is declared.
+     * The output's ids and types, and whether each type is declared.
      *
-     * The adapters say what a step does with columns; whether a column's type is known follows
-     * from that the same way for every step, so it is worked out here once. A source's columns are
-     * as declared as the source says, except Chrom and Pos, whose types the GOR format fixes. A
-     * column carried through is as declared as what it came from — every input of it, for a
-     * MERGE. A column a step computed is known, since the step made it. A step nothing describes
-     * vouches for nothing.
+     * The adapters say what a step does with columns; what follows for each column's identity and
+     * type is the same for every step, so it is worked out here once.
+     *
+     * A column carried from one input column is that column: it keeps its id, and is as declared
+     * as it was. A column carried from several — a MERGE, which takes each from whichever input
+     * the row came from — is a new column, declared only if all of them are. A column a step
+     * computed is new and known, since the step made it; a source's columns are as declared as
+     * the source says, except Chrom and Pos, whose types the GOR format fixes. A step nothing
+     * describes vouches for nothing: its columns are new and their types assumed.
      */
     private static List<FlowColumn> typeOut(LogicalPlan node, StepFlow flow,
-                                            Map<LogicalPlan, List<FlowColumn>> typed) {
+                                            Map<LogicalPlan, List<FlowColumn>> typed, int[] nextId) {
         Schema schema = node.schema();
         List<FlowColumn> out = new ArrayList<>(flow.out().size());
         for (int j = 0; j < flow.out().size(); j++) {
             OutColumn c = flow.out().get(j);
+            int id = -1;
             boolean declared = switch (c.origin()) {
                 case CARRIED -> {
                     boolean all = true;
                     for (ColumnRef r : c.sources()) {
-                        all &= declared(typed.get(node.children().get(r.input())), r.column());
+                        FlowColumn from = typed.get(node.children().get(r.input())).get(r.index());
+                        all &= from.declared();
+                        if (c.sources().size() == 1) id = from.id();
                     }
                     yield all;
                 }
@@ -72,13 +78,9 @@ public final class ColumnFlowAnalyzer {
                         : true;
                 case UNKNOWN -> false;
             };
-            out.add(new FlowColumn(c.name(), schema.field(j).type(), declared));
+            if (id < 0) id = nextId[0]++;
+            out.add(new FlowColumn(id, c.name(), schema.field(j).type(), declared));
         }
         return out;
-    }
-
-    private static boolean declared(List<FlowColumn> header, String name) {
-        for (FlowColumn f : header) if (f.name().equalsIgnoreCase(name)) return f.declared();
-        return false;
     }
 }

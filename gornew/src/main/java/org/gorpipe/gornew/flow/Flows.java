@@ -22,7 +22,7 @@ final class Flows {
         List<OutColumn> out = new ArrayList<>(in.size());
         for (int i = 0; i < in.size(); i++) {
             String name = in.field(i).name();
-            out.add(OutColumn.carried(name, new ColumnRef(input, name)));
+            out.add(OutColumn.carried(name, new ColumnRef(input, i, name)));
         }
         return out;
     }

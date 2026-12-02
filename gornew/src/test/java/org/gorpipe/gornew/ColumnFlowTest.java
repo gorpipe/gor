@@ -12,8 +12,10 @@ import org.gorpipe.gornew.flow.PlanFlow;
 import org.gorpipe.gornew.flow.RowEffect;
 import org.gorpipe.gornew.flow.StepFlow;
 import org.gorpipe.gornew.logical.LogicalPlan;
+import org.gorpipe.gornew.logical.OldHeader;
 import org.gorpipe.gornew.logical.Scan;
 import org.gorpipe.gornew.optimizer.Optimizer;
+import org.gorpipe.gornew.parser.OldCommandResolver;
 import org.gorpipe.gornew.parser.QueryParser;
 import org.gorpipe.gornew.physical.PhysicalPlan;
 import org.gorpipe.gornew.planner.QueryPlanner;
@@ -198,7 +200,7 @@ public class ColumnFlowTest {
         assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).used());
         assertEquals(List.of("Chrom", "Pos"), f.inputs().get(1).used());
         assertEquals(12, f.out().size());
-        assertEquals(new ColumnRef(1, "Ref"), f.out().get(7).sources().get(0));
+        assertEquals(new ColumnRef(1, 2, "Ref"), f.out().get(7).sources().get(0));
         assertEquals(RowEffect.PAIRED, f.rows());
     }
 
@@ -452,6 +454,110 @@ public class ColumnFlowTest {
         }
     }
 
+    // --- column identity ---
+
+    /**
+     * Stands in for old gorpipe's RENAME: {@code rename <name> <new>} with literal names, which
+     * changes only the header. gornew itself cannot see old gorpipe, so these tests describe the
+     * command as old gorpipe would.
+     */
+    private static final OldCommandResolver RENAME = (command, header, args) -> {
+        String[] a = args.trim().split("\\s+");
+        List<String> out = new ArrayList<>(header);
+        for (int i = 0; i < out.size(); i++) if (out.get(i).equalsIgnoreCase(a[0])) out.set(i, a[1]);
+        return new OldHeader(header, out, true);
+    };
+
+    @Test
+    public void aRenamedColumnIsTheColumnItWas() throws Exception {
+        Path root = fixture();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan plan = new QueryParser(ctx, RENAME).parse(
+                    "gor in.gor | rename Count N | select Chrom,Pos,N");
+            PlanFlow flow = ColumnFlowAnalyzer.analyze(plan);
+            Scan scan = scanOf(plan);
+            FlowColumn count = flow.typedOut(scan).get(5);
+            FlowColumn n = flow.typedOut(plan).get(2);
+            assertEquals("N", n.name());
+            assertEquals("a rename keeps the column's id", count.id(), n.id());
+            assertEquals("its type comes along", count.type(), n.type());
+            // Nothing reads Ref, Alt, Gene or Val, and the rename reads nothing either.
+            assertEquals(List.of("Chrom", "Pos", "Count"), flow.neededFromSources().get(scan));
+            assertEquals(List.of("Chrom", "Pos", "Count"),
+                    names(scanOf(Optimizer.defaults().optimize(plan)).schema()));
+            // And with those pruned the rename still names the right column, and runs.
+            assertEquals(run(ctx, "gor in.gor | select Chrom,Pos,Count"),
+                    runWith(ctx, RENAME, "gor in.gor | rename Count N | select Chrom,Pos,N"));
+        }
+    }
+
+    @Test
+    public void aColumnReadAsANumberAfterARenameIsTypedAtItsSource() throws Exception {
+        Path root = plain();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan plan = new QueryParser(ctx, RENAME).parse(
+                    "gor plain.gor | rename Count N | where N > 500");
+            Scan scan = scanOf(plan);
+            assertTrue("the file is sampled for N, which is Count", scan.source().declaresTypes());
+            assertEquals(org.gorpipe.gornew.api.DataType.INT,
+                    scan.schema().field(scan.schema().indexOf("Count")).type());
+            assertEquals("[N:I]",
+                    ColumnFlowAnalyzer.analyze(plan).typedUsed(plan, 0).toString());
+        }
+    }
+
+    @Test
+    public void columnsOfTheSameNameFromBothSidesOfAJoinAreToldApart() throws Exception {
+        // The JOIN's output has a Count from each file. The SELECT picks the first, the left one;
+        // the right file's Count is not needed, though it has the same name.
+        Path root = fixture();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan plan = new QueryParser(ctx).parse(
+                    "gor in.gor | join -snpsnp in.gor | select Chrom,Pos,Count");
+            List<List<String>> sides = new ArrayList<>(
+                    ColumnFlowAnalyzer.analyze(plan).neededFromSources().values());
+            assertEquals(List.of("Chrom", "Pos", "Count"), sides.get(0));
+            assertEquals(List.of("Chrom", "Pos"), sides.get(1));
+        }
+    }
+
+    @Test
+    public void eachStepKnowsWhatIsNeededOfItsOutput() throws Exception {
+        Path root = fixture();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan plan = new QueryParser(ctx).parse(
+                    "gor in.gor | where Count > 500 | select Chrom,Pos,Gene");
+            PlanFlow flow = ColumnFlowAnalyzer.analyze(plan);
+            // The WHERE reads Count from its input, but nothing after it needs Count; the source
+            // has to deliver it for the WHERE.
+            LogicalPlan where = plan.children().get(0);
+            assertEquals("[Chrom:S, Pos:I, Gene:S]", flow.typedNeeded(where).toString());
+            assertEquals("[Chrom:S, Pos:I, Gene:S, Count:I]", flow.typedNeeded(scanOf(plan)).toString());
+        }
+    }
+
+    private static List<String> runWith(SimpleContext ctx, OldCommandResolver resolver, String query) {
+        LogicalPlan logical = new QueryParser(ctx, resolver).parse(query);
+        PhysicalPlan physical = new QueryPlanner().plan(Optimizer.defaults().optimize(logical));
+        List<String> out = new ArrayList<>();
+        StringBuilder sb = new StringBuilder();
+        try (CloseableBatchIterator it = physical.execute(ctx)) {
+            while (it.hasNext()) {
+                try (RecordBatch b = it.next()) {
+                    for (int r = 0; r < b.rowCount(); r++) {
+                        sb.setLength(0);
+                        for (int c = 0; c < b.schema().size(); c++) {
+                            if (c > 0) sb.append('\t');
+                            b.column(c).appendTo(sb, r);
+                        }
+                        out.add(sb.toString());
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     // --- helpers ---
 
     private StepFlow last(String query) throws IOException {
@@ -495,25 +601,7 @@ public class ColumnFlowTest {
     }
 
     private static List<String> run(SimpleContext ctx, String query) {
-        LogicalPlan logical = new QueryParser(ctx).parse(query);
-        PhysicalPlan physical = new QueryPlanner().plan(Optimizer.defaults().optimize(logical));
-        List<String> out = new ArrayList<>();
-        StringBuilder sb = new StringBuilder();
-        try (CloseableBatchIterator it = physical.execute(ctx)) {
-            while (it.hasNext()) {
-                try (RecordBatch b = it.next()) {
-                    for (int r = 0; r < b.rowCount(); r++) {
-                        sb.setLength(0);
-                        for (int c = 0; c < b.schema().size(); c++) {
-                            if (c > 0) sb.append('\t');
-                            b.column(c).appendTo(sb, r);
-                        }
-                        out.add(sb.toString());
-                    }
-                }
-            }
-        }
-        return out;
+        return runWith(ctx, null, query);
     }
 
     private static List<String> names(Schema s) {

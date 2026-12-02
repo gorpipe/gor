@@ -19,7 +19,7 @@ final class ProjectionAdapter implements CommandAdapter {
             int i = in.indexOf(requested);
             if (i < 0) throw new IllegalArgumentException("Unknown column '" + requested + "'");
             String name = in.field(i).name();
-            out.add(OutColumn.carried(name, new ColumnRef(0, name)));
+            out.add(OutColumn.carried(name, new ColumnRef(0, i, name)));
         }
         return new StepFlow("select", step.toString(),
                 List.of(new InputFlow(Flows.names(in), List.of())), out, RowEffect.PRESERVED);

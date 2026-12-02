@@ -131,12 +131,25 @@ public class QueryPlanner {
             return new SortExec(plan(s.input()), s.schema(), SortExec.defaultSpillThreshold(),
                     s.window(), s.cols());
         }
+        if (logical instanceof OldCommand oc && oc.header() != null && oc.header().headerOnly()) {
+            return renamed(plan(oc.input()), oc.schema());
+        }
         if (logical instanceof OldCommand oc) {
             throw new IllegalStateException(
                 "Command '" + oc.commandName() + "' is not natively implemented. " +
                 "Use BridgedQueryPlanner from gornew-adapters-scala for old-command support.");
         }
         throw new IllegalStateException("Unknown plan node: " + logical);
+    }
+
+    /**
+     * The input's batches under new column names — what a command that only renames columns,
+     * RENAME or PREFIX, does. The columns themselves are handed on as they are.
+     */
+    public static PhysicalPlan renamed(PhysicalPlan input, Schema out) {
+        int[] same = new int[out.size()];
+        for (int i = 0; i < same.length; i++) same[i] = i;
+        return new ProjectionExec(input, same, out);
     }
 
     PhysicalExpr compileExpr(LogicalExpr e, Schema input) {

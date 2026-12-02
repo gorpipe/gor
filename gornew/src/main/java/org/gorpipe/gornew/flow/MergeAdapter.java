@@ -22,8 +22,8 @@ final class MergeAdapter implements CommandAdapter {
         List<OutColumn> out = new ArrayList<>(left.size());
         for (int i = 0; i < left.size(); i++) {
             String name = left.field(i).name();
-            out.add(OutColumn.carried(name, new ColumnRef(0, name),
-                    new ColumnRef(1, right.field(i).name())));
+            out.add(OutColumn.carried(name, new ColumnRef(0, i, name),
+                    new ColumnRef(1, i, right.field(i).name())));
         }
         return new StepFlow("merge", step.toString(),
                 List.of(new InputFlow(Flows.names(left), Flows.genomicKey(left)),

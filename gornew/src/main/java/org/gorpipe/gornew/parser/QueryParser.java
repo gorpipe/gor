@@ -42,9 +42,19 @@ import java.util.Set;
 public final class QueryParser {
 
     private final ExecutionContext ctx;
+    private final OldCommandResolver oldCommands;
 
     public QueryParser(ExecutionContext ctx) {
+        this(ctx, null);
+    }
+
+    /**
+     * @param oldCommands asks old gorpipe for the header of a command gornew does not implement;
+     *                    without it such a command's header is taken to be its input's
+     */
+    public QueryParser(ExecutionContext ctx, OldCommandResolver oldCommands) {
         this.ctx = ctx;
+        this.oldCommands = oldCommands;
     }
 
     public LogicalPlan parse(String query) {
@@ -308,8 +318,16 @@ public final class QueryParser {
             case "atmin" -> parseAtExtrema(input, args, false);
             case "write" -> new Write(input, args.trim());
             case "sort" -> parseSort(input, args);
-            default -> new OldCommand(input, cmd, args);
+            default -> oldCommand(input, cmd, args);
         };
+    }
+
+    private LogicalPlan oldCommand(LogicalPlan input, String cmd, String args) {
+        if (oldCommands == null) return new OldCommand(input, cmd, args);
+        Schema in = input.schema();
+        List<String> header = new ArrayList<>(in.size());
+        for (int i = 0; i < in.size(); i++) header.add(in.field(i).name());
+        return new OldCommand(input, cmd, args, oldCommands.resolve(cmd, header, args));
     }
 
     private LogicalPlan parseCalc(LogicalPlan input, String args) {

@@ -118,10 +118,16 @@ final class OldAnalysisAdapter(
       while (pending.length < outBatchSize && !upstreamDone) {
         if (inner.hasNext) {
           val b = inner.next()
-          var r = 0
-          while (r < b.rowCount()) {
-            head.process(toOldRow(b, r, inSchema))
-            r += 1
+          // The rows are copied out as text, so the batch is done with once they are fed in;
+          // under the Arrow model it holds memory that has to be given back.
+          try {
+            var r = 0
+            while (r < b.rowCount()) {
+              head.process(toOldRow(b, r, inSchema))
+              r += 1
+            }
+          } finally {
+            b.close()
           }
           drainSinkInto(pending)
         } else {

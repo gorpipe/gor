@@ -21,7 +21,7 @@ final class JoinAdapter implements CommandAdapter {
         List<OutColumn> out = new ArrayList<>(Flows.carryAll(left, 0));
         for (int i = 2; i < right.size(); i++) {
             String name = right.field(i).name();
-            out.add(OutColumn.carried(name, new ColumnRef(1, name)));
+            out.add(OutColumn.carried(name, new ColumnRef(1, i, name)));
         }
         return new StepFlow("join", step.toString(),
                 List.of(new InputFlow(Flows.names(left), Flows.genomicKey(left)),

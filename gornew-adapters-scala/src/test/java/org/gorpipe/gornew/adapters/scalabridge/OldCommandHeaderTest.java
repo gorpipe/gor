@@ -1,0 +1,162 @@
+package org.gorpipe.gornew.adapters.scalabridge;
+
+import org.gorpipe.gor.session.GorContext;
+import org.gorpipe.gornew.api.CloseableBatchIterator;
+import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RowModels;
+import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.execution.SimpleContext;
+import org.gorpipe.gornew.logical.LogicalPlan;
+import org.gorpipe.gornew.optimizer.Optimizer;
+import org.gorpipe.gornew.parser.QueryParser;
+import org.gorpipe.gornew.physical.PhysicalPlan;
+import org.junit.BeforeClass;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+import static org.junit.Assert.assertEquals;
+
+/**
+ * Old gorpipe commands that change the header, followed by steps that read the changed columns.
+ *
+ * gornew learns an old command's output header from old gorpipe while the query is parsed, so a
+ * later step can name a renamed or added column, and a column carried through a header-only
+ * command keeps its identity and type. Every query here is compared, header and rows, with what
+ * old gorpipe answers, on files with and without declared types and with empty cells.
+ */
+public class OldCommandHeaderTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
+
+    private static final List<String> MODELS = List.of("heap", "arrow", "line");
+
+    private static final List<String> QUERIES = List.of(
+            "rename Num N | where N > 2",
+            "rename Num N | sort genome -c N:n",
+            "rename Num N | calc M N + 1",
+            "rename Num N | select Chrom,Pos,N",
+            "rename Num N | select Chrom,Pos,N | where N > 2",
+            "rename #3 N | where N > 2",
+            "rename (N.*) X_#{1} | where X_Num > 2",
+            // A swap: Num ends up holding the decimals, Frac the integers.
+            "rename Num Tmp | rename Frac Num | rename Tmp Frac | where Num > 1 | where Frac > 2",
+            "prefix Num X | where X_Num > 2",
+            "calcifmissing Num 0 | where Num > 2",
+            "calcifmissing Extra 7 | where Extra > 2 and Num > 2",
+            "hide Word | where Num > 2",
+            "rename Num N | group 1000 -sum -ic N");
+
+    @BeforeClass
+    public static void oldEngine() {
+        OldEngineTestSupport.ensureOldEngineReady();
+    }
+
+    @Test
+    public void untypedFileAnswersAsOldGorpipe() throws IOException {
+        assertAllMatch(false);
+    }
+
+    @Test
+    public void typedFileAnswersAsOldGorpipe() throws IOException {
+        assertAllMatch(true);
+    }
+
+    private void assertAllMatch(boolean typed) throws IOException {
+        Path root = tmp.newFolder(typed ? "typed" : "untyped").toPath();
+        Files.writeString(root.resolve("in.gor"), fixture(typed));
+        List<String> mismatches = new ArrayList<>();
+        for (String step : QUERIES) {
+            String q = "gor in.gor | " + step;
+            List<String> expected = old(root, q);
+            for (String model : MODELS) {
+                List<String> actual;
+                try {
+                    actual = gornew(root, q, model);
+                } catch (RuntimeException e) {
+                    mismatches.add(q + " [" + model + "]: " + e);
+                    continue;
+                }
+                if (!expected.equals(actual)) {
+                    mismatches.add(q + " [" + model + "]: " + firstDifference(expected, actual));
+                }
+            }
+        }
+        assertEquals((typed ? "declared" : "inferred") + " types:\n" + String.join("\n", mismatches),
+                0, mismatches.size());
+    }
+
+    private static String firstDifference(List<String> expected, List<String> actual) {
+        int n = Math.min(expected.size(), actual.size());
+        for (int i = 0; i < n; i++) {
+            if (!expected.get(i).equals(actual.get(i))) {
+                return "line " + i + ": expected <" + expected.get(i) + "> got <" + actual.get(i) + ">";
+            }
+        }
+        return "expected " + expected.size() + " lines, got " + actual.size();
+    }
+
+    private static String fixture(boolean typed) {
+        StringBuilder sb = new StringBuilder();
+        if (typed) sb.append("##types:S,I,I,D,S\n");
+        sb.append("#Chrom\tPos\tNum\tFrac\tWord\n");
+        String[] words = {"apple", "", "banana", "x", "cherry"};
+        for (int i = 0; i < 60; i++) {
+            sb.append("chr1\t").append(100 + (i / 3) * 10).append('\t')
+              .append(i % 3 == 0 ? "" : String.valueOf((i * 7) % 11 - 2)).append('\t')
+              .append(i % 4 == 0 ? "" : String.format(Locale.ROOT, "%.2f", (i % 9) / 3.0))
+              .append('\t')
+              .append(i % 5 == 0 ? "" : words[i % words.length]).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /** Old gorpipe's answer, header first. */
+    private static List<String> old(Path root, String q) {
+        String out = gorsat.TestUtils.runGorPipe(q, root.toString(), false, "");
+        return new ArrayList<>(List.of(out.split("\n")));
+    }
+
+    /** gornew's answer, header first. */
+    private static List<String> gornew(Path root, String q, String model) {
+        GorContext gc = CommandRegistryAdapter.defaultContext(root.toString(),
+                root.resolve("cache").toString());
+        try (SimpleContext ctx = new SimpleContext(root, 1, "oldheader")) {
+            ctx.setRowModel(RowModels.require(model));
+            LogicalPlan logical = Optimizer.defaults().optimize(
+                    new QueryParser(ctx, new OldCommandHeaderResolver(gc)).parse(q));
+            PhysicalPlan plan = new BridgedQueryPlanner(gc).plan(logical);
+            List<String> out = new ArrayList<>();
+            Schema schema = plan.schema();
+            StringBuilder sb = new StringBuilder();
+            for (int c = 0; c < schema.size(); c++) {
+                if (c > 0) sb.append('\t');
+                sb.append(schema.field(c).name());
+            }
+            out.add(sb.toString());
+            try (CloseableBatchIterator it = plan.execute(ctx)) {
+                while (it.hasNext()) {
+                    try (RecordBatch b = it.next()) {
+                        for (int r = 0; r < b.rowCount(); r++) {
+                            sb.setLength(0);
+                            for (int c = 0; c < b.schema().size(); c++) {
+                                if (c > 0) sb.append('\t');
+                                b.column(c).appendTo(sb, r);
+                            }
+                            out.add(sb.toString());
+                        }
+                    }
+                }
+            }
+            return out;
+        }
+    }
+}

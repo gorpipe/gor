@@ -63,6 +63,22 @@ public final class CommandAdapters {
         return ADAPTERS.getOrDefault(command.toLowerCase(), OpaqueAdapter.INSTANCE);
     }
 
+    /**
+     * The adapter for a step of a plan.
+     *
+     * The command's own adapter if it has one. Otherwise an old gorpipe command that old gorpipe
+     * said only renames columns is described as doing just that, and anything else assumes the
+     * worst.
+     */
+    public static CommandAdapter forNode(LogicalPlan node) {
+        CommandAdapter own = ADAPTERS.get(commandOf(node));
+        if (own != null) return own;
+        if (node instanceof OldCommand o && o.header() != null && o.header().headerOnly()) {
+            return HeaderOnlyAdapter.INSTANCE;
+        }
+        return OpaqueAdapter.INSTANCE;
+    }
+
     /** Whether a command has an adapter of its own. */
     public static boolean described(String command) {
         return ADAPTERS.containsKey(command.toLowerCase());

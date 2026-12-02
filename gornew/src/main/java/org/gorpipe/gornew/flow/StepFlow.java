@@ -49,12 +49,13 @@ public record StepFlow(String command, String step, List<InputFlow> inputs, List
 
     /** The columns of {@code input} that do not reach the output. */
     public List<String> dropped(int input) {
-        Set<String> kept = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        List<String> in = inputs.get(input).in();
+        boolean[] kept = new boolean[in.size()];
         for (OutColumn c : out) {
-            for (ColumnRef r : c.sources()) if (r.input() == input) kept.add(r.column());
+            for (ColumnRef r : c.sources()) if (r.input() == input) kept[r.index()] = true;
         }
         List<String> result = new ArrayList<>();
-        for (String c : inputs.get(input).in()) if (!kept.contains(c)) result.add(c);
+        for (int i = 0; i < in.size(); i++) if (!kept[i]) result.add(in.get(i));
         return result;
     }
 

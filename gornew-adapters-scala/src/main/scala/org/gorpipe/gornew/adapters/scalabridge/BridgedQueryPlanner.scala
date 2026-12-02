@@ -2,7 +2,7 @@ package org.gorpipe.gornew.adapters.scalabridge
 
 import gorsat.Commands.Analysis
 import org.gorpipe.gor.session.GorContext
-import org.gorpipe.gornew.api.{DataType, Field, Schema}
+import org.gorpipe.gornew.api.Schema
 import org.gorpipe.gornew.logical.{LogicalPlan, OldCommand}
 import org.gorpipe.gornew.physical.PhysicalPlan
 import org.gorpipe.gornew.planner.QueryPlanner
@@ -38,26 +38,22 @@ class BridgedQueryPlanner(gorContext: GorContext) extends QueryPlanner {
     val argsArr  = if (argsStr == null || argsStr.trim.isEmpty) Array.empty[String]
                    else argsStr.trim.split("\\s+")
 
-    // Probe the command to determine output schema (may change column names/count).
-    val info        = CommandRegistryAdapter.lookup(oc.commandName())
-    val probeResult = info.init(gorContext, false, header, argsStr, argsArr)
-    val outSchema   = if (probeResult != null && probeResult.header != null && probeResult.header.nonEmpty)
-                        headerToSchema(probeResult.header, inSchema)
-                      else
-                        inSchema
+    // The header old gorpipe gives: as the parser asked for it, or asked for now. Its schema
+    // takes the types from the input, so a column a header-only command renamed keeps its type.
+    val oldHeader = Option(oc.header()).getOrElse(
+      OldCommandHeaderResolver.resolve(gorContext, oc.commandName(), inSchema, argsStr))
+    val outSchema = oldHeader.schema(inSchema)
 
-    val hasStep = probeResult != null && probeResult.step != null
+    // A command that only renames columns hands the input's batches on under the new names;
+    // old gorpipe has nothing to do with the rows.
+    if (oldHeader.headerOnly()) return QueryPlanner.renamed(child, outSchema)
 
     // Build the analysis factory. We re-invoke init() at execution time so that each
     // execution gets a fresh Analysis instance with its own state.
-    val factory: () => Analysis = if (hasStep) {
-      () => {
-        val r = info.init(gorContext, false, header, argsStr, argsArr)
-        r.step
-      }
-    } else {
-      // Header-only transform (e.g. RENAME) — use a pass-through Analysis; rows are emitted unchanged.
-      () => new Analysis() {}
+    val info = CommandRegistryAdapter.lookup(oc.commandName())
+    val factory: () => Analysis = () => {
+      val r = info.init(gorContext, false, header, argsStr, argsArr)
+      if (r != null && r.step != null) r.step else new Analysis() {}
     }
 
     new OldAnalysisAdapter(child, factory, outSchema)
@@ -73,20 +69,5 @@ class BridgedQueryPlanner(gorContext: GorContext) extends QueryPlanner {
       i += 1
     }
     sb.toString
-  }
-
-  /**
-   * Convert an old-engine tab-separated column-name header back into a [[Schema]].
-   * Column types are preserved from `inSchema` where the name matches; new or renamed
-   * columns default to [[DataType.STRING]].
-   */
-  private def headerToSchema(header: String, inSchema: Schema): Schema = {
-    val names  = header.split("\t")
-    val fields = names.map { name =>
-      val idx = inSchema.indexOf(name)
-      val dt  = if (idx >= 0) inSchema.field(idx).`type`() else DataType.STRING
-      new Field(name, dt)
-    }
-    Schema.ordered(java.util.Arrays.asList(fields: _*))
   }
 }

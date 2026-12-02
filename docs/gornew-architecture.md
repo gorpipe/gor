@@ -386,16 +386,21 @@ writing GOR script text. Used in unit tests and service embeddings.
 
 ## Scala Bridge Module (`gornew-adapters-scala/`)
 
-Three files; no additional subpackages.
+No subpackages.
 
 | Class | Role |
 |---|---|
 | `CommandRegistryAdapter` | Looks up commands by name from old gorpipe `GorPipeCommands` registry; returns `CommandInfo` |
 | `OldAnalysisAdapter` | `PhysicalPlan` implementation; holds a child plan and an `Analysis` factory; bridges `RecordBatch` iteration into `Analysis.process(Row)` calls; re-invokes factory per execution so state is fresh |
 | `BridgedQueryPlanner` | Extends `QueryPlanner`; overrides `plan()` to intercept `OldCommand` nodes; maps them via `CommandRegistryAdapter` → `OldAnalysisAdapter`; delegates all other nodes to `super.plan()` |
+| `OldCommandHeaderResolver` | `OldCommandResolver` for the parser: initialises an old command for the input header to learn its output header, and whether it only renames columns |
+| `AdapterPlanner` | Extends `BridgedQueryPlanner`; runs WHERE, TOP and SORT -c as old commands over row views holding only the columns they read |
 
 `BridgedQueryPlanner` also handles header-only transforms (e.g. RENAME): if `CommandInfo.init()`
-returns a null `Analysis` step, the adapter emits rows unchanged while reflecting the output schema.
+returns a null `Analysis` step, the command is planned as a renaming `ProjectionExec` — the
+input's batches go on unchanged, under the new names, and old gorpipe never sees the rows.
+`OldCommandHeaderResolver` asks old gorpipe for a command's output header when the query is
+parsed (see Column Flow and Command Implementations).
 
 The bridge is the only code that knows about old `Analysis` / `GorContext` types. Isolating it in
 a separate Scala module limits the Scala toolchain to that module alone.
@@ -415,6 +420,82 @@ OldSessionBridge
 ```
 
 Native sources (`.gor`, `.gorz`) bypass auth — they read local files directly.
+
+---
+
+## Column Flow and Command Implementations
+
+These are the design principles gornew is built to. Each is stated once; when a decision is
+refined, its entry here is updated rather than a new one added.
+
+### Principles
+
+1. **Columnar for as long as possible.** Data stays in columns from the source through every step
+   that can work on columns; rows are formed only where a step needs them (an old gorpipe command,
+   the final output).
+2. **Real types.** The row models (heap, arrow, line) hold typed columns. A source that declares
+   its types — Arrow, Parquet, a `##types` line — is taken at its word and never re-inferred. An
+   undeclared column is inferred, the way old gorpipe infers it (first 10,000 rows), only when
+   some step reads it as a number; a column only routed, or read as text, stays text.
+3. **Answers match old gorpipe.** Empty cells, number spelling, comparisons and sort order follow
+   old gorpipe. Every change is checked by queries run through both engines.
+4. **Batches always.** Every operator — adapter or native — consumes and produces batches of rows,
+   never single rows, so that columnar work can be added to any step later without changing its
+   neighbours, at no cost to the line model. The batch size is meant to be a single setting
+   (100–1000 rows is appropriate); today most operators use a fixed 1024 (see Open items).
+5. **Two implementations of a command, in order.**
+   - *Adapter*: the old gorpipe command runs unchanged, with gornew's new functionality (column
+     flow, pruning, typing, batching) added around it. This is the low-risk path and covers every
+     command. Adapters are layered, most general first:
+     - a **generic** adapter that fits any command: it reads every column, and nothing is known
+       of where its output columns come from (`OpaqueAdapter` + `OldAnalysisAdapter`);
+     - **group** adapters for a family of commands that behave alike, e.g. header-only commands
+       (RENAME, PREFIX, CALCIFMISSING on an existing column) that only rename columns
+       (`HeaderOnlyAdapter`, run as a renaming `ProjectionExec`);
+     - **per-command** adapters that describe one command exactly (WHERE, TOP, SORT -c run as old
+       commands over row views in `AdapterPlanner`).
+   - *Native*: a full re-implementation that makes full use of the columnar model (vectorized
+     WHERE, CALC over arrays, MERGE, JOIN, GROUP, SORT).
+6. **Every step describes its columns.** For each input: the columns in (ordered header), the
+   columns it uses (reads values of), and which of those it reads as numbers; for its output: the
+   ordered header, each column's origin (carried from which input column, produced, or unknown).
+   Each column has an **internal id**, a **name** and a **type**:
+   - a column carried unchanged keeps its id — through WHERE, SELECT, a RENAME — so it is traced
+     by identity, not by a name that may change or that two columns (both sides of a JOIN) share;
+   - a column a step makes, or one carried from several inputs (MERGE), gets a new id;
+   - ids are assigned by the analysis, not stored on the plan, since rules and macros keep
+     reshaping the plan.
+   The less an adapter knows, the more it must claim: reporting a column as used when it is not
+   only costs an optimization, the reverse gives wrong answers.
+7. **Two passes over the pipe.** Forward, from the sources, each step gets its input headers with
+   types. Backward, from the result, each step learns which of its output columns something
+   downstream needs (`PlanFlow.typedNeeded`), and so what it needs from its inputs: what it uses,
+   plus whatever it carries that is needed. What a source must deliver is passed to the driver
+   reading the data (file, database, object store), which then reads only those columns.
+8. **Old commands describe their headers at parse time.** The parser asks old gorpipe (through an
+   `OldCommandResolver` supplied by the Scala bridge) what header an old command gives, so later
+   steps can name columns it renamed or added. Types are not stored with that header; they are
+   taken from the input each time, since source types can still be inferred after parsing.
+
+### Where it lives
+
+| Piece | Class |
+|---|---|
+| Per-step description | `flow/StepFlow`, `InputFlow`, `OutColumn`, `ColumnRef` (input + position) |
+| Typed header with ids | `flow/FlowColumn` (id, name, type, declared) |
+| Both passes | `flow/ColumnFlowAnalyzer` (forward, assigns ids), `flow/PlanFlow` (backward: `liveColumns`, `typedNeeded`, `assumedFromSources`) |
+| Adapters by command | `flow/CommandAdapters.forNode` → own adapter, else `HeaderOnlyAdapter`, else `OpaqueAdapter` |
+| Old-command header | `parser/OldCommandResolver`, `logical/OldHeader`; Scala `OldCommandHeaderResolver` |
+| Pruning to the driver | `optimizer/ColumnPruningRule` → `Scan.withProjection` → `ScanExec` → `DataSource.scan(columns)` |
+| Typing undeclared sources | `QueryParser.inferUndeclaredTypes` → `InferredTypesDataSource` / `DataSource.withTypes` |
+
+### Open items
+
+- Batch size is a constant (1024) in each operator, not one configurable setting.
+- Old commands with a step have only the generic adapter: they read every column, which stops
+  pruning and inference at them. Per-command and group adapters are to be added by use.
+- `OldAnalysisAdapter` builds heap columns whatever the row model, and processes a batch row by
+  row; it is the generic fallback, not a fast path.
 
 ---
 
@@ -460,7 +541,7 @@ GornewCli.call()
             └─ parseStep("top 10")   → Limit(Selection, 10)
        └─ Optimizer.optimize()
             ├─ PredicatePushdownRule  → predicate pushed into Scan.pushedFilter
-            └─ ProjectionPushdownRule → unused columns pruned from Scan
+            └─ ColumnPruningRule      → unused columns pruned from Scan (from the column flow)
        └─ PgorExpansion.plan()       (no PGOR source — delegates to QueryPlanner.plan())
             └─ LimitExec
                  SelectionExec
