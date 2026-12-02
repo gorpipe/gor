@@ -51,34 +51,55 @@ final class EmptyAsValueColumn implements ColumnVector, org.gorpipe.gornew.api.N
         return false;
     }
 
+    /**
+     * How an empty cell reads as a value of the column's type: what {@code calc N Num} writes for
+     * an empty Num. The old engine reads the cell as the expression's type and writes that value —
+     * 0 for a whole number, NaN for a decimal — and only text stays empty.
+     */
+    private String emptyText() {
+        return switch (inner.type()) {
+            case INT, LONG -> "0";
+            case DOUBLE -> "NaN";
+            default -> "";
+        };
+    }
+
     @Override
     public String getString(int i) {
-        if (inner.isNull(i)) return "";
+        if (inner.isNull(i)) return emptyText();
         String s = inner.getString(i);
         return s == null ? "" : s;
     }
 
     @Override
     public void appendTo(StringBuilder sb, int i) {
-        if (!inner.isNull(i)) inner.appendTo(sb, i);
+        if (inner.isNull(i)) sb.append(emptyText());
+        else inner.appendTo(sb, i);
     }
 
+    /** As text an empty cell is still empty, whatever the column's type. */
     @Override
     public int compareString(int i, ColumnVector other, int otherRow) {
         if (inner.isNull(i) || other.isNull(otherRow)) {
-            return getString(i).compareTo(other.isNull(otherRow) ? "" : other.getString(otherRow));
+            String mine = inner.isNull(i) ? "" : inner.getString(i);
+            return mine.compareTo(other.isNull(otherRow) ? "" : other.getString(otherRow));
         }
         return inner.compareString(i, other, otherRow);
     }
 
     @Override
     public int charLength(int i) {
-        return inner.isNull(i) ? 0 : inner.charLength(i);
+        return inner.isNull(i) ? emptyText().length() : inner.charLength(i);
     }
 
     @Override
     public void appendRangeTo(StringBuilder sb, int i, int from, int to) {
-        if (!inner.isNull(i)) inner.appendRangeTo(sb, i, from, to);
+        if (inner.isNull(i)) {
+            String e = emptyText();
+            sb.append(e, Math.max(0, from), Math.min(e.length(), to));
+        } else {
+            inner.appendRangeTo(sb, i, from, to);
+        }
     }
 
     @Override
@@ -115,12 +136,15 @@ final class EmptyAsValueColumn implements ColumnVector, org.gorpipe.gornew.api.N
 
     @Override
     public int byteLength(int i) {
-        return inner.isNull(i) ? 0 : inner.byteLength(i);
+        return inner.isNull(i) ? emptyText().length() : inner.byteLength(i);
     }
 
     @Override
     public int copyBytes(int i, byte[] dst, int at) {
-        return inner.isNull(i) ? 0 : inner.copyBytes(i, dst, at);
+        if (!inner.isNull(i)) return inner.copyBytes(i, dst, at);
+        String e = emptyText();
+        for (int k = 0; k < e.length(); k++) dst[at + k] = (byte) e.charAt(k);
+        return e.length();
     }
 
     /** The inner column's arrays, which read empty cells exactly as this view does. */

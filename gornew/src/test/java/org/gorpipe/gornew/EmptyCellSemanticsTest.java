@@ -56,7 +56,12 @@ public class EmptyCellSemanticsTest {
             "group 1000 -sum -fc Frac", "group 1000 -avg -fc Frac", "group 1000 -min -max -fc Frac",
             "group 1000 -count",
             "select Chrom,Pos,Num | where Num > 2", "calc N Num | where N > 2",
-            "select Chrom,Pos,Frac | sort genome -c Frac:n");
+            "select Chrom,Pos,Frac | sort genome -c Frac:n",
+            "calc N Num", "calc F Frac",
+            "calc N Num | sort genome -c N:n", "calc F Frac | sort genome -c F:n",
+            "calc N Num | group 1000 -avg -min -max -ic N",
+            // A MERGE after a filter has its sides' types worked out alike.
+            "where Num > 2 | merge in.gor | where Num > 2");
 
     @Test
     public void declaredTypesAnswerAsOldGorpipe() throws Exception {
@@ -80,12 +85,54 @@ public class EmptyCellSemanticsTest {
                 if (!expected.equals(actual)) {
                     mismatches.add(step + " under " + model + ": old " + expected.size()
                             + " rows, gornew " + actual.size()
-                            + (expected.size() == actual.size() ? " (order differs)" : ""));
+                            + firstDifference(expected, actual));
                 }
             }
         }
         assertEquals((typed ? "declared" : "inferred") + " types:\n" + String.join("\n", mismatches),
                 0, mismatches.size());
+    }
+
+    /**
+     * Known differences from old gorpipe, not caused by empty cells: MERGE breaks a tie on
+     * position by input order where the old engine compares the rows' text, and a JOIN's right
+     * side read at declared types writes a decimal as its value (1.0) rather than as spelled (1.00).
+     */
+    @org.junit.Ignore("known divergences: merge tie order, join right-side decimal spelling")
+    @Test
+    public void mergeTiesAndJoinSpellingAnswerAsOldGorpipe() throws Exception {
+        Path root = tmp.getRoot().toPath();
+        Files.writeString(root.resolve("in.gor"), fixture(true));
+        for (String q : List.of("gor in.gor | where Num > 2 | merge in.gor",
+                "gor in.gor | where Num > 2 | join -snpsnp in.gor")) {
+            assertEquals(q, old(root, q), gornew(root, q, "heap"));
+        }
+    }
+
+    @Test
+    public void pgorOverAFileThatDeclaresItsTypesAnswersAsOldGorpipe() throws Exception {
+        Path root = tmp.getRoot().toPath();
+        Path file = root.resolve("in.gor");
+        Files.writeString(file, fixture(true));
+        List<String> mismatches = new ArrayList<>();
+        for (String step : List.of("where Num > 2", "where Frac < 1.5", "calc X Num + Frac")) {
+            String q = "pgor " + file.toAbsolutePath() + " | " + step;
+            List<String> expected = old(root, q);
+            for (String model : List.of("heap", "arrow", "line")) {
+                List<String> actual = gornew(root, q, model);
+                if (!expected.equals(actual)) mismatches.add(step + " under " + model);
+            }
+        }
+        assertEquals(String.join("\n", mismatches), 0, mismatches.size());
+    }
+
+    private static String firstDifference(List<String> expected, List<String> actual) {
+        for (int i = 0; i < Math.min(expected.size(), actual.size()); i++) {
+            if (!expected.get(i).equals(actual.get(i))) {
+                return "; row " + i + " old [" + expected.get(i) + "] gornew [" + actual.get(i) + "]";
+            }
+        }
+        return "";
     }
 
     /** Integers, decimals and words, with every third, fourth and fifth cell empty respectively. */

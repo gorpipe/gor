@@ -41,7 +41,7 @@ public final class CalcExec implements PhysicalPlan {
             @Override
             public RecordBatch next() {
                 RecordBatch b = inner.next();
-                ColumnVector newCol = expr.evaluate(b);
+                ColumnVector newCol = computed(expr.evaluate(b), b.rowCount());
                 List<ColumnVector> cols = new ArrayList<>(b.schema().size() + 1);
                 for (int c = 0; c < b.schema().size(); c++) cols.add(b.column(c));
                 cols.add(newCol);
@@ -54,6 +54,48 @@ public final class CalcExec implements PhysicalPlan {
                 inner.close();
             }
         };
+    }
+
+    /**
+     * The expression's result as computed values, when it is still a column read through — what
+     * {@code calc F Frac} gives. The old engine writes a CALC's value, not the cell it came from:
+     * an empty Num is written 0, and a Frac spelled {@code 1.00} is written {@code 1.0}. A result
+     * that is already a column of numbers is kept as it is.
+     */
+    static ColumnVector computed(ColumnVector v, int n) {
+        org.gorpipe.gornew.api.DataType t = v.type();
+        if (!t.isNumeric() || v.mayHaveNulls() || v instanceof org.gorpipe.gornew.api.IntColumn
+                || v instanceof org.gorpipe.gornew.api.LongColumn
+                || v instanceof org.gorpipe.gornew.api.DoubleColumn) {
+            return v;
+        }
+        org.gorpipe.gornew.api.NullBitmap none = new org.gorpipe.gornew.api.NullBitmap(n);
+        org.gorpipe.gornew.api.NumericArrays arrays =
+                v instanceof org.gorpipe.gornew.api.NumericArrays na ? na : null;
+        switch (t) {
+            case INT -> {
+                int[] out = new int[n];
+                for (int i = 0; i < n; i++) out[i] = v.getInt(i);
+                return new org.gorpipe.gornew.api.IntColumn(out, none);
+            }
+            case LONG -> {
+                long[] a = arrays != null ? arrays.longValues() : null;
+                long[] out = new long[n];
+                if (a != null && a.length >= n) System.arraycopy(a, 0, out, 0, n);
+                else for (int i = 0; i < n; i++) out[i] = v.getLong(i);
+                return new org.gorpipe.gornew.api.LongColumn(out, none);
+            }
+            case DOUBLE -> {
+                double[] a = arrays != null ? arrays.doubleValues() : null;
+                double[] out = new double[n];
+                if (a != null && a.length >= n) System.arraycopy(a, 0, out, 0, n);
+                else for (int i = 0; i < n; i++) out[i] = v.getDouble(i);
+                return new org.gorpipe.gornew.api.DoubleColumn(out, none);
+            }
+            default -> {
+                return v;
+            }
+        }
     }
 
     @Override

@@ -79,15 +79,20 @@ public final class QueryParser {
             // always was, when it is planned; there is nothing to infer for it here.
             return plan;
         }
+        // Every untyped source has the same columns worked out, not only the one a step reads
+        // them from: the sides of a MERGE must agree on their types, and a column read as a
+        // number on one side is the same column on the other.
+        Set<String> wanted = new LinkedHashSet<>();
+        for (Set<String> w : flow.assumedFromSources().values()) wanted.addAll(w);
+        if (wanted.isEmpty()) return plan;
         LogicalPlan out = plan;
-        for (java.util.Map.Entry<Scan, Set<String>> e : flow.assumedFromSources().entrySet()) {
-            Scan scan = e.getKey();
-            if (scan.source().declaresTypes()) continue;
+        for (LogicalPlan step : flow.steps()) {
+            if (!(step instanceof Scan scan) || scan.source().declaresTypes()) continue;
             DataSource typed = scan.source() instanceof org.gorpipe.gornew.adapters.PartitionedGenomicDataSource
                     ? withDeclaredTypes(scan.source(), scan.path()) : scan.source();
             if (!typed.declaresTypes()) {
                 typed = org.gorpipe.gornew.sources.InferredTypesDataSource.of(
-                        scan.source(), e.getValue(), TYPE_SAMPLE_ROWS);
+                        scan.source(), wanted, TYPE_SAMPLE_ROWS);
             }
             if (typed != scan.source()) {
                 out = org.gorpipe.gornew.logical.LogicalPlanRewriter.replace(out, scan,
