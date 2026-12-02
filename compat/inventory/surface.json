@@ -369,7 +369,7 @@
       "norCommand": false
     },
     "LIFTOVER": {
-      "valuelessFlags": ["-aligned", "-all", "-bam", "-haplotype", "-nogapfill", "-seg", "-snp", "-var"],
+      "valuelessFlags": ["-aligned", "-all", "-bam", "-haplotype", "-nogapfill", "-pad", "-seg", "-snp", "-var"],
       "valueFlags": ["-alt", "-build", "-failon", "-mapped", "-passthrough", "-ref", "-srcseq", "-tgtseq", "-tolerance"],
       "minArgs": 1,
       "maxArgs": 1,
