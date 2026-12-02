@@ -218,8 +218,8 @@ public final class LineColumn implements ColumnVector {
 
     @Override
     public double getDouble(int i) {
-        // The JDK parses a double from a String and nothing else.
-        return Double.parseDouble(getString(i));
+        int from = start(i);
+        return org.gorpipe.gornew.api.AsciiDoubles.parse(block, from, from + length(i));
     }
 
     @Override

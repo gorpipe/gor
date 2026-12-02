@@ -237,7 +237,7 @@ public final class TextColumn implements ColumnVector, NumericArrays {
                 continue;
             }
             try {
-                a[i] = Double.parseDouble(getString(i));
+                a[i] = parseDouble(i);
             } catch (NumberFormatException notANumber) {
                 doublesBad = true;
                 return null;
@@ -275,9 +275,12 @@ public final class TextColumn implements ColumnVector, NumericArrays {
     public double getDouble(int i) {
         double[] a = doubles;
         if (a != null && !nulls.isNull(i)) return a[i];
-        // The JDK parses a double from a String and nothing else, so this is the one accessor that
-        // has to materialize one.
-        return Double.parseDouble(getString(i));
+        return parseDouble(i);
+    }
+
+    private double parseDouble(int i) {
+        int from = start(i);
+        return AsciiDoubles.parse(block, from, from + length(i));
     }
 
     @Override

@@ -22,6 +22,9 @@ import java.nio.charset.StandardCharsets;
  */
 public final class ArrowColumns {
 
+    /** Where a text cell's bytes are put to be parsed as a number, without a String per cell. */
+    private static final ThreadLocal<byte[]> NUMBER_SCRATCH = ThreadLocal.withInitial(() -> new byte[64]);
+
     private ArrowColumns() {}
 
     /**
@@ -260,10 +263,16 @@ public final class ArrowColumns {
         @Override
         public double getDouble(int i) {
             // An empty cell reads as NaN as a decimal, as old gorpipe reads it.
-            if (v.getEndOffset(i) == v.getStartOffset(i)) return java.lang.Double.NaN;
-            // The JDK parses a double from a String and nothing else, so this is the one accessor
-            // that has to materialize one.
-            return java.lang.Double.parseDouble(asString(i));
+            int start = v.getStartOffset(i);
+            int len = v.getEndOffset(i) - start;
+            if (len == 0) return java.lang.Double.NaN;
+            byte[] buf = NUMBER_SCRATCH.get();
+            if (buf.length < len) {
+                buf = new byte[Math.max(len, buf.length * 2)];
+                NUMBER_SCRATCH.set(buf);
+            }
+            v.getDataBuffer().getBytes(start, buf, 0, len);
+            return org.gorpipe.gornew.api.AsciiDoubles.parse(buf, 0, len);
         }
 
         @Override
