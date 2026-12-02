@@ -99,7 +99,11 @@ final class OldAnalysisAdapter(
       outBatchSize: Int
   ) extends CloseableBatchIterator {
 
+    /** Rows old gorpipe has emitted and not yet handed on, from `from`. */
     private val pending = new mutable.ArrayBuffer[Row]()
+    private var from = 0
+    /** One row of input text at a time, reused. */
+    private val line = new java.lang.StringBuilder()
     private var upstreamDone = false
     private var finished = false
     private var closed = false
@@ -107,15 +111,14 @@ final class OldAnalysisAdapter(
     override def hasNext: Boolean = {
       if (closed) return false
       ensurePending()
-      pending.nonEmpty
+      from < pending.length
     }
 
     override def next(): RecordBatch = {
       if (!hasNext) throw new NoSuchElementException
-      val take = math.min(outBatchSize, pending.length)
-      val slice = pending.take(take).toList
-      pending.remove(0, take)
-      val batch = buildBatch(slice, outputSchema, model)
+      val to = math.min(pending.length, from + outBatchSize)
+      val batch = buildBatch(pending, from, to, outputSchema, model)
+      from = to
       rowsOutCount.addAndGet(batch.rowCount())
       batch
     }
@@ -134,7 +137,12 @@ final class OldAnalysisAdapter(
     }
 
     private def ensurePending(): Unit = {
-      while (pending.length < outBatchSize && !upstreamDone) {
+      if (from > 0 && pending.length - from < outBatchSize) {
+        // Drop what was handed on before more is added; fewer than a batch remain.
+        pending.remove(0, from)
+        from = 0
+      }
+      while (pending.length - from < outBatchSize && !upstreamDone) {
         if (inner.hasNext) {
           val b = inner.next()
           // The rows are copied out as text, so the batch is done with once they are fed in;
@@ -142,7 +150,7 @@ final class OldAnalysisAdapter(
           try {
             var r = 0
             while (r < b.rowCount()) {
-              head.process(toOldRow(b, r, inSchema))
+              head.process(toOldRow(b, r, inSchema, line))
               r += 1
             }
           } finally {
@@ -158,22 +166,19 @@ final class OldAnalysisAdapter(
           }
         }
       }
-      if (pending.isEmpty && upstreamDone && !finished) {
+      if (from >= pending.length && upstreamDone && !finished) {
         head.securedFinish(null)
         finished = true
         drainSinkInto(pending)
       }
     }
 
-    private def drainSinkInto(buf: mutable.ArrayBuffer[Row]): Unit = {
-      val captured = sink.takeAll()
-      if (captured.nonEmpty) buf ++= captured
-    }
+    private def drainSinkInto(buf: mutable.ArrayBuffer[Row]): Unit = sink.drainTo(buf)
   }
 
   /** One row as old gorpipe text, laid out to the header the command was described with. */
-  private def toOldRow(batch: RecordBatch, r: Int, inSchema: Schema): Row = {
-    val sb = new java.lang.StringBuilder()
+  private def toOldRow(batch: RecordBatch, r: Int, inSchema: Schema, sb: java.lang.StringBuilder): Row = {
+    sb.setLength(0)
     // Old gorpipe takes a NOR row behind two placeholder columns.
     if (nor) sb.append("chrN\t0\t")
     val n = if (layout == null) inSchema.size() else layout.length
@@ -191,26 +196,42 @@ final class OldAnalysisAdapter(
   }
 
   /**
-   * The rows old gorpipe emitted, as a batch of the query's row model.
+   * Rows `from` until `to` of the ones old gorpipe emitted, as a batch of the query's row model.
    *
    * Each cell goes in as the text old gorpipe wrote, and the model keeps that text for a column
    * it types as a number — so a decimal spelled 1.00 is written back as 1.00, as old gorpipe
-   * would, and an empty cell stays empty.
+   * would, and an empty cell stays empty. A row old gorpipe keeps as one line of text hands its
+   * cells over as slices of that line, without a String for each.
    */
-  private def buildBatch(rows: List[Row], schema: Schema, model: RowModel): RecordBatch = {
-    val n = rows.length
+  private def buildBatch(rows: mutable.ArrayBuffer[Row], from: Int, to: Int, schema: Schema,
+                         model: RowModel): RecordBatch = {
+    val n = to - from
     val ncols = schema.size()
+    // A NOR row has the two placeholder columns in front.
+    val skip = if (nor) 2 else 0
     val builder = model.newBuilder(schema, n)
     try {
       var i = 0
-      rows.foreach { row =>
-        var col = 0
-        while (col < ncols) {
-          val text: CharSequence =
-            if (nor) row.colAsString(col + 2)
-            else if (col == 0) row.chr else if (col == 1) Integer.toString(row.pos) else row.colAsString(col)
-          builder.setFromText(col, i, if (text == null) "" else text.toString)
-          col += 1
+      while (i < n) {
+        rows(from + i) match {
+          case row: RowBase =>
+            val text = row.getAllCols
+            var col = 0
+            while (col < ncols) {
+              val c = col + skip
+              val start = if (c == 0) 0 else row.sa(c - 1) + 1
+              builder.setFromText(col, i, text, start, row.sa(c))
+              col += 1
+            }
+          case row =>
+            var col = 0
+            while (col < ncols) {
+              val cell: CharSequence =
+                if (nor) row.colAsString(col + 2)
+                else if (col == 0) row.chr else if (col == 1) Integer.toString(row.pos) else row.colAsString(col)
+              builder.setFromText(col, i, if (cell == null) "" else cell.toString)
+              col += 1
+            }
         }
         i += 1
       }
@@ -253,6 +274,14 @@ final class SinkAnalysis extends Analysis {
   }
 
   override def finish(): Unit = {}
+
+  /** Moves everything captured so far onto the end of `buf`. */
+  def drainTo(buf: mutable.ArrayBuffer[Row]): Unit = {
+    if (captured.nonEmpty) {
+      buf ++= captured
+      captured.clear()
+    }
+  }
 
   def takeAll(): Seq[Row] = {
     if (captured.isEmpty) return Nil

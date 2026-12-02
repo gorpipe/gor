@@ -520,9 +520,12 @@ refined, its entry here is updated rather than a new one added.
 - Old commands other than those above have only the generic adapter: they read every column,
   which stops pruning and inference at them. More group and per-command adapters are added by
   use.
-- `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, and builds
-  its output batches through the query's row model from the text old gorpipe wrote; it is the
-  generic fallback, not a fast path.
+- `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, since old
+  commands run unchanged and take rows one by one; that stays until a command is re-implemented.
+  What is around it is lean — one text buffer reused for the input rows, the output cells read
+  as slices of the line old gorpipe wrote, no copying of the rows waiting to be handed on — but
+  it still allocates more than old gorpipe on its own (bench case `old-command`: about 120 MB
+  against 105 MB for 100,000 rows), chiefly one String per input row.
 
 ---
 
