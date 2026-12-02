@@ -58,7 +58,7 @@ class AdapterPlanner(gc: GorContext) extends BridgedQueryPlanner(gc) {
     val assumed = shown.indices.filter(i => i > 1 && !typedIn(shown(i)).declared()).toArray
     val header = names.mkString("\t")
 
-    val argsArr = args.trim.split("\\s+")
+    val argsArr = CommandRegistryAdapter.splitArgs(args)
     val info = CommandRegistryAdapter.lookup(command)
     val probe = info.init(gorContext, false, header, args, argsArr)
     // The id has to come back, and nothing else may change: the old command must hand on the

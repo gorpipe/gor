@@ -40,8 +40,7 @@ class BridgedQueryPlanner(contextOf: () => GorContext) extends QueryPlanner {
     val child    = plan(oc.input())
     val inSchema = oc.input().schema()
     val argsStr  = oc.args()
-    val argsArr  = if (argsStr == null || argsStr.trim.isEmpty) Array.empty[String]
-                   else argsStr.trim.split("\\s+")
+    val argsArr  = CommandRegistryAdapter.splitArgs(argsStr)
 
     // The header old gorpipe gives: as the parser asked for it, or asked for now. Its schema
     // takes the types from the input, so a column a header-only command renamed keeps its type.

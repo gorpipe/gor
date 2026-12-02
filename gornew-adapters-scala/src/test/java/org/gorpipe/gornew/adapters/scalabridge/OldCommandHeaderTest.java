@@ -71,7 +71,25 @@ public class OldCommandHeaderTest {
             "replace Num if(Num>2,'big','small') | where Num = 'big'",
             "replace Num if(Num>2,'big','small') | sort genome -c Num",
             "replace Word len(Word) | where Word > 3",
-            "replace Num Num*2 | where Num > 4");
+            "replace Num Num*2 | where Num > 4",
+            // Column subsets and reorderings: copies of input columns, nothing read.
+            "tryselect Chrom,Pos,Num,Word | select Chrom,Pos,Num",
+            "tryselect Chrom,Pos,Num,Nope | where Num > 2",
+            "columnreorder Chrom,Pos,Word,Num | select Chrom,Pos,Num",
+            // In GOR mode the named columns go first, and Chrom and Pos are renamed behind them.
+            "columnreorder Word | where Num > 2",
+            "columnsort Chrom,Pos,Word,Frac | select Chrom,Pos,Frac",
+            // Row filters on one expression: read what it names.
+            "trywhere Frac > 1 | select Chrom,Pos,Num",
+            "trywhere Nope > 1 | select Chrom,Pos,Num",
+            "until Num > 5 | select Chrom,Pos,Word",
+            "throwif Num > 100 | select Chrom,Pos,Word",
+            "throwif Num > 100 -m 'too big' | where Frac > 1",
+            // Rows counted or skipped: nothing read but a grouping column.
+            "skip 7 | select Chrom,Pos,Num",
+            "rownum | select Chrom,Pos,rownum",
+            "rownum | where rownum > 50",
+            "rownum -gc Word | select Chrom,Pos,rownum");
 
     /** The same commands over NOR input, whose first two columns are not a position. */
     private static final List<String> NOR_QUERIES = List.of(
@@ -80,7 +98,13 @@ public class OldCommandHeaderTest {
             "nor in.tsv | replace Word upper(Word)",
             "nor in.tsv | replace Name upper(Name) | select Name,Score",
             "nor in.tsv | calcifmissing Extra Score+1 | select Extra",
-            "nor in.tsv | distinct");
+            "nor in.tsv | distinct",
+            "nor in.tsv | tryselect Name,Score | where Score > 2",
+            "nor in.tsv | columnreorder Word | select Word,Score",
+            "nor in.tsv | trywhere Score > 2 | select Name",
+            "nor in.tsv | skip 3 | select Word",
+            "nor in.tsv | rownum | select Name,rownum",
+            "nor in.tsv | rownum -gc Word | select Name,rownum");
 
     @BeforeClass
     public static void oldEngine() {
@@ -114,7 +138,12 @@ public class OldCommandHeaderTest {
         Files.writeString(root.resolve("in.tsv"), norFixture());
         List<String> mismatches = new ArrayList<>();
         for (String q : queries) {
-            List<String> expected = old(root, q);
+            List<String> expected;
+            try {
+                expected = old(root, q);
+            } catch (RuntimeException e) {
+                throw new IllegalStateException("Old gorpipe fails on " + q, e);
+            }
             for (String model : MODELS) {
                 List<String> actual;
                 try {

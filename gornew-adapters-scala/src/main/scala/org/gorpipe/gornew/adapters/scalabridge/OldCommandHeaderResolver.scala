@@ -22,7 +22,7 @@ class OldCommandHeaderResolver(gorContext: GorContext) extends OldCommandResolve
     val nor     = !genomic
     // Old gorpipe runs a command on NOR rows behind two placeholder columns, as if genomic.
     val given   = if (nor) OldCommandHeaderResolver.NorPrefix ++ in else in
-    val argsArr = if (args == null || args.trim.isEmpty) Array.empty[String] else args.trim.split("\\s+")
+    val argsArr = CommandRegistryAdapter.splitArgs(args)
     val info    = CommandRegistryAdapter.lookup(command)
     val result  = info.init(gorContext, nor, given.mkString("\t"), args, argsArr)
     val answered = if (result != null && result.header != null && result.header.nonEmpty)

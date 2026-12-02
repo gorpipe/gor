@@ -36,6 +36,14 @@ object CommandRegistryAdapter {
     }
   }
 
+  /**
+   * A command's arguments as old gorpipe hands them to it: split on spaces outside quotes, so a
+   * quoted message or string with spaces in it stays one argument.
+   */
+  def splitArgs(args: String): Array[String] =
+    if (args == null || args.trim.isEmpty) Array.empty[String]
+    else gorsat.Commands.CommandParseUtilities.quoteSafeSplit(args.trim, ' ').filter(_.nonEmpty)
+
   /** Looks up an old-engine pipe command by name (case-insensitive). Throws if absent. */
   def lookup(name: String): CommandInfo = {
     ensureRegistered()
