@@ -54,7 +54,9 @@ public class EmptyCellSemanticsTest {
             "calc X Num * 2", "calc X Num - 3",
             "group 1000 -sum -ic Num", "group 1000 -avg -ic Num", "group 1000 -min -max -ic Num",
             "group 1000 -sum -fc Frac", "group 1000 -avg -fc Frac", "group 1000 -min -max -fc Frac",
-            "group 1000 -count");
+            "group 1000 -count",
+            "select Chrom,Pos,Num | where Num > 2", "calc N Num | where N > 2",
+            "select Chrom,Pos,Frac | sort genome -c Frac:n");
 
     @Test
     public void declaredTypesAnswerAsOldGorpipe() throws Exception {
@@ -84,19 +86,6 @@ public class EmptyCellSemanticsTest {
         }
         assertEquals((typed ? "declared" : "inferred") + " types:\n" + String.join("\n", mismatches),
                 0, mismatches.size());
-    }
-
-    @Test
-    public void probeMixed() throws Exception {
-        Path root = tmp.getRoot().toPath();
-        Files.writeString(root.resolve("in.gor"), fixture(true));
-        for (String q : List.of("gor in.gor | where Num < Frac", "gor in.gor | calc X Num + Frac")) {
-            List<String> o = old(root, q), n = gornew(root, q, "heap");
-            System.out.println("PROBE " + q);
-            for (int i = 0; i < Math.min(12, Math.max(o.size(), n.size())); i++) {
-                System.out.println("PROBE  old[" + (i < o.size() ? o.get(i) : "-") + "]  new[" + (i < n.size() ? n.get(i) : "-") + "]");
-            }
-        }
     }
 
     /** Integers, decimals and words, with every third, fourth and fifth cell empty respectively. */

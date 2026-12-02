@@ -242,7 +242,8 @@ public final class ArrowColumns {
             int start = v.getStartOffset(i);
             int end = v.getEndOffset(i);
             ArrowBuf data = v.getDataBuffer();
-            if (end == start) throw new NumberFormatException("Empty value for an integral column");
+            // An empty cell reads as 0 as a number, as old gorpipe reads it.
+            if (end == start) return 0;
             boolean negative = data.getByte(start) == '-';
             int p = negative || data.getByte(start) == '+' ? start + 1 : start;
             long value = 0;
@@ -258,6 +259,8 @@ public final class ArrowColumns {
 
         @Override
         public double getDouble(int i) {
+            // An empty cell reads as NaN as a decimal, as old gorpipe reads it.
+            if (v.getEndOffset(i) == v.getStartOffset(i)) return java.lang.Double.NaN;
             // The JDK parses a double from a String and nothing else, so this is the one accessor
             // that has to materialize one.
             return java.lang.Double.parseDouble(asString(i));
