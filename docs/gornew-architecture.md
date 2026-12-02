@@ -486,6 +486,7 @@ refined, its entry here is updated rather than a new one added.
 | Both passes | `flow/ColumnFlowAnalyzer` (forward, assigns ids), `flow/PlanFlow` (backward: `liveColumns`, `typedNeeded`, `assumedFromSources`) |
 | Adapters by command | `flow/CommandAdapters.forNode` → own adapter, else `HeaderOnlyAdapter`, else `OpaqueAdapter` |
 | Old-command header | `parser/OldCommandResolver`, `logical/OldHeader`; Scala `OldCommandHeaderResolver` |
+| Finding old gorpipe | `planner/OldEngine` (ServiceLoader); Scala `BridgedOldEngine`, on the runtime classpath of the CLI and the benchmark |
 | Pruning to the driver | `optimizer/ColumnPruningRule` → `Scan.withProjection` → `ScanExec` → `DataSource.scan(columns)` |
 | Typing undeclared sources | `QueryParser.inferUndeclaredTypes` → `InferredTypesDataSource` / `DataSource.withTypes` |
 
@@ -497,9 +498,6 @@ refined, its entry here is updated rather than a new one added.
 - `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, and builds
   its output batches through the query's row model from the text old gorpipe wrote; it is the
   generic fallback, not a fast path.
-- Only test code wires the old-command resolver and `BridgedQueryPlanner`; the CLI, the script
-  executor and the benchmark use plain `QueryParser` and `QueryPlanner`, where an old command
-  still fails to plan.
 
 ---
 

@@ -10,9 +10,8 @@ import org.gorpipe.gornew.execution.SimpleContext;
 import org.gorpipe.gornew.execution.StdoutSink;
 import org.gorpipe.gornew.logical.LogicalPlan;
 import org.gorpipe.gornew.optimizer.Optimizer;
-import org.gorpipe.gornew.parser.QueryParser;
 import org.gorpipe.gornew.physical.PhysicalPlan;
-import org.gorpipe.gornew.planner.QueryPlanner;
+import org.gorpipe.gornew.planner.OldEngine;
 import org.gorpipe.gornew.script.PgorExpansion;
 import org.gorpipe.gornew.script.ScriptExecutor;
 
@@ -251,9 +250,10 @@ public final class RowModelBenchmark {
     private long lastHash;
 
     private long executePlan(String query, SimpleContext ctx) {
-        LogicalPlan logical = new QueryParser(ctx).parse(query);
+        OldEngine.Session old = OldEngine.sessionFor(ctx);
+        LogicalPlan logical = OldEngine.parser(ctx, old).parse(query);
         LogicalPlan optimized = Optimizer.defaults().optimize(logical);
-        PhysicalPlan physical = PgorExpansion.plan(optimized, new QueryPlanner());
+        PhysicalPlan physical = PgorExpansion.plan(optimized, OldEngine.planner(old));
 
         if (render) {
             try (CloseableBatchIterator it = physical.execute(ctx)) {

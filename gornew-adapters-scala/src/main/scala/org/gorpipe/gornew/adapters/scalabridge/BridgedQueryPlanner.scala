@@ -20,10 +20,14 @@ import org.gorpipe.gornew.planner.QueryPlanner
  * are handled by passing rows through unchanged while updating the output schema to reflect the
  * new column names.
  *
- * @param gorContext the GOR session context passed to old-engine commands during argument
- *                   validation and execution
+ * @param contextOf gives the GOR session context passed to old-engine commands during argument
+ *                  validation and execution; asked for only when a query has an old command
  */
-class BridgedQueryPlanner(gorContext: GorContext) extends QueryPlanner {
+class BridgedQueryPlanner(contextOf: () => GorContext) extends QueryPlanner {
+
+  def this(gorContext: GorContext) = this(() => gorContext)
+
+  protected lazy val gorContext: GorContext = contextOf()
 
   override def plan(logical: LogicalPlan): PhysicalPlan = logical match {
     case oc: OldCommand => planOldCommand(oc)

@@ -29,7 +29,7 @@ import scala.jdk.CollectionConverters._
  * input has lost Chrom and Pos to pruning, the predicate cannot be written for the old WHERE (it
  * calls a function), or the old command's header shows it would not hand the id back.
  */
-class AdapterPlanner(gorContext: GorContext) extends BridgedQueryPlanner(gorContext) {
+class AdapterPlanner(gc: GorContext) extends BridgedQueryPlanner(gc) {
 
   override def plan(logical: LogicalPlan): PhysicalPlan = logical match {
     case s: Selection =>

@@ -6,9 +6,8 @@ import org.gorpipe.gornew.execution.SimpleContext;
 import org.gorpipe.gornew.execution.StdoutSink;
 import org.gorpipe.gornew.logical.LogicalPlan;
 import org.gorpipe.gornew.optimizer.Optimizer;
-import org.gorpipe.gornew.parser.QueryParser;
 import org.gorpipe.gornew.physical.PhysicalPlan;
-import org.gorpipe.gornew.planner.QueryPlanner;
+import org.gorpipe.gornew.planner.OldEngine;
 import org.gorpipe.gornew.script.Script;
 import org.gorpipe.gornew.script.ScriptContext;
 import org.gorpipe.gornew.script.ScriptExecutor;
@@ -95,9 +94,10 @@ public final class GornewCli implements Callable<Integer> {
     private void explainScript(Script script, SimpleContext ctx) {
         for (Statement s : script.statements()) {
             System.out.println(s.isCreate() ? "-- CREATE " + s.name() + " --" : "-- MAIN --");
-            LogicalPlan logical = new QueryParser(ctx).parse(s.body());
+            OldEngine.Session old = OldEngine.sessionFor(ctx);
+            LogicalPlan logical = OldEngine.parser(ctx, old).parse(s.body());
             LogicalPlan optimized = Optimizer.defaults().optimize(logical);
-            PhysicalPlan physical = new QueryPlanner().plan(optimized);
+            PhysicalPlan physical = OldEngine.planner(old).plan(optimized);
             System.out.print(logical.explainTree());
             System.out.println("-- optimized --");
             System.out.print(optimized.explainTree());

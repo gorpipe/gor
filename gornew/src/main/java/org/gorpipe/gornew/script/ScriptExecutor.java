@@ -8,8 +8,8 @@ import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.execution.StdoutSink;
 import org.gorpipe.gornew.logical.LogicalPlan;
 import org.gorpipe.gornew.optimizer.Optimizer;
-import org.gorpipe.gornew.parser.QueryParser;
 import org.gorpipe.gornew.physical.PhysicalPlan;
+import org.gorpipe.gornew.planner.OldEngine;
 import org.gorpipe.gornew.planner.QueryPlanner;
 import org.gorpipe.gornew.sources.TsvFileDataSource;
 
@@ -29,13 +29,19 @@ public final class ScriptExecutor {
     private final ExecutionContext base;
     private final Optimizer optimizer = Optimizer.defaults();
     private final QueryPlanner planner;
+    /** Old gorpipe, for commands gornew does not implement; null when it is not available. */
+    private final OldEngine.Session old;
 
+    /** Runs old gorpipe's commands too, when old gorpipe is on the classpath. */
     public ScriptExecutor(ExecutionContext base) {
-        this(base, new QueryPlanner());
+        this.base    = base;
+        this.old     = OldEngine.sessionFor(base);
+        this.planner = OldEngine.planner(old);
     }
 
     public ScriptExecutor(ExecutionContext base, QueryPlanner planner) {
         this.base    = base;
+        this.old     = OldEngine.sessionFor(base);
         this.planner = planner;
     }
 
@@ -55,7 +61,7 @@ public final class ScriptExecutor {
                 tempFiles.add(tmp);
             }
             Statement main = script.main();
-            LogicalPlan logical = new QueryParser(ctx).parse(main.body());
+            LogicalPlan logical = OldEngine.parser(ctx, old).parse(main.body());
             LogicalPlan optimized = optimizer.optimize(logical);
             PhysicalPlan physical = PgorExpansion.plan(optimized, planner);
             try (CloseableBatchIterator it = physical.execute(ctx)) {
@@ -110,7 +116,7 @@ public final class ScriptExecutor {
             } catch (IOException e) {
                 throw new RuntimeException("Failed to create cache dir " + cacheDir, e);
             }
-            LogicalPlan logical = new QueryParser(ctx).parse(body);
+            LogicalPlan logical = OldEngine.parser(ctx, old).parse(body);
             LogicalPlan optimized = optimizer.optimize(logical);
             PhysicalPlan physical = PgorExpansion.plan(optimized, planner);
             Schema schema = physical.schema();
@@ -140,7 +146,7 @@ public final class ScriptExecutor {
         }
 
         // No cache dir: use original tempfile behavior
-        LogicalPlan logical = new QueryParser(ctx).parse(body);
+        LogicalPlan logical = OldEngine.parser(ctx, old).parse(body);
         LogicalPlan optimized = optimizer.optimize(logical);
         PhysicalPlan physical = PgorExpansion.plan(optimized, planner);
         Schema schema = physical.schema();

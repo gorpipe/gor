@@ -21,6 +21,10 @@ project(':gornew') {
         runtimeOnly "org.apache.arrow:arrow-memory-unsafe:18.1.0"
 
         runtimeOnly project(':drivers')
+        // Old gorpipe, for the commands gornew does not implement. The bridge depends on this
+        // module, so it is only a runtime dependency here; gornew finds it through
+        // ServiceLoader (planner.OldEngine) and runs without it.
+        runtimeOnly project(':gornew-adapters-scala')
         runtimeOnly "ch.qos.logback:logback-classic:_"
 
         testImplementation project(':test')

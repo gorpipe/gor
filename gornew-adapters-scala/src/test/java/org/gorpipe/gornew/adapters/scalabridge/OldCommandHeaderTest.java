@@ -97,6 +97,26 @@ public class OldCommandHeaderTest {
                 0, mismatches.size());
     }
 
+    @Test
+    public void scriptsFindOldGorpipeOnTheClasspath() throws IOException {
+        // What the command line and the benchmark run: no planner or resolver handed in, so old
+        // gorpipe is found through ServiceLoader.
+        Path root = tmp.newFolder("script").toPath();
+        Files.writeString(root.resolve("in.gor"), fixture(false));
+        for (String step : List.of("rename Num N | where N > 2", "hide Word | where Num > 2",
+                "replace Word upper(Word) | where Num > 2")) {
+            String q = "gor in.gor | " + step;
+            java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
+            try (SimpleContext ctx = new SimpleContext(root, 1, "script")) {
+                new org.gorpipe.gornew.script.ScriptExecutor(ctx).run(q,
+                        new org.gorpipe.gornew.execution.StdoutSink(
+                                new java.io.PrintStream(bytes, true, java.nio.charset.StandardCharsets.UTF_8)));
+            }
+            List<String> lines = List.of(bytes.toString(java.nio.charset.StandardCharsets.UTF_8).split("\n"));
+            assertEquals(q, old(root, q), lines);
+        }
+    }
+
     private static String firstDifference(List<String> expected, List<String> actual) {
         int n = Math.min(expected.size(), actual.size());
         for (int i = 0; i < n; i++) {
