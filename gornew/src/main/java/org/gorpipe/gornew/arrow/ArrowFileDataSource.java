@@ -133,6 +133,12 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
         return schema;
     }
 
+    /** An Arrow file carries its schema, types and all. */
+    @Override
+    public boolean declaresTypes() {
+        return true;
+    }
+
     @Override
     public List<Partition> partitions() {
         return List.of(new FilePartition());

@@ -27,6 +27,12 @@ public final class MemoryDataSource implements DataSource {
         return schema;
     }
 
+    /** Built from typed columns, so its types are what they say. */
+    @Override
+    public boolean declaresTypes() {
+        return true;
+    }
+
     @Override
     public List<Partition> partitions() {
         return List.of(new Partition() {

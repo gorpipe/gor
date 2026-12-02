@@ -23,7 +23,8 @@ public final class NativeSchemaInference {
     private NativeSchemaInference() {}
 
     /** Result of schema inference: the schema and the number of header lines consumed. */
-    public record SchemaResult(Schema schema, int headerLines) {}
+    /** @param typesDeclared whether a ##types line gave the types, rather than defaults */
+    public record SchemaResult(Schema schema, int headerLines, boolean typesDeclared) {}
 
     public static SchemaResult readSchema(BufferedReader reader) {
         String line;
@@ -59,7 +60,7 @@ public final class NativeSchemaInference {
 
         if (leadingCodes != null) {
             applyTypes(fields, leadingCodes);
-            return new SchemaResult(new Schema(fields, ordered), consumed);
+            return new SchemaResult(new Schema(fields, ordered), consumed, true);
         }
 
         // No pragma above the header: peek below it, where older builds wrote it.
@@ -68,14 +69,14 @@ public final class NativeSchemaInference {
             String second = reader.readLine();
             if (second != null && second.startsWith("##types:")) {
                 applyTypes(fields, second.substring("##types:".length()).split(",", -1));
-                return new SchemaResult(new Schema(fields, ordered), consumed + 1);
+                return new SchemaResult(new Schema(fields, ordered), consumed + 1, true);
             } else {
                 reader.reset(); // not a types line — put back
             }
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read ##types line", e);
         }
-        return new SchemaResult(new Schema(fields, ordered), consumed);
+        return new SchemaResult(new Schema(fields, ordered), consumed, false);
     }
 
     private static void applyTypes(List<Field> fields, String[] codes) {

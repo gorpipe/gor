@@ -20,17 +20,26 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
 
     private final TsvFileDataSource delegate;
     private final Schema schema;
+    private final boolean typesDeclared;
 
     public GorFileDataSource(Path path) {
         NativeSchemaInference.SchemaResult result = inferSchema(path);
         this.schema = result.schema();
+        this.typesDeclared = result.typesDeclared();
         // The Path form reads bytes rather than going through a decoding BufferedReader.
         this.delegate = new TsvFileDataSource(path, schema, result.headerLines());
     }
 
-    private GorFileDataSource(Schema schema, TsvFileDataSource delegate) {
+    private GorFileDataSource(Schema schema, TsvFileDataSource delegate, boolean typesDeclared) {
         this.schema = schema;
         this.delegate = delegate;
+        this.typesDeclared = typesDeclared;
+    }
+
+    /** Declared when the file carries a ##types line. */
+    @Override
+    public boolean declaresTypes() {
+        return typesDeclared;
     }
 
     private static NativeSchemaInference.SchemaResult inferSchema(Path path) {
@@ -48,7 +57,7 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
     @Override
     public DataSource withRange(String chrom, int start, int stop) {
         TsvFileDataSource ranged = delegate.withRange(chrom, start, stop);
-        return ranged == null ? null : new GorFileDataSource(schema, ranged);
+        return ranged == null ? null : new GorFileDataSource(schema, ranged, typesDeclared);
     }
 
     @Override

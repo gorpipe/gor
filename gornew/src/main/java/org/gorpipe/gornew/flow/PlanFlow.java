@@ -20,11 +20,33 @@ public final class PlanFlow {
     private final LogicalPlan root;
     private final List<LogicalPlan> order;
     private final Map<LogicalPlan, StepFlow> flows;
+    private final Map<LogicalPlan, List<FlowColumn>> typed;
 
-    PlanFlow(LogicalPlan root, List<LogicalPlan> order, Map<LogicalPlan, StepFlow> flows) {
+    PlanFlow(LogicalPlan root, List<LogicalPlan> order, Map<LogicalPlan, StepFlow> flows,
+             Map<LogicalPlan, List<FlowColumn>> typed) {
         this.root = root;
         this.order = List.copyOf(order);
         this.flows = flows;
+        this.typed = typed;
+    }
+
+    /** A step's output header with types, in order. */
+    public List<FlowColumn> typedOut(LogicalPlan step) {
+        of(step);
+        return typed.get(step);
+    }
+
+    /** The header arriving on one of a step's inputs, with types, in order. */
+    public List<FlowColumn> typedIn(LogicalPlan step, int input) {
+        return typedOut(step.children().get(input));
+    }
+
+    /** The columns of an input the step reads, with types, in the input's order. */
+    public List<FlowColumn> typedUsed(LogicalPlan step, int input) {
+        java.util.Set<String> used = names(of(step).inputs().get(input).used());
+        List<FlowColumn> out = new ArrayList<>();
+        for (FlowColumn f : typedIn(step, input)) if (used.contains(f.name())) out.add(f);
+        return out;
     }
 
     /** The steps, in the order rows pass through them — sources first. */
@@ -101,22 +123,35 @@ public final class PlanFlow {
             for (int i = 0; i < f.inputs().size(); i++) {
                 String tag = f.inputs().size() > 1 ? "@" + i : "";
                 InputFlow in = f.inputs().get(i);
-                sb.append("     in").append(tag).append(":   ").append(join(in.in())).append('\n');
+                sb.append("     in").append(tag).append(":   ").append(typed(typedIn(step, i)))
+                  .append('\n');
+                List<FlowColumn> used = typedUsed(step, i);
                 sb.append("     used").append(tag).append(": ")
-                  .append(in.used().isEmpty() ? "-" : join(in.used())).append('\n');
+                  .append(used.isEmpty() ? "-" : typed(used)).append('\n');
             }
             sb.append("     out:    ");
+            List<FlowColumn> outTypes = typedOut(step);
             for (int i = 0; i < f.out().size(); i++) {
                 OutColumn c = f.out().get(i);
                 if (i > 0) sb.append(' ');
                 if (c.origin() == OutColumn.Origin.PRODUCED) sb.append('+');
                 else if (c.origin() == OutColumn.Origin.UNKNOWN) sb.append('?');
-                sb.append(c.name());
+                sb.append(outTypes.get(i));
             }
             sb.append('\n');
             sb.append("     needed: ").append(join(live.get(step))).append('\n');
         }
-        sb.append("     (+ produced by the step, ? not described; unmarked columns are carried)\n");
+        sb.append("     (+ produced by the step, ? not described; unmarked columns are carried;\n")
+          .append("      a type in brackets is only assumed, not declared)\n");
+        return sb.toString();
+    }
+
+    private static String typed(List<FlowColumn> cols) {
+        StringBuilder sb = new StringBuilder();
+        for (FlowColumn c : cols) {
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(c);
+        }
         return sb.toString();
     }
 

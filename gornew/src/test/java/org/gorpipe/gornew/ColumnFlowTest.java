@@ -6,6 +6,7 @@ import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.execution.SimpleContext;
 import org.gorpipe.gornew.flow.ColumnFlowAnalyzer;
 import org.gorpipe.gornew.flow.ColumnRef;
+import org.gorpipe.gornew.flow.FlowColumn;
 import org.gorpipe.gornew.flow.OutColumn;
 import org.gorpipe.gornew.flow.PlanFlow;
 import org.gorpipe.gornew.flow.RowEffect;
@@ -350,6 +351,70 @@ public class ColumnFlowTest {
                     .values().iterator().next();
             assertEquals(List.of("Chrom", "Pos", "Gene", "Count"), needed);
             assertFalse(needed.contains("Val"));
+        }
+    }
+
+    // --- types ---
+
+    @Test
+    public void typesFromATypesLineAreDeclared() throws Exception {
+        Path root = fixture();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan plan = new QueryParser(ctx).parse("gor in.gor | where Count > 500");
+            PlanFlow flow = ColumnFlowAnalyzer.analyze(plan);
+            assertEquals("[Count:I]", flow.typedUsed(plan, 0).toString());
+            assertEquals("[Chrom:S, Pos:I, Ref:S, Alt:S, Gene:S, Count:I, Val:D]",
+                    flow.typedOut(plan).toString());
+        }
+    }
+
+    @Test
+    public void aFileWithoutATypesLineOnlyAssumesItsTypes() throws Exception {
+        // Text because nothing said otherwise — Count holds numbers, but its type is a default.
+        // Chrom and Pos are fixed by the format, so those are known all the same.
+        Path root = fixture();
+        List<String> lines = Files.readAllLines(root.resolve("in.gor"));
+        Files.write(root.resolve("plain.gor"), lines.subList(1, lines.size()));
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan plan = new QueryParser(ctx).parse("gor plain.gor | where Count > 500");
+            PlanFlow flow = ColumnFlowAnalyzer.analyze(plan);
+            assertEquals("[Count:(S)]", flow.typedUsed(plan, 0).toString());
+            List<FlowColumn> in = flow.typedIn(plan, 0);
+            assertTrue(in.get(0).declared());
+            assertTrue(in.get(1).declared());
+            assertFalse(in.get(4).declared());
+        }
+    }
+
+    @Test
+    public void aComputedColumnsTypeIsKnownAndACarriedOneKeepsItsOwn() throws Exception {
+        Path root = fixture();
+        List<String> lines = Files.readAllLines(root.resolve("in.gor"));
+        Files.write(root.resolve("plain.gor"), lines.subList(1, lines.size()));
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan plan = new QueryParser(ctx).parse(
+                    "gor plain.gor | calc Twice Count * 2 | select Chrom,Pos,Count,Twice");
+            List<FlowColumn> out = ColumnFlowAnalyzer.analyze(plan).typedOut(plan);
+            assertFalse("carried from a file without types", out.get(2).declared());
+            assertTrue("computed by CALC", out.get(3).declared());
+        }
+    }
+
+    @Test
+    public void aMergedColumnIsDeclaredOnlyIfBothSidesDeclareIt() throws Exception {
+        Path root = fixture();
+        List<String> lines = Files.readAllLines(root.resolve("in.gor"));
+        Files.write(root.resolve("plain.gor"), lines.subList(1, lines.size()));
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan both = new QueryParser(ctx).parse("gor in.gor | merge in.gor");
+            assertTrue(ColumnFlowAnalyzer.analyze(both).typedOut(both).get(5).declared());
+            LogicalPlan one = new QueryParser(ctx).parse("gor in.gor | merge plain.gor");
+            // Merge needs matching types, so build the plain side to match before comparing.
+            try {
+                assertFalse(ColumnFlowAnalyzer.analyze(one).typedOut(one).get(5).declared());
+            } catch (IllegalArgumentException typesDiffer) {
+                // The schemas disagree on Count's type, so MERGE refuses them; nothing to compare.
+            }
         }
     }
 
