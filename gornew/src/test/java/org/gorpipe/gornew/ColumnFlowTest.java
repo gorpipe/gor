@@ -60,9 +60,7 @@ public class ColumnFlowTest {
             "gor in.gor | group 1000000 -gc Gene -count",
             "gor in.gor | sort genome",
             "gor in.gor | top 100",
-            // pgor resolves its path through the old driver, against the working directory
-            // rather than the project root, so it is given an absolute one: see absolute().
-            "pgor @ABS@ | group 1000000 -gc Gene -count",
+            "pgor in.gor | group 1000000 -gc Gene -count",
             "gor in.gor | where Gene >= 'GENE5'",
             "gor in.gor | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,4)",
             "gor in.gor | select Chrom,Pos,Count | calc Twice Count * 2",
@@ -89,7 +87,7 @@ public class ColumnFlowTest {
             List<String> all = new ArrayList<>(BENCH);
             all.addAll(OTHERS);
             for (String query : all) {
-                LogicalPlan parsed = new QueryParser(ctx).parse(absolute(query, root));
+                LogicalPlan parsed = new QueryParser(ctx).parse(query);
                 for (LogicalPlan plan : List.of(parsed, Optimizer.defaults().optimize(parsed))) {
                     PlanFlow flow = ColumnFlowAnalyzer.analyze(plan);
                     for (LogicalPlan step : flow.steps()) {
@@ -206,7 +204,7 @@ public class ColumnFlowTest {
 
     @Test
     public void sourcesReadEveryColumnFromTheFile() throws Exception {
-        for (String q : List.of("gor in.gor", "pgor @ABS@")) {
+        for (String q : List.of("gor in.gor", "pgor in.gor")) {
             StepFlow f = last(q);
             assertEquals(q.split(" ")[0], f.command());
             assertEquals(0, f.inputs().size());
@@ -563,13 +561,9 @@ public class ColumnFlowTest {
     private StepFlow last(String query) throws IOException {
         Path root = fixture();
         try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
-            LogicalPlan plan = new QueryParser(ctx).parse(absolute(query, root));
+            LogicalPlan plan = new QueryParser(ctx).parse(query);
             return ColumnFlowAnalyzer.analyze(plan).of(plan);
         }
-    }
-
-    private static String absolute(String query, Path root) {
-        return query.replace("@ABS@", root.resolve("in.gor").toAbsolutePath().toString());
     }
 
     private static Scan scanOf(LogicalPlan plan) {

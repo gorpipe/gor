@@ -515,7 +515,6 @@ refined, its entry here is updated rather than a new one added.
 ### Open items
 
 - The batch size is per process, not per query.
-- `pgor` resolves a relative path against the working directory, not the project root.
 - Old commands other than those above have only the generic adapter: they read every column,
   which stops pruning and inference at them. More group and per-command adapters are added by
   use.

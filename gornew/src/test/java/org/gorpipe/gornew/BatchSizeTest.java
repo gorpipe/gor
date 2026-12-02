@@ -46,8 +46,7 @@ public class BatchSizeTest {
             "gor in.gor | group 1000 -gc Gene -count", "gor in.gor | group 1000 -sum -ic Count",
             "gor in.gor | merge in.gorz", "gor in.gor | join -snpsnp in.gorz | top 500",
             "gor in.gor | top 1500", "gor in.gor | atmax 1000 Count",
-            // pgor resolves a relative path against the working directory, not the project root.
-            "pgor @ABS@ | group chrom -count",
+            "pgor in.gor | group chrom -count",
             // Old gorpipe commands, a header-only one and one it runs over the rows.
             "gor in.gor | rename Count N | where N > 500", "gor in.gor | hide Gene | where Count > 500");
 
@@ -88,7 +87,7 @@ public class BatchSizeTest {
                     var old = org.gorpipe.gornew.planner.OldEngine.sessionFor(ctx);
                     var logical = org.gorpipe.gornew.optimizer.Optimizer.defaults().optimize(
                             org.gorpipe.gornew.planner.OldEngine.parser(ctx, old)
-                                    .parse(q.replace("@ABS@", root.resolve("in.gor").toString())));
+                                    .parse(q));
                     var plan = org.gorpipe.gornew.script.PgorExpansion.plan(logical,
                             org.gorpipe.gornew.planner.OldEngine.planner(old));
                     int max = 0;
@@ -110,7 +109,7 @@ public class BatchSizeTest {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (SimpleContext ctx = new SimpleContext(root, 2, "batch")) {
             ctx.setRowModel(RowModels.require(model));
-            new ScriptExecutor(ctx).run(q.replace("@ABS@", root.resolve("in.gor").toString()),
+            new ScriptExecutor(ctx).run(q,
                     new StdoutSink(new PrintStream(bytes, true, StandardCharsets.UTF_8)));
         }
         return bytes.toString(StandardCharsets.UTF_8);

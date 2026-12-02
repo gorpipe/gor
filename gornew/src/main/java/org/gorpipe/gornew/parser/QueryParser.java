@@ -130,15 +130,18 @@ public final class QueryParser {
         rest = opts.path();
 
         DataSource src;
+        // A relative path is a path in the project. ctx.open resolves it itself; the sources
+        // opened directly here are handed it resolved.
+        String inProject = inProject(rest);
         boolean isLocalGord = !rest.contains("://") && rest.toLowerCase().endsWith(".gord")
-                && java.nio.file.Files.exists(java.nio.file.Paths.get(rest));
+                && java.nio.file.Files.exists(java.nio.file.Paths.get(inProject));
         if (isLocalGord && (cmd.equals("partgor") || !opts.tags().isEmpty())) {
             // A tag filter needs the dictionary read natively; without one, plain "gor x.gord"
             // keeps going through the adapter, which merges the entries in genomic order.
             src = new org.gorpipe.gornew.adapters.GordDictionaryDataSource(
-                    java.nio.file.Paths.get(rest), opts.tags());
+                    java.nio.file.Paths.get(inProject), opts.tags());
         } else if ((cmd.equals("pgor") || cmd.equals("partgor")) && !rest.startsWith("[")) {
-            src = partitionedOrNative(rest);
+            src = partitionedOrNative(inProject);
         } else if (cmd.equals("nor")) {
             src = new NorFileDataSource(ctx.open(rest));
         } else {
@@ -152,6 +155,24 @@ public final class QueryParser {
         org.gorpipe.gornew.macros.Macro macro = org.gorpipe.gornew.macros.MacroRegistry.get(cmd);
         if (macro != null) plan = macro.apply(plan);
         return plan;
+    }
+
+    /**
+     * A local path as a path in the project: a relative one is taken from the project root when
+     * the file is there, the way {@code ctx.open} takes it. A URL, an absolute path, or one not
+     * found in the project is left as it is.
+     */
+    private String inProject(String path) {
+        if (path.contains("://") || ctx.projectRoot() == null) return path;
+        java.nio.file.Path p;
+        try {
+            p = java.nio.file.Paths.get(path);
+        } catch (java.nio.file.InvalidPathException notAPath) {
+            return path;
+        }
+        if (p.isAbsolute()) return path;
+        java.nio.file.Path candidate = ctx.projectRoot().resolve(p);
+        return java.nio.file.Files.exists(candidate) ? candidate.toString() : path;
     }
 
     /**
