@@ -101,6 +101,8 @@ public final class GornewCli implements Callable<Integer> {
             System.out.print(logical.explainTree());
             System.out.println("-- optimized --");
             System.out.print(optimized.explainTree());
+            System.out.println("-- column flow --");
+            System.out.print(org.gorpipe.gornew.flow.ColumnFlowAnalyzer.analyze(optimized).describe());
             System.out.println("-- physical --");
             System.out.print(physical.explainTree());
         }

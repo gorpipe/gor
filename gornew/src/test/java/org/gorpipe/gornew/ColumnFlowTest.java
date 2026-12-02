@@ -1,0 +1,364 @@
+package org.gorpipe.gornew;
+
+import org.gorpipe.gornew.api.CloseableBatchIterator;
+import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.execution.SimpleContext;
+import org.gorpipe.gornew.flow.ColumnFlowAnalyzer;
+import org.gorpipe.gornew.flow.ColumnRef;
+import org.gorpipe.gornew.flow.OutColumn;
+import org.gorpipe.gornew.flow.PlanFlow;
+import org.gorpipe.gornew.flow.RowEffect;
+import org.gorpipe.gornew.flow.StepFlow;
+import org.gorpipe.gornew.logical.LogicalPlan;
+import org.gorpipe.gornew.logical.Scan;
+import org.gorpipe.gornew.optimizer.Optimizer;
+import org.gorpipe.gornew.parser.QueryParser;
+import org.gorpipe.gornew.physical.PhysicalPlan;
+import org.gorpipe.gornew.planner.QueryPlanner;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Each step's columns in, columns read and columns out.
+ *
+ * An adapter that is wrong in the generous direction — reporting a column as read when it is not —
+ * only costs an optimization. One wrong in the other direction lets an optimization drop a column
+ * a step needs, and the query then fails or, worse, answers differently. So beyond the per-command
+ * expectations these tests hold every adapter to the plan's own schemas, to the projection
+ * pushdown that already exists, and to the behaviour of the query with everything it did not
+ * declare taken away.
+ */
+public class ColumnFlowTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
+
+    /** The benchmark's queries, over a file with the benchmark's seven core columns. */
+    private static final List<String> BENCH = List.of(
+            "gor in.gor",
+            "gor in.gor | select Chrom,Pos,Gene",
+            "gor in.gor | where Count > 500",
+            "gor in.gor | calc Score Pos * 2",
+            "gor in.gor | group 1000000 -gc Gene -count",
+            "gor in.gor | sort genome",
+            "gor in.gor | top 100",
+            // pgor resolves its path through the old driver, against the working directory
+            // rather than the project root, so it is given an absolute one: see absolute().
+            "pgor @ABS@ | group 1000000 -gc Gene -count",
+            "gor in.gor | where Gene >= 'GENE5'",
+            "gor in.gor | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,4)",
+            "gor in.gor | select Chrom,Pos,Count | calc Twice Count * 2",
+            "gor in.gor | calc Twice Count * 2 | select Chrom,Pos,Twice",
+            "gor in.gor | group 1000000 -sum -avg -min -max -ic Count",
+            "gor in.gor | merge in.gor",
+            "gor in.gor | where Pos < 5000 | merge in.gor",
+            "gor in.gor | join -snpsnp in.gor");
+
+    /** Steps the benchmark does not cover, which have to be described pessimistically. */
+    private static final List<String> OTHERS = List.of(
+            "gor in.gor | sort 1000 -c Gene",
+            "gor in.gor | group 1000 -cdist",
+            "gor in.gor | group 1000 -set -sc Gene",
+            "gor in.gor | leftjoin -snpsnp in.gor",
+            "gor in.gor | where Count > 20 and Val < 5.0 | calc D Count * 2 | top 3");
+
+    // --- invariants, over every query and both before and after optimizing ---
+
+    @Test
+    public void everyStepDescribesItsOwnSchemaAndReadsOnlyWhatArrives() throws Exception {
+        Path root = fixture();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            List<String> all = new ArrayList<>(BENCH);
+            all.addAll(OTHERS);
+            for (String query : all) {
+                LogicalPlan parsed = new QueryParser(ctx).parse(absolute(query, root));
+                for (LogicalPlan plan : List.of(parsed, Optimizer.defaults().optimize(parsed))) {
+                    PlanFlow flow = ColumnFlowAnalyzer.analyze(plan);
+                    for (LogicalPlan step : flow.steps()) {
+                        StepFlow f = flow.of(step);
+                        String where = query + " / " + f.step();
+                        assertEquals(where, names(step.schema()), f.outNames());
+                        assertEquals(where, step.children().size(), f.inputs().size());
+                        for (int i = 0; i < f.inputs().size(); i++) {
+                            Set<String> in = set(f.inputs().get(i).in());
+                            assertEquals(where, names(step.children().get(i).schema()),
+                                    f.inputs().get(i).in());
+                            assertTrue(where + " reads a column that does not arrive",
+                                    in.containsAll(f.inputs().get(i).used()));
+                            for (OutColumn c : f.out()) {
+                                for (ColumnRef r : c.sources()) {
+                                    if (r.input() == i) {
+                                        assertTrue(where + " carries " + r, in.contains(r.column()));
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // --- what each adapter says about the benchmark's commands ---
+
+    @Test
+    public void whereReadsItsPredicateAndCarriesEverything() throws Exception {
+        StepFlow f = last("gor in.gor | where Count > 500");
+        assertEquals("where", f.command());
+        assertEquals(List.of("Count"), f.inputs().get(0).used());
+        assertEquals(List.of("Chrom", "Pos", "Ref", "Alt", "Gene", "Val"), f.untouched(0));
+        assertEquals(RowEffect.FILTERED, f.rows());
+    }
+
+    @Test
+    public void topReadsNothing() throws Exception {
+        StepFlow f = last("gor in.gor | top 100");
+        assertEquals(List.of(), f.inputs().get(0).used());
+        assertEquals(7, f.untouched(0).size());
+        assertEquals(RowEffect.FILTERED, f.rows());
+    }
+
+    @Test
+    public void selectReadsNothingAndDropsTheRest() throws Exception {
+        StepFlow f = last("gor in.gor | select Chrom,Pos,Gene");
+        assertEquals(List.of(), f.inputs().get(0).used());
+        assertEquals(List.of("Chrom", "Pos", "Gene"), f.untouched(0));
+        assertEquals(List.of("Ref", "Alt", "Count", "Val"), f.dropped(0));
+    }
+
+    @Test
+    public void calcReadsItsExpressionAndAddsOneColumn() throws Exception {
+        StepFlow f = last("gor in.gor | calc Score Pos * 2");
+        assertEquals(List.of("Pos"), f.inputs().get(0).used());
+        OutColumn added = f.out().get(f.out().size() - 1);
+        assertEquals("Score", added.name());
+        assertEquals(OutColumn.Origin.PRODUCED, added.origin());
+        assertEquals(RowEffect.PRESERVED, f.rows());
+    }
+
+    @Test
+    public void functionArgumentsCountAsRead() throws Exception {
+        StepFlow f = last("gor in.gor | calc L len(Gene)");
+        assertEquals(List.of("Gene"), f.inputs().get(0).used());
+    }
+
+    @Test
+    public void sortWithoutColumnsReadsTheWholeRow() throws Exception {
+        // Ties on position are broken by the rest of the row, so every column is compared.
+        StepFlow f = last("gor in.gor | sort genome");
+        assertEquals(7, f.inputs().get(0).used().size());
+        assertEquals(RowEffect.REORDERED, f.rows());
+        StepFlow byGene = last("gor in.gor | sort 1000 -c Gene");
+        assertEquals(List.of("Chrom", "Pos", "Gene"), byGene.inputs().get(0).used());
+    }
+
+    @Test
+    public void groupReadsTheWindowTheKeyAndTheAggregatedColumns() throws Exception {
+        StepFlow gc = last("gor in.gor | group 1000000 -gc Gene -count");
+        assertEquals(List.of("Chrom", "Pos", "Gene"), gc.inputs().get(0).used());
+        assertEquals(RowEffect.AGGREGATED, gc.rows());
+        for (OutColumn c : gc.out()) assertEquals(OutColumn.Origin.PRODUCED, c.origin());
+
+        StepFlow sum = last("gor in.gor | group 1000000 -sum -avg -min -max -ic Count");
+        assertEquals(List.of("Chrom", "Pos", "Count"), sum.inputs().get(0).used());
+
+        StepFlow cdist = last("gor in.gor | group 1000 -cdist");
+        assertEquals(7, cdist.inputs().get(0).used().size());
+    }
+
+    @Test
+    public void mergeReadsPositionsOnBothSidesAndCarriesFromEither() throws Exception {
+        StepFlow f = last("gor in.gor | merge in.gor");
+        assertEquals(2, f.inputs().size());
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).used());
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(1).used());
+        assertEquals(2, f.out().get(4).sources().size());
+        assertEquals(RowEffect.COMBINED, f.rows());
+    }
+
+    @Test
+    public void joinCarriesTheLeftRowAndTheRightDataColumns() throws Exception {
+        StepFlow f = last("gor in.gor | join -snpsnp in.gor");
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).used());
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(1).used());
+        assertEquals(12, f.out().size());
+        assertEquals(new ColumnRef(1, "Ref"), f.out().get(7).sources().get(0));
+        assertEquals(RowEffect.PAIRED, f.rows());
+    }
+
+    @Test
+    public void sourcesReadEveryColumnFromTheFile() throws Exception {
+        for (String q : List.of("gor in.gor", "pgor @ABS@")) {
+            StepFlow f = last(q);
+            assertEquals(q.split(" ")[0], f.command());
+            assertEquals(0, f.inputs().size());
+            assertEquals(RowEffect.READ, f.rows());
+        }
+    }
+
+    @Test
+    public void aCommandWithoutAnAdapterIsAssumedToReadEverything() throws Exception {
+        StepFlow f = last("gor in.gor | leftjoin -snpsnp in.gor");
+        assertEquals(RowEffect.UNKNOWN, f.rows());
+        assertEquals(7, f.inputs().get(0).used().size());
+        for (OutColumn c : f.out()) assertEquals(OutColumn.Origin.UNKNOWN, c.origin());
+    }
+
+    // --- agreement with what already prunes columns ---
+
+    @Test
+    public void whatSourcesMustDeliverMatchesProjectionPushdown() throws Exception {
+        // The existing rule handles SELECT, WHERE, CALC, TOP and GROUP; for queries made of only
+        // those, the flow's answer has to be the rule's answer.
+        Path root = fixture();
+        List<String> handled = List.of(
+                "gor in.gor | select Chrom,Pos,Gene",
+                "gor in.gor | where Count > 500",
+                "gor in.gor | calc Score Pos * 2",
+                "gor in.gor | group 1000000 -gc Gene -count",
+                "gor in.gor | top 100",
+                "gor in.gor | where Gene >= 'GENE5'",
+                "gor in.gor | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,4)",
+                "gor in.gor | select Chrom,Pos,Count | calc Twice Count * 2",
+                "gor in.gor | calc Twice Count * 2 | select Chrom,Pos,Twice",
+                "gor in.gor | group 1000000 -sum -avg -min -max -ic Count");
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            for (String query : handled) {
+                LogicalPlan parsed = new QueryParser(ctx).parse(query);
+                Map<Scan, List<String>> needed = ColumnFlowAnalyzer.analyze(parsed).neededFromSources();
+                assertEquals(query, 1, needed.size());
+                List<String> fromFlow = needed.values().iterator().next();
+                List<String> fromRule = scanOf(Optimizer.defaults().optimize(parsed)).projection();
+                assertEquals(query, fromRule, fromFlow);
+            }
+        }
+    }
+
+    // --- the declared reads are all a step needs ---
+
+    @Test
+    public void aStepAnswersTheSameWithOnlyTheColumnsItDeclares() throws Exception {
+        // Narrow the input to what the flow says the step needs, and the answer must not change.
+        // A step that reads a column its adapter left out fails here.
+        Path root = fixture();
+        List<String> steps = List.of(
+                "select Chrom,Pos,Gene", "where Count > 500", "calc Score Pos * 2",
+                "group 1000000 -gc Gene -count", "sort genome", "top 100",
+                "where Gene >= 'GENE5'", "calc L len(Gene)",
+                "group 1000000 -sum -avg -min -max -ic Count", "sort 1000 -c Gene");
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            for (String step : steps) {
+                String query = "gor in.gor | " + step;
+                LogicalPlan parsed = new QueryParser(ctx).parse(query);
+                List<String> needed = ColumnFlowAnalyzer.analyze(parsed).neededFromSources()
+                        .values().iterator().next();
+                String narrowed = "gor in.gor | select " + String.join(",", needed) + " | " + step;
+                assertEquals(query, run(ctx, query), run(ctx, narrowed));
+            }
+        }
+    }
+
+    @Test
+    public void columnsNobodyNeedsAreNotNeeded() throws Exception {
+        Path root = fixture();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan plan = new QueryParser(ctx).parse(
+                    "gor in.gor | where Count > 500 | select Chrom,Pos,Gene");
+            List<String> needed = ColumnFlowAnalyzer.analyze(plan).neededFromSources()
+                    .values().iterator().next();
+            assertEquals(List.of("Chrom", "Pos", "Gene", "Count"), needed);
+            assertFalse(needed.contains("Val"));
+        }
+    }
+
+    // --- helpers ---
+
+    private StepFlow last(String query) throws IOException {
+        Path root = fixture();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan plan = new QueryParser(ctx).parse(absolute(query, root));
+            return ColumnFlowAnalyzer.analyze(plan).of(plan);
+        }
+    }
+
+    private static String absolute(String query, Path root) {
+        return query.replace("@ABS@", root.resolve("in.gor").toAbsolutePath().toString());
+    }
+
+    private static Scan scanOf(LogicalPlan plan) {
+        if (plan instanceof Scan s) return s;
+        for (LogicalPlan c : plan.children()) {
+            Scan s = scanOf(c);
+            if (s != null) return s;
+        }
+        return null;
+    }
+
+    private Path fixture() throws IOException {
+        Path root = tmp.getRoot().toPath();
+        Path file = root.resolve("in.gor");
+        if (Files.exists(file)) return root;
+        StringBuilder sb = new StringBuilder(
+                "##types:S,I,S,S,S,I,D\n#Chrom\tPos\tRef\tAlt\tGene\tCount\tVal\n");
+        String[] bases = {"A", "C", "G", "T"};
+        for (int chr = 1; chr <= 2; chr++) {
+            for (int i = 0; i < 300; i++) {
+                sb.append("chr").append(chr).append('\t').append(1000 + i * 37).append('\t')
+                  .append(bases[i % 4]).append('\t').append(bases[(i + 1) % 4]).append('\t')
+                  .append("GENE").append(i % 9).append('\t').append((i * 53) % 1000).append('\t')
+                  .append(String.format(java.util.Locale.ROOT, "%.3f", (i % 17) / 3.0)).append('\n');
+            }
+        }
+        Files.writeString(file, sb.toString());
+        return root;
+    }
+
+    private static List<String> run(SimpleContext ctx, String query) {
+        LogicalPlan logical = new QueryParser(ctx).parse(query);
+        PhysicalPlan physical = new QueryPlanner().plan(Optimizer.defaults().optimize(logical));
+        List<String> out = new ArrayList<>();
+        StringBuilder sb = new StringBuilder();
+        try (CloseableBatchIterator it = physical.execute(ctx)) {
+            while (it.hasNext()) {
+                try (RecordBatch b = it.next()) {
+                    for (int r = 0; r < b.rowCount(); r++) {
+                        sb.setLength(0);
+                        for (int c = 0; c < b.schema().size(); c++) {
+                            if (c > 0) sb.append('\t');
+                            b.column(c).appendTo(sb, r);
+                        }
+                        out.add(sb.toString());
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
+    private static List<String> names(Schema s) {
+        List<String> n = new ArrayList<>();
+        for (int i = 0; i < s.size(); i++) n.add(s.field(i).name());
+        return n;
+    }
+
+    private static Set<String> set(List<String> list) {
+        Set<String> s = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+        s.addAll(list);
+        return s;
+    }
+}

@@ -3,10 +3,8 @@ package org.gorpipe.gornew.optimizer;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.logical.AggFn;
 import org.gorpipe.gornew.logical.AggSpec;
-import org.gorpipe.gornew.logical.BinaryExpr;
 import org.gorpipe.gornew.logical.Calc;
-import org.gorpipe.gornew.logical.Column;
-import org.gorpipe.gornew.logical.FunctionCall;
+import org.gorpipe.gornew.logical.Expressions;
 import org.gorpipe.gornew.logical.GroupWindow;
 import org.gorpipe.gornew.logical.Limit;
 import org.gorpipe.gornew.logical.LogicalExpr;
@@ -102,17 +100,7 @@ public final class ProjectionPushdownRule implements OptimizerRule {
         return plan;
     }
 
-    /**
-     * Collects every column an expression reads, including the ones that only appear as function
-     * arguments — {@code where len(Ref) = 1} needs Ref just as much as {@code where Ref = 'A'}.
-     */
     private static void collectCols(LogicalExpr e, Set<String> into) {
-        if (e instanceof Column c) into.add(c.name());
-        else if (e instanceof BinaryExpr b) {
-            collectCols(b.left(), into);
-            collectCols(b.right(), into);
-        } else if (e instanceof FunctionCall fc) {
-            for (LogicalExpr a : fc.args()) collectCols(a, into);
-        }
+        Expressions.collectColumns(e, into);
     }
 }
