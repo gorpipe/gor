@@ -523,8 +523,6 @@ refined, its entry here is updated rather than a new one added.
 - `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, and builds
   its output batches through the query's row model from the text old gorpipe wrote; it is the
   generic fallback, not a fast path.
-- GROUP reads its whole input before handing on the first group; its output is batched to the
-  setting, but it does not stream.
 
 ---
 

@@ -82,93 +82,104 @@ public final class GroupWindowExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
-        List<Object[]> out = new ArrayList<>();
+        return new StreamingGroups(input.execute(ctx), new Grouper(ctx), ctx.rowModel(),
+                ctx.defaultBatchSize());
+    }
 
-        String curChr = null;
-        int curBin = -1;
-        Map<GroupKey, Group> groups = new LinkedHashMap<>();
-        GroupKey probe = new GroupKey(groupColIdx.length);
-        // -cdist counts distinct rows, which means rendering each row; nothing else needs that, so
-        // it is only done when asked for.
-        boolean needRowText = aggs.stream().anyMatch(a -> a.fn() == AggFn.CDIST);
-        StringBuilder rowText = needRowText ? new StringBuilder() : null;
+    /**
+     * The groups of the bin being read, and the aggregation state for them.
+     *
+     * Rows are added a batch at a time; whenever a row falls in a new bin — the genomically
+     * ordered input has moved past the last one — that bin's groups are complete and handed out.
+     */
+    private final class Grouper {
+        private String curChr;
+        private int curBin = -1;
+        private final Map<GroupKey, Group> groups = new LinkedHashMap<>();
+        private final GroupKey probe = new GroupKey(groupColIdx.length);
+        private final StringBuilder rowText;
+        private final boolean byRun;
+        private final AggregateKernel aggregate;
+        private final RunKernel runs;
+        private final KeyKernel keys;
 
-        // Aggregates that can be taken over a whole run of rows at once, through the model's own
-        // kernels, rather than a row at a time. Everything else keeps the row path: a median or a
-        // set needs each value, -cdist needs each row rendered, and -gc scatters a group's rows so
-        // there is no run to take.
-        boolean byRun = groupColIdx.length == 0 && aggs.stream().allMatch(GroupWindowExec::rangeable);
-        AggregateKernel aggregate = byRun
-                ? ctx.rowModel().kernel(AggregateKernel.class).orElseGet(Kernels::genericAggregate)
-                : null;
-        RunKernel runs = ctx.rowModel().kernel(RunKernel.class).orElseGet(Kernels::genericRun);
-        KeyKernel keys = ctx.rowModel().kernel(KeyKernel.class).orElseGet(Kernels::genericKeys);
-
-        try (CloseableBatchIterator inner = input.execute(ctx)) {
-            while (inner.hasNext()) {
-                // Everything needed is accumulated here, so the input batch is done with it.
-                try (RecordBatch b = inner.next()) {
-                ColumnVector chrCol = b.column(0);
-                ColumnVector posCol = b.column(1);
-                if (byRun) {
-                    int r = 0;
-                    int rows = b.rowCount();
-                    while (r < rows) {
-                        // One chromosome at a time, found through the model rather than by asking
-                        // for every row's value — which under Arrow means a String per row.
-                        int chrEnd = runs.runEnd(chrCol, r, rows);
-                        String chr = chrCol.getString(r);
-                        String groupChr = mode == BinMode.GENOME ? GENOME_KEY : chr;
-                        int i = r;
-                        while (i < chrEnd) {
-                            int bin = binOf(posCol.getInt(i));
-                            int j = i + 1;
-                            while (j < chrEnd && binOf(posCol.getInt(j)) == bin) j++;
-                            if (curChr == null || !groupChr.equals(curChr) || bin != curBin) {
-                                flush(out, groups, curChr, curBin);
-                                curChr = groupChr;
-                                curBin = bin;
-                            }
-                            loadKey(probe, b, i, keys);
-                            Group g = groups.get(probe);
-                            if (g == null) {
-                                GroupKey stored = probe.materialize();
-                                g = new Group(stored, posCol.getInt(i));
-                                groups.put(stored, g);
-                            }
-                            g.acceptRange(b, i, j, aggregate);
-                            i = j;
-                        }
-                        r = chrEnd;
-                    }
-                    continue;
-                }
-                for (int r = 0; r < b.rowCount(); r++) {
-                    String chr = chrCol.getString(r);
-                    int pos = posCol.getInt(r);
-                    String groupChr = mode == BinMode.GENOME ? GENOME_KEY : chr;
-                    int bin = binOf(pos);
-                    if (curChr == null || !groupChr.equals(curChr) || bin != curBin) {
-                        flush(out, groups, curChr, curBin);
-                        curChr = groupChr;
-                        curBin = bin;
-                    }
-                    loadKey(probe, b, r, keys);
-                    Group g = groups.get(probe);
-                    if (g == null) {
-                        GroupKey stored = probe.materialize();
-                        g = new Group(stored, pos);
-                        groups.put(stored, g);
-                    }
-                    g.accept(b, r, rowText);
-                }
-                }
-            }
-            flush(out, groups, curChr, curBin);
+        Grouper(ExecutionContext ctx) {
+            // -cdist counts distinct rows, which means rendering each row; nothing else needs
+            // that, so it is only done when asked for.
+            boolean needRowText = aggs.stream().anyMatch(a -> a.fn() == AggFn.CDIST);
+            this.rowText = needRowText ? new StringBuilder() : null;
+            // Aggregates that can be taken over a whole run of rows at once, through the model's
+            // own kernels, rather than a row at a time. Everything else keeps the row path: a
+            // median or a set needs each value, -cdist needs each row rendered, and -gc scatters a
+            // group's rows so there is no run to take.
+            this.byRun = groupColIdx.length == 0 && aggs.stream().allMatch(GroupWindowExec::rangeable);
+            this.aggregate = byRun
+                    ? ctx.rowModel().kernel(AggregateKernel.class).orElseGet(Kernels::genericAggregate)
+                    : null;
+            this.runs = ctx.rowModel().kernel(RunKernel.class).orElseGet(Kernels::genericRun);
+            this.keys = ctx.rowModel().kernel(KeyKernel.class).orElseGet(Kernels::genericKeys);
         }
 
-        rowsOut.addAndGet(out.size());
-        return new GroupsIterator(out, ctx.rowModel(), ctx.defaultBatchSize());
+        /** Adds a batch's rows, putting the groups of every bin they move past into {@code out}. */
+        void add(RecordBatch b, List<Object[]> out) {
+            ColumnVector chrCol = b.column(0);
+            ColumnVector posCol = b.column(1);
+            if (byRun) {
+                int r = 0;
+                int rows = b.rowCount();
+                while (r < rows) {
+                    // One chromosome at a time, found through the model rather than by asking
+                    // for every row's value — which under Arrow means a String per row.
+                    int chrEnd = runs.runEnd(chrCol, r, rows);
+                    String chr = chrCol.getString(r);
+                    String groupChr = mode == BinMode.GENOME ? GENOME_KEY : chr;
+                    int i = r;
+                    while (i < chrEnd) {
+                        int bin = binOf(posCol.getInt(i));
+                        int j = i + 1;
+                        while (j < chrEnd && binOf(posCol.getInt(j)) == bin) j++;
+                        enter(groupChr, bin, out);
+                        group(b, i, posCol).acceptRange(b, i, j, aggregate);
+                        i = j;
+                    }
+                    r = chrEnd;
+                }
+                return;
+            }
+            for (int r = 0; r < b.rowCount(); r++) {
+                String chr = chrCol.getString(r);
+                String groupChr = mode == BinMode.GENOME ? GENOME_KEY : chr;
+                enter(groupChr, binOf(posCol.getInt(r)), out);
+                group(b, r, posCol).accept(b, r, rowText);
+            }
+        }
+
+        /** The input is done: the last bin's groups go into {@code out}. */
+        void finish(List<Object[]> out) {
+            flush(out, groups, curChr, curBin);
+            curChr = null;
+        }
+
+        /** Moves to the given bin, handing out the previous one's groups if it is a new one. */
+        private void enter(String groupChr, int bin, List<Object[]> out) {
+            if (curChr == null || !groupChr.equals(curChr) || bin != curBin) {
+                flush(out, groups, curChr, curBin);
+                curChr = groupChr;
+                curBin = bin;
+            }
+        }
+
+        /** The group of row {@code r}, made on its first row. */
+        private Group group(RecordBatch b, int r, ColumnVector posCol) {
+            loadKey(probe, b, r, keys);
+            Group g = groups.get(probe);
+            if (g == null) {
+                GroupKey stored = probe.materialize();
+                g = new Group(stored, posCol.getInt(r));
+                groups.put(stored, g);
+            }
+            return g;
+        }
     }
 
     /**
@@ -536,39 +547,70 @@ public final class GroupWindowExec implements PhysicalPlan {
     }
 
     /**
-     * The groups, handed on in batches of the configured size, each built only when asked for.
+     * The groups, handed on in batches of the query's size as the input is read.
      *
-     * All the groups are known before the first is handed on — the input is read to the end
-     * first — so this only keeps the batches to the size every other step uses.
+     * Only as much input is read as it takes to fill the next batch — a bin's groups are complete
+     * once the input has moved past the bin — so memory holds one bin's groups plus a batch, and
+     * the first groups reach the next step while the input is still being read.
      */
-    private final class GroupsIterator implements CloseableBatchIterator {
-        private final List<Object[]> rows;
+    private final class StreamingGroups implements CloseableBatchIterator {
+        private final CloseableBatchIterator inner;
+        private final Grouper grouper;
         private final org.gorpipe.gornew.api.RowModel model;
         private final int batchRows;
-        private int next;
+        /** Finished groups not yet handed on, from {@code from}. */
+        private final List<Object[]> ready = new ArrayList<>();
+        private int from;
+        private boolean inputDone;
+        private boolean closed;
 
-        GroupsIterator(List<Object[]> rows, org.gorpipe.gornew.api.RowModel model, int batchRows) {
-            this.rows = rows;
+        StreamingGroups(CloseableBatchIterator inner, Grouper grouper,
+                        org.gorpipe.gornew.api.RowModel model, int batchRows) {
+            this.inner = inner;
+            this.grouper = grouper;
             this.model = model;
             this.batchRows = batchRows;
         }
 
         @Override
         public boolean hasNext() {
-            return next < rows.size();
+            if (closed) return false;
+            if (ready.size() - from < batchRows && !inputDone && from > 0) {
+                // Drop what was handed on before reading more; fewer than a batch remain.
+                ready.subList(0, from).clear();
+                from = 0;
+            }
+            while (ready.size() - from < batchRows && !inputDone) {
+                if (inner.hasNext()) {
+                    // Everything needed is accumulated, so the input batch is done with.
+                    try (RecordBatch b = inner.next()) {
+                        grouper.add(b, ready);
+                    }
+                } else {
+                    grouper.finish(ready);
+                    inputDone = true;
+                }
+            }
+            return from < ready.size();
         }
 
         @Override
         public RecordBatch next() {
-            if (next >= rows.size()) throw new NoSuchElementException();
-            int to = Math.min(rows.size(), next + batchRows);
-            RecordBatch b = buildBatch(rows.subList(next, to), model);
-            next = to;
+            if (!hasNext()) throw new NoSuchElementException();
+            int to = Math.min(ready.size(), from + batchRows);
+            RecordBatch b = buildBatch(ready.subList(from, to), model);
+            rowsOut.addAndGet(to - from);
+            from = to;
             return b;
         }
 
         @Override
-        public void close() {}
+        public void close() {
+            if (closed) return;
+            closed = true;
+            ready.clear();
+            inner.close();
+        }
     }
 
     @Override
