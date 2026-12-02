@@ -32,16 +32,17 @@ final class OldAnalysisAdapter(
     outputSchema: Schema,
     oldHeader: util.List[String],
     layout: Array[Int],
-    outBatchSize: Int
+    outBatchSize: Int,
+    nor: Boolean = false
 ) extends PhysicalPlan {
 
   /** Fed the input's own header, filling batches of `outBatchSize` rows. */
   def this(input: PhysicalPlan, analysisFactory: () => Analysis, outputSchema: Schema, outBatchSize: Int) =
-    this(input, analysisFactory, outputSchema, null, null, outBatchSize)
+    this(input, analysisFactory, outputSchema, null, null, outBatchSize, false)
 
   /** Fed the input's own header. */
   def this(input: PhysicalPlan, analysisFactory: () => Analysis, outputSchema: Schema) =
-    this(input, analysisFactory, outputSchema, null, null, org.gorpipe.gornew.api.Batches.rows())
+    this(input, analysisFactory, outputSchema, null, null, org.gorpipe.gornew.api.Batches.rows(), false)
 
   private val rowsOutCount = new AtomicLong()
 
@@ -83,7 +84,8 @@ final class OldAnalysisAdapter(
       }
       i += 1
     }
-    RowHeader(names, types)
+    if (nor) RowHeader(Array("ChromNOR", "PosNOR") ++ names, Array("S", "I") ++ types)
+    else RowHeader(names, types)
   }
 
   private final class BridgeIterator(
@@ -169,6 +171,8 @@ final class OldAnalysisAdapter(
   /** One row as old gorpipe text, laid out to the header the command was described with. */
   private def toOldRow(batch: RecordBatch, r: Int, inSchema: Schema): Row = {
     val sb = new java.lang.StringBuilder()
+    // Old gorpipe takes a NOR row behind two placeholder columns.
+    if (nor) sb.append("chrN\t0\t")
     val n = if (layout == null) inSchema.size() else layout.length
     var c = 0
     while (c < n) {
@@ -200,7 +204,8 @@ final class OldAnalysisAdapter(
         var col = 0
         while (col < ncols) {
           val text: CharSequence =
-            if (col == 0) row.chr else if (col == 1) Integer.toString(row.pos) else row.colAsString(col)
+            if (nor) row.colAsString(col + 2)
+            else if (col == 0) row.chr else if (col == 1) Integer.toString(row.pos) else row.colAsString(col)
           builder.setFromText(col, i, if (text == null) "" else text.toString)
           col += 1
         }

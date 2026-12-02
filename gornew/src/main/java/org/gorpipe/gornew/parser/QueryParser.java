@@ -327,7 +327,8 @@ public final class QueryParser {
         Schema in = input.schema();
         List<String> header = new ArrayList<>(in.size());
         for (int i = 0; i < in.size(); i++) header.add(in.field(i).name());
-        return new OldCommand(input, cmd, args, oldCommands.resolve(cmd, header, args));
+        return new OldCommand(input, cmd, args,
+                oldCommands.resolve(cmd, header, in.genomicOrdered(), args));
     }
 
     private LogicalPlan parseCalc(LogicalPlan input, String args) {

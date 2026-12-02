@@ -21,8 +21,9 @@ class BridgedOldEngine extends OldEngine {
       CommandRegistryAdapter.defaultContext(root, cache.toString)
     }
     private val headers = new OldCommandResolver {
-      override def resolve(command: String, inputHeader: java.util.List[String], args: String) =
-        new OldCommandHeaderResolver(gorContext).resolve(command, inputHeader, args)
+      override def resolve(command: String, inputHeader: java.util.List[String], genomic: Boolean,
+                           args: String) =
+        new OldCommandHeaderResolver(gorContext).resolve(command, inputHeader, genomic, args)
     }
     override def resolver(): OldCommandResolver = headers
     override def planner(): QueryPlanner = new BridgedQueryPlanner(() => gorContext)

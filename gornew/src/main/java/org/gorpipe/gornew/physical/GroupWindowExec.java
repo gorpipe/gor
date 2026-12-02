@@ -167,9 +167,8 @@ public final class GroupWindowExec implements PhysicalPlan {
             flush(out, groups, curChr, curBin);
         }
 
-        RecordBatch batch = buildBatch(out, ctx.rowModel());
-        rowsOut.addAndGet(batch.rowCount());
-        return new SingleBatchIterator(batch);
+        rowsOut.addAndGet(out.size());
+        return new GroupsIterator(out, ctx.rowModel(), org.gorpipe.gornew.api.Batches.rows());
     }
 
     /**
@@ -536,24 +535,36 @@ public final class GroupWindowExec implements PhysicalPlan {
         return v instanceof Number nn ? nn.longValue() : Long.parseLong(v.toString());
     }
 
-    private static final class SingleBatchIterator implements CloseableBatchIterator {
-        private RecordBatch b;
+    /**
+     * The groups, handed on in batches of the configured size, each built only when asked for.
+     *
+     * All the groups are known before the first is handed on — the input is read to the end
+     * first — so this only keeps the batches to the size every other step uses.
+     */
+    private final class GroupsIterator implements CloseableBatchIterator {
+        private final List<Object[]> rows;
+        private final org.gorpipe.gornew.api.RowModel model;
+        private final int batchRows;
+        private int next;
 
-        SingleBatchIterator(RecordBatch b) {
-            this.b = b;
+        GroupsIterator(List<Object[]> rows, org.gorpipe.gornew.api.RowModel model, int batchRows) {
+            this.rows = rows;
+            this.model = model;
+            this.batchRows = batchRows;
         }
 
         @Override
         public boolean hasNext() {
-            return b != null;
+            return next < rows.size();
         }
 
         @Override
         public RecordBatch next() {
-            if (b == null) throw new NoSuchElementException();
-            RecordBatch r = b;
-            b = null;
-            return r;
+            if (next >= rows.size()) throw new NoSuchElementException();
+            int to = Math.min(rows.size(), next + batchRows);
+            RecordBatch b = buildBatch(rows.subList(next, to), model);
+            next = to;
+            return b;
         }
 
         @Override

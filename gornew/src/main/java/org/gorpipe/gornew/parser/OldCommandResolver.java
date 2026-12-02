@@ -17,8 +17,10 @@ public interface OldCommandResolver {
     /**
      * The header {@code command} gives for {@code inputHeader}, or null if that is not known.
      *
+     * {@code genomic} is false for NOR input, whose first two columns are not a position.
+     *
      * @throws IllegalArgumentException or any parsing error of old gorpipe's, when the command
      *                                  is not valid for that header
      */
-    OldHeader resolve(String command, List<String> inputHeader, String args);
+    OldHeader resolve(String command, List<String> inputHeader, boolean genomic, String args);
 }

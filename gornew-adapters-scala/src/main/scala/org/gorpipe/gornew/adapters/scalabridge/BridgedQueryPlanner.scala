@@ -7,6 +7,8 @@ import org.gorpipe.gornew.logical.{LogicalPlan, OldCommand}
 import org.gorpipe.gornew.physical.PhysicalPlan
 import org.gorpipe.gornew.planner.QueryPlanner
 
+import scala.jdk.CollectionConverters._
+
 /**
  * A query planner that handles all logical nodes supported by [[QueryPlanner]], and additionally
  * maps [[OldCommand]] nodes to the old gorpipe Analysis engine via [[OldAnalysisAdapter]].
@@ -55,19 +57,22 @@ class BridgedQueryPlanner(contextOf: () => GorContext) extends QueryPlanner {
     // The optimizer may since have dropped input columns nothing needs — only ever ones the
     // command's adapter said it does not read — so each row is laid out to that header, with an
     // empty cell where a column was dropped.
+    // NOR rows reach old gorpipe behind two placeholder columns, as old gorpipe runs them.
     val described = oldHeader.in()
-    val oldHeaderText = String.join("\t", described)
+    val nor = !inSchema.genomicOrdered()
+    val given = if (nor) OldCommandHeaderResolver.NorPrefix ++ described.asScala else described.asScala
+    val oldHeaderText = given.mkString("\t")
     val layout = OldAnalysisAdapter.layout(described, inSchema)
 
     // Build the analysis factory. We re-invoke init() at execution time so that each
     // execution gets a fresh Analysis instance with its own state.
     val info = CommandRegistryAdapter.lookup(oc.commandName())
     val factory: () => Analysis = () => {
-      val r = info.init(gorContext, false, oldHeaderText, argsStr, argsArr)
+      val r = info.init(gorContext, nor, oldHeaderText, argsStr, argsArr)
       if (r != null && r.step != null) r.step else new Analysis() {}
     }
 
     new OldAnalysisAdapter(child, factory, outSchema, described, layout,
-      org.gorpipe.gornew.api.Batches.rows())
+      org.gorpipe.gornew.api.Batches.rows(), nor)
   }
 }

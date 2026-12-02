@@ -4,6 +4,10 @@ plugins {
 }
 
 project(':gornew') {
+    configurations {
+        oldEngine
+    }
+
     dependencies {
         implementation project(':base')
         implementation project(':util')
@@ -21,10 +25,11 @@ project(':gornew') {
         runtimeOnly "org.apache.arrow:arrow-memory-unsafe:18.1.0"
 
         runtimeOnly project(':drivers')
-        // Old gorpipe, for the commands gornew does not implement. The bridge depends on this
-        // module, so it is only a runtime dependency here; gornew finds it through
-        // ServiceLoader (planner.OldEngine) and runs without it.
-        runtimeOnly project(':gornew-adapters-scala')
+        // Old gorpipe, for the commands gornew does not implement, is found at run time through
+        // ServiceLoader (planner.OldEngine); gornew itself neither compiles nor publishes against
+        // it. The bridge ships in the command line's distribution, and the tests run with it.
+        oldEngine project(':gornew-adapters-scala')
+        testRuntimeOnly project(':gornew-adapters-scala')
         runtimeOnly "ch.qos.logback:logback-classic:_"
 
         testImplementation project(':test')
@@ -63,6 +68,17 @@ project(':gornew') {
     scripts.each { scriptName, params ->
         def t = params.containsKey('override') ? tasks.getByName(params.override) : tasks.create(name: scriptName + 'StartScript', type: CreateStartScripts)
         updateScriptTask("GOR", scriptName, params, t, project)
+    }
+
+    distributions {
+        main {
+            contents {
+                into('lib') {
+                    from configurations.oldEngine
+                }
+                duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+            }
+        }
     }
 
     tasks.distZip.enabled = true

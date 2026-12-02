@@ -66,13 +66,15 @@ public final class CommandAdapters {
     /**
      * The adapter for a step of a plan.
      *
-     * An old gorpipe command that old gorpipe said only renames columns is described as doing
-     * just that. Otherwise the command's own adapter, if it has one, and the generic one if not.
+     * An old gorpipe command is taken as old gorpipe described it when the query was parsed: as
+     * only renaming columns, or as copying and reading the columns it was said to. Otherwise the
+     * command's own adapter, if it has one, and the generic one if not.
      */
     public static CommandAdapter forNode(LogicalPlan node) {
-        // Renaming is all a header-only old command does, whatever else its adapter knows.
-        if (node instanceof OldCommand o && o.header() != null && o.header().headerOnly()) {
-            return HeaderOnlyAdapter.INSTANCE;
+        // What old gorpipe said about an old command when the query was parsed, if anything.
+        if (node instanceof OldCommand o && o.header() != null) {
+            if (o.header().headerOnly()) return HeaderOnlyAdapter.INSTANCE;
+            if (o.header().described()) return DescribedOldCommandAdapter.INSTANCE;
         }
         return forCommand(commandOf(node));
     }

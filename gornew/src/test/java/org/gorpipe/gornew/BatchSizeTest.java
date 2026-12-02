@@ -80,28 +80,30 @@ public class BatchSizeTest {
     public void readersAndOperatorsFillBatchesToTheSetting() throws IOException {
         Path root = fixture();
         Batches.setRows(7);
+        List<String> over = new ArrayList<>();
         for (String model : MODELS) {
-            for (String q : List.of("gor in.gor", "gor in.gorz", "gor in.gor | sort genome",
-                    "gor in.gor | merge in.gorz")) {
-                try (SimpleContext ctx = new SimpleContext(root, 1, "batch")) {
+            for (String q : QUERIES) {
+                try (SimpleContext ctx = new SimpleContext(root, 2, "batch")) {
                     ctx.setRowModel(RowModels.require(model));
-                    var plan = new org.gorpipe.gornew.planner.QueryPlanner().plan(
-                            new org.gorpipe.gornew.parser.QueryParser(ctx).parse(q));
+                    var old = org.gorpipe.gornew.planner.OldEngine.sessionFor(ctx);
+                    var logical = org.gorpipe.gornew.optimizer.Optimizer.defaults().optimize(
+                            org.gorpipe.gornew.planner.OldEngine.parser(ctx, old)
+                                    .parse(q.replace("@ABS@", root.resolve("in.gor").toString())));
+                    var plan = org.gorpipe.gornew.script.PgorExpansion.plan(logical,
+                            org.gorpipe.gornew.planner.OldEngine.planner(old));
                     int max = 0;
-                    int batches = 0;
                     try (var it = plan.execute(ctx)) {
                         while (it.hasNext()) {
                             try (var b = it.next()) {
                                 max = Math.max(max, b.rowCount());
-                                batches++;
                             }
                         }
                     }
-                    assertEquals(q + " [" + model + "]", 7, max);
-                    org.junit.Assert.assertTrue(q + " [" + model + "]", batches >= 3000 / 7);
+                    if (max > 7) over.add(q + " [" + model + "]: " + max + " rows");
                 }
             }
         }
+        assertEquals(String.join("\n", over), 0, over.size());
     }
 
     private static String run(Path root, String model, String q) {

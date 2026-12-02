@@ -461,7 +461,7 @@ public class ColumnFlowTest {
      * changes only the header. gornew itself cannot see old gorpipe, so these tests describe the
      * command as old gorpipe would.
      */
-    private static final OldCommandResolver RENAME = (command, header, args) -> {
+    private static final OldCommandResolver RENAME = (command, header, genomic, args) -> {
         String[] a = args.trim().split("\\s+");
         List<String> out = new ArrayList<>(header);
         for (int i = 0; i < out.size(); i++) if (out.get(i).equalsIgnoreCase(a[0])) out.set(i, a[1]);

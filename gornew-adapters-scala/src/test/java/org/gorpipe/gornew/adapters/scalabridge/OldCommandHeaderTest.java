@@ -66,7 +66,21 @@ public class OldCommandHeaderTest {
             "replace Frac if(Frac='','none',Frac) | select Chrom,Pos,Frac",
             "calcifmissing Extra Num+1 | select Chrom,Pos,Extra",
             "calcifmissing Extra Num+1 | where Extra > 2",
-            "calcifmissing Extra #3 | select Chrom,Pos,Extra");
+            "calcifmissing Extra #3 | select Chrom,Pos,Extra",
+            // REPLACE can change a column's type; what follows reads the new values.
+            "replace Num if(Num>2,'big','small') | where Num = 'big'",
+            "replace Num if(Num>2,'big','small') | sort genome -c Num",
+            "replace Word len(Word) | where Word > 3",
+            "replace Num Num*2 | where Num > 4");
+
+    /** The same commands over NOR input, whose first two columns are not a position. */
+    private static final List<String> NOR_QUERIES = List.of(
+            "nor in.tsv | rename Score S | where S > 2",
+            "nor in.tsv | hide Word | where Score > 2",
+            "nor in.tsv | replace Word upper(Word)",
+            "nor in.tsv | replace Name upper(Name) | select Name,Score",
+            "nor in.tsv | calcifmissing Extra Score+1 | select Extra",
+            "nor in.tsv | distinct");
 
     @BeforeClass
     public static void oldEngine() {
@@ -83,12 +97,23 @@ public class OldCommandHeaderTest {
         assertAllMatch(true);
     }
 
+    @Test
+    public void norInputAnswersAsOldGorpipe() throws IOException {
+        assertAllMatch(false, NOR_QUERIES);
+    }
+
     private void assertAllMatch(boolean typed) throws IOException {
-        Path root = tmp.newFolder(typed ? "typed" : "untyped").toPath();
+        List<String> queries = new ArrayList<>();
+        for (String step : QUERIES) queries.add("gor in.gor | " + step);
+        assertAllMatch(typed, queries);
+    }
+
+    private void assertAllMatch(boolean typed, List<String> queries) throws IOException {
+        Path root = tmp.newFolder().toPath();
         Files.writeString(root.resolve("in.gor"), fixture(typed));
+        Files.writeString(root.resolve("in.tsv"), norFixture());
         List<String> mismatches = new ArrayList<>();
-        for (String step : QUERIES) {
-            String q = "gor in.gor | " + step;
+        for (String q : queries) {
             List<String> expected = old(root, q);
             for (String model : MODELS) {
                 List<String> actual;
@@ -152,10 +177,28 @@ public class OldCommandHeaderTest {
         return sb.toString();
     }
 
-    /** Old gorpipe's answer, header first. */
+    /** Rows that do not start with a position: names, scores, words. */
+    private static String norFixture() {
+        StringBuilder sb = new StringBuilder("#Name\tScore\tWord\n");
+        for (int i = 0; i < 30; i++) {
+            sb.append("n").append(i).append('\t').append(i % 3 == 0 ? "" : String.valueOf(i % 7))
+              .append('\t').append(i % 4 == 0 ? "" : "w" + (i % 5)).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /**
+     * Old gorpipe's answer, header first. For NOR it is run the way its test harness runs it,
+     * which shows the two placeholder columns old gorpipe puts in front of NOR rows; they are not
+     * part of the answer.
+     */
     private static List<String> old(Path root, String q) {
         String out = gorsat.TestUtils.runGorPipe(q, root.toString(), false, "");
-        return new ArrayList<>(List.of(out.split("\n")));
+        List<String> lines = new ArrayList<>(List.of(out.split("\n")));
+        if (q.startsWith("nor ")) {
+            lines.replaceAll(l -> l.split("\t", 3).length < 3 ? "" : l.split("\t", 3)[2]);
+        }
+        return lines;
     }
 
     /** gornew's answer, header first. */

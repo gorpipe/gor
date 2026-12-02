@@ -454,17 +454,24 @@ refined, its entry here is updated rather than a new one added.
      - **group** adapters for a family of commands that behave alike: header-only commands
        (RENAME, PREFIX, CALCIFMISSING on an existing column) that only rename columns
        (`HeaderOnlyAdapter`, run as a renaming `ProjectionExec`); column subsets (HIDE, TRYHIDE:
-       read only the position, hand on the kept columns); commands appending computed columns
-       (CALCIFMISSING: read what the expression names) — in Scala `OldCommandAdapters`;
+       read nothing, copy the kept columns); commands appending computed columns (CALCIFMISSING:
+       read what the expression names);
      - **per-command** adapters that describe one command exactly (REPLACE: reads the columns it
        replaces and what the expression names; WHERE, TOP, SORT -c run as old commands over row
        views in `AdapterPlanner`).
 
-     An adapter that says what an old command reads lets the optimizer drop columns before it.
-     The command is still set up for the header it was described with, and is fed an empty
-     cell for each column dropped. A column an old command computes is of a type gornew does not
-     know, so it is described as unknown. An expression that reaches columns without naming them
-     (`#3`, `$3`, `#rc`, COLS2LIST) is taken to read every column.
+     What is known about an old command is worked out once, when the query is parsed, and kept
+     on the plan in `OldHeader`: the header old gorpipe gave, and — for a described command —
+     which input column each output column copies unchanged and which input columns it reads
+     (Scala `OldCommandAdapters` describes them). The schema's types and the column flow
+     (`DescribedOldCommandAdapter`) both come from that one record. A copied column keeps its
+     type and identity; a column the command makes — computed or replaced — is text of unknown
+     type, since old gorpipe works its type out from the expression. Knowing what an old command
+     reads lets the optimizer drop columns before it; the command is still set up for the header
+     it was described with, and fed an empty cell for each column dropped. An expression is taken
+     to read every column whose name occurs in its text, and every column if it reaches columns
+     without naming them (`#3`, `$3`, `#rc`, COLS2LIST). NOR rows reach old gorpipe behind the
+     two placeholder columns old gorpipe itself puts in front of them.
    - *Native*: a full re-implementation that makes full use of the columnar model (vectorized
      WHERE, CALC over arrays, MERGE, JOIN, GROUP, SORT).
 6. **Every step describes its columns.** For each input: the columns in (ordered header), the
@@ -487,6 +494,10 @@ refined, its entry here is updated rather than a new one added.
    `OldCommandResolver` supplied by the Scala bridge) what header an old command gives, so later
    steps can name columns it renamed or added. Types are not stored with that header; they are
    taken from the input each time, since source types can still be inferred after parsing.
+9. **The core does not depend on old gorpipe.** gornew compiles and publishes without it, and
+   finds it at run time through `ServiceLoader` (`planner/OldEngine`). The command line's
+   distribution, the benchmark and the tests carry the bridge; without it a query with an old
+   command fails to plan.
 
 ### Where it lives
 
@@ -495,9 +506,9 @@ refined, its entry here is updated rather than a new one added.
 | Per-step description | `flow/StepFlow`, `InputFlow`, `OutColumn`, `ColumnRef` (input + position) |
 | Typed header with ids | `flow/FlowColumn` (id, name, type, declared) |
 | Both passes | `flow/ColumnFlowAnalyzer` (forward, assigns ids), `flow/PlanFlow` (backward: `liveColumns`, `typedNeeded`, `assumedFromSources`) |
-| Adapters by command | `flow/CommandAdapters.forNode` → own adapter, else `HeaderOnlyAdapter`, else `OpaqueAdapter` |
-| Old-command header | `parser/OldCommandResolver`, `logical/OldHeader`; Scala `OldCommandHeaderResolver` |
-| Finding old gorpipe | `planner/OldEngine` (ServiceLoader); Scala `BridgedOldEngine`, on the runtime classpath of the CLI and the benchmark |
+| Adapters by command | `flow/CommandAdapters.forNode` → `HeaderOnlyAdapter` / `DescribedOldCommandAdapter` for an old command old gorpipe described, else the command's own adapter, else `OpaqueAdapter` |
+| Old-command header and description | `parser/OldCommandResolver`, `logical/OldHeader`; Scala `OldCommandHeaderResolver`, `OldCommandAdapters` |
+| Finding old gorpipe | `planner/OldEngine` (ServiceLoader); Scala `BridgedOldEngine`, in the CLI distribution's `lib`, the benchmark's and the tests' runtime classpath — not in gornew's POM |
 | Pruning to the driver | `optimizer/ColumnPruningRule` → `Scan.withProjection` → `ScanExec` → `DataSource.scan(columns)` |
 | Typing undeclared sources | `QueryParser.inferUndeclaredTypes` → `InferredTypesDataSource` / `DataSource.withTypes` |
 
@@ -511,6 +522,10 @@ refined, its entry here is updated rather than a new one added.
 - `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, and builds
   its output batches through the query's row model from the text old gorpipe wrote; it is the
   generic fallback, not a fast path.
+- The old gorpipe session a query uses is never closed, and is set up without the query's
+  credentials (`ExecutionContext.auth`).
+- GROUP reads its whole input before handing on the first group; its output is batched to the
+  setting, but it does not stream.
 
 ---
 

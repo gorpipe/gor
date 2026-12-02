@@ -17,6 +17,9 @@ project(':bench') {
         // which would change the published engine POM.
         implementation project(':model')
 
+        // Old gorpipe's commands, found by gornew through ServiceLoader, as the command line has.
+        runtimeOnly project(':gornew-adapters-scala')
+
         implementation "org.yaml:snakeyaml:_"
         implementation "com.fasterxml.jackson.core:jackson-databind:_"
 
@@ -53,7 +56,7 @@ project(':bench') {
         classpath = sourceSets.main.runtimeClasspath
         jvmArgs arrowJvmArgs
         workingDir = projectDir
-        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') }
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
     }
 
     tasks.register('accept', JavaExec) {
@@ -63,7 +66,7 @@ project(':bench') {
         classpath = sourceSets.main.runtimeClasspath
         jvmArgs arrowJvmArgs
         workingDir = projectDir
-        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') }
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
     }
 
     tasks.register('report', JavaExec) {
@@ -73,6 +76,6 @@ project(':bench') {
         classpath = sourceSets.main.runtimeClasspath
         jvmArgs arrowJvmArgs
         workingDir = projectDir
-        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') }
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
     }
 }

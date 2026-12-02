@@ -47,10 +47,13 @@ public class OldCommandFlowTest {
                 // A column that is there already is not computed: CALCIFMISSING only renames.
                 {"calcifmissing Num Frac+1 | select Chrom,Pos,Num", "Chrom,Pos,Num"},
                 // Columns reached by number, or the whole row, are not named: everything is read.
-                {"calcifmissing Extra #3 | select Chrom,Pos,Extra", "Chrom,Pos,Num,Frac,Word"},
-                {"replace Word #rc | select Chrom,Pos,Word", "Chrom,Pos,Num,Frac,Word"},
+                {"calcifmissing Extra #3 | select Chrom,Pos,Extra", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"},
+                {"replace Word #rc | select Chrom,Pos,Word", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"},
+                // A name that is not a plain word is still found in the expression.
+                {"calcifmissing Extra 1000G_AF+1 | select Chrom,Pos,Extra", "Chrom,Pos,1000G_AF"},
+                {"replace Word gnomAD.AF | select Chrom,Pos,Word", "Chrom,Pos,Word,gnomAD.AF"},
                 // A command with no adapter of its own reads everything.
-                {"distinct | select Chrom,Pos,Num", "Chrom,Pos,Num,Frac,Word"}};
+                {"distinct | select Chrom,Pos,Num", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"}};
         try (SimpleContext ctx = new SimpleContext(root, 1, "oldflow")) {
             for (String[] c : cases) {
                 LogicalPlan plan = parse(ctx, root, "gor in.gor | " + c[0]);
@@ -87,8 +90,11 @@ public class OldCommandFlowTest {
                         .optimize(parse(ctx, root, "gor in.gor | " + step));
                 LogicalPlan old = optimized.children().get(0);
                 assertTrue(step, scan(optimized).schema().size() < 5);
-                assertEquals(step, org.gorpipe.gornew.flow.RowEffect.PRESERVED,
-                        ColumnFlowAnalyzer.analyze(optimized).of(old).rows());
+                var flow = ColumnFlowAnalyzer.analyze(optimized).of(old);
+                // Described, not generic: it reads less than it is given, and carries something.
+                assertTrue(step, flow.inputs().get(0).used().size() < flow.inputs().get(0).in().size()
+                        || flow.out().stream().anyMatch(c ->
+                                c.origin() == org.gorpipe.gornew.flow.OutColumn.Origin.CARRIED));
             }
         }
     }
@@ -106,10 +112,11 @@ public class OldCommandFlowTest {
 
     private Path fixture() throws IOException {
         Path root = tmp.getRoot().toPath();
-        StringBuilder sb = new StringBuilder("#Chrom\tPos\tNum\tFrac\tWord\n");
+        StringBuilder sb = new StringBuilder("#Chrom\tPos\tNum\tFrac\tWord\t1000G_AF\tgnomAD.AF\n");
         for (int i = 0; i < 50; i++) {
             sb.append("chr1\t").append(100 + i).append('\t').append(i % 7).append('\t')
-              .append(i % 3).append(".5\tw").append(i % 4).append('\n');
+              .append(i % 3).append(".5\tw").append(i % 4).append("\t0.").append(i % 9)
+              .append("\t0.0").append(i % 5).append('\n');
         }
         Files.writeString(root.resolve("in.gor"), sb.toString());
         return root;
