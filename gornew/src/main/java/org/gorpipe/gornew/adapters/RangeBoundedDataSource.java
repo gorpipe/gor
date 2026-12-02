@@ -90,6 +90,12 @@ public final class RangeBoundedDataSource implements DataSource {
         @Override
         public CloseableBatchIterator scan(List<String> projection,
                                            org.gorpipe.gornew.api.RowModel model) {
+            return scan(projection, model, org.gorpipe.gornew.api.Batches.rows());
+        }
+
+        @Override
+        public CloseableBatchIterator scan(List<String> projection,
+                                           org.gorpipe.gornew.api.RowModel model, int batchRows) {
             // The range filter reads Chrom and Pos, so they have to be in the batch even when the
             // caller did not ask for them. Append the missing ones, filter, then drop them again.
             List<String> effective = withChromAndPos(projection);
@@ -99,7 +105,7 @@ public final class RangeBoundedDataSource implements DataSource {
                 throw new IllegalStateException("-p needs " + inner.schema().field(chrIdx).name()
                         + " and " + inner.schema().field(posIdx).name() + " in the scan; got " + effective);
             }
-            CloseableBatchIterator it = new BoundedIterator(inner.scan(effective, model), chrPos, posPos, model);
+            CloseableBatchIterator it = new BoundedIterator(inner.scan(effective, model, batchRows), chrPos, posPos, model);
             return effective.size() == projection.size() ? it : new TrimmingIterator(it, projection.size(), model);
         }
     }

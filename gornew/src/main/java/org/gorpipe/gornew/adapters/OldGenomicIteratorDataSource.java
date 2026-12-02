@@ -125,6 +125,12 @@ public final class OldGenomicIteratorDataSource
         @Override
         public CloseableBatchIterator scan(List<String> projection,
                                            org.gorpipe.gornew.api.RowModel model) {
+            return scan(projection, model, org.gorpipe.gornew.api.Batches.rows());
+        }
+
+        @Override
+        public CloseableBatchIterator scan(List<String> projection,
+                                           org.gorpipe.gornew.api.RowModel model, int batchRows) {
             if (consumed) {
                 throw new IllegalStateException("DataSource already consumed: " + path);
             }
@@ -145,7 +151,7 @@ public final class OldGenomicIteratorDataSource
                 }
                 outSchema = schema.project(indexes);
             }
-            return new BatchIt(indexes, outSchema, org.gorpipe.gornew.api.Batches.rows(), model);
+            return new BatchIt(indexes, outSchema, batchRows, model);
         }
     }
 

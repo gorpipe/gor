@@ -8,9 +8,10 @@ package org.gorpipe.gornew.api;
  * suits all the row models: big enough that the work per batch outweighs the cost of passing it
  * on, small enough that a batch stays in cache.
  *
- * Set with the system property {@code gornew.batch.size} or {@link #setRows}, before a query
- * starts; it applies to the whole process. An Arrow file is the exception: its batches are the
- * ones it was written with.
+ * This is the process default, set with the system property {@code gornew.batch.size} or
+ * {@link #setRows}. A query can have its own: its {@code ExecutionContext.defaultBatchSize()},
+ * which readers and operators ask for when the query runs ({@code --batch-size} on the CLI). An
+ * Arrow file is the exception: its batches are the ones it was written with.
  */
 public final class Batches {
 
@@ -26,7 +27,7 @@ public final class Batches {
         return rows;
     }
 
-    /** Sets the number of rows a batch is filled to, for queries started after this. */
+    /** Sets the process default, for queries started after this that do not set their own. */
     public static void setRows(int n) {
         if (n < 1) throw new IllegalArgumentException("Batch size must be at least 1, got " + n);
         rows = n;

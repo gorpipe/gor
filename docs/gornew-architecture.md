@@ -441,10 +441,11 @@ refined, its entry here is updated rather than a new one added.
    old gorpipe. Every change is checked by queries run through both engines.
 4. **Batches always.** Every operator — adapter or native — consumes and produces batches of rows,
    never single rows, so that columnar work can be added to any step later without changing its
-   neighbours, at no cost to the line model. The batch size is one setting, `api/Batches`:
-   the system property `gornew.batch.size` or the CLI's `--batch-size`, default 1024 rows
-   (100–1000 is the intended range). It applies to the whole process; an Arrow file keeps the
-   batches it was written with.
+   neighbours, at no cost to the line model. The batch size is one setting per query,
+   `ExecutionContext.defaultBatchSize()` (the CLI's `--batch-size`), which every reader and
+   operator asks for when the query runs; its default is the process's, `api/Batches` (the system
+   property `gornew.batch.size`, 1024 rows; 100–1000 is the intended range). An Arrow file keeps
+   the batches it was written with.
 5. **Two implementations of a command, in order.**
    - *Adapter*: the old gorpipe command runs unchanged, with gornew's new functionality (column
      flow, pruning, typing, batching) added around it. This is the low-risk path and covers every
@@ -516,7 +517,6 @@ refined, its entry here is updated rather than a new one added.
 
 ### Open items
 
-- The batch size is per process, not per query.
 - Old commands other than those above have only the generic adapter: they read every column,
   which stops pruning and inference at them. More group and per-command adapters are added by
   use.

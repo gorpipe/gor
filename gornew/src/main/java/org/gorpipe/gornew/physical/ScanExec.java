@@ -47,9 +47,11 @@ public final class ScanExec implements PhysicalPlan {
             // One partition reads on a thread of its own, a batch ahead of the consumer, so that
             // reading and processing overlap rather than alternating.
             return wrap(new PrefetchingBatchIterator(
-                    partitions.get(0).scan(projection, ctx.rowModel()), ctx.queryId()));
+                    partitions.get(0).scan(projection, ctx.rowModel(), ctx.defaultBatchSize()),
+                    ctx.queryId()));
         }
-        return new ParallelDrainIterator(partitions, ctx.executor(), ctx.rowModel());
+        return new ParallelDrainIterator(partitions, ctx.executor(), ctx.rowModel(),
+                ctx.defaultBatchSize());
     }
 
     private CloseableBatchIterator wrap(CloseableBatchIterator inner) {
@@ -82,10 +84,12 @@ public final class ScanExec implements PhysicalPlan {
         private volatile boolean closed = false;
 
         private final org.gorpipe.gornew.api.RowModel model;
+        private final int batchRows;
 
         ParallelDrainIterator(List<Partition> partitions, ExecutorService executor,
-                              org.gorpipe.gornew.api.RowModel model) {
+                              org.gorpipe.gornew.api.RowModel model, int batchRows) {
             this.model = model;
+            this.batchRows = batchRows;
             this.partitionCount = partitions.size();
             this.queues = new ArrayList<>(partitionCount);
             this.futures = new ArrayList<>(partitionCount);
@@ -101,7 +105,7 @@ public final class ScanExec implements PhysicalPlan {
 
         private void produce(Partition p, BlockingQueue<Object> queue) {
             Object terminal = EOF;
-            try (CloseableBatchIterator it = p.scan(projection, model)) {
+            try (CloseableBatchIterator it = p.scan(projection, model, batchRows)) {
                 while (it.hasNext()) {
                     if (closed) return;
                     RecordBatch b = it.next();

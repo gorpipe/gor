@@ -168,7 +168,7 @@ public final class GroupWindowExec implements PhysicalPlan {
         }
 
         rowsOut.addAndGet(out.size());
-        return new GroupsIterator(out, ctx.rowModel(), org.gorpipe.gornew.api.Batches.rows());
+        return new GroupsIterator(out, ctx.rowModel(), ctx.defaultBatchSize());
     }
 
     /**

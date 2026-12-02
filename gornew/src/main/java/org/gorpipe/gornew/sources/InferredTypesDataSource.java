@@ -194,7 +194,12 @@ public final class InferredTypesDataSource implements DataSource {
 
         @Override
         public CloseableBatchIterator scan(List<String> projection, RowModel model) {
-            CloseableBatchIterator it = inner.scan(projection, model);
+            return scan(projection, model, org.gorpipe.gornew.api.Batches.rows());
+        }
+
+        @Override
+        public CloseableBatchIterator scan(List<String> projection, RowModel model, int batchRows) {
+            CloseableBatchIterator it = inner.scan(projection, model, batchRows);
             return new CloseableBatchIterator() {
                 @Override
                 public boolean hasNext() {

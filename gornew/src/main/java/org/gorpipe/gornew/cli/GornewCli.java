@@ -64,7 +64,7 @@ public final class GornewCli implements Callable<Integer> {
         Path root = projectRoot != null ? projectRoot : Paths.get(".").toAbsolutePath().normalize();
         try (AutoCloseable ignored = QueryIdMdc.set(queryId);
              SimpleContext ctx = new SimpleContext(root, parallelism, queryId)) {
-            org.gorpipe.gornew.api.Batches.setRows(batchSize);
+            ctx.setBatchSize(batchSize);
             for (String v : vars) {
                 int eq = v.indexOf('=');
                 if (eq < 0) throw new IllegalArgumentException("--var requires name=value, got: " + v);

@@ -18,7 +18,6 @@ import java.util.concurrent.atomic.AtomicLong;
 
 public final class MergeExec implements PhysicalPlan {
     /** Rows per output batch, as configured when this step was planned. */
-    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan leftPlan;
     private final PhysicalPlan rightPlan;
@@ -42,7 +41,7 @@ public final class MergeExec implements PhysicalPlan {
     public CloseableBatchIterator execute(ExecutionContext ctx) {
         CloseableBatchIterator left = leftPlan.execute(ctx);
         CloseableBatchIterator right = rightPlan.execute(ctx);
-        return ordered ? new OrderedMergeIt(left, right, ctx.rowModel()) : new ConcatIt(left, right);
+        return ordered ? new OrderedMergeIt(left, right, ctx.rowModel(), ctx.defaultBatchSize()) : new ConcatIt(left, right);
     }
 
     @Override
@@ -97,6 +96,8 @@ public final class MergeExec implements PhysicalPlan {
     }
 
     private final class OrderedMergeIt implements CloseableBatchIterator {
+        /** Rows per output batch: the query's batch size. */
+        private final int batchRows;
         private final Cursor leftCur;
         private final Cursor rightCur;
         private RecordBatch pending;
@@ -112,9 +113,11 @@ public final class MergeExec implements PhysicalPlan {
         /** Whether a batch of either input can stand as an output batch unchanged. */
         private final boolean sameShape;
         /** Each planned output row: where in its side's batch, and which side that is. */
-        private final int[] picks = new int[batchRows];
+        private final int[] picks;
 
-        OrderedMergeIt(CloseableBatchIterator left, CloseableBatchIterator right, RowModel model) {
+        OrderedMergeIt(CloseableBatchIterator left, CloseableBatchIterator right, RowModel model, int batchRows) {
+            this.batchRows = batchRows;
+            this.picks = new int[batchRows];
             this.model = model;
             // Resolved once and shared by both sides: the model does not change mid-query.
             PositionKernel positions = model.kernel(PositionKernel.class)

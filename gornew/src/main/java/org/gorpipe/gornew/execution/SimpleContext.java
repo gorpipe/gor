@@ -24,6 +24,7 @@ public final class SimpleContext implements ExecutionContext {
     private java.nio.file.Path cacheDir = null;
     private String securityContext = "";
     private org.gorpipe.gornew.api.RowModel rowModel = org.gorpipe.gornew.api.RowModels.defaultModel();
+    private int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     public SimpleContext(Path projectRoot, int parallelism, String queryId) {
         this.projectRoot = projectRoot;
@@ -96,6 +97,15 @@ public final class SimpleContext implements ExecutionContext {
 
     @Override
     public org.gorpipe.gornew.api.RowModel rowModel() { return rowModel; }
+
+    /** Sets how many rows this query's batches hold, as {@code --batch-size} does on the CLI. */
+    public void setBatchSize(int rows) {
+        if (rows < 1) throw new IllegalArgumentException("Batch size must be at least 1, got " + rows);
+        this.batchRows = rows;
+    }
+
+    @Override
+    public int defaultBatchSize() { return batchRows; }
 
     public void setCacheDir(java.nio.file.Path dir) { this.cacheDir = dir; }
 

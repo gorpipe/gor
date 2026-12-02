@@ -113,6 +113,11 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
 
         @Override
         public CloseableBatchIterator scan(List<String> projection, RowModel model) {
+            return scan(projection, model, org.gorpipe.gornew.api.Batches.rows());
+        }
+
+        @Override
+        public CloseableBatchIterator scan(List<String> projection, RowModel model, int batchRows) {
             try {
                 BlockCompressedInputStream bcis = new BlockCompressedInputStream(path.toFile());
                 bcis.seek(vfp);
@@ -122,7 +127,8 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
                 // header. Skip every header line — a file written with a "##types:" pragma has
                 // two — so the first data read lands on an actual data row.
                 int headersToSkip = (vfp == 0) ? headerLines : 0;
-                return new SeekBatchIterator(reader, chr, schema, projection, headersToSkip, model);
+                return new SeekBatchIterator(reader, chr, schema, projection, headersToSkip, model,
+                        batchRows);
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to seek into " + path + " for " + chr, e);
             }
@@ -147,10 +153,13 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         private boolean closed;
 
         private final RowModel model;
+        private final int batchRows;
 
         SeekBatchIterator(BufferedReader reader, String chr, Schema schema,
-                          List<String> projection, int headersToSkip, RowModel model) {
+                          List<String> projection, int headersToSkip, RowModel model,
+                          int batchRows) {
             this.model = model;
+            this.batchRows = batchRows;
             this.reader = reader;
             this.chr = chr;
             if (projection.isEmpty()) {
@@ -207,9 +216,9 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, org.gorpipe.gornew.api.Batches.rows())) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, batchRows)) {
                 int n = 0;
-                while (n < org.gorpipe.gornew.api.Batches.rows() && peeked != null) {
+                while (n < batchRows && peeked != null) {
                     String line = peeked;
                     int fields = TsvFileDataSource.splitOffsets(line, splitLen, starts, ends);
                     for (int c = 0; c < ncols; c++) {

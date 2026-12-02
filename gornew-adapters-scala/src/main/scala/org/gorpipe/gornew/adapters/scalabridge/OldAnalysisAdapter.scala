@@ -19,7 +19,8 @@ import scala.collection.mutable
  *  - Pulls batches from `input`, materialises each row as an old-engine `Row`, and feeds it through
  *    the supplied `Analysis` chain.
  *  - A trailing capturing `SinkAnalysis` collects whatever the chain emits.
- *  - Captured rows are repackaged into `RecordBatch`es of `outBatchSize` and yielded downstream.
+ *  - Captured rows are repackaged into `RecordBatch`es of `outBatchSize` rows — the query's batch
+ *    size when that is `OldAnalysisAdapter.QueryBatchSize` — and yielded downstream.
  *  - On upstream end, `securedFinish` is invoked so the chain can flush any buffered state, and the
  *    remainder is emitted as a final batch.
  *
@@ -42,7 +43,7 @@ final class OldAnalysisAdapter(
 
   /** Fed the input's own header. */
   def this(input: PhysicalPlan, analysisFactory: () => Analysis, outputSchema: Schema) =
-    this(input, analysisFactory, outputSchema, null, null, org.gorpipe.gornew.api.Batches.rows(), false)
+    this(input, analysisFactory, outputSchema, null, null, OldAnalysisAdapter.QueryBatchSize, false)
 
   private val rowsOutCount = new AtomicLong()
 
@@ -63,7 +64,8 @@ final class OldAnalysisAdapter(
     head.securedSetup(null)
 
     val inner = input.execute(ctx)
-    new BridgeIterator(inner, head, sink, inSchema, ctx.rowModel())
+    val batchRows = if (outBatchSize > 0) outBatchSize else ctx.defaultBatchSize()
+    new BridgeIterator(inner, head, sink, inSchema, ctx.rowModel(), batchRows)
   }
 
   /** The header the command sees: the one it was described with, typed from the input. */
@@ -93,7 +95,8 @@ final class OldAnalysisAdapter(
       head: Analysis,
       sink: SinkAnalysis,
       inSchema: Schema,
-      model: RowModel
+      model: RowModel,
+      outBatchSize: Int
   ) extends CloseableBatchIterator {
 
     private val pending = new mutable.ArrayBuffer[Row]()
@@ -219,6 +222,9 @@ final class OldAnalysisAdapter(
 }
 
 object OldAnalysisAdapter {
+
+  /** As the batch size: the one of the query, asked for when it runs. */
+  val QueryBatchSize = 0
 
   /**
    * Where each column of `described` is in `input`: its position, or -1 when the column is no

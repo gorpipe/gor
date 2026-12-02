@@ -6,7 +6,6 @@ import java.util.*;
 
 public final class VarJoinExec implements PhysicalPlan {
     /** Rows per output batch, as configured when this step was planned. */
-    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan leftPlan;
     private final PhysicalPlan rightPlan;
@@ -28,7 +27,7 @@ public final class VarJoinExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
-        return new VarJoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx), ctx.rowModel());
+        return new VarJoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx), ctx.rowModel(), ctx.defaultBatchSize());
     }
 
     private int rightDataCols() { return rightPlan.schema().size() - 2; }
@@ -43,6 +42,8 @@ public final class VarJoinExec implements PhysicalPlan {
     }
 
     private final class VarJoinIt implements CloseableBatchIterator {
+        /** Rows per output batch: the query's batch size. */
+        private final int batchRows;
         private final CloseableBatchIterator leftIt;
         private final CloseableBatchIterator rightIt;
         private RecordBatch leftBatch;
@@ -76,7 +77,8 @@ public final class VarJoinExec implements PhysicalPlan {
         private final org.gorpipe.gornew.api.RowModel model;
 
         VarJoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt,
-                  org.gorpipe.gornew.api.RowModel model) {
+                  org.gorpipe.gornew.api.RowModel model, int batchRows) {
+            this.batchRows = batchRows;
             this.leftIt = leftIt;
             this.rightIt = rightIt;
             this.model = model;

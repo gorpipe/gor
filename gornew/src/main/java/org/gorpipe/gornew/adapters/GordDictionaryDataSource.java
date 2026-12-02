@@ -134,7 +134,14 @@ public final class GordDictionaryDataSource implements DataSource {
             // A dictionary entry is one logical stream, but its source may partition internally —
             // a local .gorz with a .gori companion yields one partition per chromosome. Read them
             // all, in order, or the entry silently loses every chromosome but the first.
-            return new ConcatIterator(openSource(filePath).partitions(), projection, model);
+            return scan(projection, model, org.gorpipe.gornew.api.Batches.rows());
+        }
+
+        @Override
+        public org.gorpipe.gornew.api.CloseableBatchIterator scan(List<String> projection,
+                                                                  org.gorpipe.gornew.api.RowModel model,
+                                                                  int batchRows) {
+            return new ConcatIterator(openSource(filePath).partitions(), projection, model, batchRows);
         }
 
         @Override
@@ -142,8 +149,7 @@ public final class GordDictionaryDataSource implements DataSource {
             // A dictionary entry is one logical stream, but its source may partition internally —
             // a local .gorz with a .gori companion yields one partition per chromosome. Read them
             // all, in order, or the entry silently loses every chromosome but the first.
-            return new ConcatIterator(openSource(filePath).partitions(), projection,
-                    org.gorpipe.gornew.api.RowModels.defaultModel());
+            return scan(projection, org.gorpipe.gornew.api.RowModels.defaultModel());
         }
     }
 
@@ -156,9 +162,11 @@ public final class GordDictionaryDataSource implements DataSource {
         private boolean closed;
 
         private final org.gorpipe.gornew.api.RowModel model;
+        private final int batchRows;
 
         ConcatIterator(List<Partition> parts, List<String> projection,
-                       org.gorpipe.gornew.api.RowModel model) {
+                       org.gorpipe.gornew.api.RowModel model, int batchRows) {
+            this.batchRows = batchRows;
             this.parts = parts;
             this.projection = projection;
             this.model = model;
@@ -173,7 +181,7 @@ public final class GordDictionaryDataSource implements DataSource {
                     current = null;
                 }
                 if (next >= parts.size()) return false;
-                current = parts.get(next++).scan(projection, model);
+                current = parts.get(next++).scan(projection, model, batchRows);
             }
             return true;
         }

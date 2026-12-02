@@ -22,7 +22,10 @@ public interface ExecutionContext extends AutoCloseable {
         return "";
     }
 
-    /** Rows per batch; see {@link Batches}. */
+    /**
+     * How many rows this query's batches hold. Every reader and operator builds its batches to it
+     * when the query runs; the process default is {@link Batches#rows()}.
+     */
     default int defaultBatchSize() {
         return Batches.rows();
     }

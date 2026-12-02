@@ -121,6 +121,11 @@ public final class TsvFileDataSource implements DataSource {
 
             @Override
             public CloseableBatchIterator scan(List<String> projection, RowModel model) {
+                return scan(projection, model, org.gorpipe.gornew.api.Batches.rows());
+            }
+
+            @Override
+            public CloseableBatchIterator scan(List<String> projection, RowModel model, int batchRows) {
                 int[] indexes;
                 Schema outSchema;
                 if (projection.isEmpty()) {
@@ -133,11 +138,11 @@ public final class TsvFileDataSource implements DataSource {
                     outSchema = schema.project(indexes);
                 }
                 if (file != null) {
-                    return new ByteIt(file, indexes, outSchema, headerLines, model,
+                    return new ByteIt(file, indexes, outSchema, headerLines, model, batchRows,
                             rangeChrom, rangeStart, rangeStop);
                 }
                 try {
-                    return new It(streamFactory.call(), indexes, outSchema, headerLines, model);
+                    return new It(streamFactory.call(), indexes, outSchema, headerLines, model, batchRows);
                 } catch (IOException e) {
                     throw new UncheckedIOException("Failed to open TSV source", e);
                 } catch (Exception e) {
@@ -156,6 +161,7 @@ public final class TsvFileDataSource implements DataSource {
         private final int[] indexes;
         private final Schema outSchema;
         private final RowModel model;
+        private final int batchRows;
         private final int[] starts;
         private final int[] ends;
         /** The current line, as bytes of the reader's own buffer. */
@@ -175,8 +181,9 @@ public final class TsvFileDataSource implements DataSource {
         private boolean pastRange;
 
         ByteIt(Path path, int[] indexes, Schema outSchema, int headerLines, RowModel model,
-               String rangeChrom, int rangeStart, int rangeStop) {
+               int batchRows, String rangeChrom, int rangeStart, int rangeStop) {
             this.path = path;
+            this.batchRows = batchRows;
             this.headerLines = headerLines;
             this.indexes = indexes;
             this.outSchema = outSchema;
@@ -299,9 +306,9 @@ public final class TsvFileDataSource implements DataSource {
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, org.gorpipe.gornew.api.Batches.rows())) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, batchRows)) {
                 int n = 0;
-                while (n < org.gorpipe.gornew.api.Batches.rows() && hasNext()) {
+                while (n < batchRows && hasNext()) {
                     peekedLength = -2; // consume the peeked line
                     int fields = BlockText.splitOffsets(line, lineFrom, lineLen, schema.size(),
                             starts, ends);
@@ -347,6 +354,7 @@ public final class TsvFileDataSource implements DataSource {
         private final int[] indexes;
         private final Schema outSchema;
         private final RowModel model;
+        private final int batchRows;
         // Reused across rows: field bounds rather than a String per field.
         private final int[] starts;
         private final int[] ends;
@@ -354,8 +362,10 @@ public final class TsvFileDataSource implements DataSource {
         private boolean closed;
         private int headersLeft;
 
-        It(BufferedReader r, int[] indexes, Schema outSchema, int headerLines, RowModel model) {
+        It(BufferedReader r, int[] indexes, Schema outSchema, int headerLines, RowModel model,
+           int batchRows) {
             this.reader = r;
+            this.batchRows = batchRows;
             this.indexes = indexes;
             this.outSchema = outSchema;
             this.headersLeft = headerLines;
@@ -393,9 +403,9 @@ public final class TsvFileDataSource implements DataSource {
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, org.gorpipe.gornew.api.Batches.rows())) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, batchRows)) {
                 int n = 0;
-                while (n < org.gorpipe.gornew.api.Batches.rows() && peeked != null) {
+                while (n < batchRows && peeked != null) {
                     String line = peeked;
                     peeked = readLine();
                     int fields = splitOffsets(line, schema.size(), starts, ends);

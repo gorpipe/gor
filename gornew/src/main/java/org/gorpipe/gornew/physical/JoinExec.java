@@ -23,7 +23,6 @@ import java.util.NoSuchElementException;
 public final class JoinExec implements PhysicalPlan {
 
     /** Rows per output batch, as configured when this step was planned. */
-    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan leftPlan;
     private final PhysicalPlan rightPlan;
@@ -46,7 +45,7 @@ public final class JoinExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
-        return new JoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx), ctx.rowModel());
+        return new JoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx), ctx.rowModel(), ctx.defaultBatchSize());
     }
 
     @Override
@@ -60,6 +59,8 @@ public final class JoinExec implements PhysicalPlan {
     }
 
     private final class JoinIt implements CloseableBatchIterator {
+        /** Rows per output batch: the query's batch size. */
+        private final int batchRows;
         private final Cursor left;
         private final Cursor right;
         // right rows at current matching key; each is String[rightDataCols]
@@ -89,7 +90,8 @@ public final class JoinExec implements PhysicalPlan {
         private final org.gorpipe.gornew.api.RowModel model;
 
         JoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt,
-               org.gorpipe.gornew.api.RowModel model) {
+               org.gorpipe.gornew.api.RowModel model, int batchRows) {
+            this.batchRows = batchRows;
             this.model = model;
             this.copy = model.kernel(org.gorpipe.gornew.api.kernels.CopyKernel.class)
                     .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericCopy);

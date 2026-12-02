@@ -52,7 +52,6 @@ public final class RowViewExec implements PhysicalPlan {
     }
 
     /** Rows per output batch, as configured when this step was planned. */
-    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan input;
     private final int[] cols;
@@ -121,7 +120,7 @@ public final class RowViewExec implements PhysicalPlan {
             in.close();
             throw e;
         }
-        return filter ? new FilterIt(in, step) : new GatherIt(in, step, ctx.rowModel());
+        return filter ? new FilterIt(in, step) : new GatherIt(in, step, ctx.rowModel(), ctx.defaultBatchSize());
     }
 
     /**
@@ -258,6 +257,8 @@ public final class RowViewExec implements PhysicalPlan {
 
     /** SORT: rows handed back in the command's order, gathered from the batches they came from. */
     private final class GatherIt implements CloseableBatchIterator {
+        /** Rows per output batch: the query's batch size. */
+        private final int batchRows;
         private final CloseableBatchIterator in;
         private final RowStep step;
         private final RowModel model;
@@ -274,7 +275,8 @@ public final class RowViewExec implements PhysicalPlan {
         private boolean inputDone;
         private boolean closed;
 
-        GatherIt(CloseableBatchIterator in, RowStep step, RowModel model) {
+        GatherIt(CloseableBatchIterator in, RowStep step, RowModel model, int batchRows) {
+            this.batchRows = batchRows;
             this.in = in;
             this.step = step;
             this.model = model;

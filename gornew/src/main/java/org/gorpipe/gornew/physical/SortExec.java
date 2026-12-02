@@ -44,7 +44,6 @@ public final class SortExec implements PhysicalPlan {
     /** Kept as a safety net for a pathological row count; the byte budget is what normally fires. */
     private static final int DEFAULT_SPILL_THRESHOLD = Integer.MAX_VALUE;
     /** Rows per output batch, as configured when this step was planned. */
-    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan input;
     private final Schema schema;
@@ -122,7 +121,7 @@ public final class SortExec implements PhysicalPlan {
     public CloseableBatchIterator execute(ExecutionContext ctx) {
         RowModel model = ctx.rowModel();
         if (window > 0) {
-            return new WindowedIt(input.execute(ctx), sortComparator(), model);
+            return new WindowedIt(input.execute(ctx), sortComparator(), model, ctx.defaultBatchSize());
         }
         // Rows go into column arrays that grow by doubling, and sorting permutes an int[] of row
         // indexes. Buffering rows as Object[] instead costs an array per row and a box per numeric
@@ -146,13 +145,13 @@ public final class SortExec implements PhysicalPlan {
         }
 
         if (spills.isEmpty()) {
-            return new BufferedIt(buf, sortedOrder(buf), model);
+            return new BufferedIt(buf, sortedOrder(buf), model, ctx.defaultBatchSize());
         }
         if (buf.size() > 0) {
             spills.add(spillToDisk(buf));
             buf.clear();
         }
-        return new KWayMergeIt(spills, model);
+        return new KWayMergeIt(spills, model, ctx.defaultBatchSize());
     }
 
     /**
@@ -456,6 +455,8 @@ public final class SortExec implements PhysicalPlan {
     }
 
     private final class WindowedIt implements CloseableBatchIterator {
+        /** Rows per output batch: the query's batch size. */
+        private final int batchRows;
         private final CloseableBatchIterator inner;
         private final Comparator<Object[]> cmp;
         private final List<Object[]> buffer = new ArrayList<>();
@@ -468,7 +469,8 @@ public final class SortExec implements PhysicalPlan {
 
         private final RowModel model;
 
-        WindowedIt(CloseableBatchIterator inner, Comparator<Object[]> cmp, RowModel model) {
+        WindowedIt(CloseableBatchIterator inner, Comparator<Object[]> cmp, RowModel model, int batchRows) {
+            this.batchRows = batchRows;
             this.inner = inner;
             this.cmp = cmp;
             this.model = model;
@@ -574,12 +576,15 @@ public final class SortExec implements PhysicalPlan {
 
     /** Emits the buffered rows in sorted order, walking the permutation rather than moving rows. */
     private final class BufferedIt implements CloseableBatchIterator {
+        /** Rows per output batch: the query's batch size. */
+        private final int batchRows;
         private final RowBuffer buf;
         private final int[] order;
         private final RowModel model;
         private int offset;
 
-        BufferedIt(RowBuffer buf, int[] order, RowModel model) {
+        BufferedIt(RowBuffer buf, int[] order, RowModel model, int batchRows) {
+            this.batchRows = batchRows;
             this.buf = buf;
             this.order = order;
             this.model = model;
@@ -610,6 +615,8 @@ public final class SortExec implements PhysicalPlan {
     }
 
     private final class KWayMergeIt implements CloseableBatchIterator {
+        /** Rows per output batch: the query's batch size. */
+        private final int batchRows;
         private final List<Path> spills;
         private final List<BufferedReader> readers = new ArrayList<>();
         private final PriorityQueue<Cursor> heap;
@@ -617,7 +624,8 @@ public final class SortExec implements PhysicalPlan {
 
         private final RowModel model;
 
-        KWayMergeIt(List<Path> spills, RowModel model) {
+        KWayMergeIt(List<Path> spills, RowModel model, int batchRows) {
+            this.batchRows = batchRows;
             this.model = model;
             this.spills = spills;
             // A PriorityQueue is not stable, so break ties on the spill index. Spills are written

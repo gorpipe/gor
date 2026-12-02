@@ -5,7 +5,6 @@ import org.gorpipe.gornew.api.RowModels;
 import org.gorpipe.gornew.execution.SimpleContext;
 import org.gorpipe.gornew.execution.StdoutSink;
 import org.gorpipe.gornew.script.ScriptExecutor;
-import org.junit.After;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
@@ -50,22 +49,15 @@ public class BatchSizeTest {
             // Old gorpipe commands, a header-only one and one it runs over the rows.
             "gor in.gor | rename Count N | where N > 500", "gor in.gor | hide Gene | where Count > 500");
 
-    @After
-    public void restoreDefault() {
-        Batches.setRows(Batches.DEFAULT_ROWS);
-    }
-
     @Test
     public void answersDoNotDependOnTheBatchSize() throws IOException {
         Path root = fixture();
         List<String> mismatches = new ArrayList<>();
         for (String model : MODELS) {
             for (String q : QUERIES) {
-                Batches.setRows(Batches.DEFAULT_ROWS);
-                String expected = run(root, model, q);
+                String expected = run(root, model, q, Batches.DEFAULT_ROWS);
                 for (int size : SIZES) {
-                    Batches.setRows(size);
-                    String actual = run(root, model, q);
+                    String actual = run(root, model, q, size);
                     if (!expected.equals(actual)) {
                         mismatches.add(q + " [" + model + ", " + size + " rows]");
                     }
@@ -78,13 +70,13 @@ public class BatchSizeTest {
     @Test
     public void readersAndOperatorsFillBatchesToTheSetting() throws IOException {
         Path root = fixture();
-        Batches.setRows(7);
         List<String> over = new ArrayList<>();
         for (String model : MODELS) {
             for (String q : QUERIES) {
                 try (SimpleContext ctx = new SimpleContext(root, 2, "batch");
                      var old = org.gorpipe.gornew.planner.OldEngine.sessionFor(ctx)) {
                     ctx.setRowModel(RowModels.require(model));
+                    ctx.setBatchSize(7);
                     var logical = org.gorpipe.gornew.optimizer.Optimizer.defaults().optimize(
                             org.gorpipe.gornew.planner.OldEngine.parser(ctx, old)
                                     .parse(q));
@@ -103,12 +95,55 @@ public class BatchSizeTest {
             }
         }
         assertEquals(String.join("\n", over), 0, over.size());
+        assertEquals("the process default is untouched", Batches.DEFAULT_ROWS, Batches.rows());
     }
 
-    private static String run(Path root, String model, String q) {
+    /**
+     * Two queries in one process, each with its own batch size, running at the same time: each
+     * builds its batches to its own size.
+     */
+    @Test
+    public void eachQueryHasItsOwnBatchSize() throws Exception {
+        Path root = fixture();
+        String q = "gor in.gor | where Count > 100 | merge in.gorz | sort genome";
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var small = pool.submit(() -> maxBatchRows(root, q, 7));
+            var large = pool.submit(() -> maxBatchRows(root, q, 100));
+            assertEquals(7, (int) small.get());
+            assertEquals(100, (int) large.get());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    private static int maxBatchRows(Path root, String q, int size) {
+        try (SimpleContext ctx = new SimpleContext(root, 2, "batch-" + size);
+             var old = org.gorpipe.gornew.planner.OldEngine.sessionFor(ctx)) {
+            ctx.setBatchSize(size);
+            var logical = org.gorpipe.gornew.optimizer.Optimizer.defaults().optimize(
+                    org.gorpipe.gornew.planner.OldEngine.parser(ctx, old).parse(q));
+            var plan = org.gorpipe.gornew.script.PgorExpansion.plan(logical,
+                    org.gorpipe.gornew.planner.OldEngine.planner(old));
+            int max = 0;
+            for (int round = 0; round < 3; round++) {
+                try (var it = plan.execute(ctx)) {
+                    while (it.hasNext()) {
+                        try (var b = it.next()) {
+                            max = Math.max(max, b.rowCount());
+                        }
+                    }
+                }
+            }
+            return max;
+        }
+    }
+
+    private static String run(Path root, String model, String q, int size) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (SimpleContext ctx = new SimpleContext(root, 2, "batch")) {
             ctx.setRowModel(RowModels.require(model));
+            ctx.setBatchSize(size);
             new ScriptExecutor(ctx).run(q,
                     new StdoutSink(new PrintStream(bytes, true, StandardCharsets.UTF_8)));
         }
@@ -129,7 +164,7 @@ public class BatchSizeTest {
               .append(String.format(Locale.ROOT, "%.2f", (i % 17) / 4.0)).append('\n');
         }
         Files.writeString(root.resolve("in.gor"), sb.toString());
-        run(root, "heap", "gor in.gor | write in.gorz");
+        run(root, "heap", "gor in.gor | write in.gorz", Batches.DEFAULT_ROWS);
         return root;
     }
 }

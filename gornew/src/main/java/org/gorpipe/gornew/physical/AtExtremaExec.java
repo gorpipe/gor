@@ -6,7 +6,6 @@ import java.util.*;
 
 public final class AtExtremaExec implements PhysicalPlan {
     /** Rows per output batch, as configured when this step was planned. */
-    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan child;
     private final int binSize;
@@ -30,10 +29,12 @@ public final class AtExtremaExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
-        return new AtIt(child.execute(ctx), ctx.rowModel());
+        return new AtIt(child.execute(ctx), ctx.rowModel(), ctx.defaultBatchSize());
     }
 
     private final class AtIt implements CloseableBatchIterator {
+        /** Rows per output batch: the query's batch size. */
+        private final int batchRows;
         private final CloseableBatchIterator src;
         private final org.gorpipe.gornew.api.RowModel model;
         // The rows tied for the extreme in the current bin, and the rows ready to emit. Both are
@@ -53,7 +54,8 @@ public final class AtExtremaExec implements PhysicalPlan {
         private RecordBatch curBatch = null;
         private int curRow = 0;
 
-        AtIt(CloseableBatchIterator src, org.gorpipe.gornew.api.RowModel model) {
+        AtIt(CloseableBatchIterator src, org.gorpipe.gornew.api.RowModel model, int batchRows) {
+            this.batchRows = batchRows;
             this.src = src;
             this.model = model;
             this.windowBuf = new RowBuffer(outSchema, 64);

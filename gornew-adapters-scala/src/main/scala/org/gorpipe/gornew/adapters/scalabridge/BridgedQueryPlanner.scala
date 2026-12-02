@@ -73,6 +73,6 @@ class BridgedQueryPlanner(contextOf: () => GorContext) extends QueryPlanner {
     }
 
     new OldAnalysisAdapter(child, factory, outSchema, described, layout,
-      org.gorpipe.gornew.api.Batches.rows(), nor)
+      OldAnalysisAdapter.QueryBatchSize, nor)
   }
 }

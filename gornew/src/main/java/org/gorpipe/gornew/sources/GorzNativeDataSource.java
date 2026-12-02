@@ -234,6 +234,11 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
 
             @Override
             public CloseableBatchIterator scan(List<String> projection, RowModel model) {
+                return scan(projection, model, org.gorpipe.gornew.api.Batches.rows());
+            }
+
+            @Override
+            public CloseableBatchIterator scan(List<String> projection, RowModel model, int batchRows) {
                 int[] indexes;
                 Schema outSchema;
                 if (projection.isEmpty()) {
@@ -247,7 +252,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
                     }
                     outSchema = schema.project(indexes);
                 }
-                return new BlockIterator(path, schema.size(), indexes, outSchema, model,
+                return new BlockIterator(path, schema.size(), indexes, outSchema, model, batchRows,
                         rangeChrom, rangeStart, rangeStop, blocksStart);
             }
         });
@@ -263,6 +268,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         private final int[] indexes;
         private final Schema outSchema;
         private final RowModel model;
+        private final int batchRows;
         private final Unzipper unzipper = new Unzipper();
 
         /** Decompressed block text, reused and grown as blocks demand. */
@@ -306,7 +312,9 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         private boolean lastInRange;
 
         BlockIterator(Path path, int sourceColumns, int[] indexes, Schema outSchema, RowModel model,
-                      String rangeChrom, int rangeStart, int rangeStop, long blocksStart) {
+                      int batchRows, String rangeChrom, int rangeStart, int rangeStop,
+                      long blocksStart) {
+            this.batchRows = batchRows;
             this.rangeChrom = rangeChrom == null ? null
                     : rangeChrom.getBytes(StandardCharsets.UTF_8);
             this.rangeStart = rangeStart;
@@ -353,9 +361,9 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, org.gorpipe.gornew.api.Batches.rows())) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, batchRows)) {
                 int n = 0;
-                while (n < org.gorpipe.gornew.api.Batches.rows() && hasNext()) {
+                while (n < batchRows && hasNext()) {
                     int from = cursor;
                     int to = lineEnd(from);
                     cursor = to + 1;

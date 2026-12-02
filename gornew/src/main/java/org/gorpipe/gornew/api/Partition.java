@@ -16,4 +16,14 @@ public interface Partition {
     default CloseableBatchIterator scan(List<String> projection, RowModel model) {
         return scan(projection);
     }
+
+    /**
+     * Scans building batches of at most {@code batchRows} rows in {@code model}: the query's
+     * batch size (see {@link Batches}). A source that builds its batches should override this,
+     * and a source that wraps another should pass the size on; the default is for sources whose
+     * batches are already fixed, such as an Arrow file or an in-memory table.
+     */
+    default CloseableBatchIterator scan(List<String> projection, RowModel model, int batchRows) {
+        return scan(projection, model);
+    }
 }
