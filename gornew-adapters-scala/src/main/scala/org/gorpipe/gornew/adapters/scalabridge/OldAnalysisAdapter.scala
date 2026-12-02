@@ -52,7 +52,7 @@ final class OldAnalysisAdapter(
     head.securedSetup(null)
 
     val inner = input.execute(ctx)
-    new BridgeIterator(inner, head, sink, inSchema)
+    new BridgeIterator(inner, head, sink, inSchema, ctx.rowModel())
   }
 
   private def rowHeaderOf(schema: Schema): RowHeader = {
@@ -77,7 +77,8 @@ final class OldAnalysisAdapter(
       inner: CloseableBatchIterator,
       head: Analysis,
       sink: SinkAnalysis,
-      inSchema: Schema
+      inSchema: Schema,
+      model: RowModel
   ) extends CloseableBatchIterator {
 
     private val pending = new mutable.ArrayBuffer[Row]()
@@ -96,7 +97,7 @@ final class OldAnalysisAdapter(
       val take = math.min(outBatchSize, pending.length)
       val slice = pending.take(take).toList
       pending.remove(0, take)
-      val batch = buildBatch(slice, outputSchema)
+      val batch = buildBatch(slice, outputSchema, model)
       rowsOutCount.addAndGet(batch.rowCount())
       batch
     }
@@ -165,57 +166,33 @@ final class OldAnalysisAdapter(
     new RowBase(sb.toString)
   }
 
-  private def buildBatch(rows: List[Row], schema: Schema): RecordBatch = {
+  /**
+   * The rows old gorpipe emitted, as a batch of the query's row model.
+   *
+   * Each cell goes in as the text old gorpipe wrote, and the model keeps that text for a column
+   * it types as a number — so a decimal spelled 1.00 is written back as 1.00, as old gorpipe
+   * would, and an empty cell stays empty.
+   */
+  private def buildBatch(rows: List[Row], schema: Schema, model: RowModel): RecordBatch = {
     val n = rows.length
     val ncols = schema.size()
-    val cols = new util.ArrayList[ColumnVector](ncols)
-    val nulls = Array.fill(ncols)(new NullBitmap(n))
-    val strBuilders = Array.fill(ncols)(if (schema.field(0) != null) new Array[String](n) else null)
-
-    val builders: Array[AnyRef] = new Array[AnyRef](ncols)
-    var c = 0
-    while (c < ncols) {
-      builders(c) = schema.field(c).`type`() match {
-        case DataType.STRING => new Array[String](n)
-        case DataType.INT => new Array[Int](n)
-        case DataType.LONG | DataType.DOUBLE => new Array[Double](n)
-        case DataType.BOOLEAN => new Array[Boolean](n)
-      }
-      c += 1
-    }
-
-    var i = 0
-    rows.foreach { row =>
-      var col = 0
-      while (col < ncols) {
-        val text: CharSequence = if (col == 0) row.chr else if (col == 1) Integer.toString(row.pos) else row.colAsString(col)
-        val s = if (text == null) "" else text.toString
-        if (s.isEmpty) {
-          nulls(col).setNull(i)
-        } else {
-          schema.field(col).`type`() match {
-            case DataType.STRING => builders(col).asInstanceOf[Array[String]](i) = s
-            case DataType.INT => builders(col).asInstanceOf[Array[Int]](i) = s.toInt
-            case DataType.LONG | DataType.DOUBLE => builders(col).asInstanceOf[Array[Double]](i) = s.toDouble
-            case DataType.BOOLEAN => builders(col).asInstanceOf[Array[Boolean]](i) = s.toBoolean
-          }
+    val builder = model.newBuilder(schema, n)
+    try {
+      var i = 0
+      rows.foreach { row =>
+        var col = 0
+        while (col < ncols) {
+          val text: CharSequence =
+            if (col == 0) row.chr else if (col == 1) Integer.toString(row.pos) else row.colAsString(col)
+          builder.setFromText(col, i, if (text == null) "" else text.toString)
+          col += 1
         }
-        col += 1
+        i += 1
       }
-      i += 1
+      builder.build(n)
+    } finally {
+      builder.close()
     }
-
-    c = 0
-    while (c < ncols) {
-      cols.add(schema.field(c).`type`() match {
-        case DataType.STRING => new StringColumn(builders(c).asInstanceOf[Array[String]], nulls(c))
-        case DataType.INT => new IntColumn(builders(c).asInstanceOf[Array[Int]], nulls(c))
-        case DataType.LONG | DataType.DOUBLE => new DoubleColumn(builders(c).asInstanceOf[Array[Double]], nulls(c))
-        case DataType.BOOLEAN => new BooleanColumn(builders(c).asInstanceOf[Array[Boolean]], nulls(c))
-      })
-      c += 1
-    }
-    RecordBatch.of(schema, cols, n)
   }
 }
 

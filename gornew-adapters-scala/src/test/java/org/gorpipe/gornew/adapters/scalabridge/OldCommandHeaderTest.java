@@ -53,6 +53,9 @@ public class OldCommandHeaderTest {
             "calcifmissing Num 0 | where Num > 2",
             "calcifmissing Extra 7 | where Extra > 2 and Num > 2",
             "hide Word | where Num > 2",
+            // Unfiltered, so decimals spelled 1.00 and empty cells reach the output.
+            "hide Word", "hide Word | sort genome -c Num:n", "calcifmissing Extra 7",
+            "calcifmissing Extra 7 | calc M Frac * 2",
             "rename Num N | group 1000 -sum -ic N");
 
     @BeforeClass

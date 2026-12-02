@@ -494,8 +494,12 @@ refined, its entry here is updated rather than a new one added.
 - Batch size is a constant (1024) in each operator, not one configurable setting.
 - Old commands with a step have only the generic adapter: they read every column, which stops
   pruning and inference at them. Per-command and group adapters are to be added by use.
-- `OldAnalysisAdapter` builds heap columns whatever the row model, and processes a batch row by
-  row; it is the generic fallback, not a fast path.
+- `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, and builds
+  its output batches through the query's row model from the text old gorpipe wrote; it is the
+  generic fallback, not a fast path.
+- Only test code wires the old-command resolver and `BridgedQueryPlanner`; the CLI, the script
+  executor and the benchmark use plain `QueryParser` and `QueryPlanner`, where an old command
+  still fails to plan.
 
 ---
 
