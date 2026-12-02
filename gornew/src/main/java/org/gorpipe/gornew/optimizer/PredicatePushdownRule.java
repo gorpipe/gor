@@ -1,5 +1,6 @@
 package org.gorpipe.gornew.optimizer;
 
+import org.gorpipe.gornew.logical.Expressions;
 import org.gorpipe.gornew.api.SupportsFilterPushdown;
 import org.gorpipe.gornew.logical.BinaryExpr;
 import org.gorpipe.gornew.logical.Column;
@@ -46,18 +47,6 @@ public final class PredicatePushdownRule implements OptimizerRule {
     }
 
     static String toGorWhere(LogicalExpr e) {
-        if (e instanceof Column c) return c.name();
-        if (e instanceof Literal l) {
-            return l.type() == org.gorpipe.gornew.api.DataType.STRING
-                    ? "'" + l.value() + "'"
-                    : String.valueOf(l.value());
-        }
-        if (e instanceof BinaryExpr b) {
-            String left = toGorWhere(b.left());
-            String right = toGorWhere(b.right());
-            if (left == null || right == null) return null;
-            return "(" + left + " " + b.op().symbol() + " " + right + ")";
-        }
-        return null;
+        return Expressions.toGorWhere(e);
     }
 }

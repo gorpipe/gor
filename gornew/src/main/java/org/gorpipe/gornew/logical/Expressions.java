@@ -20,4 +20,27 @@ public final class Expressions {
             for (LogicalExpr a : fc.args()) collectColumns(a, into);
         }
     }
+
+    /**
+     * The expression as old gorpipe's WHERE would write it, or null if it uses something that
+     * cannot be written that way — a function call, say.
+     *
+     * Used wherever an expression gornew parsed has to be handed to the old engine: a filter
+     * pushed into an old-engine source, or a step run through an old command.
+     */
+    public static String toGorWhere(LogicalExpr e) {
+        if (e instanceof Column c) return c.name();
+        if (e instanceof Literal l) {
+            return l.type() == org.gorpipe.gornew.api.DataType.STRING
+                    ? "'" + l.value() + "'"
+                    : String.valueOf(l.value());
+        }
+        if (e instanceof BinaryExpr b) {
+            String left = toGorWhere(b.left());
+            String right = toGorWhere(b.right());
+            if (left == null || right == null) return null;
+            return "(" + left + " " + b.op().symbol() + " " + right + ")";
+        }
+        return null;
+    }
 }
