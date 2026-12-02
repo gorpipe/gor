@@ -38,6 +38,7 @@ public record CompareExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right) im
         boolean leftNumeric = left.type().isNumeric();
         boolean rightNumeric = right.type().isNumeric();
         boolean numeric = leftNumeric && rightNumeric;
+        boolean integral = numeric && isIntegral(left.type()) && isIntegral(right.type());
         // A .gor file with no ##types pragma types every column but Pos as STRING, so a column
         // holding numbers reaches us as text. When the other operand is a number the user asked
         // for a numeric comparison, so parse the text side rather than comparing "10" to "5"
@@ -50,8 +51,17 @@ public record CompareExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right) im
                 continue;
             }
             int cmp;
+            if (integral) {
+                // Whole numbers compare as whole numbers, which is also how an empty cell reads
+                // as 0 here rather than as NaN.
+                out[i] = kernelOpOf(op).matches(java.lang.Long.compare(l.getLong(i), r.getLong(i)));
+                continue;
+            }
             if (numeric) {
-                cmp = Double.compare(l.getDouble(i), r.getDouble(i));
+                // Compared with the language's own operators, as the old engine compares: NaN —
+                // an empty floating-point cell — satisfies nothing but "not equal".
+                out[i] = kernelOpOf(op).test(l.getDouble(i), r.getDouble(i));
+                continue;
             } else if (mixed) {
                 Double ln = asNumber(l, i, leftNumeric);
                 Double rn = asNumber(r, i, rightNumeric);
@@ -119,6 +129,16 @@ public record CompareExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right) im
     /** True when every row of the column holds the same non-null value — a literal, typically. */
     private static boolean isConstant(ColumnVector v) {
         return v instanceof ConstantColumn && v.size() > 0;
+    }
+
+    private static boolean isIntegral(DataType t) {
+        return t == DataType.INT || t == DataType.LONG;
+    }
+
+    private static CompareOp kernelOpOf(BinaryOp op) {
+        CompareOp k = opFor(op);
+        if (k == null) throw new IllegalStateException("Not a comparison op: " + op);
+        return k;
     }
 
     private static CompareOp opFor(BinaryOp op) {

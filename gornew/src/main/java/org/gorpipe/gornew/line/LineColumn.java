@@ -70,6 +70,21 @@ public final class LineColumn implements ColumnVector {
         return nulls.isNull(i * width + col);
     }
 
+    /** Null-ness of this column, worked out once: the bitmap is shared with every other column. */
+    private volatile Boolean anyNull;
+
+    @Override
+    public boolean mayHaveNulls() {
+        Boolean known = anyNull;
+        if (known == null) {
+            boolean found = false;
+            for (int i = 0; i < size && !found; i++) found = isNull(i);
+            known = found;
+            anyNull = known;
+        }
+        return known;
+    }
+
     @Override
     public String getString(int i) {
         if (isNull(i)) return null;

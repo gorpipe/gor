@@ -45,9 +45,16 @@ public class ColumnarExpressionTest {
         for (String op : List.of("=", "!=", "<", "<=", ">", ">=")) {
             List<String> fast = run(intSource(false), "gor x | where Count " + op + " 500");
             List<String> general = run(intSource(true), "gor x | where Count " + op + " 500");
-            // The nullable source carries one extra row whose value is null, and a null never
-            // satisfies a comparison, so the surviving rows are the same either way.
-            assertEquals("op " + op, fast, general);
+            // The nullable source carries one extra row, last, whose Count is empty. The old
+            // engine reads an empty integer as 0 (EmptyCellSemanticsTest checks that against it),
+            // so that row survives exactly when 0 satisfies the comparison; the rows before it
+            // are the same either way.
+            boolean emptySurvives = switch (op) {
+                case "!=", "<", "<=" -> true;
+                default -> false;
+            };
+            assertEquals("op " + op, fast.size() + (emptySurvives ? 1 : 0), general.size());
+            assertEquals("op " + op, fast, general.subList(0, fast.size()));
         }
     }
 
@@ -75,10 +82,15 @@ public class ColumnarExpressionTest {
         for (String expr : List.of("Count * 2", "Count + 7", "Count - 3", "Count / 2")) {
             List<String> fast = lastCol(intSource(false), "gor x | calc R " + expr);
             List<String> general = lastCol(intSource(true), "gor x | calc R " + expr);
-            // Calc keeps every row, so the nullable source's extra row shows up as a trailing
-            // empty cell; the rows they share have to agree.
+            // Calc keeps every row, so the nullable source's extra row is last; the rows they
+            // share have to agree. Its Count is empty, read as the old engine reads it (checked
+            // against it in EmptyCellSemanticsTest): integer arithmetic reads 0, so the row is
+            // the expression's value at 0, while division reads doubles and an empty double is
+            // NaN.
             assertEquals("expr " + expr, fast, general.subList(0, fast.size()));
-            assertEquals("expr " + expr + " null row", "", general.get(general.size() - 1));
+            String expected = expr.contains("/") ? "NaN"
+                    : lastCol(nullableInts(new int[]{0}, -1), "gor x | calc R " + expr).get(0);
+            assertEquals("expr " + expr + " empty row", expected, general.get(general.size() - 1));
         }
     }
 
@@ -101,10 +113,11 @@ public class ColumnarExpressionTest {
     }
 
     @Test
-    public void nullsStillReadAsNull() {
-        // A null cell makes the column non-dense, so this is the general path, and a null operand
-        // yields a null result rather than a zero.
-        assertEquals(List.of("2", "", "6"),
+    public void anEmptyIntegerReadsAsZero() {
+        // A null cell makes the column non-dense, so this is the general path. Integer arithmetic
+        // reads an empty cell as 0, as the old engine's colAsInt does, so the result is 0 rather
+        // than empty.
+        assertEquals(List.of("2", "0", "6"),
                 lastCol(nullableInts(new int[]{1, 0, 3}, 1), "gor x | calc R Count * 2"));
     }
 

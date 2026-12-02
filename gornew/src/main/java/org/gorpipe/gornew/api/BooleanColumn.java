@@ -57,4 +57,9 @@ public final class BooleanColumn implements ColumnVector {
     public boolean getBoolean(int i) {
         return values[i];
     }
+
+    @Override
+    public boolean mayHaveNulls() {
+        return nulls.anyNull();
+    }
 }

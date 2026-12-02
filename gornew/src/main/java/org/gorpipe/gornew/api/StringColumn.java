@@ -63,4 +63,9 @@ public final class StringColumn implements ColumnVector {
     public boolean getBoolean(int i) {
         return Boolean.parseBoolean(values[i]);
     }
+
+    @Override
+    public boolean mayHaveNulls() {
+        return nulls.anyNull();
+    }
 }

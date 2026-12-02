@@ -9,6 +9,7 @@ public record ColumnExpr(int index, DataType type) implements PhysicalExpr {
 
     @Override
     public ColumnVector evaluate(RecordBatch batch) {
-        return batch.column(index);
+        // As the old engine reads it: an empty cell is 0, NaN or empty text, never a null.
+        return EmptyAsValueColumn.of(batch.column(index));
     }
 }

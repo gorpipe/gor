@@ -85,7 +85,14 @@ public final class ArrowRowModel implements RowModel {
         List<ColumnVector> views = new ArrayList<>(columns.size());
         try {
             for (int c = 0; c < columns.size(); c++) {
-                FieldVector v = toArrow(schema, c, columns.get(c), rowCount);
+                ColumnVector col = columns.get(c);
+                if (keepsText(schema, c, col)) {
+                    VarCharVector v = textVector(schema.field(c).name(), col, rowCount);
+                    owned.add(v);
+                    views.add(ArrowColumns.text(schema.field(c).type(), v));
+                    continue;
+                }
+                FieldVector v = toArrow(schema, c, col, rowCount);
                 owned.add(v);
                 views.add(ArrowColumns.of(schema.field(c).type(), v));
             }
@@ -107,6 +114,14 @@ public final class ArrowRowModel implements RowModel {
                 ColumnVector col = columns.get(c);
                 if (isArrowBacked(col)) {
                     views.add(col);
+                } else if (col instanceof org.gorpipe.gornew.api.RetypedColumn r
+                        && ArrowColumns.vectorOf(r.text()) instanceof VarCharVector text) {
+                    // A text column given a type: the parent's text vector, seen as that type.
+                    views.add(ArrowColumns.text(schema.field(c).type(), text));
+                } else if (keepsText(schema, c, col)) {
+                    VarCharVector v = textVector(schema.field(c).name(), col, rowCount);
+                    owned.add(v);
+                    views.add(ArrowColumns.text(schema.field(c).type(), v));
                 } else {
                     FieldVector v = toArrow(schema, c, col, rowCount);
                     owned.add(v);
@@ -159,6 +174,42 @@ public final class ArrowRowModel implements RowModel {
      * is the path every expression result takes under the Arrow model, since expressions produce
      * heap columns.
      */
+    /**
+     * Whether a column from elsewhere should come into Arrow as text rather than as its type.
+     *
+     * A numeric column that is still the text it was read as keeps that text here as in the other
+     * models: converting it to a typed vector would parse it and render it again, and a value's
+     * own spelling — "1.00", "007" — would be lost.
+     */
+    private static boolean keepsText(Schema schema, int c, ColumnVector col) {
+        return col.holdsText() && schema.field(c).type() != DataType.STRING;
+    }
+
+    /** A column's text, byte for byte, in a vector of its own. */
+    private VarCharVector textVector(String name, ColumnVector col, int rowCount) {
+        VarCharVector v = new VarCharVector(name, allocator);
+        try {
+            v.setInitialCapacity(rowCount);
+            v.allocateNew();
+            byte[] buf = new byte[64];
+            for (int r = 0; r < rowCount; r++) {
+                if (col.isNull(r)) {
+                    v.setNull(r);
+                    continue;
+                }
+                int len = col.byteLength(r);
+                if (buf.length < len) buf = new byte[Integer.highestOneBit(len) * 2];
+                col.copyBytes(r, buf, 0);
+                v.setSafe(r, buf, 0, len);
+            }
+            v.setValueCount(rowCount);
+        } catch (RuntimeException e) {
+            v.close();
+            throw e;
+        }
+        return v;
+    }
+
     private FieldVector toArrow(Schema schema, int col, ColumnVector src, int rowCount) {
         DataType type = schema.field(col).type();
         String name = schema.field(col).name();

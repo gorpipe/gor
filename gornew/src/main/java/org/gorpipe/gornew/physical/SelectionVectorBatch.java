@@ -84,6 +84,30 @@ final class SelectionVectorBatch implements RecordBatch {
             this.size = size;
         }
 
+        /** The parent's answer: a selection of it can only have fewer nulls. */
+        @Override
+        public boolean mayHaveNulls() {
+            return delegate.mayHaveNulls();
+        }
+
+        // Still the text it was read as, if the parent is: without these a filtered column looked
+        // like a typed one, and copying or buffering it parsed the value and lost its spelling.
+
+        @Override
+        public boolean holdsText() {
+            return delegate.holdsText();
+        }
+
+        @Override
+        public int byteLength(int i) {
+            return delegate.byteLength(selection[i]);
+        }
+
+        @Override
+        public int copyBytes(int i, byte[] dst, int at) {
+            return delegate.copyBytes(selection[i], dst, at);
+        }
+
         @Override
         public DataType type() {
             return delegate.type();

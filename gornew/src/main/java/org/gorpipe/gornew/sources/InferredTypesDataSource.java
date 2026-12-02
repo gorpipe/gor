@@ -1,0 +1,207 @@
+package org.gorpipe.gornew.sources;
+
+import org.gorpipe.gornew.api.CloseableBatchIterator;
+import org.gorpipe.gornew.api.ColumnVector;
+import org.gorpipe.gornew.api.DataSource;
+import org.gorpipe.gornew.api.DataType;
+import org.gorpipe.gornew.api.Field;
+import org.gorpipe.gornew.api.Partition;
+import org.gorpipe.gornew.api.RecordBatch;
+import org.gorpipe.gornew.api.RetypedColumn;
+import org.gorpipe.gornew.api.RowModel;
+import org.gorpipe.gornew.api.RowModels;
+import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.model.gor.RowObj;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * A source that declares no types, with the types the old engine would have inferred for it.
+ *
+ * The old engine, ahead of any command that needs column types, buffers the first rows and works
+ * out each column's type from what it holds: all whole numbers is an integer, then a long, then a
+ * double, and anything else text — with an all-empty column an integer. It does this whether or
+ * not the source declared anything; gornew does it only where the source declared nothing, and
+ * by the same rules, run through the old engine's own parsers.
+ *
+ * The answer matters beyond speed. An empty cell is 0 to the old engine when read as an integer
+ * and NaN when read as a double, so whether a column of numbers is one or the other changes which
+ * rows a filter keeps. Nothing about the data changes: a retyped column still holds its text, and
+ * is only read differently when something asks for a number.
+ */
+public final class InferredTypesDataSource implements DataSource {
+
+    private final DataSource inner;
+    private final Schema schema;
+
+    private InferredTypesDataSource(DataSource inner, Schema schema) {
+        this.inner = inner;
+        this.schema = schema;
+    }
+
+    /**
+     * The source with its undeclared columns' types worked out from its first {@code sampleRows}
+     * rows, or the source itself when it declares its types or none change.
+     */
+    public static DataSource of(DataSource source, int sampleRows) {
+        if (source.declaresTypes() || source instanceof InferredTypesDataSource) return source;
+        Schema declared = source.schema();
+        List<String[]> rows = sample(source, sampleRows);
+        List<Field> fields = new ArrayList<>(declared.size());
+        boolean changed = false;
+        for (int c = 0; c < declared.size(); c++) {
+            Field f = declared.field(c);
+            // Chrom and Pos are fixed by the format; only a column held as text is in question.
+            if ((c < 2 && declared.genomicOrdered()) || f.type() != DataType.STRING) {
+                fields.add(f);
+                continue;
+            }
+            DataType t = infer(rows, c);
+            changed |= t != f.type();
+            fields.add(new Field(f.name(), t));
+        }
+        if (!changed) return new InferredTypesDataSource(source, declared);
+        return new InferredTypesDataSource(source, new Schema(fields, declared.genomicOrdered()));
+    }
+
+    private static List<String[]> sample(DataSource source, int sampleRows) {
+        List<String[]> rows = new ArrayList<>();
+        RowModel heap = RowModels.defaultModel();
+        for (Partition p : source.partitions()) {
+            try (CloseableBatchIterator it = p.scan(List.of(), heap)) {
+                while (rows.size() < sampleRows && it.hasNext()) {
+                    try (RecordBatch b = it.next()) {
+                        int width = b.schema().size();
+                        for (int r = 0; r < b.rowCount() && rows.size() < sampleRows; r++) {
+                            String[] row = new String[width];
+                            for (int c = 0; c < width; c++) {
+                                ColumnVector v = b.column(c);
+                                String s = v.isNull(r) ? "" : v.getString(r);
+                                row[c] = s == null ? "" : s;
+                            }
+                            rows.add(row);
+                        }
+                    }
+                }
+            }
+            if (rows.size() >= sampleRows) break;
+        }
+        return rows;
+    }
+
+    /** The old engine's rules, in its order, through its parsers. */
+    static DataType infer(List<String[]> rows, int c) {
+        if (all(rows, c, s -> false)) return DataType.INT;           // every cell empty
+        if (all(rows, c, InferredTypesDataSource::isInt)) return DataType.INT;
+        if (all(rows, c, InferredTypesDataSource::isLong)) return DataType.LONG;
+        if (all(rows, c, InferredTypesDataSource::isDouble)) return DataType.DOUBLE;
+        return DataType.STRING;
+    }
+
+    private static boolean all(List<String[]> rows, int c, java.util.function.Predicate<String> ok) {
+        for (String[] row : rows) {
+            String s = c < row.length ? row[c] : "";
+            if (!s.isEmpty() && !ok.test(s)) return false;
+        }
+        return true;
+    }
+
+    private static boolean isInt(String s) {
+        try {
+            long d = RowObj.colLong(0, s, new int[]{s.length()});
+            if (d > Integer.MAX_VALUE || d < Integer.MIN_VALUE) return false;
+            // As the old engine does: colInt as well, since colLong lets NaN through.
+            RowObj.colInt(0, s, new int[]{s.length()});
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isLong(String s) {
+        try {
+            RowObj.colLong(0, s, new int[]{s.length()});
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isDouble(String s) {
+        try {
+            RowObj.colDouble(0, s, new int[]{s.length()});
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    @Override
+    public Schema schema() {
+        return schema;
+    }
+
+    /** Known now — inferred rather than stated, but settled for everything downstream. */
+    @Override
+    public boolean declaresTypes() {
+        return true;
+    }
+
+    @Override
+    public List<Partition> partitions() {
+        List<Partition> out = new ArrayList<>();
+        for (Partition p : inner.partitions()) out.add(new Retyped(p));
+        return out;
+    }
+
+    private final class Retyped implements Partition {
+        private final Partition inner;
+
+        Retyped(Partition inner) {
+            this.inner = inner;
+        }
+
+        @Override
+        public Schema schema() {
+            return schema;
+        }
+
+        @Override
+        public CloseableBatchIterator scan(List<String> projection) {
+            return scan(projection, RowModels.defaultModel());
+        }
+
+        @Override
+        public CloseableBatchIterator scan(List<String> projection, RowModel model) {
+            CloseableBatchIterator it = inner.scan(projection, model);
+            return new CloseableBatchIterator() {
+                @Override
+                public boolean hasNext() {
+                    return it.hasNext();
+                }
+
+                @Override
+                public RecordBatch next() {
+                    RecordBatch b = it.next();
+                    Schema in = b.schema();
+                    List<Field> fields = new ArrayList<>(in.size());
+                    List<ColumnVector> cols = new ArrayList<>(in.size());
+                    for (int c = 0; c < in.size(); c++) {
+                        Field f = in.field(c);
+                        int at = schema.indexOf(f.name());
+                        DataType t = at < 0 ? f.type() : schema.field(at).type();
+                        fields.add(new Field(f.name(), t));
+                        cols.add(t == f.type() ? b.column(c) : new RetypedColumn(b.column(c), t));
+                    }
+                    return model.derive(new Schema(fields, in.genomicOrdered()), cols, b.rowCount(), b);
+                }
+
+                @Override
+                public void close() {
+                    it.close();
+                }
+            };
+        }
+    }
+}

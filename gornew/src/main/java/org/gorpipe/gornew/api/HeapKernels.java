@@ -120,7 +120,7 @@ final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel, Cop
         if (column instanceof DoubleColumn c && !c.anyNull()) {
             double[] values = c.values();
             for (int i = from; i < to; i++) {
-                out[i] = op.matches(Double.compare(values[i], constant));
+                out[i] = op.test(values[i], constant);
             }
             return true;
         }
@@ -150,7 +150,7 @@ final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel, Cop
                 && !a.anyNull() && !b.anyNull()) {
             double[] x = a.values();
             double[] y = b.values();
-            for (int i = from; i < to; i++) out[i] = op.matches(Double.compare(x[i], y[i]));
+            for (int i = from; i < to; i++) out[i] = op.test(x[i], y[i]);
             return true;
         }
         return Kernels.genericFilter().compareColumns(left, op, right, from, to, out, nulls);

@@ -249,4 +249,9 @@ public final class TextColumn implements ColumnVector {
             return (long) d;
         }
     }
+
+    @Override
+    public boolean mayHaveNulls() {
+        return nulls.anyNull();
+    }
 }

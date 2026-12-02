@@ -167,7 +167,7 @@ public final class Kernels {
                     nulls.setNull(i);
                     continue;
                 }
-                out[i] = op.matches(Double.compare(column.getDouble(i), constant));
+                out[i] = op.test(column.getDouble(i), constant);
             }
             return true;
         }
@@ -183,7 +183,7 @@ public final class Kernels {
                 }
                 out[i] = integral
                         ? op.matches(java.lang.Long.compare(left.getLong(i), right.getLong(i)))
-                        : op.matches(Double.compare(left.getDouble(i), right.getDouble(i)));
+                        : op.test(left.getDouble(i), right.getDouble(i));
             }
             return true;
         }

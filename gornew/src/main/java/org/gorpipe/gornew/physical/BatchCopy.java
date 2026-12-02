@@ -40,8 +40,23 @@ final class BatchCopy {
     static void copyCell(RowModel.BatchBuilder builder, int col, int dstRow,
                          ColumnVector src, int srcRow, DataType type, CopyKernel copy) {
         if (copy != null && copy.copyCell(src, srcRow, builder, col, dstRow)) return;
+        if (src.holdsText() && !src.isNull(srcRow)) {
+            // A column no model kernel recognises — a selection over one, say — that still holds
+            // the text it was read as moves as that text, so its spelling survives the copy.
+            int len = src.byteLength(srcRow);
+            byte[] buf = TEXT_SCRATCH.get();
+            if (buf.length < len) {
+                buf = new byte[Integer.highestOneBit(Math.max(64, len)) * 2];
+                TEXT_SCRATCH.set(buf);
+            }
+            src.copyBytes(srcRow, buf, 0);
+            builder.setFromText(col, dstRow, buf, 0, len);
+            return;
+        }
         copyCell(builder, col, dstRow, src, srcRow, type);
     }
+
+    private static final ThreadLocal<byte[]> TEXT_SCRATCH = ThreadLocal.withInitial(() -> new byte[64]);
 
     /** Copies one cell, preserving nulls. */
     static void copyCell(RowModel.BatchBuilder builder, int col, int dstRow,

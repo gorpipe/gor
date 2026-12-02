@@ -72,4 +72,9 @@ public final class IntColumn implements ColumnVector {
     public boolean getBoolean(int i) {
         throw new UnsupportedOperationException("Int column does not support boolean access");
     }
+
+    @Override
+    public boolean mayHaveNulls() {
+        return nulls.anyNull();
+    }
 }

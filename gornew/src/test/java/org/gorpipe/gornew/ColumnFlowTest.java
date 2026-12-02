@@ -371,33 +371,47 @@ public class ColumnFlowTest {
     @Test
     public void aFileWithoutATypesLineOnlyAssumesItsTypes() throws Exception {
         // Text because nothing said otherwise — Count holds numbers, but its type is a default.
-        // Chrom and Pos are fixed by the format, so those are known all the same.
-        Path root = fixture();
-        List<String> lines = Files.readAllLines(root.resolve("in.gor"));
-        Files.write(root.resolve("plain.gor"), lines.subList(1, lines.size()));
+        // Chrom and Pos are fixed by the format, so those are known all the same. Nothing here
+        // reads a value, so nothing is inferred.
+        Path root = plain();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            LogicalPlan plan = new QueryParser(ctx).parse("gor plain.gor | top 5");
+            List<FlowColumn> out = ColumnFlowAnalyzer.analyze(plan).typedOut(plan);
+            assertTrue(out.get(0).declared());
+            assertTrue(out.get(1).declared());
+            assertEquals("Count:(S)", out.get(5).toString());
+        }
+    }
+
+    @Test
+    public void readingAnAssumedColumnInfersItsType() throws Exception {
+        // A step reads Count, so its type is worked out the way the old engine works it out —
+        // whole numbers, an integer — and is settled from then on.
+        Path root = plain();
         try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
             LogicalPlan plan = new QueryParser(ctx).parse("gor plain.gor | where Count > 500");
-            PlanFlow flow = ColumnFlowAnalyzer.analyze(plan);
-            assertEquals("[Count:(S)]", flow.typedUsed(plan, 0).toString());
-            List<FlowColumn> in = flow.typedIn(plan, 0);
-            assertTrue(in.get(0).declared());
-            assertTrue(in.get(1).declared());
-            assertFalse(in.get(4).declared());
+            assertEquals("[Count:I]", ColumnFlowAnalyzer.analyze(plan).typedUsed(plan, 0).toString());
         }
     }
 
     @Test
     public void aComputedColumnsTypeIsKnownAndACarriedOneKeepsItsOwn() throws Exception {
-        Path root = fixture();
-        List<String> lines = Files.readAllLines(root.resolve("in.gor"));
-        Files.write(root.resolve("plain.gor"), lines.subList(1, lines.size()));
+        Path root = plain();
         try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            // The CALC reads nothing, so Count stays as assumed as the file left it.
             LogicalPlan plan = new QueryParser(ctx).parse(
-                    "gor plain.gor | calc Twice Count * 2 | select Chrom,Pos,Count,Twice");
+                    "gor plain.gor | calc One 1 | select Chrom,Pos,Count,One");
             List<FlowColumn> out = ColumnFlowAnalyzer.analyze(plan).typedOut(plan);
             assertFalse("carried from a file without types", out.get(2).declared());
             assertTrue("computed by CALC", out.get(3).declared());
         }
+    }
+
+    private Path plain() throws IOException {
+        Path root = fixture();
+        List<String> lines = Files.readAllLines(root.resolve("in.gor"));
+        Files.write(root.resolve("plain.gor"), lines.subList(1, lines.size()));
+        return root;
     }
 
     @Test
@@ -408,9 +422,8 @@ public class ColumnFlowTest {
         try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
             LogicalPlan both = new QueryParser(ctx).parse("gor in.gor | merge in.gor");
             assertTrue(ColumnFlowAnalyzer.analyze(both).typedOut(both).get(5).declared());
-            LogicalPlan one = new QueryParser(ctx).parse("gor in.gor | merge plain.gor");
-            // Merge needs matching types, so build the plain side to match before comparing.
             try {
+                LogicalPlan one = new QueryParser(ctx).parse("gor in.gor | merge plain.gor");
                 assertFalse(ColumnFlowAnalyzer.analyze(one).typedOut(one).get(5).declared());
             } catch (IllegalArgumentException typesDiffer) {
                 // The schemas disagree on Count's type, so MERGE refuses them; nothing to compare.

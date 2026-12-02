@@ -146,7 +146,7 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
         }
         if (vector instanceof org.apache.arrow.vector.Float8Vector v && v.getNullCount() == 0) {
             for (int i = from; i < to; i++) {
-                out[i] = op.matches(Double.compare(v.get(i), constant));
+                out[i] = op.test(v.get(i), constant);
             }
             return true;
         }
@@ -175,7 +175,7 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
         if (a instanceof org.apache.arrow.vector.Float8Vector x
                 && b instanceof org.apache.arrow.vector.Float8Vector y
                 && x.getNullCount() == 0 && y.getNullCount() == 0) {
-            for (int i = from; i < to; i++) out[i] = op.matches(Double.compare(x.get(i), y.get(i)));
+            for (int i = from; i < to; i++) out[i] = op.test(x.get(i), y.get(i));
             return true;
         }
         return Kernels.genericFilter().compareColumns(left, op, right, from, to, out, nulls);

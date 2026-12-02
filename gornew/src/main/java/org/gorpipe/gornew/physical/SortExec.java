@@ -251,13 +251,25 @@ public final class SortExec implements PhysicalPlan {
             int col = tieCols[i];
             int cmp;
             if (tieNumeric[i]) {
-                cmp = Double.compare(a.doubleOf(col, ra), b.doubleOf(col, rb));
+                cmp = Double.compare(numericKey(a, col, ra), numericKey(b, col, rb));
             } else {
                 cmp = a.compareText(col, ra, b, rb);
             }
             if (cmp != 0) return tieReverse[i] ? -cmp : cmp;
         }
         return 0;
+    }
+
+    /**
+     * A row's value for a numeric sort column, as the old engine reads it.
+     *
+     * The old SORT asks every numeric column for a double, and an empty cell parses to NaN — which
+     * {@link Double#compare} ranks above every number, so empty cells go last, or first in a
+     * reversed sort. Here only, not in RowBuffer#doubleOf, whose other callers read an empty
+     * cell differently.
+     */
+    private static double numericKey(RowBuffer b, int col, int row) {
+        return b.isNull(col, row) ? Double.NaN : b.doubleOf(col, row);
     }
 
     /** Default tie-break: everything after Chrom and Pos, compared as text. */

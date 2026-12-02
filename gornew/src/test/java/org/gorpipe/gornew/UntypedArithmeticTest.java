@@ -67,7 +67,10 @@ public class UntypedArithmeticTest {
         Path file = untyped();
         assertEquals(List.of("2.5689", "2.7144"),
                 lastColumn(file, "gor untyped.gor | calc S Val + 2 | select S"));
-        assertEquals(List.of("930.0", "866.0"),
+        // Count holds whole numbers, which the old engine infers as an integer column, so
+        // integer arithmetic stays integral: 930, not 930.0 — what old gorpipe answers, on a
+        // .gor and a .gorz alike. Division is floating-point either way.
+        assertEquals(List.of("930", "866"),
                 lastColumn(file, "gor untyped.gor | calc S Count - 2 | select S"));
         assertEquals(List.of("466.0", "434.0"),
                 lastColumn(file, "gor untyped.gor | calc S Count / 2 | select S"));
@@ -103,11 +106,13 @@ public class UntypedArithmeticTest {
     }
 
     @Test
-    public void anEmptyCellStaysNull() throws Exception {
+    public void anEmptyCellIsNaNInFloatingPointArithmetic() throws Exception {
+        // Val holds a decimal, so it is a double column, and the old engine reads an empty cell
+        // of one as NaN: old gorpipe answers NaN here, not an empty cell.
         Path file = tmp.getRoot().toPath().resolve("holes.gor");
         Files.writeString(file, "#Chrom\tPos\tVal\nchr1\t100\t\nchr1\t200\t2.5\n");
 
-        assertEquals(List.of("", "5.0"),
+        assertEquals(List.of("NaN", "5.0"),
                 lastColumn(file, "gor holes.gor | calc S Val * 2 | select S"));
     }
 
@@ -117,9 +122,9 @@ public class UntypedArithmeticTest {
         ArrowRowModel arrow = new ArrowRowModel();
         try {
             assertEquals(
-                    lastColumn(file, "gor untyped.gor | calc S Count * Val | select S",
+                    lastColumn(file, "gor untyped.gor | calc S Count * Val | select Chrom,Pos,S",
                             RowModels.defaultModel()),
-                    lastColumn(file, "gor untyped.gor | calc S Count * Val | select S", arrow));
+                    lastColumn(file, "gor untyped.gor | calc S Count * Val | select Chrom,Pos,S", arrow));
         } finally {
             arrow.close();
         }

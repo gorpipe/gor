@@ -68,6 +68,16 @@ public interface ColumnVector {
      * rather than "7". An operator that buffers rows has to know, or it parses the value on the
      * way in and renders it again on the way out, and the spelling is gone.
      */
+    /**
+     * Whether any cell might be null; false only when the column knows it has none.
+     *
+     * Lets the expression evaluator skip the work of reading empty cells the old engine's way for
+     * a column that has no empty cells, which is most of them, and keep the kernels' fast paths.
+     */
+    default boolean mayHaveNulls() {
+        return true;
+    }
+
     default boolean holdsText() {
         return false;
     }

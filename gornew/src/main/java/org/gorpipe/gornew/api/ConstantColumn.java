@@ -103,4 +103,9 @@ public final class ConstantColumn implements ColumnVector {
     public boolean getBoolean(int i) {
         return booleanValue;
     }
+
+    @Override
+    public boolean mayHaveNulls() {
+        return size() > 0 && isNull(0);
+    }
 }

@@ -55,7 +55,55 @@ public final class QueryParser {
         for (int i = 1; i < stages.size(); i++) {
             plan = parseStep(plan, stages.get(i));
         }
-        return plan;
+        return inferUndeclaredTypes(plan);
+    }
+
+    /** How many rows the old engine looks at to infer types, and so how many are looked at here. */
+    private static final int TYPE_SAMPLE_ROWS =
+            Integer.getInteger("gor.gorfiltering.max_rows_buffered", 10000);
+
+    /**
+     * Works out the types of any source that declares none, if some step reads its columns.
+     *
+     * Done here, once the whole query is known, rather than by the optimizer: what a query answers
+     * cannot depend on whether it was optimized. Only a source whose columns some step actually
+     * reads is sampled, so a query that only passes rows along — a TOP, a SELECT — reads nothing
+     * ahead; and a source that declares its types is taken at its word.
+     */
+    private LogicalPlan inferUndeclaredTypes(LogicalPlan plan) {
+        org.gorpipe.gornew.flow.PlanFlow flow;
+        try {
+            flow = org.gorpipe.gornew.flow.ColumnFlowAnalyzer.analyze(plan);
+        } catch (IllegalArgumentException invalid) {
+            // A plan whose shape is wrong — a MERGE of different schemas — is reported where it
+            // always was, when it is planned; there is nothing to infer for it here.
+            return plan;
+        }
+        boolean readsAssumed = false;
+        for (LogicalPlan step : flow.steps()) {
+            for (int i = 0; i < step.children().size() && !readsAssumed; i++) {
+                for (org.gorpipe.gornew.flow.FlowColumn f : flow.typedUsed(step, i)) {
+                    if (!f.declared()) {
+                        readsAssumed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if (!readsAssumed) return plan;
+        LogicalPlan out = plan;
+        for (LogicalPlan step : flow.steps()) {
+            if (step instanceof Scan scan && !scan.source().declaresTypes()) {
+                DataSource typed = org.gorpipe.gornew.sources.InferredTypesDataSource.of(
+                        scan.source(), TYPE_SAMPLE_ROWS);
+                if (typed != scan.source()) {
+                    out = org.gorpipe.gornew.logical.LogicalPlanRewriter.replace(out, scan,
+                            new Scan(scan.path(), typed, scan.projection(), scan.pushedFilter(),
+                                    scan.pushedLimit()));
+                }
+            }
+        }
+        return out;
     }
 
     private LogicalPlan parseSource(String stage) {

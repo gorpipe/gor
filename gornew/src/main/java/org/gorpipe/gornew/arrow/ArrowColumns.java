@@ -65,6 +65,8 @@ public final class ArrowColumns {
 
     private static final class Str implements ColumnVector {
         private final VarCharVector v;
+
+        @Override public boolean mayHaveNulls() { return v.getNullCount() > 0; }
         // Reused by compareString; a batch is consumed by one thread at a time.
         private final ArrowBufPointer mine = new ArrowBufPointer();
         private final ArrowBufPointer theirs = new ArrowBufPointer();
@@ -183,6 +185,8 @@ public final class ArrowColumns {
         private final DataType declaredType;
         private final Str text;
         private final VarCharVector v;
+
+        @Override public boolean mayHaveNulls() { return v.getNullCount() > 0; }
         /** Reused when a parse needs characters rather than bytes. */
         private char[] scratch = new char[32];
 
@@ -307,6 +311,8 @@ public final class ArrowColumns {
     private static final class Int implements ColumnVector {
         private final IntVector v;
 
+        @Override public boolean mayHaveNulls() { return v.getNullCount() > 0; }
+
         Int(IntVector v) { this.v = v; }
 
         FieldVector vector() { return v; }
@@ -327,6 +333,8 @@ public final class ArrowColumns {
     private static final class Long implements ColumnVector {
         private final BigIntVector v;
 
+        @Override public boolean mayHaveNulls() { return v.getNullCount() > 0; }
+
         Long(BigIntVector v) { this.v = v; }
 
         FieldVector vector() { return v; }
@@ -345,6 +353,8 @@ public final class ArrowColumns {
     private static final class Dbl implements ColumnVector {
         private final Float8Vector v;
 
+        @Override public boolean mayHaveNulls() { return v.getNullCount() > 0; }
+
         Dbl(Float8Vector v) { this.v = v; }
 
         FieldVector vector() { return v; }
@@ -362,6 +372,8 @@ public final class ArrowColumns {
 
     private static final class Bool implements ColumnVector {
         private final BitVector v;
+
+        @Override public boolean mayHaveNulls() { return v.getNullCount() > 0; }
 
         Bool(BitVector v) { this.v = v; }
 

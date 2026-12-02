@@ -65,6 +65,26 @@ public class MergeSpellingTest {
         }
     }
 
+    @Test
+    public void rowsThatWereFilteredFirstKeepTheirSpellingToo() throws Exception {
+        // A WHERE leaves its rows as a view over the batch; a view has to say it still holds the
+        // text, or a sort or merge after it parses the value and renders it again.
+        Path root = tmp.getRoot().toPath();
+        Files.writeString(root.resolve("c.gor"), "##types:S,I,D,I\n#Chrom\tPos\tVal\tN\n"
+                + "chr1\t100\t0.3010\t007\nchr1\t200\t0.1000\t001\nchr1\t300\t0.5000\t010\n");
+
+        for (String model : RowModels.names()) {
+            assertEquals("model " + model,
+                    List.of("chr1\t100\t0.3010\t007", "chr1\t300\t0.5000\t010"),
+                    run(root, "gor c.gor | where N != 1 | sort genome -c Val", model));
+            assertEquals("model " + model,
+                    List.of("chr1\t100\t0.3010\t007", "chr1\t100\t0.3010\t007",
+                            "chr1\t300\t0.5000\t010", "chr1\t300\t0.5000\t010"),
+                    run(root, "gor c.gor | where N != 1 | merge <c2>".replace("<c2>", "c.gor")
+                            + " | where N != 1", model));
+        }
+    }
+
     private static List<String> run(Path root, String query, String model) {
         List<String> out = new ArrayList<>();
         StringBuilder sb = new StringBuilder();

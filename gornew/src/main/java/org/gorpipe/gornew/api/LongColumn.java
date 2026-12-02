@@ -79,4 +79,9 @@ public final class LongColumn implements ColumnVector {
     public boolean getBoolean(int i) {
         return values[i] != 0;
     }
+
+    @Override
+    public boolean mayHaveNulls() {
+        return nulls.anyNull();
+    }
 }

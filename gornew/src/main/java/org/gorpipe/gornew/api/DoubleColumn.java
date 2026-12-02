@@ -72,4 +72,9 @@ public final class DoubleColumn implements ColumnVector {
     public boolean getBoolean(int i) {
         throw new UnsupportedOperationException("Double column does not support boolean access");
     }
+
+    @Override
+    public boolean mayHaveNulls() {
+        return nulls.anyNull();
+    }
 }
