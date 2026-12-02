@@ -6,6 +6,7 @@ import org.gorpipe.gornew.api.DoubleColumn;
 import org.gorpipe.gornew.api.IntColumn;
 import org.gorpipe.gornew.api.LongColumn;
 import org.gorpipe.gornew.api.NullBitmap;
+import org.gorpipe.gornew.api.NumericArrays;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.logical.BinaryOp;
 import org.gorpipe.gornew.physical.PhysicalExpr;
@@ -23,6 +24,8 @@ public record ArithExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right, Data
         int n = batch.rowCount();
 
         ColumnVector fast = evaluateColumnar(l, r, n);
+        if (fast != null) return fast;
+        fast = evaluateArrays(l, r, n);
         if (fast != null) return fast;
 
         NullBitmap nulls = new NullBitmap(n);
@@ -88,6 +91,106 @@ public record ArithExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right, Data
             return b == null ? null : doubleResult(a, b, n);
         }
         return null;
+    }
+
+    /**
+     * Computes over the operands' numbers as arrays — any column that can hand its values over
+     * as one, a text column parsed once among them — when neither has an empty cell, or both read
+     * empty cells the way old gorpipe does (0, NaN), which {@link NumericArrays} already bakes in.
+     *
+     * One loop per operator, so each is a plain loop over arrays the JIT can vectorise.
+     */
+    private ColumnVector evaluateArrays(ColumnVector l, ColumnVector r, int n) {
+        if (n == 0) return null;
+        boolean constant = Columnar.isConstant(r) && r.type().isNumeric();
+        if (type == DataType.INT || type == DataType.LONG) {
+            long[] a = longs(l, n);
+            if (a == null) return null;
+            long[] out = new long[n];
+            if (constant) {
+                longLoop(a, r.getLong(0), out, n);
+            } else {
+                long[] b = longs(r, n);
+                if (b == null) return null;
+                longLoop(a, b, out, n);
+            }
+            if (type == DataType.LONG) return new LongColumn(out, new NullBitmap(n));
+            int[] ints = new int[n];
+            for (int i = 0; i < n; i++) ints[i] = (int) out[i];
+            return new IntColumn(ints, new NullBitmap(n));
+        }
+        if (type == DataType.DOUBLE) {
+            double[] a = doubles(l, n);
+            if (a == null) return null;
+            double[] out = new double[n];
+            if (constant) {
+                doubleLoop(a, r.getDouble(0), out, n);
+            } else {
+                double[] b = doubles(r, n);
+                if (b == null) return null;
+                doubleLoop(a, b, out, n);
+            }
+            return new DoubleColumn(out, new NullBitmap(n));
+        }
+        return null;
+    }
+
+    private static long[] longs(ColumnVector v, int n) {
+        if (v.mayHaveNulls() || !v.type().isNumeric()
+                || !(v instanceof NumericArrays na)) return null;
+        long[] a = na.longValues();
+        return a != null && a.length >= n ? a : null;
+    }
+
+    private static double[] doubles(ColumnVector v, int n) {
+        if (v.mayHaveNulls() || !v.type().isNumeric()
+                || !(v instanceof NumericArrays na)) return null;
+        double[] a = na.doubleValues();
+        return a != null && a.length >= n ? a : null;
+    }
+
+    private void longLoop(long[] a, long k, long[] out, int n) {
+        switch (op) {
+            case ADD -> { for (int i = 0; i < n; i++) out[i] = a[i] + k; }
+            case SUB -> { for (int i = 0; i < n; i++) out[i] = a[i] - k; }
+            case MUL -> { for (int i = 0; i < n; i++) out[i] = a[i] * k; }
+            case DIV -> { for (int i = 0; i < n; i++) out[i] = a[i] / k; }
+            case MOD -> { for (int i = 0; i < n; i++) out[i] = a[i] % k; }
+            default -> throw new IllegalStateException();
+        }
+    }
+
+    private void longLoop(long[] a, long[] b, long[] out, int n) {
+        switch (op) {
+            case ADD -> { for (int i = 0; i < n; i++) out[i] = a[i] + b[i]; }
+            case SUB -> { for (int i = 0; i < n; i++) out[i] = a[i] - b[i]; }
+            case MUL -> { for (int i = 0; i < n; i++) out[i] = a[i] * b[i]; }
+            case DIV -> { for (int i = 0; i < n; i++) out[i] = a[i] / b[i]; }
+            case MOD -> { for (int i = 0; i < n; i++) out[i] = a[i] % b[i]; }
+            default -> throw new IllegalStateException();
+        }
+    }
+
+    private void doubleLoop(double[] a, double k, double[] out, int n) {
+        switch (op) {
+            case ADD -> { for (int i = 0; i < n; i++) out[i] = a[i] + k; }
+            case SUB -> { for (int i = 0; i < n; i++) out[i] = a[i] - k; }
+            case MUL -> { for (int i = 0; i < n; i++) out[i] = a[i] * k; }
+            case DIV -> { for (int i = 0; i < n; i++) out[i] = a[i] / k; }
+            case MOD -> { for (int i = 0; i < n; i++) out[i] = a[i] % k; }
+            default -> throw new IllegalStateException();
+        }
+    }
+
+    private void doubleLoop(double[] a, double[] b, double[] out, int n) {
+        switch (op) {
+            case ADD -> { for (int i = 0; i < n; i++) out[i] = a[i] + b[i]; }
+            case SUB -> { for (int i = 0; i < n; i++) out[i] = a[i] - b[i]; }
+            case MUL -> { for (int i = 0; i < n; i++) out[i] = a[i] * b[i]; }
+            case DIV -> { for (int i = 0; i < n; i++) out[i] = a[i] / b[i]; }
+            case MOD -> { for (int i = 0; i < n; i++) out[i] = a[i] % b[i]; }
+            default -> throw new IllegalStateException();
+        }
     }
 
     private ColumnVector intResult(int[] a, int constant, int n) {
