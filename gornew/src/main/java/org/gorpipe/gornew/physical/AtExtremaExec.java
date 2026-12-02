@@ -5,7 +5,8 @@ import org.gorpipe.gornew.api.*;
 import java.util.*;
 
 public final class AtExtremaExec implements PhysicalPlan {
-    private static final int OUT_BATCH_SIZE = 1024;
+    /** Rows per output batch, as configured when this step was planned. */
+    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan child;
     private final int binSize;
@@ -56,7 +57,7 @@ public final class AtExtremaExec implements PhysicalPlan {
             this.src = src;
             this.model = model;
             this.windowBuf = new RowBuffer(outSchema, 64);
-            this.outQueue = new RowBuffer(outSchema, OUT_BATCH_SIZE);
+            this.outQueue = new RowBuffer(outSchema, batchRows);
             loadNextBatch();
         }
 
@@ -96,11 +97,11 @@ public final class AtExtremaExec implements PhysicalPlan {
 
             // Rows are written straight into the query's model rather than buffered as text.
             try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
-                         model.newBuilder(outSchema, OUT_BATCH_SIZE)) {
+                         model.newBuilder(outSchema, batchRows)) {
                 int n = 0;
-                while (n < OUT_BATCH_SIZE) {
+                while (n < batchRows) {
                     n = drainQueue(builder, n);
-                    if (n >= OUT_BATCH_SIZE) break;
+                    if (n >= batchRows) break;
 
                     if (!hasRow()) {
                         flushWindow();
@@ -144,7 +145,7 @@ public final class AtExtremaExec implements PhysicalPlan {
 
         /** Writes as many queued rows as will fit, returning the new row count. */
         private int drainQueue(org.gorpipe.gornew.api.RowModel.BatchBuilder builder, int n) {
-            while (outQueueRead < outQueue.size() && n < OUT_BATCH_SIZE) {
+            while (outQueueRead < outQueue.size() && n < batchRows) {
                 outQueue.writeRow(builder, outQueueRead++, n);
                 n++;
             }

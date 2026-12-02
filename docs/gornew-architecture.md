@@ -441,8 +441,10 @@ refined, its entry here is updated rather than a new one added.
    old gorpipe. Every change is checked by queries run through both engines.
 4. **Batches always.** Every operator — adapter or native — consumes and produces batches of rows,
    never single rows, so that columnar work can be added to any step later without changing its
-   neighbours, at no cost to the line model. The batch size is meant to be a single setting
-   (100–1000 rows is appropriate); today most operators use a fixed 1024 (see Open items).
+   neighbours, at no cost to the line model. The batch size is one setting, `api/Batches`:
+   the system property `gornew.batch.size` or the CLI's `--batch-size`, default 1024 rows
+   (100–1000 is the intended range). It applies to the whole process; an Arrow file keeps the
+   batches it was written with.
 5. **Two implementations of a command, in order.**
    - *Adapter*: the old gorpipe command runs unchanged, with gornew's new functionality (column
      flow, pruning, typing, batching) added around it. This is the low-risk path and covers every
@@ -492,7 +494,8 @@ refined, its entry here is updated rather than a new one added.
 
 ### Open items
 
-- Batch size is a constant (1024) in each operator, not one configurable setting.
+- The batch size is per process, not per query.
+- `pgor` resolves a relative path against the working directory, not the project root.
 - Old commands with a step have only the generic adapter: they read every column, which stops
   pruning and inference at them. Per-command and group adapters are to be added by use.
 - `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, and builds

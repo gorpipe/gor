@@ -8,7 +8,7 @@ public interface DataSource {
     List<Partition> partitions();
 
     default int preferredBatchSize() {
-        return 1024;
+        return Batches.rows();
     }
 
     /**

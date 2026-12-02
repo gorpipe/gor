@@ -17,7 +17,8 @@ import java.util.NoSuchElementException;
 import java.util.concurrent.atomic.AtomicLong;
 
 public final class MergeExec implements PhysicalPlan {
-    private static final int OUT_BATCH_SIZE = 1024;
+    /** Rows per output batch, as configured when this step was planned. */
+    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan leftPlan;
     private final PhysicalPlan rightPlan;
@@ -111,7 +112,7 @@ public final class MergeExec implements PhysicalPlan {
         /** Whether a batch of either input can stand as an output batch unchanged. */
         private final boolean sameShape;
         /** Each planned output row: where in its side's batch, and which side that is. */
-        private final int[] picks = new int[OUT_BATCH_SIZE];
+        private final int[] picks = new int[batchRows];
 
         OrderedMergeIt(CloseableBatchIterator left, CloseableBatchIterator right, RowModel model) {
             this.model = model;
@@ -165,9 +166,9 @@ public final class MergeExec implements PhysicalPlan {
 
             // Rows go straight into the query's model; assembling heap arrays first would cost a
             // second full copy of the batch under a model that is not heap-backed.
-            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, OUT_BATCH_SIZE)) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, batchRows)) {
                 int n = 0;
-                while (n < OUT_BATCH_SIZE && (leftCur.hasRow() || rightCur.hasRow())) {
+                while (n < batchRows && (leftCur.hasRow() || rightCur.hasRow())) {
                     if (leftCur.hasRow() && rightCur.hasRow()) {
                         n += fillSegment(builder, n);
                         // A side that has just rolled on to a fresh batch which the other side
@@ -243,7 +244,7 @@ public final class MergeExec implements PhysicalPlan {
         private int fillSegment(RowModel.BatchBuilder builder, int dstFrom) {
             RecordBatch lb = leftCur.batch;
             RecordBatch rb = rightCur.batch;
-            int room = OUT_BATCH_SIZE - dstFrom;
+            int room = batchRows - dstFrom;
             int lrow = leftCur.row;
             int rrow = rightCur.row;
             int lEnd = lb.rowCount();
@@ -269,7 +270,7 @@ public final class MergeExec implements PhysicalPlan {
          */
         private int finishBatch(RowModel.BatchBuilder builder, int dstFrom) {
             Cursor only = leftCur.hasRow() ? leftCur : rightCur;
-            int count = Math.min(OUT_BATCH_SIZE - dstFrom, only.batch.rowCount() - only.row);
+            int count = Math.min(batchRows - dstFrom, only.batch.rowCount() - only.row);
             BatchCopy.copyRun(builder, types, only.batch, only.row, count, dstFrom, rowOrder, copy);
             only.skip(count);
             return count;

@@ -50,6 +50,10 @@ public final class GornewCli implements Callable<Integer> {
     @Option(names = "--cache", description = "Directory for CREATE result cache")
     private java.nio.file.Path cacheDir = null;
 
+    @Option(names = "--batch-size",
+            description = "Rows per batch (default ${DEFAULT-VALUE}, or the gornew.batch.size property)")
+    private int batchSize = org.gorpipe.gornew.api.Batches.rows();
+
     @Option(names = "--row-model",
             description = "In-memory row model to execute under; ${COMPLETION-CANDIDATES} are what this build offers")
     private String rowModel = null;
@@ -60,6 +64,7 @@ public final class GornewCli implements Callable<Integer> {
         Path root = projectRoot != null ? projectRoot : Paths.get(".").toAbsolutePath().normalize();
         try (AutoCloseable ignored = QueryIdMdc.set(queryId);
              SimpleContext ctx = new SimpleContext(root, parallelism, queryId)) {
+            org.gorpipe.gornew.api.Batches.setRows(batchSize);
             for (String v : vars) {
                 int eq = v.indexOf('=');
                 if (eq < 0) throw new IllegalArgumentException("--var requires name=value, got: " + v);

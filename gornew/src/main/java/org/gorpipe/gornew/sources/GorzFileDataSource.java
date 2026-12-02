@@ -34,7 +34,6 @@ import java.util.NoSuchElementException;
  */
 public final class GorzFileDataSource implements DataSource, SeekableDataSource {
 
-    private static final int BATCH_SIZE = 1024;
 
     private final Path path;
     private final Schema schema;
@@ -208,9 +207,9 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, BATCH_SIZE)) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, org.gorpipe.gornew.api.Batches.rows())) {
                 int n = 0;
-                while (n < BATCH_SIZE && peeked != null) {
+                while (n < org.gorpipe.gornew.api.Batches.rows() && peeked != null) {
                     String line = peeked;
                     int fields = TsvFileDataSource.splitOffsets(line, splitLen, starts, ends);
                     for (int c = 0; c < ncols; c++) {

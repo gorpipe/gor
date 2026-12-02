@@ -28,7 +28,6 @@ public final class OldGenomicIteratorDataSource
         implements DataSource, SupportsFilterPushdown, SupportsLimitPushdown, SupportsProjectionPushdown,
         SupportsRangePushdown {
 
-    private static final int DEFAULT_BATCH_SIZE = 1024;
 
     private final String path;
     private final GenomicIterator iterator;
@@ -146,7 +145,7 @@ public final class OldGenomicIteratorDataSource
                 }
                 outSchema = schema.project(indexes);
             }
-            return new BatchIt(indexes, outSchema, DEFAULT_BATCH_SIZE, model);
+            return new BatchIt(indexes, outSchema, org.gorpipe.gornew.api.Batches.rows(), model);
         }
     }
 

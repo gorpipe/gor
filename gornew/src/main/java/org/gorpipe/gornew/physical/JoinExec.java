@@ -22,7 +22,8 @@ import java.util.NoSuchElementException;
 
 public final class JoinExec implements PhysicalPlan {
 
-    private static final int OUT_BATCH_SIZE = 1024;
+    /** Rows per output batch, as configured when this step was planned. */
+    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan leftPlan;
     private final PhysicalPlan rightPlan;
@@ -127,10 +128,10 @@ public final class JoinExec implements PhysicalPlan {
             // pre-allocate row buffers
             // Rows are written straight into the query's model rather than buffered as text.
             try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
-                         model.newBuilder(outSchema, OUT_BATCH_SIZE)) {
+                         model.newBuilder(outSchema, batchRows)) {
             int n = 0;
 
-            while (n < OUT_BATCH_SIZE) {
+            while (n < batchRows) {
                 // If we're in the middle of a cross-product, emit next pair
                 if (haveLeft && rightBufIdx < rightBuf.size()) {
                     for (int c = 0; c < leftCols; c++) {

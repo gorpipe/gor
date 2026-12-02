@@ -66,16 +66,23 @@ public final class CommandAdapters {
     /**
      * The adapter for a step of a plan.
      *
-     * The command's own adapter if it has one. Otherwise an old gorpipe command that old gorpipe
-     * said only renames columns is described as doing just that, and anything else assumes the
-     * worst.
+     * An old gorpipe command that old gorpipe said only renames columns is described as doing
+     * just that. Otherwise the command's own adapter, if it has one, and the generic one if not.
      */
     public static CommandAdapter forNode(LogicalPlan node) {
-        CommandAdapter own = ADAPTERS.get(commandOf(node));
-        if (own != null) return own;
+        // Renaming is all a header-only old command does, whatever else its adapter knows.
         if (node instanceof OldCommand o && o.header() != null && o.header().headerOnly()) {
             return HeaderOnlyAdapter.INSTANCE;
         }
+        return forCommand(commandOf(node));
+    }
+
+    /**
+     * The adapter that fits every command: it reads every column, and nothing is known of where
+     * its output columns come from. A more specific adapter falls back on it for a form of its
+     * command it cannot describe.
+     */
+    public static CommandAdapter generic() {
         return OpaqueAdapter.INSTANCE;
     }
 

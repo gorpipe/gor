@@ -43,7 +43,8 @@ public final class SortExec implements PhysicalPlan {
 
     /** Kept as a safety net for a pathological row count; the byte budget is what normally fires. */
     private static final int DEFAULT_SPILL_THRESHOLD = Integer.MAX_VALUE;
-    private static final int OUT_BATCH_SIZE = 1024;
+    /** Rows per output batch, as configured when this step was planned. */
+    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan input;
     private final Schema schema;
@@ -482,7 +483,7 @@ public final class SortExec implements PhysicalPlan {
         @Override
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
-            int n = Math.min(OUT_BATCH_SIZE, ready.size() - readyOffset);
+            int n = Math.min(batchRows, ready.size() - readyOffset);
             RecordBatch b = batchFrom(ready, readyOffset, n, model);
             readyOffset += n;
             rowsOut.addAndGet(n);
@@ -592,7 +593,7 @@ public final class SortExec implements PhysicalPlan {
         @Override
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
-            int n = Math.min(OUT_BATCH_SIZE, order.length - offset);
+            int n = Math.min(batchRows, order.length - offset);
             try (RowModel.BatchBuilder builder = model.newBuilder(schema, n)) {
                 for (int i = 0; i < n; i++) {
                     buf.writeRow(builder, order[offset + i], i);
@@ -649,9 +650,9 @@ public final class SortExec implements PhysicalPlan {
             if (!hasNext()) throw new NoSuchElementException();
             // Each polled row is written straight into the builder. Collecting them first would
             // put every row back into an object, which is what this path exists to avoid.
-            try (RowModel.BatchBuilder builder = model.newBuilder(schema, OUT_BATCH_SIZE)) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(schema, batchRows)) {
                 int n = 0;
-                while (!heap.isEmpty() && n < OUT_BATCH_SIZE) {
+                while (!heap.isEmpty() && n < batchRows) {
                     Cursor cur = heap.poll();
                     cur.buf.writeRow(builder, 0, n);
                     n++;

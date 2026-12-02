@@ -22,8 +22,9 @@ public interface ExecutionContext extends AutoCloseable {
         return "";
     }
 
+    /** Rows per batch; see {@link Batches}. */
     default int defaultBatchSize() {
-        return 1024;
+        return Batches.rows();
     }
 
     /**

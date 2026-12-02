@@ -31,7 +31,6 @@ import java.util.concurrent.Callable;
  * file: the BGZF .gorz delegate hands over a decompressing reader.
  */
 public final class TsvFileDataSource implements DataSource {
-    private static final int BATCH_SIZE = 1024;
 
     /**
      * How many data lines have been read, across every reader.
@@ -300,9 +299,9 @@ public final class TsvFileDataSource implements DataSource {
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, BATCH_SIZE)) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, org.gorpipe.gornew.api.Batches.rows())) {
                 int n = 0;
-                while (n < BATCH_SIZE && hasNext()) {
+                while (n < org.gorpipe.gornew.api.Batches.rows() && hasNext()) {
                     peekedLength = -2; // consume the peeked line
                     int fields = BlockText.splitOffsets(line, lineFrom, lineLen, schema.size(),
                             starts, ends);
@@ -394,9 +393,9 @@ public final class TsvFileDataSource implements DataSource {
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, BATCH_SIZE)) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, org.gorpipe.gornew.api.Batches.rows())) {
                 int n = 0;
-                while (n < BATCH_SIZE && peeked != null) {
+                while (n < org.gorpipe.gornew.api.Batches.rows() && peeked != null) {
                     String line = peeked;
                     peeked = readLine();
                     int fields = splitOffsets(line, schema.size(), starts, ends);

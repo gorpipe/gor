@@ -5,7 +5,8 @@ import org.gorpipe.gornew.api.*;
 import java.util.*;
 
 public final class VarJoinExec implements PhysicalPlan {
-    private static final int OUT_BATCH_SIZE = 1024;
+    /** Rows per output batch, as configured when this step was planned. */
+    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan leftPlan;
     private final PhysicalPlan rightPlan;
@@ -152,9 +153,9 @@ public final class VarJoinExec implements PhysicalPlan {
             // Rows are written straight into the query's model. Buffering them as text and letting
             // the model parse them back turned every number into a String and then back again.
             try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
-                         model.newBuilder(outSchema, OUT_BATCH_SIZE)) {
+                         model.newBuilder(outSchema, batchRows)) {
                 int n = 0;
-                while (n < OUT_BATCH_SIZE) {
+                while (n < batchRows) {
                     // Emit pending matches for the current left row.
                     if (haveLeft && matchIdx < matchCount) {
                         for (int c = 0; c < lCols; c++) {

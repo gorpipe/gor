@@ -30,7 +30,7 @@ final class OldAnalysisAdapter(
     input: PhysicalPlan,
     analysisFactory: () => Analysis,
     outputSchema: Schema,
-    outBatchSize: Int = 1024
+    outBatchSize: Int = org.gorpipe.gornew.api.Batches.rows()
 ) extends PhysicalPlan {
 
   private val rowsOutCount = new AtomicLong()

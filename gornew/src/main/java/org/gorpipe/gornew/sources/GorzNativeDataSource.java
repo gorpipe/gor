@@ -56,7 +56,6 @@ import java.util.zip.DataFormatException;
  */
 public final class GorzNativeDataSource implements DataSource, SupportsRangePushdown {
 
-    private static final int BATCH_SIZE = 1024;
 
     /** Bit 0 of a block's marker byte: the columns were encoded against an external lookup map. */
     private static final int COLUMN_ENCODED = 0x01;
@@ -354,9 +353,9 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             int ncols = indexes.length;
-            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, BATCH_SIZE)) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, org.gorpipe.gornew.api.Batches.rows())) {
                 int n = 0;
-                while (n < BATCH_SIZE && hasNext()) {
+                while (n < org.gorpipe.gornew.api.Batches.rows() && hasNext()) {
                     int from = cursor;
                     int to = lineEnd(from);
                     cursor = to + 1;

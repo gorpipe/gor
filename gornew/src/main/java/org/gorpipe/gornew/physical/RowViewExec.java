@@ -51,7 +51,8 @@ public final class RowViewExec implements PhysicalPlan {
         void close();
     }
 
-    private static final int OUT_BATCH_SIZE = 1024;
+    /** Rows per output batch, as configured when this step was planned. */
+    private final int batchRows = org.gorpipe.gornew.api.Batches.rows();
 
     private final PhysicalPlan input;
     private final int[] cols;
@@ -310,7 +311,7 @@ public final class RowViewExec implements PhysicalPlan {
         @Override
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
-            int n = Math.min(OUT_BATCH_SIZE, ready.size());
+            int n = Math.min(batchRows, ready.size());
             try (RowModel.BatchBuilder builder = model.newBuilder(schema, n)) {
                 for (int i = 0; i < n; i++) {
                     Row r = ready.poll();
