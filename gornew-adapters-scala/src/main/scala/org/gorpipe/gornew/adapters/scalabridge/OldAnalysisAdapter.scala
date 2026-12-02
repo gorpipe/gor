@@ -201,7 +201,7 @@ final class OldAnalysisAdapter(
    * Each cell goes in as the text old gorpipe wrote, and the model keeps that text for a column
    * it types as a number — so a decimal spelled 1.00 is written back as 1.00, as old gorpipe
    * would, and an empty cell stays empty. A row old gorpipe keeps as one line of text hands its
-   * cells over as slices of that line, without a String for each.
+   * other cells over as slices of that line, without a String for each.
    */
   private def buildBatch(rows: mutable.ArrayBuffer[Row], from: Int, to: Int, schema: Schema,
                          model: RowModel): RecordBatch = {
@@ -217,6 +217,13 @@ final class OldAnalysisAdapter(
           case row: RowBase =>
             val text = row.getAllCols
             var col = 0
+            // Chrom and Pos are taken from the row itself: a command may move a row (PILEUP sets
+            // its pos), and the line is not rewritten when it does.
+            if (!nor && ncols >= 2) {
+              builder.setFromText(0, i, row.chr)
+              builder.setFromText(1, i, Integer.toString(row.pos))
+              col = 2
+            }
             while (col < ncols) {
               val c = col + skip
               val start = if (c == 0) 0 else row.sa(c - 1) + 1

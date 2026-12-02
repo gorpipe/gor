@@ -106,6 +106,41 @@ public class OldAnalysisAdapterTest {
         }
     }
 
+    /** A command may move a row without rewriting its text, as PILEUP does; the move counts. */
+    @Test
+    public void aRowMovedByTheCommandKeepsItsNewPosition() {
+        Schema schema = Schema.ordered(List.of(
+                new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT),
+                new Field("Val", DataType.STRING)));
+        RecordBatch batch = RecordBatch.of(schema,
+                List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1"}),
+                        new IntColumn(new int[]{100, 200}), new StringColumn(new String[]{"a", "b"})),
+                2);
+        DataSource src = new MemoryDataSource(schema, List.of(batch));
+        ExecutorService exec = Executors.newSingleThreadExecutor();
+        try {
+            ExecutionContext ctx = new ExecutionContext() {
+                public Path projectRoot() { return Paths.get("."); }
+                public int parallelism() { return 1; }
+                public String queryId() { return "t"; }
+                public DataSource open(String p) { return null; }
+                public ExecutorService executor() { return exec; }
+            };
+            PhysicalPlan scan = new ScanExec(src, List.of(), schema);
+            OldAnalysisAdapter adapter = new OldAnalysisAdapter(scan, () -> new Analysis() {
+                @Override
+                public void process(Row r) {
+                    r.pos = r.pos + 5;
+                    nextProcessor().process(r);
+                }
+            }, schema, 1024);
+            assertEquals(List.of("chr1\t105\ta", "chr1\t205\tb"), drain(adapter, ctx));
+        } finally {
+            exec.shutdownNow();
+        }
+    }
+
     private static List<String> drain(PhysicalPlan plan, ExecutionContext ctx) {
         List<String> out = new ArrayList<>();
         try (CloseableBatchIterator it = plan.execute(ctx)) {

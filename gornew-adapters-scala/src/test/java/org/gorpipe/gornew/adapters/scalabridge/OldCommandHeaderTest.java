@@ -89,7 +89,11 @@ public class OldCommandHeaderTest {
             "skip 7 | select Chrom,Pos,Num",
             "rownum | select Chrom,Pos,rownum",
             "rownum | where rownum > 50",
-            "rownum -gc Word | select Chrom,Pos,rownum");
+            "rownum -gc Word | select Chrom,Pos,rownum",
+            // Commands that drop or count rows, followed by a filter or a limit on a column they
+            // carry: the filter must stay after them, not move before.
+            "skip 7 | where Num > 2", "rownum | where Num > 2", "until Num > 5 | where Frac > 1",
+            "skip 7 | top 3", "trywhere Num > 2 | top 4 | select Chrom,Pos,Word");
 
     /** The same commands over NOR input, whose first two columns are not a position. */
     private static final List<String> NOR_QUERIES = List.of(
@@ -104,7 +108,8 @@ public class OldCommandHeaderTest {
             "nor in.tsv | trywhere Score > 2 | select Name",
             "nor in.tsv | skip 3 | select Word",
             "nor in.tsv | rownum | select Name,rownum",
-            "nor in.tsv | rownum -gc Word | select Name,rownum");
+            "nor in.tsv | rownum -gc Word | select Name,rownum",
+            "nor in.tsv | rownum | select rownum", "nor in.tsv | skip 4 | top 2");
 
     @BeforeClass
     public static void oldEngine() {
