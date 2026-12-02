@@ -66,6 +66,12 @@ public final class PlanFlow {
         Map<LogicalPlan, List<String>> result = new IdentityHashMap<>();
         for (LogicalPlan step : order) {
             Set<String> needed = live.getOrDefault(step, names(List.of()));
+            if (step instanceof Scan s && s.pushedFilter() != null) {
+                // A filter the optimizer moved into the source is held as the source's own query
+                // text, not as an expression, so which columns it reads is not known here. The
+                // source keeps every column rather than risk dropping one the filter needs.
+                needed = names(of(step).outNames());
+            }
             List<String> inOrder = new ArrayList<>();
             for (String name : of(step).outNames()) if (needed.contains(name)) inOrder.add(name);
             result.put(step, inOrder);

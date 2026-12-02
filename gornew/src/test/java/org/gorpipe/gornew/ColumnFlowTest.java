@@ -274,6 +274,69 @@ public class ColumnFlowTest {
     }
 
     @Test
+    public void twoInputStepsAnswerTheSameFromFilesHoldingOnlyWhatTheyDeclare() throws Exception {
+        // MERGE and JOIN take their second input from a file, so narrowing it means writing a
+        // narrower file: each side gets exactly the columns the flow says it must deliver.
+        Path root = fixture();
+        List<String> queries = List.of(
+                "gor in.gor | merge in.gor | select Chrom,Pos,Gene",
+                "gor in.gor | join -snpsnp in.gor | select Chrom,Pos,Count");
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            for (String query : queries) {
+                LogicalPlan parsed = new QueryParser(ctx).parse(query);
+                List<List<String>> sides = new ArrayList<>(
+                        ColumnFlowAnalyzer.analyze(parsed).neededFromSources().values());
+                assertEquals(query, 2, sides.size());
+                String narrowed = query;
+                for (int side = 0; side < 2; side++) {
+                    String name = "side" + side + ".gor";
+                    writeNarrowed(root, name, sides.get(side));
+                    narrowed = narrowed.replaceFirst("in\\.gor", name);
+                }
+                assertTrue(query, sides.get(1).size() < 7);
+                assertEquals(query, run(ctx, query), run(ctx, narrowed));
+            }
+        }
+    }
+
+    /** Writes in.gor's rows with only the named columns, as their own file. */
+    private static void writeNarrowed(Path root, String name, List<String> columns)
+            throws IOException {
+        List<String> lines = Files.readAllLines(root.resolve("in.gor"));
+        String[] header = lines.get(1).substring(1).split("\t");
+        String[] types = lines.get(0).substring("##types:".length()).split(",");
+        List<Integer> keep = new ArrayList<>();
+        for (String c : columns) keep.add(java.util.Arrays.asList(header).indexOf(c));
+        StringBuilder sb = new StringBuilder("##types:");
+        for (int i = 0; i < keep.size(); i++) sb.append(i > 0 ? "," : "").append(types[keep.get(i)]);
+        sb.append("\n#");
+        for (int i = 0; i < keep.size(); i++) sb.append(i > 0 ? "\t" : "").append(header[keep.get(i)]);
+        sb.append('\n');
+        for (String line : lines.subList(2, lines.size())) {
+            String[] f = line.split("\t", -1);
+            for (int i = 0; i < keep.size(); i++) sb.append(i > 0 ? "\t" : "").append(f[keep.get(i)]);
+            sb.append('\n');
+        }
+        Files.writeString(root.resolve(name), sb.toString());
+    }
+
+    @Test
+    public void aSourceHoldingAPushedFilterKeepsEveryColumn() throws Exception {
+        // The optimizer moves a WHERE into a source that can run it, and the predicate then lives
+        // only as the source's query text. Its columns cannot be read off that, so the source
+        // must not be told it can drop any.
+        Path root = fixture();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            Scan scan = (Scan) new QueryParser(ctx).parse("gor in.gor");
+            LogicalPlan plan = new org.gorpipe.gornew.logical.Projection(
+                    scan.withPushedFilter("Count > 500"), List.of("Chrom", "Pos"));
+            List<String> needed = ColumnFlowAnalyzer.analyze(plan).neededFromSources()
+                    .values().iterator().next();
+            assertEquals(7, needed.size());
+        }
+    }
+
+    @Test
     public void columnsNobodyNeedsAreNotNeeded() throws Exception {
         Path root = fixture();
         try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {

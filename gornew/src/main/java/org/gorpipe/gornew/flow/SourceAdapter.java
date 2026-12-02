@@ -15,7 +15,9 @@ final class SourceAdapter implements CommandAdapter {
         if (!(step instanceof Scan scan)) return OpaqueAdapter.INSTANCE.flow(step, inputs);
         List<OutColumn> out = new ArrayList<>();
         for (String name : Flows.names(scan.schema())) out.add(OutColumn.produced(name));
-        return new StepFlow(CommandAdapters.commandOf(step), "gor " + scan.path(), List.of(), out,
-                RowEffect.READ);
+        String desc = scan.path() + (scan.pushedFilter() == null ? ""
+                : "  [filter in source: " + scan.pushedFilter() + "]");
+        return new StepFlow(CommandAdapters.commandOf(step), desc, List.of(), out,
+                scan.pushedFilter() == null ? RowEffect.READ : RowEffect.FILTERED);
     }
 }
