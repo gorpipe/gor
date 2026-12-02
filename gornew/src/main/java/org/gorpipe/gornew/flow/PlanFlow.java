@@ -111,6 +111,44 @@ public final class PlanFlow {
         return result;
     }
 
+    /**
+     * For every source, the columns of it that some step reads as numbers without their type
+     * being declared — the ones whose type has to be worked out before the query runs.
+     *
+     * Worked backwards like {@link #liveColumns}, but seeded only with what steps read at an
+     * assumed type, and followed through the columns a step passes on, so a column renamed before
+     * it is read still leads back to the source column it came from.
+     */
+    public Map<Scan, Set<String>> assumedFromSources() {
+        Map<LogicalPlan, Set<String>> wanted = new IdentityHashMap<>();
+        for (int i = order.size() - 1; i >= 0; i--) {
+            LogicalPlan step = order.get(i);
+            StepFlow flow = of(step);
+            Set<String> needed = wanted.getOrDefault(step, names(List.of()));
+            List<LogicalPlan> children = step.children();
+            for (int input = 0; input < children.size(); input++) {
+                Set<String> want = names(List.of());
+                Set<String> numeric = names(flow.inputs().get(input).numeric());
+                for (FlowColumn f : typedUsed(step, input)) {
+                    if (!f.declared() && numeric.contains(f.name())) want.add(f.name());
+                }
+                for (OutColumn c : flow.out()) {
+                    if (!needed.contains(c.name()) || c.origin() != OutColumn.Origin.CARRIED) continue;
+                    for (ColumnRef r : c.sources()) if (r.input() == input) want.add(r.column());
+                }
+                wanted.computeIfAbsent(children.get(input), k -> names(List.of())).addAll(want);
+            }
+        }
+        Map<Scan, Set<String>> result = new LinkedHashMap<>();
+        for (LogicalPlan step : order) {
+            if (step instanceof Scan s) {
+                Set<String> w = wanted.get(step);
+                if (w != null && !w.isEmpty()) result.put(s, w);
+            }
+        }
+        return result;
+    }
+
     /** A readable account of every step, for EXPLAIN. */
     public String describe() {
         Map<LogicalPlan, List<String>> live = liveColumns();

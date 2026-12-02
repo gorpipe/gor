@@ -395,6 +395,27 @@ public class ColumnFlowTest {
     }
 
     @Test
+    public void readingAColumnOnlyAsTextInfersNothing() throws Exception {
+        // A sort tie-break and a group key compare text, and -ic states the type itself, so none
+        // of these needs the file sampled: the source is left as the file gave it.
+        Path root = plain();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            for (String q : List.of("gor plain.gor | sort genome",
+                    "gor plain.gor | sort genome -c Gene",
+                    "gor plain.gor | group 1000 -gc Gene -count",
+                    "gor plain.gor | group 1000 -sum -ic Count")) {
+                LogicalPlan plan = new QueryParser(ctx).parse(q);
+                LogicalPlan source = plan;
+                while (!source.children().isEmpty()) source = source.children().get(0);
+                assertFalse(q, ((org.gorpipe.gornew.logical.Scan) source).source().declaresTypes());
+            }
+            LogicalPlan plan = new QueryParser(ctx).parse("gor plain.gor | sort genome -c Count:n");
+            assertEquals("[Chrom:S, Pos:I, Count:I]",
+                    ColumnFlowAnalyzer.analyze(plan).typedUsed(plan, 0).toString());
+        }
+    }
+
+    @Test
     public void aComputedColumnsTypeIsKnownAndACarriedOneKeepsItsOwn() throws Exception {
         Path root = plain();
         try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {

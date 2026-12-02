@@ -33,6 +33,11 @@ import java.util.List;
 public final class InferredTypesDataSource implements DataSource {
 
     private final DataSource inner;
+
+    /** The source read, before its columns were re-typed. */
+    public DataSource inner() {
+        return inner;
+    }
     private final Schema schema;
 
     private InferredTypesDataSource(DataSource inner, Schema schema) {
@@ -41,35 +46,50 @@ public final class InferredTypesDataSource implements DataSource {
     }
 
     /**
-     * The source with its undeclared columns' types worked out from its first {@code sampleRows}
-     * rows, or the source itself when it declares its types or none change.
+     * The source with the named columns' types worked out from its first {@code sampleRows} rows,
+     * or the source itself when it declares its types or none change.
+     *
+     * Only the named columns are looked at — the ones some step reads — and only they are read
+     * from the sample, so working out one column's type costs one column's reading.
      */
-    public static DataSource of(DataSource source, int sampleRows) {
+    public static DataSource of(DataSource source, java.util.Set<String> columns, int sampleRows) {
         if (source.declaresTypes() || source instanceof InferredTypesDataSource) return source;
         Schema declared = source.schema();
-        List<String[]> rows = sample(source, sampleRows);
-        List<Field> fields = new ArrayList<>(declared.size());
-        boolean changed = false;
+        List<String> wanted = new ArrayList<>();
         for (int c = 0; c < declared.size(); c++) {
             Field f = declared.field(c);
             // Chrom and Pos are fixed by the format; only a column held as text is in question.
-            if ((c < 2 && declared.genomicOrdered()) || f.type() != DataType.STRING) {
-                fields.add(f);
-                continue;
-            }
-            DataType t = infer(rows, c);
-            changed |= t != f.type();
-            fields.add(new Field(f.name(), t));
+            if ((c < 2 && declared.genomicOrdered()) || f.type() != DataType.STRING) continue;
+            if (columns.contains(f.name())) wanted.add(f.name());
         }
-        if (!changed) return new InferredTypesDataSource(source, declared);
-        return new InferredTypesDataSource(source, new Schema(fields, declared.genomicOrdered()));
+        if (wanted.isEmpty()) return source;
+        List<String[]> rows = sample(source, wanted, sampleRows);
+        List<Field> fields = new ArrayList<>(declared.fields());
+        boolean changed = false;
+        for (int w = 0; w < wanted.size(); w++) {
+            int c = declared.indexOf(wanted.get(w));
+            DataType t = infer(rows, w);
+            changed |= t != declared.field(c).type();
+            fields.set(c, new Field(declared.field(c).name(), t));
+        }
+        if (!changed) return source;
+        return retyped(source, new Schema(fields, declared.genomicOrdered()));
     }
 
-    private static List<String[]> sample(DataSource source, int sampleRows) {
+    /**
+     * The source with its columns read as the given types: the reader re-typing itself where it
+     * can, which costs nothing, and a wrapper reading text as numbers on demand where it cannot.
+     */
+    public static DataSource retyped(DataSource source, Schema typed) {
+        DataSource own = source.withTypes(typed);
+        return own != null ? own : new InferredTypesDataSource(source, typed);
+    }
+
+    private static List<String[]> sample(DataSource source, List<String> columns, int sampleRows) {
         List<String[]> rows = new ArrayList<>();
         RowModel heap = RowModels.defaultModel();
         for (Partition p : source.partitions()) {
-            try (CloseableBatchIterator it = p.scan(List.of(), heap)) {
+            try (CloseableBatchIterator it = p.scan(columns, heap)) {
                 while (rows.size() < sampleRows && it.hasNext()) {
                     try (RecordBatch b = it.next()) {
                         int width = b.schema().size();

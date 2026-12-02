@@ -1,5 +1,7 @@
 package org.gorpipe.gornew.flow;
 
+import org.gorpipe.gornew.api.DataSource;
+
 import org.gorpipe.gornew.adapters.PartitionedGenomicDataSource;
 import org.gorpipe.gornew.logical.AtExtrema;
 import org.gorpipe.gornew.logical.Calc;
@@ -69,7 +71,9 @@ public final class CommandAdapters {
     /** The command a plan node was parsed from, by the name a query would use. */
     public static String commandOf(LogicalPlan node) {
         if (node instanceof Scan s) {
-            return s.source() instanceof PartitionedGenomicDataSource ? "pgor" : "gor";
+            DataSource src = s.source();
+            if (src instanceof org.gorpipe.gornew.sources.InferredTypesDataSource typed) src = typed.inner();
+            return src instanceof PartitionedGenomicDataSource ? "pgor" : "gor";
         }
         if (node instanceof Selection) return "where";
         if (node instanceof Limit) return "top";

@@ -22,13 +22,19 @@ final class SortAdapter implements CommandAdapter {
         if (!(step instanceof Sort s)) return OpaqueAdapter.INSTANCE.flow(step, inputs);
         Schema in = inputs.get(0);
         List<String> used = new ArrayList<>(Flows.genomicKey(in));
+        List<String> numeric = new ArrayList<>();
         if (s.cols().isEmpty()) {
             used.addAll(Flows.names(in));
         } else {
-            for (SortCol col : s.cols()) used.add(col.name());
+            for (SortCol col : s.cols()) {
+                used.add(col.name());
+                // Only a :n column is compared as a number; the rest compare as text.
+                if (col.numeric()) numeric.add(col.name());
+            }
         }
         return new StepFlow("sort", step.toString(),
-                List.of(new InputFlow(Flows.names(in), Flows.inInputOrder(in, used))),
+                List.of(new InputFlow(Flows.names(in), Flows.inInputOrder(in, used),
+                        Flows.inInputOrder(in, numeric))),
                 Flows.carryAll(in, 0), RowEffect.REORDERED);
     }
 }

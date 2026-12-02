@@ -77,6 +77,8 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
     private final Schema schema;
     /** Where the blocks start, past the header line. */
     private final long blocksStart;
+    /** Whether the column types were worked out rather than left as GORZ's text defaults. */
+    private final boolean typesSettled;
     /** Set on a view made for a range; the scan then skips blocks that cannot hold a match. */
     private final String rangeChrom;
     private final int rangeStart;
@@ -97,19 +99,33 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
             throw new UncheckedIOException("Failed to read GORZ header from " + path, e);
         }
         this.blocksStart = header.getBytes(StandardCharsets.UTF_8).length + 1L;
+        this.typesSettled = false;
         this.rangeChrom = null;
         this.rangeStart = 0;
         this.rangeStop = 0;
     }
 
-    private GorzNativeDataSource(Path path, Schema schema, long blocksStart,
+    private GorzNativeDataSource(Path path, Schema schema, long blocksStart, boolean typesSettled,
                                  String rangeChrom, int rangeStart, int rangeStop) {
         this.path = path;
         this.schema = schema;
         this.blocksStart = blocksStart;
+        this.typesSettled = typesSettled;
         this.rangeChrom = rangeChrom;
         this.rangeStart = rangeStart;
         this.rangeStop = rangeStop;
+    }
+
+    /** A GORZ states no types; once they are worked out, they are this source's. */
+    @Override
+    public boolean declaresTypes() {
+        return typesSettled;
+    }
+
+    /** The same file, its columns read as the given types. */
+    @Override
+    public DataSource withTypes(Schema typed) {
+        return new GorzNativeDataSource(path, typed, blocksStart, true, rangeChrom, rangeStart, rangeStop);
     }
 
     /**
@@ -196,7 +212,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
      */
     @Override
     public DataSource withRange(String chrom, int start, int stop) {
-        return new GorzNativeDataSource(path, schema, blocksStart, chrom, start, stop);
+        return new GorzNativeDataSource(path, schema, blocksStart, typesSettled, chrom, start, stop);
     }
 
     @Override

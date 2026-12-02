@@ -79,28 +79,20 @@ public final class QueryParser {
             // always was, when it is planned; there is nothing to infer for it here.
             return plan;
         }
-        boolean readsAssumed = false;
-        for (LogicalPlan step : flow.steps()) {
-            for (int i = 0; i < step.children().size() && !readsAssumed; i++) {
-                for (org.gorpipe.gornew.flow.FlowColumn f : flow.typedUsed(step, i)) {
-                    if (!f.declared()) {
-                        readsAssumed = true;
-                        break;
-                    }
-                }
-            }
-        }
-        if (!readsAssumed) return plan;
         LogicalPlan out = plan;
-        for (LogicalPlan step : flow.steps()) {
-            if (step instanceof Scan scan && !scan.source().declaresTypes()) {
-                DataSource typed = org.gorpipe.gornew.sources.InferredTypesDataSource.of(
-                        scan.source(), TYPE_SAMPLE_ROWS);
-                if (typed != scan.source()) {
-                    out = org.gorpipe.gornew.logical.LogicalPlanRewriter.replace(out, scan,
-                            new Scan(scan.path(), typed, scan.projection(), scan.pushedFilter(),
-                                    scan.pushedLimit()));
-                }
+        for (java.util.Map.Entry<Scan, Set<String>> e : flow.assumedFromSources().entrySet()) {
+            Scan scan = e.getKey();
+            if (scan.source().declaresTypes()) continue;
+            DataSource typed = scan.source() instanceof org.gorpipe.gornew.adapters.PartitionedGenomicDataSource
+                    ? withDeclaredTypes(scan.source(), scan.path()) : scan.source();
+            if (!typed.declaresTypes()) {
+                typed = org.gorpipe.gornew.sources.InferredTypesDataSource.of(
+                        scan.source(), e.getValue(), TYPE_SAMPLE_ROWS);
+            }
+            if (typed != scan.source()) {
+                out = org.gorpipe.gornew.logical.LogicalPlanRewriter.replace(out, scan,
+                        new Scan(scan.path(), typed, scan.projection(), scan.pushedFilter(),
+                                scan.pushedLimit()));
             }
         }
         return out;
@@ -157,11 +149,42 @@ public final class QueryParser {
      * the source itself offers.
      */
     private DataSource partitionedOrNative(String path) {
+        DataSource partitioned;
         try {
-            return new org.gorpipe.gornew.adapters.PartitionedGenomicDataSource(path);
+            partitioned = new org.gorpipe.gornew.adapters.PartitionedGenomicDataSource(path);
         } catch (IllegalArgumentException | IllegalStateException noDriver) {
             return ctx.open(path);
         }
+        return partitioned;
+    }
+
+    /**
+     * The partitioned source read at the types the file itself declares, when it declares any.
+     *
+     * The partitions are probed through the old driver, which reads every column as text and does
+     * not look at a {@code ##types} line. A file that states its types is taken at its word here
+     * as it is for a plain GOR, rather than having its types worked out again from its rows.
+     */
+    private DataSource withDeclaredTypes(DataSource partitioned, String path) {
+        if (partitioned.declaresTypes() || path.contains("://")) return partitioned;
+        DataSource own;
+        try {
+            own = ctx.open(path);
+        } catch (RuntimeException unreadable) {
+            return partitioned;
+        }
+        if (!own.declaresTypes() || !sameNames(own.schema(), partitioned.schema())) {
+            return partitioned;
+        }
+        return org.gorpipe.gornew.sources.InferredTypesDataSource.retyped(partitioned, own.schema());
+    }
+
+    private static boolean sameNames(Schema a, Schema b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (!a.field(i).name().equalsIgnoreCase(b.field(i).name())) return false;
+        }
+        return true;
     }
 
     private record SourceOptions(String path, GenomicRange range, Set<String> tags) {}

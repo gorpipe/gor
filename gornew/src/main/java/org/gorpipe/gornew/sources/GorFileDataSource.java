@@ -21,19 +21,33 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
     private final TsvFileDataSource delegate;
     private final Schema schema;
     private final boolean typesDeclared;
+    private final Path path;
+    private final int headerLines;
 
     public GorFileDataSource(Path path) {
         NativeSchemaInference.SchemaResult result = inferSchema(path);
         this.schema = result.schema();
         this.typesDeclared = result.typesDeclared();
+        this.path = path;
+        this.headerLines = result.headerLines();
         // The Path form reads bytes rather than going through a decoding BufferedReader.
         this.delegate = new TsvFileDataSource(path, schema, result.headerLines());
     }
 
-    private GorFileDataSource(Schema schema, TsvFileDataSource delegate, boolean typesDeclared) {
+    /** The same file, its columns read as the given types. */
+    @Override
+    public DataSource withTypes(Schema typed) {
+        return new GorFileDataSource(typed, new TsvFileDataSource(path, typed, headerLines), true,
+                path, headerLines);
+    }
+
+    private GorFileDataSource(Schema schema, TsvFileDataSource delegate, boolean typesDeclared,
+                              Path path, int headerLines) {
         this.schema = schema;
         this.delegate = delegate;
         this.typesDeclared = typesDeclared;
+        this.path = path;
+        this.headerLines = headerLines;
     }
 
     /** Declared when the file carries a ##types line. */
@@ -57,7 +71,8 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
     @Override
     public DataSource withRange(String chrom, int start, int stop) {
         TsvFileDataSource ranged = delegate.withRange(chrom, start, stop);
-        return ranged == null ? null : new GorFileDataSource(schema, ranged, typesDeclared);
+        return ranged == null ? null
+                : new GorFileDataSource(schema, ranged, typesDeclared, path, headerLines);
     }
 
     @Override

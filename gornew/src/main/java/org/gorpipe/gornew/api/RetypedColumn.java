@@ -104,19 +104,32 @@ public final class RetypedColumn implements ColumnVector, NumericArrays {
         return true;
     }
 
+    /** The cell's UTF-8 length, counted from its characters rather than by encoding it. */
     @Override
     public int byteLength(int i) {
         if (text.holdsText()) return text.byteLength(i);
-        return text.isNull(i) ? 0 : raw(i).getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
+        if (text.isNull(i)) return 0;
+        String s = raw(i);
+        int n = 0;
+        for (int k = 0; k < s.length(); k++) {
+            char ch = s.charAt(k);
+            if (ch < 0x80) n += 1;
+            else if (ch < 0x800) n += 2;
+            else if (Character.isHighSurrogate(ch) && k + 1 < s.length()
+                    && Character.isLowSurrogate(s.charAt(k + 1))) { n += 4; k++; }
+            else if (Character.isSurrogate(ch)) n += 1;   // '?', as Utf8Bytes.encode writes it
+            else n += 3;
+        }
+        return n;
     }
 
+    /** Encoded straight into the caller's buffer: a copy of a text column must not allocate per cell. */
     @Override
     public int copyBytes(int i, byte[] dst, int at) {
         if (text.holdsText()) return text.copyBytes(i, dst, at);
         if (text.isNull(i)) return 0;
-        byte[] b = raw(i).getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        System.arraycopy(b, 0, dst, at, b.length);
-        return b.length;
+        String s = raw(i);
+        return Utf8Bytes.encode(s, 0, s.length(), dst, at);
     }
 
     private volatile long[] longs;

@@ -31,7 +31,9 @@ final class GroupAdapter implements CommandAdapter {
         List<OutColumn> out = new ArrayList<>();
         for (String name : Flows.names(g.schema())) out.add(OutColumn.produced(name));
         return new StepFlow("group", step.toString(),
-                List.of(new InputFlow(Flows.names(in), Flows.inInputOrder(in, used))), out,
+                // Keys group as text, and -ic, -fc and -sc state how each aggregated column is
+                // read, so nothing here depends on a type worked out from the data.
+                List.of(new InputFlow(Flows.names(in), Flows.inInputOrder(in, used), List.of())), out,
                 RowEffect.AGGREGATED);
     }
 }

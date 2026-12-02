@@ -23,4 +23,16 @@ public interface DataSource {
     default boolean declaresTypes() {
         return false;
     }
+
+    /**
+     * This source, delivering its columns as the given types — same names, same order — or null if
+     * it cannot.
+     *
+     * For a source whose types have been worked out from its data. A reader that parses text
+     * itself can simply read the columns as their real types, which costs nothing; a source that
+     * cannot is wrapped instead, its text columns read as numbers on demand.
+     */
+    default DataSource withTypes(Schema typed) {
+        return null;
+    }
 }
