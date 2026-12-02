@@ -10,7 +10,7 @@ import org.gorpipe.model.gor.RowObj;
  * read as a number, parsing its text the way the old engine parses it, while everything that
  * wants the text — output above all — still gets the text as written.
  */
-public final class RetypedColumn implements ColumnVector {
+public final class RetypedColumn implements ColumnVector, NumericArrays {
 
     private final ColumnVector text;
     private final DataType type;
@@ -117,5 +117,52 @@ public final class RetypedColumn implements ColumnVector {
         byte[] b = raw(i).getBytes(java.nio.charset.StandardCharsets.UTF_8);
         System.arraycopy(b, 0, dst, at, b.length);
         return b.length;
+    }
+
+    private volatile long[] longs;
+    private volatile double[] doubles;
+    private volatile boolean longsBad;
+    private volatile boolean doublesBad;
+
+    /** Parsed once, the old engine's way, and kept. */
+    @Override
+    public long[] longValues() {
+        long[] a = longs;
+        if (a != null || longsBad) return a;
+        int n = size();
+        a = new long[n];
+        for (int i = 0; i < n; i++) {
+            if (text.isNull(i)) continue;
+            try {
+                a[i] = getLong(i);
+            } catch (RuntimeException notWhole) {
+                longsBad = true;
+                return null;
+            }
+        }
+        longs = a;
+        return a;
+    }
+
+    @Override
+    public double[] doubleValues() {
+        double[] a = doubles;
+        if (a != null || doublesBad) return a;
+        int n = size();
+        a = new double[n];
+        for (int i = 0; i < n; i++) {
+            if (text.isNull(i)) {
+                a[i] = Double.NaN;
+                continue;
+            }
+            try {
+                a[i] = getDouble(i);
+            } catch (RuntimeException notANumber) {
+                doublesBad = true;
+                return null;
+            }
+        }
+        doubles = a;
+        return a;
     }
 }

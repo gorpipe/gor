@@ -7,7 +7,7 @@ package org.gorpipe.gornew.api;
  * point — {@code 25.0} where old gorpipe writes {@code 25}. Anything that has to emit integral
  * text for a LONG column, such as GROUP's sum over an {@code -ic} column, uses this instead.
  */
-public final class LongColumn implements ColumnVector {
+public final class LongColumn implements ColumnVector, NumericArrays {
     private final long[] values;
     private final NullBitmap nulls;
 
@@ -83,5 +83,27 @@ public final class LongColumn implements ColumnVector {
     @Override
     public boolean mayHaveNulls() {
         return nulls.anyNull();
+    }
+
+    private volatile double[] doubles;
+
+    /** Its own array when nothing is empty; otherwise a copy with empty cells as 0. */
+    @Override
+    public long[] longValues() {
+        if (!nulls.anyNull() && values.length == size()) return values;
+        long[] a = new long[size()];
+        for (int i = 0; i < a.length; i++) a[i] = nulls.isNull(i) ? 0 : values[i];
+        return a;
+    }
+
+    @Override
+    public double[] doubleValues() {
+        double[] a = doubles;
+        if (a == null) {
+            a = new double[size()];
+            for (int i = 0; i < a.length; i++) a[i] = nulls.isNull(i) ? Double.NaN : values[i];
+            doubles = a;
+        }
+        return a;
     }
 }

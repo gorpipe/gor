@@ -1,6 +1,6 @@
 package org.gorpipe.gornew.api;
 
-public final class DoubleColumn implements ColumnVector {
+public final class DoubleColumn implements ColumnVector, NumericArrays {
     private final double[] values;
     private final NullBitmap nulls;
 
@@ -76,5 +76,20 @@ public final class DoubleColumn implements ColumnVector {
     @Override
     public boolean mayHaveNulls() {
         return nulls.anyNull();
+    }
+
+    /** Whole numbers are not what this column holds; a caller wanting them reads cell by cell. */
+    @Override
+    public long[] longValues() {
+        return null;
+    }
+
+    /** Its own array when nothing is empty; otherwise a copy with empty cells as NaN. */
+    @Override
+    public double[] doubleValues() {
+        if (!nulls.anyNull() && values.length == size()) return values;
+        double[] a = new double[size()];
+        for (int i = 0; i < a.length; i++) a[i] = nulls.isNull(i) ? Double.NaN : values[i];
+        return a;
     }
 }

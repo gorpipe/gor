@@ -17,7 +17,7 @@ package org.gorpipe.gornew.api;
  * The parse is not cached. A column read once — the common case, and the reason this exists — pays
  * what the eager path paid, only later and only if asked.
  */
-public final class TextColumn implements ColumnVector {
+public final class TextColumn implements ColumnVector, NumericArrays {
 
     private final DataType declaredType;
     private final byte[] block;
@@ -198,8 +198,63 @@ public final class TextColumn implements ColumnVector {
         return (int) getLong(i);
     }
 
+    /**
+     * The column parsed once into arrays, kept for every later reader. Volatile and computed
+     * idempotently, so readers on several threads at most parse it twice.
+     */
+    private volatile long[] longs;
+    private volatile double[] doubles;
+    /** Set when some cell is not a number of the kind; the arrays are then never given out. */
+    private volatile boolean longsBad;
+    private volatile boolean doublesBad;
+
+    @Override
+    public long[] longValues() {
+        long[] a = longs;
+        if (a != null || longsBad) return a;
+        a = new long[size];
+        for (int i = 0; i < size; i++) {
+            if (nulls.isNull(i)) continue;
+            try {
+                a[i] = parseLong(i);
+            } catch (NumberFormatException notWhole) {
+                longsBad = true;
+                return null;
+            }
+        }
+        longs = a;
+        return a;
+    }
+
+    @Override
+    public double[] doubleValues() {
+        double[] a = doubles;
+        if (a != null || doublesBad) return a;
+        a = new double[size];
+        for (int i = 0; i < size; i++) {
+            if (nulls.isNull(i)) {
+                a[i] = Double.NaN;
+                continue;
+            }
+            try {
+                a[i] = Double.parseDouble(getString(i));
+            } catch (NumberFormatException notANumber) {
+                doublesBad = true;
+                return null;
+            }
+        }
+        doubles = a;
+        return a;
+    }
+
     @Override
     public long getLong(int i) {
+        long[] a = longs;
+        if (a != null && !nulls.isNull(i)) return a[i];
+        return parseLong(i);
+    }
+
+    private long parseLong(int i) {
         int from = start(i);
         int len = length(i);
         if (len == 0) throw new NumberFormatException("Empty value for an integral column");
@@ -218,6 +273,8 @@ public final class TextColumn implements ColumnVector {
 
     @Override
     public double getDouble(int i) {
+        double[] a = doubles;
+        if (a != null && !nulls.isNull(i)) return a[i];
         // The JDK parses a double from a String and nothing else, so this is the one accessor that
         // has to materialize one.
         return Double.parseDouble(getString(i));

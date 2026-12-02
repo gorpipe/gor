@@ -151,6 +151,22 @@ public final class Kernels {
         @Override
         public boolean compareToConstant(ColumnVector column, CompareOp op, double constant,
                                          int from, int to, boolean[] out, NullBitmap nulls) {
+            // A column with no empty cells — or a view that reads them as the old engine does —
+            // that can hand over one array is tested a batch at a time.
+            if (!column.mayHaveNulls() && column instanceof org.gorpipe.gornew.api.NumericArrays na) {
+                boolean whole = integral(column) && constant == Math.rint(constant)
+                        && !Double.isInfinite(constant);
+                long[] longs = whole ? na.longValues() : null;
+                if (longs != null) {
+                    compareLongs(longs, op, (long) constant, from, to, out);
+                    return true;
+                }
+                double[] doubles = whole ? null : na.doubleValues();
+                if (doubles != null) {
+                    compareDoubles(doubles, op, constant, from, to, out);
+                    return true;
+                }
+            }
             if (integral(column) && constant == Math.rint(constant) && !Double.isInfinite(constant)) {
                 long c = (long) constant;
                 for (int i = from; i < to; i++) {
@@ -170,6 +186,33 @@ public final class Kernels {
                 out[i] = op.test(column.getDouble(i), constant);
             }
             return true;
+        }
+
+        /**
+         * One loop per operator, so the comparison inside it is a single instruction the JIT can
+         * vectorise — a switch on the operator inside the loop stops it doing so.
+         */
+        private static void compareLongs(long[] v, CompareOp op, long k, int from, int to, boolean[] out) {
+            switch (op) {
+                case EQ -> { for (int i = from; i < to; i++) out[i] = v[i] == k; }
+                case NE -> { for (int i = from; i < to; i++) out[i] = v[i] != k; }
+                case LT -> { for (int i = from; i < to; i++) out[i] = v[i] < k; }
+                case LE -> { for (int i = from; i < to; i++) out[i] = v[i] <= k; }
+                case GT -> { for (int i = from; i < to; i++) out[i] = v[i] > k; }
+                case GE -> { for (int i = from; i < to; i++) out[i] = v[i] >= k; }
+            }
+        }
+
+        /** As {@link #compareLongs}, with the language's operators, so NaN passes only "not equal". */
+        private static void compareDoubles(double[] v, CompareOp op, double k, int from, int to, boolean[] out) {
+            switch (op) {
+                case EQ -> { for (int i = from; i < to; i++) out[i] = v[i] == k; }
+                case NE -> { for (int i = from; i < to; i++) out[i] = v[i] != k; }
+                case LT -> { for (int i = from; i < to; i++) out[i] = v[i] < k; }
+                case LE -> { for (int i = from; i < to; i++) out[i] = v[i] <= k; }
+                case GT -> { for (int i = from; i < to; i++) out[i] = v[i] > k; }
+                case GE -> { for (int i = from; i < to; i++) out[i] = v[i] >= k; }
+            }
         }
 
         @Override

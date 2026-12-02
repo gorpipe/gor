@@ -18,7 +18,7 @@ import org.gorpipe.gornew.api.DataType;
  * empty, and whatever writes it out writes them as empty; GROUP's aggregates, which skip empty
  * cells exactly as the old engine's do, read the column and not this.
  */
-final class EmptyAsValueColumn implements ColumnVector {
+final class EmptyAsValueColumn implements ColumnVector, org.gorpipe.gornew.api.NumericArrays {
 
     private final ColumnVector inner;
 
@@ -121,5 +121,16 @@ final class EmptyAsValueColumn implements ColumnVector {
     @Override
     public int copyBytes(int i, byte[] dst, int at) {
         return inner.isNull(i) ? 0 : inner.copyBytes(i, dst, at);
+    }
+
+    /** The inner column's arrays, which read empty cells exactly as this view does. */
+    @Override
+    public long[] longValues() {
+        return inner instanceof org.gorpipe.gornew.api.NumericArrays na ? na.longValues() : null;
+    }
+
+    @Override
+    public double[] doubleValues() {
+        return inner instanceof org.gorpipe.gornew.api.NumericArrays na ? na.doubleValues() : null;
     }
 }

@@ -72,7 +72,7 @@ final class SelectionVectorBatch implements RecordBatch {
     }
 
     /** One column seen through the selection. */
-    private static final class Selected implements ColumnVector {
+    private static final class Selected implements ColumnVector, org.gorpipe.gornew.api.NumericArrays {
 
         private final ColumnVector delegate;
         private final int[] selection;
@@ -82,6 +82,27 @@ final class SelectionVectorBatch implements RecordBatch {
             this.delegate = delegate;
             this.selection = selection;
             this.size = size;
+        }
+
+        /** The parent's array, gathered to the selected rows. */
+        @Override
+        public long[] longValues() {
+            if (!(delegate instanceof org.gorpipe.gornew.api.NumericArrays na)) return null;
+            long[] all = na.longValues();
+            if (all == null) return null;
+            long[] out = new long[size];
+            for (int i = 0; i < size; i++) out[i] = all[selection[i]];
+            return out;
+        }
+
+        @Override
+        public double[] doubleValues() {
+            if (!(delegate instanceof org.gorpipe.gornew.api.NumericArrays na)) return null;
+            double[] all = na.doubleValues();
+            if (all == null) return null;
+            double[] out = new double[size];
+            for (int i = 0; i < size; i++) out[i] = all[selection[i]];
+            return out;
         }
 
         /** The parent's answer: a selection of it can only have fewer nulls. */
