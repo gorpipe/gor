@@ -435,7 +435,8 @@ public final class MergeExec implements PhysicalPlan {
         private static boolean comparesInPlace(ColumnVector v) {
             return v instanceof org.gorpipe.gornew.api.TextColumn
                     || v instanceof org.gorpipe.gornew.line.LineColumn
-                    || v instanceof org.gorpipe.gornew.api.StringColumn;
+                    || v instanceof org.gorpipe.gornew.api.StringColumn
+                    || org.gorpipe.gornew.arrow.ArrowColumns.comparesInPlace(v);
         }
 
         private static boolean isEmpty(ColumnVector v, int row) {

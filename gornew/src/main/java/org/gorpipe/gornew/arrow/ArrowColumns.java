@@ -76,6 +76,11 @@ public final class ArrowColumns {
         };
     }
 
+    /** Whether a column is Arrow text, which {@link ColumnVector#compareString} orders where it lies. */
+    public static boolean comparesInPlace(ColumnVector v) {
+        return v instanceof Str || v instanceof TextTyped;
+    }
+
     private static final class Str implements ColumnVector {
         private final VarCharVector v;
 
@@ -169,7 +174,8 @@ public final class ArrowColumns {
 
         @Override
         public int compareString(int i, ColumnVector other, int otherRow) {
-            if (other instanceof Str o) {
+            Str o = other instanceof Str str ? str : other instanceof TextTyped typed ? typed.text : null;
+            if (o != null) {
                 // Both sides are Arrow buffers: order them byte for byte where they lie.
                 Raw a = raw();
                 Raw b = o.raw();
