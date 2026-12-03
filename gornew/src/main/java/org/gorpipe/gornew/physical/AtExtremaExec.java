@@ -37,7 +37,7 @@ public final class AtExtremaExec implements PhysicalPlan {
         private final int batchRows;
         private final CloseableBatchIterator src;
         private final org.gorpipe.gornew.api.RowModel model;
-        // The rows tied for the extreme in the current bin, and the rows ready to emit. Both are
+        // The current bin's extreme row, and the rows ready to emit. Both are
         // column buffers: holding them as text rendered every value and parsed it back when the
         // output batch was built.
         private final RowBuffer windowBuf;
@@ -45,9 +45,7 @@ public final class AtExtremaExec implements PhysicalPlan {
         private int outQueueRead;
         private String windowChr = null;
         private int windowBin   = -1;
-        private boolean haveExtreme;
         private double extremeNum;
-        private String extremeText;
         private RecordBatch pending = null;
         private boolean exhausted = false;
 
@@ -114,28 +112,27 @@ public final class AtExtremaExec implements PhysicalPlan {
 
                     String chr = curBatch.column(0).getString(curRow);
                     int pos = curBatch.column(1).getInt(curRow);
-                    int bin = binSize > 0 ? pos / binSize : 0;
+                    // Positions count from 1: a bin of size n holds positions s+1 to s+n.
+                    int bin = binSize > 0 ? (pos - 1) / binSize : 0;
 
                     if (windowChr != null && (!chr.equals(windowChr) || bin != windowBin)) {
                         flushWindow();
                     }
 
+                    double value = valueAt();
                     if (windowChr == null) {
+                        // The bin's first row holds until a later one is strictly better.
                         windowChr = chr;
                         windowBin = bin;
-                        takeExtreme();
+                        extremeNum = value;
                         windowBuf.clear();
                         windowBuf.addRow(curBatch, curRow);
-                    } else {
-                        int cmp = compareToExtreme();
-                        boolean better = isMax ? cmp > 0 : cmp < 0;
-                        if (better) {
-                            windowBuf.clear();
-                            windowBuf.addRow(curBatch, curRow);
-                            takeExtreme();
-                        } else if (cmp == 0) {
-                            windowBuf.addRow(curBatch, curRow);
-                        }
+                    } else if (isMax ? value > extremeNum : value < extremeNum) {
+                        // An empty cell is NaN, which is never better and which nothing beats:
+                        // a bin whose first row is empty keeps that row, as in old gorpipe.
+                        extremeNum = value;
+                        windowBuf.clear();
+                        windowBuf.addRow(curBatch, curRow);
                     }
                     advance();
                 }
@@ -159,64 +156,26 @@ public final class AtExtremaExec implements PhysicalPlan {
         }
 
         /**
-         * Records the target value of the row under the cursor as the bin's extreme.
-         *
-         * A value is treated as numeric when its text would parse as a double, which is what the
-         * text comparison this replaced did. For a numeric column that is every non-null cell, so
-         * the common case never touches a String.
+         * The target value of the row under the cursor, as old gorpipe's ATMAX and ATMIN read it:
+         * a number, NaN for an empty cell, and an error for text that is not a number — old
+         * gorpipe compares text only when told to with -s, which runs on old gorpipe.
          */
-        private void takeExtreme() {
+        private double valueAt() {
             ColumnVector v = curBatch.column(targetCol);
+            if (v.isNull(curRow)) return Double.NaN;
             DataType type = curBatch.schema().field(targetCol).type();
-            if (!v.isNull(curRow) && type != DataType.STRING && type != DataType.BOOLEAN) {
-                haveExtreme = true;
-                extremeNum = v.getDouble(curRow);
-                extremeText = null;
-                return;
+            if (type == DataType.INT || type == DataType.LONG || type == DataType.DOUBLE) {
+                return v.getDouble(curRow);
             }
-            extremeText = v.isNull(curRow) ? "" : v.getString(curRow);
+            String text = v.getString(curRow).trim();
+            if (text.isEmpty()) return Double.NaN;
             try {
-                extremeNum = Double.parseDouble(extremeText);
-                haveExtreme = true;
+                return Double.parseDouble(text);
             } catch (NumberFormatException e) {
-                haveExtreme = false;
+                throw new IllegalArgumentException((isMax ? "ATMAX" : "ATMIN") + ": '" + text
+                        + "' in column " + curBatch.schema().field(targetCol).name()
+                        + " is not a number; use -s to compare as text");
             }
-        }
-
-        /** Orders the row under the cursor against the bin's extreme. */
-        private int compareToExtreme() {
-            ColumnVector v = curBatch.column(targetCol);
-            DataType type = curBatch.schema().field(targetCol).type();
-            boolean isNum;
-            double num = 0;
-            String text = null;
-            if (!v.isNull(curRow) && type != DataType.STRING && type != DataType.BOOLEAN) {
-                isNum = true;
-                num = v.getDouble(curRow);
-            } else {
-                text = v.isNull(curRow) ? "" : v.getString(curRow);
-                try {
-                    num = Double.parseDouble(text);
-                    isNum = true;
-                } catch (NumberFormatException e) {
-                    isNum = false;
-                }
-            }
-            // Both numeric: compare as numbers. Otherwise fall back to text, as the old
-            // compareValues did when either side failed to parse.
-            if (isNum && haveExtreme) return Double.compare(num, extremeNum);
-            String mine = text != null ? text : renderDouble(num);
-            String theirs = extremeText != null ? extremeText : renderDouble(extremeNum);
-            return mine.compareTo(theirs);
-        }
-
-        private String renderDouble(double d) {
-            DataType type = curBatch.schema().field(targetCol).type();
-            return switch (type) {
-                case INT -> Integer.toString((int) d);
-                case LONG -> Long.toString((long) d);
-                default -> Double.toString(d);
-            };
         }
 
         private void flushWindow() {
@@ -226,8 +185,6 @@ public final class AtExtremaExec implements PhysicalPlan {
             windowBuf.clear();
             windowChr = null;
             windowBin = -1;
-            haveExtreme = false;
-            extremeText = null;
         }
 
     }

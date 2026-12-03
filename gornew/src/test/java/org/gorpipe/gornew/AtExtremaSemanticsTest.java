@@ -24,14 +24,15 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 /**
- * ATMAX/ATMIN comparison semantics, which had a single test before the row buffers went in.
+ * ATMAX/ATMIN as old gorpipe has them, for the form gornew implements: a numeric bin and a column.
  *
- * The target value is ordered numerically when both sides would parse as a number and
- * lexicographically otherwise — including when one side is null, which counts as the empty string
- * and therefore does not parse. These pin that down so the typed comparison cannot drift from the
- * text comparison it replaced.
+ * Each bin keeps its first row until a later one is strictly better, so of rows tied for the
+ * extreme the first is kept. The value is read as a number; an empty cell is NaN, which is never
+ * better and which nothing beats, so a bin whose first row is empty keeps it. Text that is not a
+ * number is an error, as in old gorpipe without -s.
  */
 public class AtExtremaSemanticsTest {
 
@@ -51,12 +52,27 @@ public class AtExtremaSemanticsTest {
     }
 
     @Test
-    public void emitsEveryRowTiedForTheExtreme() {
-        List<String> rows = run(intTarget(new int[]{10, 20, 30, 40}, new int[]{5, 9, 9, 1}, null),
-                "gor x | atmax 1000 Val");
-        assertEquals(2, rows.size());
-        assertEquals("chr1\t20\t9", rows.get(0));
-        assertEquals("chr1\t30\t9", rows.get(1));
+    public void keepsTheFirstOfTheRowsTiedForTheExtreme() {
+        assertEquals(List.of("chr1\t20\t9"),
+                run(intTarget(new int[]{10, 20, 30, 40}, new int[]{5, 9, 9, 1}, null),
+                        "gor x | atmax 1000 Val"));
+    }
+
+    @Test
+    public void aBinHoldsPositionsAfterItsStartUpToItsEnd() {
+        // Position 1000 is the last of the first bin of 1000, 1001 the first of the second.
+        assertEquals(List.of("chr1\t1000\t7", "chr1\t1001\t1"),
+                run(intTarget(new int[]{10, 1000, 1001}, new int[]{3, 7, 1}, null),
+                        "gor x | atmax 1000 Val"));
+    }
+
+    @Test
+    public void aBinWhoseFirstRowIsEmptyKeepsIt() {
+        NullBitmap nulls = new NullBitmap(3);
+        nulls.setNull(0);
+        assertEquals(List.of("chr1\t10\t"),
+                run(intTarget(new int[]{10, 20, 30}, new int[]{0, 9, 3}, nulls),
+                        "gor x | atmax 1000 Val"));
     }
 
     @Test
@@ -69,8 +85,7 @@ public class AtExtremaSemanticsTest {
     }
 
     @Test
-    public void nullTargetCountsAsEmptyTextAndLosesToANumber() {
-        // "" does not parse, so the comparison falls back to text: "9" > "".
+    public void anEmptyCellLaterInTheBinIsNeverBetter() {
         NullBitmap nulls = new NullBitmap(3);
         nulls.setNull(1);
         List<String> rows = run(intTarget(new int[]{10, 20, 30}, new int[]{9, 0, 3}, nulls),
@@ -80,13 +95,12 @@ public class AtExtremaSemanticsTest {
     }
 
     @Test
-    public void allNullTargetsTieOnEmptyText() {
+    public void allEmptyTargetsKeepTheFirstRow() {
         NullBitmap nulls = new NullBitmap(2);
         nulls.setNull(0);
         nulls.setNull(1);
-        List<String> rows = run(intTarget(new int[]{10, 20}, new int[]{0, 0}, nulls),
-                "gor x | atmax 1000 Val");
-        assertEquals(2, rows.size());
+        assertEquals(List.of("chr1\t10\t"),
+                run(intTarget(new int[]{10, 20}, new int[]{0, 0}, nulls), "gor x | atmax 1000 Val"));
     }
 
     @Test
@@ -97,18 +111,11 @@ public class AtExtremaSemanticsTest {
     }
 
     @Test
-    public void stringTargetThatDoesNotParseIsComparedAsText() {
-        assertEquals(List.of("chr1\t20\tzeta"),
-                run(stringTarget(new int[]{10, 20, 30}, new String[]{"alpha", "zeta", "beta"}),
-                        "gor x | atmax 1000 Val"));
-    }
-
-    @Test
-    public void aMixOfNumericAndNonNumericTextFallsBackToText() {
-        // "abc" does not parse, so every comparison against it is textual: "abc" > "9" > "10".
-        assertEquals(List.of("chr1\t20\tabc"),
+    public void textThatIsNotANumberIsAnError() {
+        RuntimeException e = org.junit.Assert.assertThrows(RuntimeException.class, () ->
                 run(stringTarget(new int[]{10, 20, 30}, new String[]{"9", "abc", "10"}),
                         "gor x | atmax 1000 Val"));
+        assertTrue(e.getMessage(), String.valueOf(e.getMessage()).contains("not a number"));
     }
 
     @Test

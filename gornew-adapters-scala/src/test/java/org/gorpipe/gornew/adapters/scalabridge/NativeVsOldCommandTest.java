@@ -53,6 +53,13 @@ public class NativeVsOldCommandTest {
             {"group", "gor in.gor | group chrom -sum -ic Num"},
             {"atmax", "gor in.gor | atmax 100 Num"},
             {"atmin", "gor in.gor | atmin 100 Num"},
+            // Ties, empty cells first and later in a bin, text that is not a number.
+            {"atmax", "gor at.gor | atmax 1000 Val"},
+            {"atmin", "gor at.gor | atmin 1000 Val"},
+            // Text compared as text, which gornew hands to old gorpipe.
+            {"atmax", "gor at.gor | atmax 1000 Txt -s"},
+            {"atmin", "gor at.gor | atmin 1000 -s Txt"},
+            {"atmax", "gor at.gor | atmax chrom Val"}, {"atmax", "gor at.gor | atmax 1000 Val -last"},
             {"merge", "gor in.gor | merge other.gor"},
             {"join", "gor in.gor | join -snpsnp other.gor"},
             {"leftjoin", "gor in.gor | leftjoin -snpsnp other.gor"}};
@@ -67,10 +74,6 @@ public class NativeVsOldCommandTest {
      * Each is a native difference to fix; once fixed, its query comes off this list.
      */
     private static final Set<String> NATIVE_DIFFERS = Set.of(
-            // Old gorpipe takes the row with the empty Num; native skips empty cells.
-            "gor in.gor | atmax 100 Num",
-            // A decimal spelled 1.00 is written 1.0.
-            "gor in.gor | atmin 100 Num",
             // Inputs with different columns: old gorpipe merges into their union; native fails.
             "gor in.gor | merge other.gor");
 
@@ -183,6 +186,16 @@ public class NativeVsOldCommandTest {
                  .append("t").append(i).append('\n');
         }
         Files.writeString(root.resolve("other.gor"), other.toString());
+        Files.writeString(root.resolve("at.gor"), "#Chrom\tPos\tVal\tTxt\n"
+                // a tie for the largest, and a tie for the smallest
+                + "chr1\t10\t5\talpha\n" + "chr1\t20\t9\tzeta\n" + "chr1\t30\t9\tbeta\n"
+                + "chr1\t40\t1\tzeta\n" + "chr1\t50\t1\t\n"
+                // the first row of the bin is empty
+                + "chr1\t1010\t\tgamma\n" + "chr1\t1020\t3\tdelta\n"
+                // an empty row later in the bin
+                + "chr1\t2010\t3\tx\n" + "chr1\t2020\t\t\n" + "chr1\t2030\t7\ty\n"
+                // a bin boundary: 1000 belongs to the first bin, 3000 to the third
+                + "chr1\t3000\t2\tq\n" + "chr1\t3001\t4\tr\n");
         return root;
     }
 }

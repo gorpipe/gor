@@ -190,9 +190,14 @@ final class RowBuffer {
      * them back would be the very waste this avoids in the other direction.
      */
     private boolean decideText(int col, ColumnVector v) {
+        return decideText(col, v.holdsText());
+    }
+
+    /** As {@link #decideText(int, ColumnVector)}, for a source that does or does not hold text. */
+    private boolean decideText(int col, boolean sourceHoldsText) {
         if (!decided[col]) {
             decided[col] = true;
-            if (v.holdsText()) {
+            if (sourceHoldsText) {
                 asText[col] = true;
                 text[col] = new byte[Math.max(64, capacity * 8)];
                 textStarts[col] = new int[capacity + 1];
@@ -226,6 +231,18 @@ final class RowBuffer {
         starts[row] = used;
         starts[row + 1] = used + written;
         textUsed[col] = used + written;
+        if (positions != null && col == 1) cachePosition(row);
+    }
+
+    /** Appends a cell's bytes as they are, to the row being filled. */
+    private void appendTextBytes(int col, int row, byte[] src, int from, int to) {
+        int len = to - from;
+        byte[] block = ensureText(col, len);
+        int used = textUsed[col];
+        System.arraycopy(src, from, block, used, len);
+        textStarts[col][row] = used;
+        textStarts[col][row + 1] = used + len;
+        textUsed[col] = used + len;
         if (positions != null && col == 1) cachePosition(row);
     }
 
@@ -306,11 +323,19 @@ final class RowBuffer {
         return size++;
     }
 
-    /** Appends one row of {@code batch}, returning the index it landed at. */
+    /**
+     * Appends one row of {@code batch}, returning the index it landed at. A column that arrives
+     * holding its text keeps it, as {@link #addAll} does, so a decimal keeps its spelling.
+     */
     int addRow(RecordBatch batch, int row) {
         int dst = addRow();
         for (int c = 0; c < types.length; c++) {
             ColumnVector v = batch.column(c);
+            if (decideText(c, v)) {
+                if (v.isNull(row)) setNull(c, dst);
+                appendText(c, dst, v, row);
+                continue;
+            }
             if (v.isNull(row)) {
                 setNull(c, dst);
                 continue;
@@ -333,9 +358,20 @@ final class RowBuffer {
         return dst;
     }
 
-    /** Overwrites {@code dstRow} of {@code dst} with {@code srcRow} of {@code src}. */
+    /**
+     * Fills {@code dstRow} of {@code dst}, its last row, with {@code srcRow} of {@code src}. Text
+     * held by the source is copied as the bytes it is, so a decimal keeps its spelling.
+     */
     static void copyRowInto(RowBuffer src, int srcRow, RowBuffer dst, int dstRow) {
         for (int c = 0; c < src.types.length; c++) {
+            if (src.asText[c] && dst.decideText(c, true)) {
+                boolean isNull = src.isNull(c, srcRow);
+                if (isNull) dst.setNull(c, dstRow);
+                else dst.clearNull(c, dstRow);
+                int from = src.textStarts[c][srcRow];
+                dst.appendTextBytes(c, dstRow, src.text[c], from, src.textStarts[c][srcRow + 1]);
+                continue;
+            }
             if (src.isNull(c, srcRow)) {
                 dst.setNull(c, dstRow);
                 continue;

@@ -620,11 +620,24 @@ public final class QueryParser {
         return new VarJoin(input, new Scan(path, rightSrc), empty);
     }
 
+    /**
+     * ATMAX and ATMIN. gornew implements the plain form — a numeric bin and one column — and
+     * hands any other to old gorpipe through its adapter: options (-s to compare text, -last,
+     * -gc, -ordered), a CHROM or GENOME bin, or NOR input.
+     */
     private LogicalPlan parseAtExtrema(LogicalPlan input, String args, boolean isMax) {
-        String[] parts = args.trim().split("\\s+", 2);
-        if (parts.length < 2) throw new IllegalArgumentException((isMax ? "atmax" : "atmin") + " requires <binSize> <col>");
-        int bin = Integer.parseInt(parts[0]);
-        return new AtExtrema(input, bin, parts[1].trim(), isMax);
+        String cmd = isMax ? "atmax" : "atmin";
+        String[] parts = args.trim().split("\\s+");
+        boolean plain = parts.length == 2 && parts[0].matches("\\d+") && !parts[1].startsWith("-")
+                && input.schema().genomicOrdered();
+        if (!plain) {
+            if (oldCommands == null) {
+                throw new IllegalArgumentException(cmd.toUpperCase() + " " + args
+                        + ": only <binSize> <column> is implemented natively, and old gorpipe is not on the classpath");
+            }
+            return oldCommand(input, cmd, args);
+        }
+        return new AtExtrema(input, Integer.parseInt(parts[0]), parts[1], isMax);
     }
 
     private static List<String> parseSelectCols(String args) {
