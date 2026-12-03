@@ -249,9 +249,13 @@ public final class GroupWindowExec implements PhysicalPlan {
         }
     }
 
+    /**
+     * The start of the bin a position falls in. A bin of size n starting at s holds positions
+     * s+1 to s+n — positions count from 1 — as old gorpipe has it.
+     */
     private int binOf(int pos) {
         return switch (mode) {
-            case NUMERIC -> (pos / binSize) * binSize;
+            case NUMERIC -> ((pos - 1) / binSize) * binSize;
             case CHROM, GENOME -> 0;
         };
     }

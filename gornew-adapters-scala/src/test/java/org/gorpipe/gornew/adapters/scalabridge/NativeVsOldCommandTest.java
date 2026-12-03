@@ -69,9 +69,6 @@ public class NativeVsOldCommandTest {
     private static final Set<String> NATIVE_DIFFERS = Set.of(
             // Empty cells are ordered first; old gorpipe orders them otherwise.
             "gor in.gor | sort 100 -c Num:n",
-            // Bins are taken from the position itself, so position 100 falls in 100-200; old
-            // gorpipe puts it in 0-100.
-            "gor in.gor | group 100 -count",
             // A chromosome's bin ends at 1,000,000,000; old gorpipe ends it at the chromosome's
             // length.
             "gor in.gor | group chrom -sum -ic Num",
