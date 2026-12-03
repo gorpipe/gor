@@ -350,6 +350,21 @@ public final class MergeExec implements PhysicalPlan {
                     if (cmp != 0) return cmp;
                     continue;
                 }
+                // Numbers held as numbers, the same type on both sides: equal values print alike, so
+                // they compare equal without being written out — which is most of a tie in practice.
+                // Only values that differ are compared as the text they print as.
+                DataType ta = va.type();
+                if (ta == vb.type() && !va.holdsText() && !vb.holdsText()
+                        && (ta == DataType.INT || ta == DataType.LONG || ta == DataType.DOUBLE)) {
+                    boolean an = va.isNull(aRow);
+                    boolean bn = vb.isNull(bRow);
+                    if (an && bn) continue;
+                    if (!an && !bn && (ta == DataType.DOUBLE
+                            ? Double.doubleToLongBits(va.getDouble(aRow)) == Double.doubleToLongBits(vb.getDouble(bRow))
+                            : va.getLong(aRow) == vb.getLong(bRow))) {
+                        continue;
+                    }
+                }
                 int la = va.isNull(aRow) ? 0 : bytesOf(va, aRow, 0);
                 int lb = vb.isNull(bRow) ? 0 : bytesOf(vb, bRow, 1);
                 int cmp = la >= 0 && lb >= 0
