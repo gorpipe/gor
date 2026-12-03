@@ -24,9 +24,14 @@ public final class LogicalPlanRewriter {
      * Computes output schema for snpsnp-style joins: left cols + right cols[2..] (Chrom/Pos of right excluded).
      * // if right has no data columns beyond Chrom/Pos, loop is a no-op and output equals left schema
      */
+    /** A join's output: the left columns, then the right's after its Chrom and Pos, named as old gorpipe names them. */
     static Schema joinSchema(Schema left, Schema right) {
-        List<Field> fields = new ArrayList<>(left.fields());
-        for (int i = 2; i < right.size(); i++) fields.add(right.field(i));
+        List<String> names = Joins.outputNames(left, right);
+        List<Field> fields = new ArrayList<>(names.size());
+        for (int i = 0; i < left.size(); i++) fields.add(new Field(names.get(i), left.field(i).type()));
+        for (int i = 2; i < right.size(); i++) {
+            fields.add(new Field(names.get(left.size() + i - 2), right.field(i).type()));
+        }
         return new Schema(fields, true);
     }
 

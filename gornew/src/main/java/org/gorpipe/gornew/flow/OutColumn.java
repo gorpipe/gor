@@ -11,8 +11,11 @@ import java.util.List;
  *
  * @param sources for a carried column, the input column it is a copy of — more than one when a
  *                step combines inputs, as a merge does; empty otherwise
+ * @param namedBy input columns that must be there for this column to get its name — a join adds
+ *                {@code x} to a right column whose name the left already has, so the right
+ *                {@code Count} is {@code Countx} only while the left {@code Count} is kept
  */
-public record OutColumn(String name, Origin origin, List<ColumnRef> sources) {
+public record OutColumn(String name, Origin origin, List<ColumnRef> sources, List<ColumnRef> namedBy) {
 
     public enum Origin {
         /** An input column's values, unchanged — the step routes them, at most. */
@@ -25,6 +28,16 @@ public record OutColumn(String name, Origin origin, List<ColumnRef> sources) {
 
     public OutColumn {
         sources = List.copyOf(sources);
+        namedBy = List.copyOf(namedBy);
+    }
+
+    public OutColumn(String name, Origin origin, List<ColumnRef> sources) {
+        this(name, origin, sources, List.of());
+    }
+
+    /** This column, whose name also depends on the given input columns being there. */
+    public OutColumn namedBy(List<ColumnRef> refs) {
+        return new OutColumn(name, origin, sources, refs);
     }
 
     public static OutColumn carried(String name, ColumnRef... sources) {

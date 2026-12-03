@@ -176,7 +176,8 @@ public final class PlanFlow {
      * The result is seeded by {@code atRoot}; each step then wants from each input what
      * {@code reads} says it reads there, plus the input columns behind every wanted output column
      * it passes on. A column passed on unchanged has the same id on both sides; one passed on from
-     * several inputs — a MERGE — leads back to each.
+     * several inputs — a MERGE — leads back to each. A wanted column whose name depends on other
+     * input columns being there wants those too.
      */
     private Map<LogicalPlan, Set<Integer>> backwards(
             java.util.function.Function<LogicalPlan, Set<Integer>> atRoot,
@@ -198,6 +199,9 @@ public final class PlanFlow {
                         continue;
                     }
                     for (ColumnRef r : c.sources()) {
+                        if (r.input() == input) want.add(inTypes.get(r.index()).id());
+                    }
+                    for (ColumnRef r : c.namedBy()) {
                         if (r.input() == input) want.add(inTypes.get(r.index()).id());
                     }
                 }

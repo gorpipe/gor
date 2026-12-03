@@ -112,6 +112,19 @@ public class ColumnPruningTest {
     }
 
     @Test
+    public void aJoinColumnRenamedForTheLeftsKeepsTheLeftOneAndPrunesTheRest() throws Exception {
+        try (SimpleContext ctx = ctx()) {
+            for (String join : List.of("join", "leftjoin")) {
+                String q = "gor in.gor | " + join + " -snpsnp in.gor | select Chrom,Pos,Countx";
+                List<List<String>> sides = delivered(ctx, q);
+                assertEquals(q, List.of("Chrom", "Pos", "Count"), sides.get(0));
+                assertEquals(q, List.of("Chrom", "Pos", "Count"), sides.get(1));
+                assertSameAnswer(ctx, q);
+            }
+        }
+    }
+
+    @Test
     public void everyBenchmarkAndMixedQueryAnswersAsBefore() throws Exception {
         try (SimpleContext ctx = ctx()) {
             for (String q : List.of(
