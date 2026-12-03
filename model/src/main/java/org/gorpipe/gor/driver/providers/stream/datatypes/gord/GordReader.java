@@ -15,6 +15,9 @@ import org.gorpipe.gor.table.dictionary.gor.GorDictionaryCache;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryEntry;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTableMeta;
+import org.gorpipe.gor.table.provider.SelectedSource;
+import org.gorpipe.gor.table.provider.TableProviders;
+import org.gorpipe.gor.table.provider.TableSelection;
 import org.gorpipe.gor.table.util.GenomicRange;
 import org.gorpipe.gor.table.util.PathUtils;
 
@@ -52,8 +55,13 @@ public final class GordReader {
         String path = reference.getUrl();
         DictionaryOptions options = reference.getOptions();
 
-        // Loading and selecting may wait on table locks and storage: let the seek pool add a thread meanwhile.
-        Selection selection = blocking(() -> select(path, options, fileReader));
+        // A table provider first, the table file otherwise.  Selecting may wait on table locks, storage or the
+        // provider: let the seek pool add a thread meanwhile.
+        String requestId = session != null ? session.getRequestId() : null;
+        Selection selection = blocking(() -> TableProviders.select(path, fileReader, options.tags(),
+                        options.allowBucketAccess(), options.silentTagFilter(), requestId)
+                .map(served -> fromProvider(served, options, fileReader))
+                .orElseGet(() -> select(path, options, fileReader)));
 
         GorOptions entryOptions = GorOptions.forTableEntries(session, path, options, selection.entries, selection.tags,
                 selection.noLineFilter, selection.insertSource, selection.sourceColumnName, selection.tableHeader,
@@ -148,6 +156,33 @@ public final class GordReader {
         public int size() {
             return tags.length;
         }
+    }
+
+    /** The same selection as {@link #select}, from a provider's selection. */
+    private static Selection fromProvider(TableSelection served, DictionaryOptions options, FileReader fileReader) {
+        boolean noLineFilter = options.noLineFilter()
+                || !Boolean.parseBoolean(served.getProperty(GorDictionaryTableMeta.HEADER_LINE_FILTER_KEY, "true"));
+        Set<String> tags = options.tags() != null ? new HashSet<>(options.tags()) : null;
+        if (tags == null && served.hasDeletedEntries()) {
+            tags = new HashSet<>(served.allActiveTags());
+        }
+        boolean insertSource = options.sourceColumnName() != null
+                || (!noLineFilter && (options.tags() != null || served.hasActiveTags()));
+        String sourceColumnName = options.sourceColumnName() != null ? options.sourceColumnName()
+                : served.getProperty(GorDictionaryTableMeta.HEADER_SOURCE_COLUMN_KEY);
+        String columns = served.getProperty(TableHeader.HEADER_COLUMNS_KEY);
+
+        String projectPath = fileReader.getCommonRoot() != null ? fileReader.getCommonRoot() : PathUtils.getCurrentAbsolutePath();
+        List<GorOptions.TableEntry> entries = new ArrayList<>(served.sources().size());
+        for (SelectedSource source : served.sources()) {
+            String content = PathUtils.relativize(projectPath, PathUtils.resolve(served.rootPath(), source.content()));
+            entries.add(new GorOptions.TableEntry(content, source.alias(), source.startChr(), source.startPos(),
+                    source.stopChr(), source.stopPos(), new TagSet(source.tags()), source.bucketDeletedTags(),
+                    source.sourceInserted()));
+        }
+        return new Selection(entries, tags, noLineFilter, insertSource,
+                sourceColumnName != null ? sourceColumnName : DEFAULT_SOURCE_COLUMN,
+                columns != null ? columns.replace(',', '\t') : null);
     }
 
     private static DictionaryEntry firstActive(GorDictionaryTable table) {
