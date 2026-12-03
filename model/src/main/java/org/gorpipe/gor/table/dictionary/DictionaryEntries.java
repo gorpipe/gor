@@ -71,6 +71,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
     private volatile boolean dataLoaded = false;
     private volatile boolean tagHashLoaded = false;
     private volatile boolean contentMapLoaded = false;
+    private volatile boolean activeTagsLoaded = false;  // activeTags and deletedEntriesCount, without the content map.
 
     /**
      * Construct new dict file from the given path and chromosome cache.
@@ -187,7 +188,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
 
     @Override
     public Iterator<T> getActiveEntries() {
-        updateContentMap();
+        updateActiveTags();
         return new Iterator<T>() {
 
             int nextIndex = 0;
@@ -219,7 +220,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
 
     @Override
     public Set<String> getAllActiveTags() {
-        updateContentMap();
+        updateActiveTags();
         // Read the volatile once and wrap: elementSet() is a live view of the internal multiset and
         // supports remove()/clear(), so it must be made unmodifiable before it escapes to callers.
         Multiset<String> tags = this.activeTags;
@@ -228,7 +229,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
 
     @Override
     public boolean hasDeletedEntries() {
-        updateContentMap();
+        updateActiveTags();
         return deletedEntriesCount > 0;
     }
 
@@ -239,7 +240,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
 
     @Override
     public int getActiveLinesCount() {
-        updateContentMap();
+        updateActiveTags();
         int size = loadedEntries().size();
         return size - deletedEntriesCount;
     }
@@ -257,6 +258,30 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
             addEntryToContentMap(entry);
         }
         contentMapLoaded = true;
+        activeTagsLoaded = true;
+    }
+
+    /**
+     * Active tags and deleted count only.  Reads need these, the content map is only needed to find entries by content
+     * (writers, {@link #findLine}), and building it for a large table is a large part of loading it.
+     */
+    synchronized private void updateActiveTags() {
+        if (contentMapLoaded || activeTagsLoaded) return;
+        if (!dataLoaded) {
+            loadLinesAndUpdateIndices();
+        }
+        Multiset<String> tags = HashMultiset.create();
+        int deleted = 0;
+        for (T entry : rawLines) {
+            if (!entry.isDeleted()) {
+                tags.addAll(Arrays.asList(entry.getFilterTags()));
+            } else {
+                deleted++;
+            }
+        }
+        activeTags = tags;
+        deletedEntriesCount = deleted;
+        activeTagsLoaded = true;
     }
 
     synchronized private void updateTagMap() {
@@ -319,6 +344,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
         activeTags = null;
         deletedEntriesCount = 0;
         contentMapLoaded = false;
+        activeTagsLoaded = false;
     }
 
     private void clearTagMap() {

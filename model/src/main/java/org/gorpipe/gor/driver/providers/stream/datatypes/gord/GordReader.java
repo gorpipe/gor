@@ -18,10 +18,12 @@ import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTableMeta;
 import org.gorpipe.gor.table.util.GenomicRange;
 import org.gorpipe.gor.table.util.PathUtils;
 
+import java.util.AbstractSet;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
@@ -98,7 +100,7 @@ public final class GordReader {
         List<GorOptions.TableEntry> entries = new ArrayList<>(selected.size());
         for (DictionaryEntry e : selected) {
             String content = PathUtils.relativize(projectPath, PathUtils.resolve(contentRoot, e.getContentRelative()));
-            Set<String> entryTags = new HashSet<>(Arrays.asList(e.getTags()));
+            Set<String> entryTags = new TagSet(e.getTags());
             Collection<String> deletedTags = e.isSourceInserted()
                     ? table.getBucketDeletedFiles(PathUtils.getFileName(e.getContent())) : null;
             if (e instanceof GorDictionaryEntry ge && ge.getRange() != null) {
@@ -115,6 +117,37 @@ public final class GordReader {
         return new Selection(entries, tags, noLineFilter, insertSource,
                 sourceColumnName != null ? sourceColumnName : DEFAULT_SOURCE_COLUMN,
                 columns != null ? columns.replace(',', '\t') : null);
+    }
+
+    /**
+     * Read-only set view of an entry's tags, without copying them: a bucket carries the tags of all its entries, and a
+     * pgor query selects the same buckets in every partition.
+     */
+    private static final class TagSet extends AbstractSet<String> {
+        private final String[] tags;
+        private Set<String> lookup;   // Built on the first contains (the tag check mostly iterates).
+
+        TagSet(String[] tags) {
+            this.tags = tags;
+        }
+
+        @Override
+        public boolean contains(Object o) {
+            if (lookup == null) {
+                lookup = new HashSet<>(Arrays.asList(tags));
+            }
+            return lookup.contains(o);
+        }
+
+        @Override
+        public Iterator<String> iterator() {
+            return Arrays.asList(tags).iterator();
+        }
+
+        @Override
+        public int size() {
+            return tags.length;
+        }
     }
 
     private static DictionaryEntry firstActive(GorDictionaryTable table) {
