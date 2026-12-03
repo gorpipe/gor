@@ -1,0 +1,68 @@
+package org.gorpipe.gor.driver.providers.stream.datatypes.nord;
+
+import gorsat.process.NordIterator;
+import org.gorpipe.exceptions.GorResourceException;
+import org.gorpipe.gor.driver.meta.DataType;
+import org.gorpipe.gor.driver.meta.DictionaryOptions;
+import org.gorpipe.gor.driver.meta.DictionarySourceReference;
+import org.gorpipe.gor.driver.meta.SourceReference;
+import org.gorpipe.gor.driver.providers.stream.FileMetaIterator;
+import org.gorpipe.gor.driver.providers.stream.StreamSourceFile;
+import org.gorpipe.gor.driver.providers.stream.StreamSourceIteratorFactory;
+import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
+import org.gorpipe.gor.model.DriverBackedFileReader;
+import org.gorpipe.gor.model.FileReader;
+import org.gorpipe.gor.model.GenomicIterator;
+import org.gorpipe.gor.model.GenomicIteratorBase;
+import org.gorpipe.gor.table.NorDictionaryTable;
+
+import java.io.IOException;
+
+/**
+ * .nord dictionaries as a data type of the driver framework.  Registered in META-INF/services (gortools has no
+ * annotation processor): the reader, {@link NordIterator}, reads the entries with nor input sources from gortools.
+ *
+ * <p>The iterator is returned before {@code init}: the caller initializes it with the query session, as it does for
+ * any other source.
+ */
+public class NordIteratorFactory implements StreamSourceIteratorFactory {
+
+    @Override
+    public DataType[] getSupportedDataTypes() {
+        return new DataType[]{DataType.NORD};
+    }
+
+    @Override
+    public GenomicIterator createIterator(StreamSourceFile file) {
+        SourceReference reference = file.getFileSource().getSourceReference();
+        DictionarySourceReference dictionary = DictionarySourceReference.find(reference);
+        if (dictionary == null) {
+            // As for .gord: without the query the entries are not opened (FileReader.readHeaderLine falls back to the
+            // raw first line).
+            throw new GorResourceException("A dictionary is read through a query, not on its own: " + reference.getUrl(),
+                    reference.getUrl());
+        }
+        DictionaryOptions options = dictionary.getOptions();
+        FileReader fileReader = dictionary.getSession() != null ? dictionary.getSession().getProjectContext().getFileReader()
+                : new DriverBackedFileReader(dictionary.getSecurityContext(), dictionary.getCommonRoot(), dictionary.queryTime);
+        NorDictionaryTable table = new NorDictionaryTable(dictionary.getUrl(), fileReader);
+        String[] tags = options.tags() != null ? options.tags().toArray(String[]::new) : null;
+        return new NordIterator(table, tags, options.sourceColumnName() != null ? options.sourceColumnName() : "",
+                options.silentTagFilter(), options.readEntryHeaders());
+    }
+
+    @Override
+    public GenomicIteratorBase createMetaIterator(StreamSourceFile file, FileReader reader) throws IOException {
+        // Same as before .nord had a factory: the file's own metadata, for local files only.
+        FileMetaIterator it = new FileMetaIterator();
+        if ("FILE".equals(file.getFileSource().getSourceType().getName())) {
+            it.initMeta(file);
+        }
+        return it;
+    }
+
+    @Override
+    public StreamSourceFile resolveFile(StreamSource source) {
+        return new StreamSourceFile(source);
+    }
+}

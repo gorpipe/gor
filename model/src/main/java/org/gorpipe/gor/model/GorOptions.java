@@ -834,7 +834,7 @@ public class GorOptions {
                     projectContext.securityKey, projectContext.commonRoot);
             ref.setDictionaryOptions(dictionaryOptions != null ? dictionaryOptions : new DictionaryOptions(columnTags, isSilentTagFilter, isNoLineFilter,
                     allowBucketAccess, insertSourceOption ? sourceColName : null, chrname, begin, end,
-                    enforceResourceRelativeToRoot, idxFile, refFile));
+                    enforceResourceRelativeToRoot, idxFile, refFile, false));
             files.add(ref);
         } else if (isBGenMultiFile) {
             processBGenMultiFile(fileName, indexFileName, referenceFileName, alias, tags, projectContext);

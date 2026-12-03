@@ -3,7 +3,7 @@ package org.gorpipe.gor.driver.meta;
 import java.util.Set;
 
 /**
- * Options a dictionary table source (.gord) applies when reading its own entries.
+ * Options a dictionary table source (.gord, .nord) applies when reading its own entries.
  *
  * @param tags                  tags to select (-f / -ff), or null for all.
  * @param silentTagFilter       -fs: tags not in the table are ignored instead of an error.
@@ -16,6 +16,7 @@ import java.util.Set;
  * @param enforceRelativeToRoot -P: entries must be relative to, and inside, the project root.
  * @param indexFile             -idx index file for the entries, or null.
  * @param referenceFile         -ref reference file for the entries, or null.
+ * @param readEntryHeaders      nor -h: read the first line of each entry as its header.
  */
 public record DictionaryOptions(Set<String> tags,
                          boolean silentTagFilter,
@@ -27,10 +28,11 @@ public record DictionaryOptions(Set<String> tags,
                          int end,
                          boolean enforceRelativeToRoot,
                          String indexFile,
-                         String referenceFile) {
+                         String referenceFile,
+                         boolean readEntryHeaders) {
 
     /** No tags, no range: read the whole table. */
-    public static final DictionaryOptions DEFAULT = new DictionaryOptions(null, false, false, true, null, null, 0, Integer.MAX_VALUE, false, null, null);
+    public static final DictionaryOptions DEFAULT = new DictionaryOptions(null, false, false, true, null, null, 0, Integer.MAX_VALUE, false, null, null, false);
 
     /**
      * The options for a dictionary nested in another: the tags select from all the dictionaries, so tags one of them
@@ -38,6 +40,6 @@ public record DictionaryOptions(Set<String> tags,
      */
     public DictionaryOptions nested() {
         return new DictionaryOptions(tags, true, noLineFilter, allowBucketAccess, sourceColumnName, chromosome, begin, end,
-                enforceRelativeToRoot, indexFile, referenceFile);
+                enforceRelativeToRoot, indexFile, referenceFile, readEntryHeaders);
     }
 }

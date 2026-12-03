@@ -136,7 +136,8 @@ public class UTestNordReadBehaviour {
 
     @Test
     public void missingDictionary() {
+        // Changed with ENGKNOW-4385: was "Input source contains no header", now the driver's check names the file.
         String e = error("nor missing.nord");
-        Assert.assertTrue(e, e.contains("Input source contains no header"));
+        Assert.assertTrue(e, e.contains("Input source does not exist") && e.contains("missing.nord"));
     }
 }
