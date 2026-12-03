@@ -3,7 +3,7 @@ package org.gorpipe.gor.driver.meta;
 import java.util.Set;
 
 /**
- * Query options that a dictionary table source (.gord) applies to its own entries.
+ * Options a dictionary table source (.gord) applies when reading its own entries.
  *
  * @param tags                  tags to select (-f / -ff), or null for all.
  * @param silentTagFilter       -fs: tags not in the table are ignored instead of an error.
@@ -17,7 +17,7 @@ import java.util.Set;
  * @param indexFile             -idx index file for the entries, or null.
  * @param referenceFile         -ref reference file for the entries, or null.
  */
-public record TableQuery(Set<String> tags,
+public record DictionaryOptions(Set<String> tags,
                          boolean silentTagFilter,
                          boolean noLineFilter,
                          boolean allowBucketAccess,
@@ -30,14 +30,14 @@ public record TableQuery(Set<String> tags,
                          String referenceFile) {
 
     /** No tags, no range: read the whole table. */
-    public static final TableQuery ALL = new TableQuery(null, false, false, true, null, null, 0, Integer.MAX_VALUE, false, null, null);
+    public static final DictionaryOptions DEFAULT = new DictionaryOptions(null, false, false, true, null, null, 0, Integer.MAX_VALUE, false, null, null);
 
     /**
-     * The query for a dictionary nested in another: the tags select from all the dictionaries, so tags one of them
+     * The options for a dictionary nested in another: the tags select from all the dictionaries, so tags one of them
      * does not have are not an error.
      */
-    public TableQuery nested() {
-        return new TableQuery(tags, true, noLineFilter, allowBucketAccess, sourceColumnName, chromosome, begin, end,
+    public DictionaryOptions nested() {
+        return new DictionaryOptions(tags, true, noLineFilter, allowBucketAccess, sourceColumnName, chromosome, begin, end,
                 enforceRelativeToRoot, indexFile, referenceFile);
     }
 }

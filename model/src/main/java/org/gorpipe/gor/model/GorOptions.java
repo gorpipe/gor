@@ -33,7 +33,7 @@ import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.filters.InFilter;
 import org.gorpipe.gor.driver.filters.RowFilter;
 import org.gorpipe.gor.driver.meta.DataType;
-import org.gorpipe.gor.driver.meta.TableQuery;
+import org.gorpipe.gor.driver.meta.DictionaryOptions;
 import org.gorpipe.gor.monitor.GorMonitor;
 import org.gorpipe.gor.session.GorContext;
 import org.gorpipe.gor.session.GorSession;
@@ -159,7 +159,7 @@ public class GorOptions {
 
     public boolean hasLocalDictonaryFile = false; // Flag that a dictionary line with an alias or tags was given as input
     private boolean insertSourceOption = false; // -s was given
-    private TableQuery tableQuery; // Set when these options read the entries of a dictionary table
+    private DictionaryOptions dictionaryOptions; // Set when these options read the entries of a dictionary table
 
     private String sourceName;
 
@@ -231,10 +231,10 @@ public class GorOptions {
      * @param columnTags    tags the rows are filtered on, or null.
      * @param tableHeader   header to use when there are no entries, or null.
      */
-    public static GorOptions forTableEntries(GorSession session, String name, TableQuery query, List<TableEntry> entries,
+    public static GorOptions forTableEntries(GorSession session, String name, DictionaryOptions dictionaryOptions, List<TableEntry> entries,
                                              Set<String> columnTags, boolean noLineFilter, boolean insertSource,
                                              String sourceColName, String tableHeader, String securityKey, String commonRoot) {
-        GorOptions options = new GorOptions(session, name, query, columnTags, noLineFilter, insertSource, sourceColName,
+        GorOptions options = new GorOptions(session, name, dictionaryOptions, columnTags, noLineFilter, insertSource, sourceColName,
                 tableHeader, commonRoot);
         ProjectContext projectContext = new ProjectContext(securityKey, commonRoot);
         for (TableEntry e : entries) {
@@ -243,7 +243,7 @@ public class GorOptions {
                         e.stopPos(), e.tags(), e.deletedTags(), true, securityKey, commonRoot));
             } else {
                 options.addSourceRef(e.path(), e.path(), false, projectContext, e.alias(), e.startChr(), e.startPos(),
-                        e.stopChr(), e.stopPos(), e.tags(), query.allowBucketAccess(), new HashSet<>(), query.silentTagFilter());
+                        e.stopChr(), e.stopPos(), e.tags(), dictionaryOptions.allowBucketAccess(), new HashSet<>(), dictionaryOptions.silentTagFilter());
             }
         }
         if (insertSource) {
@@ -252,29 +252,29 @@ public class GorOptions {
         return options;
     }
 
-    private GorOptions(GorSession session, String name, TableQuery query, Set<String> columnTags, boolean noLineFilter,
+    private GorOptions(GorSession session, String name, DictionaryOptions dictionaryOptions, Set<String> columnTags, boolean noLineFilter,
                        boolean insertSource, String sourceColName, String tableHeader, String commonRoot) {
         this.session = session;
         this.context = session != null ? session.getGorContext() : null;
-        this.tableQuery = query.nested();
+        this.dictionaryOptions = dictionaryOptions.nested();
         this.sourceName = name;
-        this.chrname = query.chromosome();
-        this.chromo = query.chromosome() != null ? chrcache.prefixToChromosomeIdOrUnknown(query.chromosome() + "\t", true) : -1;
-        this.begin = query.begin();
-        this.end = query.end();
+        this.chrname = dictionaryOptions.chromosome();
+        this.chromo = dictionaryOptions.chromosome() != null ? chrcache.prefixToChromosomeIdOrUnknown(dictionaryOptions.chromosome() + "\t", true) : -1;
+        this.begin = dictionaryOptions.begin();
+        this.end = dictionaryOptions.end();
         this.insertSource = insertSource;
-        this.insertSourceOption = query.sourceColumnName() != null;
-        this.idxFile = query.indexFile();
-        this.refFile = query.referenceFile();
+        this.insertSourceOption = dictionaryOptions.sourceColumnName() != null;
+        this.idxFile = dictionaryOptions.indexFile();
+        this.refFile = dictionaryOptions.referenceFile();
         this.parallelBlocks = 0;
         this.columnTags = columnTags;
-        this.isSilentTagFilter = query.silentTagFilter();
+        this.isSilentTagFilter = dictionaryOptions.silentTagFilter();
         this.isNoLineFilter = noLineFilter;
         this.sourceColName = sourceColName;
         this.tableHeader = tableHeader;
         this.commonRoot = commonRoot;
         this.monitor = null;
-        this.enforceResourceRelativeToRoot = query.enforceRelativeToRoot();
+        this.enforceResourceRelativeToRoot = dictionaryOptions.enforceRelativeToRoot();
     }
 
     static void checkFileNameIsRelativeToRoot(final String fileName) {
@@ -830,7 +830,7 @@ public class GorOptions {
             // A dictionary table is read by the driver framework, which selects and merges its entries.
             SourceRef ref = new SourceRef(fileName, null, null, null, null, -1, null, -1, null, false,
                     projectContext.securityKey, projectContext.commonRoot);
-            ref.setTableQuery(tableQuery != null ? tableQuery : new TableQuery(columnTags, isSilentTagFilter, isNoLineFilter,
+            ref.setDictionaryOptions(dictionaryOptions != null ? dictionaryOptions : new DictionaryOptions(columnTags, isSilentTagFilter, isNoLineFilter,
                     allowBucketAccess, insertSourceOption ? sourceColName : null, chrname, begin, end,
                     enforceResourceRelativeToRoot, idxFile, refFile));
             files.add(ref);

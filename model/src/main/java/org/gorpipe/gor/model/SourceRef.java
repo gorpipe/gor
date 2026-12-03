@@ -26,7 +26,7 @@ import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.GorDriverFactory;
 import org.gorpipe.gor.driver.meta.DictionarySourceReference;
 import org.gorpipe.gor.driver.meta.IndexableSourceReference;
-import org.gorpipe.gor.driver.meta.TableQuery;
+import org.gorpipe.gor.driver.meta.DictionaryOptions;
 import org.gorpipe.gor.driver.meta.SourceReference;
 import org.gorpipe.gor.binsearch.GorSeekableIterator;
 import org.gorpipe.gor.session.GorSession;
@@ -101,9 +101,9 @@ public class SourceRef {
     private String uniqueFileNamePart;
 
     /**
-     * Query options for a dictionary table source, which selects and filters its own entries.  Null for other sources.
+     * Read options for a dictionary table source, which selects and filters its own entries.  Null for other sources.
      */
-    private TableQuery tableQuery;
+    private DictionaryOptions dictionaryOptions;
 
     private final String securityContext; // The client specified security context needed to access the sources
     private final String commonRoot; // The common root to apply to file names, e.g. if specified then link files content will be prefixed with this path
@@ -256,14 +256,14 @@ public class SourceRef {
 
 
     /**
-     * Mark this source as a dictionary table that applies {@code query} to its own entries.
+     * Mark this source as a dictionary table that applies {@code options} to its own entries.
      */
-    public void setTableQuery(TableQuery query) {
-        this.tableQuery = query;
+    public void setDictionaryOptions(DictionaryOptions options) {
+        this.dictionaryOptions = options;
     }
 
-    public TableQuery getTableQuery() {
-        return tableQuery;
+    public DictionaryOptions getDictionaryOptions() {
+        return dictionaryOptions;
     }
 
     /**
@@ -271,7 +271,7 @@ public class SourceRef {
      * skip or filter it.
      */
     public boolean filtersOwnTags() {
-        return tableQuery != null;
+        return dictionaryOptions != null;
     }
 
     /**
@@ -399,18 +399,18 @@ public class SourceRef {
             return new StdInGenomicIterator(lookup);
         }
 
-        return iterateFile(file, indexFile, referenceFile, securityContext, commonRoot, lookup, session, tableQuery);
+        return iterateFile(file, indexFile, referenceFile, securityContext, commonRoot, lookup, session, dictionaryOptions);
     }
 
     private static GenomicIterator iterateFile(String file, String index, String reference, String securityContext,
                                                String commonRoot, ChromoLookup lookup, GorSession session,
-                                               TableQuery tableQuery) throws IOException {
+                                               DictionaryOptions dictionaryOptions) throws IOException {
         try {
             var isMem = file.startsWith("mem:");
             if (!isMem && GorDriverFactory.fromConfig().config().enabled()) {
                 long queryTime = session != null ? session.getProjectContext().getFileReader().getQueryTime() : Long.MAX_VALUE;
-                SourceReference sourceReference = tableQuery != null
-                        ? new DictionarySourceReference(file, securityContext, commonRoot, queryTime, lookup, tableQuery, session)
+                SourceReference sourceReference = dictionaryOptions != null
+                        ? new DictionarySourceReference(file, securityContext, commonRoot, queryTime, lookup, dictionaryOptions, session)
                         : new IndexableSourceReference(file, index, reference, securityContext, commonRoot, queryTime, lookup);
                 GenomicIterator newIt;
                 if (session != null) {

@@ -3,7 +3,7 @@ package org.gorpipe.gor.driver.providers.stream.datatypes.gord;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.exceptions.GorSystemException;
 import org.gorpipe.gor.driver.meta.DictionarySourceReference;
-import org.gorpipe.gor.driver.meta.TableQuery;
+import org.gorpipe.gor.driver.meta.DictionaryOptions;
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GenomicIterator;
@@ -29,7 +29,7 @@ import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.function.Supplier;
 
 /**
- * Reads a .gord dictionary: selects the entries for the query from the table classes and merges them.
+ * Reads a .gord dictionary: selects the entries for the read options from the table classes and merges them.
  *
  * <p>Entries are opened through the driver framework like any other source, so a nested dictionary entry is read
  * by another {@link GordReader}.
@@ -41,22 +41,22 @@ public final class GordReader {
     private GordReader() {}
 
     /**
-     * Open the dictionary referenced by {@code reference} with its query.
+     * Open the dictionary referenced by {@code reference} with its read options.
      */
     public static GenomicIterator iterator(DictionarySourceReference reference) {
         GorSession session = reference.getSession();
         FileReader fileReader = session != null ? session.getProjectContext().getFileReader()
                 : new DriverBackedFileReader(reference.getSecurityContext(), reference.getCommonRoot(), reference.queryTime);
         String path = reference.getUrl();
-        TableQuery query = reference.getQuery();
+        DictionaryOptions options = reference.getOptions();
 
         // Loading and selecting may wait on table locks and storage: let the seek pool add a thread meanwhile.
-        Selection selection = blocking(() -> select(path, query, fileReader));
+        Selection selection = blocking(() -> select(path, options, fileReader));
 
-        GorOptions options = GorOptions.forTableEntries(session, path, query, selection.entries, selection.tags,
+        GorOptions entryOptions = GorOptions.forTableEntries(session, path, options, selection.entries, selection.tags,
                 selection.noLineFilter, selection.insertSource, selection.sourceColumnName, selection.tableHeader,
                 reference.getSecurityContext(), fileReader.getCommonRoot());
-        GenomicIterator iterator = options.getIterator();
+        GenomicIterator iterator = entryOptions.getIterator();
         iterator.setSourceAlreadyInserted(selection.insertSource);
         return iterator;
     }
@@ -64,15 +64,15 @@ public final class GordReader {
     private record Selection(List<GorOptions.TableEntry> entries, Set<String> tags, boolean noLineFilter,
                              boolean insertSource, String sourceColumnName, String tableHeader) {}
 
-    private static Selection select(String path, TableQuery query, FileReader fileReader) {
+    private static Selection select(String path, DictionaryOptions options, FileReader fileReader) {
         GorDictionaryTable table = GorDictionaryCache.dictCache.getTable(path, fileReader);
         if (!fileReader.exists(table.getPath())) {
             throw new GorResourceException(String.format("Dictionary file '%s' was not found", path), path);
         }
 
-        boolean noLineFilter = query.noLineFilter() || !table.getLineFilter();
-        Set<String> tags = query.tags() != null ? new HashSet<>(query.tags()) : null;
-        List<? extends DictionaryEntry> selected = table.getOptimizedLines(tags, query.allowBucketAccess(), query.silentTagFilter());
+        boolean noLineFilter = options.noLineFilter() || !table.getLineFilter();
+        Set<String> tags = options.tags() != null ? new HashSet<>(options.tags()) : null;
+        List<? extends DictionaryEntry> selected = table.getOptimizedLines(tags, options.allowBucketAccess(), options.silentTagFilter());
 
         Set<String> activeTags = table.getAllActiveTags();
         if (tags == null && table.hasDeletedEntries()) {
@@ -87,9 +87,9 @@ public final class GordReader {
             selected = first != null ? List.of(first) : List.of();
         }
 
-        boolean insertSource = query.sourceColumnName() != null
-                || (!noLineFilter && (query.tags() != null || !activeTags.isEmpty()));
-        String sourceColumnName = query.sourceColumnName() != null ? query.sourceColumnName()
+        boolean insertSource = options.sourceColumnName() != null
+                || (!noLineFilter && (options.tags() != null || !activeTags.isEmpty()));
+        String sourceColumnName = options.sourceColumnName() != null ? options.sourceColumnName()
                 : table.getProperty(GorDictionaryTableMeta.HEADER_SOURCE_COLUMN_KEY);
         String columns = table.getProperty(TableHeader.HEADER_COLUMNS_KEY);
 

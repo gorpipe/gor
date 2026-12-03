@@ -5,7 +5,7 @@ import org.gorpipe.gor.driver.linkfile.LinkFile;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.meta.DictionarySourceReference;
 import org.gorpipe.gor.driver.meta.SourceReference;
-import org.gorpipe.gor.driver.meta.TableQuery;
+import org.gorpipe.gor.driver.meta.DictionaryOptions;
 import org.gorpipe.gor.driver.providers.stream.sources.file.FileSource;
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.model.GenomicIterator;
@@ -44,7 +44,7 @@ public class UTestGordIteratorFactory {
     public void driverReadsDictionary() throws IOException {
         List<String> rows = new ArrayList<>();
         var reference = new DictionarySourceReference(root.resolve("t.gord").toString(), null, null, Long.MAX_VALUE,
-                null, TableQuery.ALL, null);
+                null, DictionaryOptions.DEFAULT, null);
         try (GenomicIterator it = GorDriverFactory.fromConfig().createIterator(reference)) {
             Assert.assertEquals("Chrom\tPos\tval\tPN", it.getHeader());
             while (it.hasNext()) rows.add(it.next().toString());
