@@ -99,6 +99,7 @@ public final class StdoutSink {
      */
     private void writeBatch(RecordBatch batch) {
         if (writeLines(batch)) return;
+        if (writeColumns(batch)) return;
         int cols = batch.schema().size();
         int n = batch.rowCount();
         // A column already holding the bytes to write — a model's own, or a view over one, such
@@ -178,6 +179,118 @@ public final class StdoutSink {
             out.write(line, 0, len + 1);
         }
         return true;
+    }
+
+    /** Where each row of a batch starts in {@link #line}, and where its next byte goes. */
+    private int[] rowStart = new int[1024];
+    private int[] rowPos = new int[1024];
+    /** Landing space for a column's values on their way out of Arrow; see ArrowColumns. */
+    private final byte[][] cellScratch = {new byte[1 << 16]};
+
+    /**
+     * Writes a batch a column at a time, the whole batch with one write.
+     *
+     * Going row by row, every cell asked its own column for its nullness, length and bytes —
+     * calls on a different column each time, which the JIT cannot specialise, and for an Arrow
+     * column an off-heap copy per cell. Here each row gets a slot as long as its cells can be,
+     * the columns are written into those slots one after another, and the rows are then closed up
+     * and written together. A column of Arrow text is copied out of its buffer once.
+     *
+     * The slot needs each cell's length, or a bound on it, before anything is written: exact for
+     * a column holding its text, fixed by type for a number or boolean. A column whose cells
+     * could be any length until rendered — Strings held as Java Strings — leaves the batch to the
+     * row-at-a-time path, and so returns false having written nothing.
+     */
+    private boolean writeColumns(RecordBatch batch) {
+        int cols = batch.schema().size();
+        int n = batch.rowCount();
+        if (cols == 0 || n == 0) return false;
+        ColumnVector[] vs = new ColumnVector[cols];
+        boolean[] text = new boolean[cols];
+        int[] bound = new int[cols];
+        for (int c = 0; c < cols; c++) {
+            ColumnVector v = batch.column(c);
+            vs[c] = v;
+            text[c] = v.holdsText();
+            if (!text[c]) {
+                bound[c] = boundOf(v.type());
+                if (bound[c] < 0) return false;
+            }
+        }
+        if (rowStart.length < n) {
+            rowStart = new int[Integer.highestOneBit(n) * 2];
+            rowPos = new int[rowStart.length];
+        }
+        int[] start = rowStart;
+        int[] pos = rowPos;
+        // Every row carries a tab between cells and a newline after the last.
+        java.util.Arrays.fill(pos, 0, n, cols);
+        for (int c = 0; c < cols; c++) {
+            ColumnVector v = vs[c];
+            if (text[c]) {
+                if (org.gorpipe.gornew.arrow.ArrowColumns.addTextLengths(v, n, pos)) continue;
+                for (int r = 0; r < n; r++) {
+                    if (!v.isNull(r)) pos[r] += v.byteLength(r);
+                }
+            } else {
+                int b = bound[c];
+                for (int r = 0; r < n; r++) pos[r] += b;
+            }
+        }
+        long total = 0;
+        for (int r = 0; r < n; r++) {
+            start[r] = (int) total;
+            total += pos[r];
+        }
+        if (total > Integer.MAX_VALUE - 8) return false;
+        ensure((int) total);
+        byte[] buf = line;
+        System.arraycopy(start, 0, pos, 0, n);
+        for (int c = 0; c < cols; c++) {
+            ColumnVector v = vs[c];
+            if (!text[c] || !org.gorpipe.gornew.arrow.ArrowColumns.writeTextCells(v, n, buf, pos,
+                    cellScratch)) {
+                if (text[c]) {
+                    for (int r = 0; r < n; r++) {
+                        if (!v.isNull(r)) pos[r] += v.copyBytes(r, buf, pos[r]);
+                    }
+                } else {
+                    for (int r = 0; r < n; r++) {
+                        if (!v.isNull(r)) pos[r] += renderNumber(v, r, buf, pos[r]);
+                    }
+                }
+            }
+            byte sep = c == cols - 1 ? (byte) '\n' : (byte) '\t';
+            for (int r = 0; r < n; r++) buf[pos[r]++] = sep;
+        }
+        // Close up the gaps a bound left, then write the batch once.
+        int w = start[0];
+        for (int r = 0; r < n; r++) {
+            int len = pos[r] - start[r];
+            if (w != start[r]) System.arraycopy(buf, start[r], buf, w, len);
+            w += len;
+        }
+        out.write(buf, 0, w);
+        return true;
+    }
+
+    /** The most bytes a value of a type that is not text can take written out; -1 for no bound. */
+    private static int boundOf(org.gorpipe.gornew.api.DataType type) {
+        return switch (type) {
+            case INT, LONG -> 20;
+            case DOUBLE -> org.gorpipe.gornew.api.Digits.MAX_DOUBLE_BYTES;
+            case BOOLEAN -> 5;
+            default -> -1;
+        };
+    }
+
+    /** A number or boolean through the kernel, or as characters when the kernel declines it. */
+    private int renderNumber(ColumnVector v, int r, byte[] dst, int at) {
+        int written = render.render(v, r, dst, at);
+        if (written != RenderKernel.DECLINED) return written;
+        scratch.setLength(0);
+        v.appendTo(scratch, r);
+        return Utf8Bytes.encode(scratch, 0, scratch.length(), dst, at);
     }
 
     /** Grows the row buffer so it can hold at least {@code needed} bytes. */

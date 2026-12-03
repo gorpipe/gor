@@ -81,6 +81,62 @@ public final class ArrowColumns {
         return v instanceof Str || v instanceof TextTyped;
     }
 
+    /**
+     * Writes the first {@code n} values of a column held as Arrow text, each at
+     * {@code dst[pos[r]]}, moving {@code pos[r]} past it; a null writes nothing. False, having
+     * written nothing, for a column that is not held as Arrow text.
+     *
+     * The values lie end to end in one buffer, so they are copied out of it in one go and then
+     * placed from the heap — a single off-heap copy for the column rather than one per value,
+     * which for a short cell was most of what writing it cost.
+     */
+    public static boolean writeTextCells(ColumnVector column, int n, byte[] dst, int[] pos,
+                                         byte[][] scratch) {
+        Str s = column instanceof Str str ? str
+                : column instanceof TextTyped t ? t.text : null;
+        if (s == null) return false;
+        if (n == 0) return true;
+        Raw r = s.raw();
+        int base = r.start(0);
+        int len = r.end(n - 1) - base;
+        byte[] buf = scratch[0];
+        if (buf.length < len) buf = scratch[0] = new byte[Integer.highestOneBit(len) * 2];
+        r.copy(base, buf, 0, len);
+        boolean nulls = s.mayHaveNulls();
+        int start = 0;
+        for (int i = 0; i < n; i++) {
+            int end = r.end(i) - base;
+            if (!nulls || !r.isNull(i)) {
+                int cell = end - start;
+                System.arraycopy(buf, start, dst, pos[i], cell);
+                pos[i] += cell;
+            }
+            start = end;
+        }
+        return true;
+    }
+
+    /**
+     * Adds to {@code len[r]} the bytes each of the first {@code n} values of a column held as
+     * Arrow text takes, read from its offsets alone; false, having added nothing, for a column
+     * that is not. A null may count bytes it will not write — this is for sizing, where too much
+     * is harmless.
+     */
+    public static boolean addTextLengths(ColumnVector column, int n, int[] len) {
+        Str s = column instanceof Str str ? str
+                : column instanceof TextTyped t ? t.text : null;
+        if (s == null) return false;
+        if (n == 0) return true;
+        Raw r = s.raw();
+        int start = r.start(0);
+        for (int i = 0; i < n; i++) {
+            int end = r.end(i);
+            len[i] += end - start;
+            start = end;
+        }
+        return true;
+    }
+
     private static final class Str implements ColumnVector {
         private final VarCharVector v;
 
