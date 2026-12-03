@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -35,18 +36,19 @@ import java.util.Map;
  * so a reader answering a range can skip whole batches without reading them. Arrow IPC has no
  * per-batch statistics of its own; the footer's custom metadata is where they can go.
  *
- * The batch is copied into the writer's own vectors rather than written from the query's. Even
- * under the Arrow row model the incoming vectors may be borrowed from a parent batch, projected
- * into a different column order, or of a narrower type than the file's — so this always copies,
- * and keeps the copy allocation-free: values go straight into the vectors, and a string column is
- * written byte for byte through a reused buffer whenever it is ASCII.
+ * A batch the caller is done with ({@link #writeOwned}) whose own vectors are of exactly the
+ * file's types — the Arrow row model's batches, read from an Arrow file or built by a step — is
+ * written from memory as it is: its vectors are moved into the writer, not a value copied. Any
+ * other batch — borrowed from a parent, projected, a number held as text, another model's — is
+ * copied into the writer's own vectors, allocation-free: values go straight into the vectors,
+ * and a string column is written byte for byte through a reused buffer whenever it is ASCII.
  */
 public final class ArrowFileSink implements AutoCloseable {
 
     /** Footer key under which each batch's genomic span is recorded. */
     static final String BOUNDS_KEY = "gor.batch.bounds";
 
-    private final BufferAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+    private final BufferAllocator allocator;
     private final DataType[] types;
     private final FileChannel channel;
     private final VectorSchemaRoot root;
@@ -61,6 +63,17 @@ public final class ArrowFileSink implements AutoCloseable {
     private final boolean genomic;
 
     public ArrowFileSink(Path path, Schema schema) {
+        this(path, schema, null);
+    }
+
+    /**
+     * @param query the allocator of the query's Arrow row model, or null for none: under that
+     *              model the writer allocates from it, which is what lets a batch's own vectors
+     *              move into the writer — Arrow moves buffers only within one root allocator
+     */
+    public ArrowFileSink(Path path, Schema schema, BufferAllocator query) {
+        this.allocator = query == null ? new RootAllocator(Long.MAX_VALUE)
+                : query.newChildAllocator("arrow-file-sink", 0, Long.MAX_VALUE);
         this.types = new DataType[schema.size()];
         for (int c = 0; c < types.length; c++) types[c] = schema.field(c).type();
         // Bounds are only meaningful for a genomically ordered file, which is what Chrom and Pos
@@ -87,6 +100,52 @@ public final class ArrowFileSink implements AutoCloseable {
         this.channel = ch;
         this.root = r;
         this.writer = w;
+    }
+
+    /** Batches written straight from their own vectors. For tests. */
+    private static final java.util.concurrent.atomic.LongAdder DIRECT = new java.util.concurrent.atomic.LongAdder();
+
+    static long directWrites() {
+        return DIRECT.sum();
+    }
+
+    /**
+     * Appends one batch the caller is about to close: its own vectors, if they are exactly the
+     * file's, are moved into the writer and written from memory as they are, which leaves the
+     * batch empty. Otherwise it is copied, as {@link #write} does.
+     */
+    public void writeOwned(RecordBatch batch) {
+        int rows = batch.rowCount();
+        if (rows == 0) return;
+        List<FieldVector> vectors = batch instanceof ArrowRecordBatch ab ? ab.ownVectors() : null;
+        if (vectors == null || !sameTypes(vectors, rows)) {
+            write(batch);
+            return;
+        }
+        // The bounds read the batch's columns, which the move leaves empty.
+        if (genomic) recordBounds(batch, rows);
+        for (int c = 0; c < types.length; c++) {
+            vectors.get(c).makeTransferPair(root.getVector(c)).transfer();
+        }
+        root.setRowCount(rows);
+        try {
+            writer.writeBatch();
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write Arrow batch", e);
+        }
+        DIRECT.increment();
+    }
+
+    /** Whether each vector is of the very type the file's column is, holding the batch's rows. */
+    private boolean sameTypes(List<FieldVector> vectors, int rows) {
+        if (vectors.size() != types.length) return false;
+        for (int c = 0; c < types.length; c++) {
+            FieldVector v = vectors.get(c);
+            if (v.getMinorType() != root.getVector(c).getMinorType() || v.getValueCount() < rows) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /** Appends one batch. The caller keeps ownership of it. */

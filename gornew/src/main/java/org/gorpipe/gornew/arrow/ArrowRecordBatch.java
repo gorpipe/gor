@@ -52,6 +52,14 @@ public final class ArrowRecordBatch implements RecordBatch {
         return rowCount;
     }
 
+    /**
+     * The batch's own vectors, one per column in column order, or null when it does not hold its
+     * columns that way — a view borrowing from another batch, or one projected or reordered.
+     */
+    List<FieldVector> ownVectors() {
+        return parent == null && owned.size() == columns.size() ? owned : null;
+    }
+
     @Override
     public void close() {
         if (closed) return;

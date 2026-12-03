@@ -92,12 +92,16 @@ public final class WriteExec implements PhysicalPlan {
             throw new RuntimeException("Failed to open " + path + " for writing", e);
         }
         try (org.gorpipe.gornew.arrow.ArrowFileSink sink =
-                     new org.gorpipe.gornew.arrow.ArrowFileSink(p, input.schema());
+                     new org.gorpipe.gornew.arrow.ArrowFileSink(p, input.schema(),
+                             ctx.rowModel() instanceof org.gorpipe.gornew.arrow.ArrowRowModel a
+                                     ? a.allocator() : null);
              CloseableBatchIterator inner = input.execute(ctx)) {
             while (inner.hasNext()) {
                 try (RecordBatch b = inner.next()) {
-                    sink.write(b);
+                    // Closed right after: an Arrow batch's own vectors can go to the file as
+                    // they are.
                     rowsOut.addAndGet(b.rowCount());
+                    sink.writeOwned(b);
                 }
             }
         }
