@@ -63,6 +63,11 @@ public final class LineRecordBatch implements RecordBatch {
         return rowStart[r];
     }
 
+    /** Where cell {@code c} of row {@code r} ends in the block; it begins after the previous one's tab. */
+    public int cellEnd(int c, int r) {
+        return ends[r * width + c];
+    }
+
     /** Where row {@code r} ends — the whole row is one span, tabs included. */
     public int rowEnd(int r) {
         return ends[r * width + width - 1];

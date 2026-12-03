@@ -84,6 +84,28 @@ public final class JoinExec implements PhysicalPlan {
         /** How the model moves a value across without taking it apart, if it can. */
         private final org.gorpipe.gornew.api.kernels.CopyKernel copy;
         private int rightBufIdx = 0;
+        /**
+         * The right rows at the current key, in order: an index into {@link #rightBuf}, or
+         * {@code -1 - i} for row {@code i} of those kept as line bytes. A right side read as lines
+         * keeps each row as the bytes of its cells after Chrom and Pos, which a left row kept as a
+         * line is joined to as bytes, without either being taken apart into cells.
+         */
+        private int[] rightRef = new int[64];
+        private int rightCount = 0;
+        private final int leftWidth = leftPlan.schema().size();
+        private final int extra = rightDataCols();
+        private byte[] rightLines = new byte[1 << 12];
+        private int rightLinesUsed = 0;
+        private int[] rightLineStart = new int[64];
+        /** Where each right line row's cells end, {@link #extra} to a row. */
+        private int[] rightLineEnds = new int[64 * Math.max(1, extra)];
+        private int rightLineCount = 0;
+        /** Whether output rows are written as lines: the output is the left row then the right's rest. */
+        private final boolean joinsLines = outSchema.size() == leftWidth + extra;
+        /** Whether the batch being built still takes lines; it stops at its first row that is not one. */
+        private boolean linesOut;
+        private byte[] pairLine = new byte[256];
+        private final int[] pairEnds = new int[leftWidth + extra];
         private RecordBatch pending = null;
         private boolean exhausted = false;
 
@@ -132,17 +154,12 @@ public final class JoinExec implements PhysicalPlan {
             try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
                          model.newBuilder(outSchema, batchRows)) {
             int n = 0;
+            linesOut = joinsLines;
 
             while (n < batchRows) {
                 // If we're in the middle of a cross-product, emit next pair
-                if (haveLeft && rightBufIdx < rightBuf.size()) {
-                    for (int c = 0; c < leftCols; c++) {
-                        BatchCopy.copyCell(builder, c, n, left.batch.column(c), left.row,
-                                leftTypes[c], copy);
-                    }
-                    for (int k = 0; k < extraRight; k++) {
-                        rightBuf.writeCell(builder, k + 2, rightBufIdx, leftCols + k, n);
-                    }
+                if (haveLeft && rightBufIdx < rightCount) {
+                    writePair(builder, n, leftCols, extraRight);
                     rightBufIdx++;
                     n++;
                     continue;
@@ -157,7 +174,7 @@ public final class JoinExec implements PhysicalPlan {
                 if (!left.hasRow()) { exhausted = true; break; }
 
                 // Reuse buffered right rows if next left row is at the same (chr, pos)
-                if (rightBuf.size() > 0 && keyChrom != null) {
+                if (rightCount > 0 && keyChrom != null) {
                     if (left.pos() == keyPos && keyChrom.equals(left.chr())) {
                         holdLeft();
                         rightBufIdx = 0;
@@ -182,9 +199,9 @@ public final class JoinExec implements PhysicalPlan {
                     // buffer all right rows at this key
                     String rightChr = right.chr();
                     int rightPos = right.pos();
-                    rightBuf.clear();
+                    clearRight();
                     while (right.hasRow() && right.chr().equals(rightChr) && right.pos() == rightPos) {
-                        rightBuf.addRow(right.batch, right.row);
+                        addRight(right.batch, right.row);
                         right.advance();
                     }
                     keyChrom = left.chr();
@@ -208,6 +225,89 @@ public final class JoinExec implements PhysicalPlan {
             if (n == 0) { exhausted = true; return; }
             pending = builder.build(n);
             }
+        }
+
+        private void clearRight() {
+            rightBuf.clear();
+            rightCount = 0;
+            rightLineCount = 0;
+            rightLinesUsed = 0;
+        }
+
+        /** Buffers a right row at the current key: as line bytes when its batch has lines. */
+        private void addRight(RecordBatch b, int r) {
+            if (rightCount == rightRef.length) rightRef = java.util.Arrays.copyOf(rightRef, rightCount * 2);
+            if (!LineRows.has(b) || b.schema().size() != extra + 2) {
+                rightBuf.addRow(b, r);
+                rightRef[rightCount++] = rightBuf.size() - 1;
+                return;
+            }
+            int i = rightLineCount++;
+            if (i == rightLineStart.length) {
+                rightLineStart = java.util.Arrays.copyOf(rightLineStart, i * 2);
+                rightLineEnds = java.util.Arrays.copyOf(rightLineEnds, i * 2 * Math.max(1, extra));
+            }
+            int from = extra == 0 ? 0 : LineRows.cellEnd(b, 1, r) + 1;
+            int to = extra == 0 ? 0 : LineRows.cellEnd(b, extra + 1, r);
+            int len = to - from;
+            if (rightLinesUsed + len > rightLines.length) {
+                rightLines = java.util.Arrays.copyOf(rightLines,
+                        Math.max(rightLines.length * 2, rightLinesUsed + len));
+            }
+            if (len > 0) System.arraycopy(LineRows.block(b), from, rightLines, rightLinesUsed, len);
+            int shift = rightLinesUsed - from;
+            rightLineStart[i] = rightLinesUsed;
+            for (int k = 0; k < extra; k++) {
+                rightLineEnds[i * extra + k] = LineRows.cellEnd(b, k + 2, r) + shift;
+            }
+            rightLinesUsed += len;
+            rightRef[rightCount++] = -1 - i;
+        }
+
+        /** Writes the held left row joined to the right row at {@link #rightBufIdx}. */
+        private void writePair(org.gorpipe.gornew.api.RowModel.BatchBuilder builder,
+                               int n, int leftCols, int extraRight) {
+            int ref = rightRef[rightBufIdx];
+            if (ref < 0 && linesOut && LineRows.has(left.batch)) {
+                if (appendPairLine(builder, n, -1 - ref)) return;
+                linesOut = false;
+            }
+            for (int c = 0; c < leftCols; c++) {
+                BatchCopy.copyCell(builder, c, n, left.batch.column(c), left.row, leftTypes[c], copy);
+            }
+            for (int k = 0; k < extraRight; k++) {
+                if (ref >= 0) {
+                    rightBuf.writeCell(builder, k + 2, ref, leftCols + k, n);
+                    continue;
+                }
+                int i = -1 - ref;
+                int from = k == 0 ? rightLineStart[i] : rightLineEnds[i * extra + k - 1] + 1;
+                int to = rightLineEnds[i * extra + k];
+                // An empty cell of a line is null, as it was in the batch it came from.
+                if (from == to) builder.setNull(leftCols + k, n);
+                else builder.setFromText(leftCols + k, n, rightLines, from, to);
+            }
+        }
+
+        /** The left row's line, a tab, and right line row {@code i}'s rest, as one output line. */
+        private boolean appendPairLine(org.gorpipe.gornew.api.RowModel.BatchBuilder builder, int n, int i) {
+            RecordBatch lb = left.batch;
+            int r = left.row;
+            int ls = LineRows.rowStart(lb, r);
+            int leftLen = LineRows.cellEnd(lb, leftWidth - 1, r) - ls;
+            int rs = rightLineStart[i];
+            int rightLen = extra == 0 ? 0 : rightLineEnds[i * extra + extra - 1] - rs;
+            int len = leftLen + (extra == 0 ? 0 : 1 + rightLen);
+            if (pairLine.length < len) pairLine = new byte[Integer.highestOneBit(len) * 2];
+            System.arraycopy(LineRows.block(lb), ls, pairLine, 0, leftLen);
+            for (int c = 0; c < leftWidth; c++) pairEnds[c] = LineRows.cellEnd(lb, c, r) - ls;
+            if (extra > 0) {
+                pairLine[leftLen] = '\t';
+                System.arraycopy(rightLines, rs, pairLine, leftLen + 1, rightLen);
+                int shift = leftLen + 1 - rs;
+                for (int k = 0; k < extra; k++) pairEnds[leftWidth + k] = rightLineEnds[i * extra + k] + shift;
+            }
+            return builder.appendLine(n, pairLine, 0, pairEnds, 0);
         }
 
         private int compareKey(Cursor a, Cursor b) {

@@ -699,7 +699,8 @@ public final class ArrowRowModel implements RowModel {
         public void close() {
             // build() handed the buffers to the batch; only an abandoned builder frees them here.
             if (built) return;
-            for (FieldVector v : vectors) v.close();
+            // A column nothing was written to has no vector yet.
+            for (FieldVector v : vectors) if (v != null) v.close();
         }
     }
 

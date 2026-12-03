@@ -26,6 +26,11 @@ public record HeapRecordBatch(Schema schema, List<ColumnVector> columns, int row
         return lines != null;
     }
 
+    /** Where cell {@code c} of row {@code r} ends in {@link #lines}. Only for a batch that {@link #hasLines}. */
+    public int cellEnd(int c, int r) {
+        return ((TextColumn) columns.get(c)).endOf(r);
+    }
+
     /**
      * Where row {@code r}'s cells after Chrom and Pos begin in {@link #lines}; the rest runs to
      * {@code rowEnds[r]}. Only for a batch that {@link #hasLines}.
