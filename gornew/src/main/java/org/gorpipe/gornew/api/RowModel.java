@@ -181,6 +181,20 @@ public interface RowModel {
             return false;
         }
 
+        /**
+         * Copies one column over a stretch of picked rows in one go: output row
+         * {@code dstFrom + i}, for {@code i} from {@code from} to {@code count}, takes the value
+         * of row {@code picks[i] & Integer.MAX_VALUE} of {@code b} when {@code picks[i]} is
+         * negative and of {@code a} otherwise. For a model that can move a column's values
+         * between its own vectors directly; declines otherwise, writing nothing.
+         *
+         * @return whether the column was copied
+         */
+        default boolean copyPickedColumn(int col, ColumnVector a, ColumnVector b, int[] picks,
+                                         int from, int count, int dstFrom) {
+            return false;
+        }
+
         /** Finishes the batch with {@code rowCount} rows and transfers ownership to the caller. */
         RecordBatch build(int rowCount);
 

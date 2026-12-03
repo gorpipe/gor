@@ -152,6 +152,8 @@ final class BatchCopy {
             ColumnVector av = a == null ? null : a.column(c);
             ColumnVector bv = b == null ? null : b.column(c);
             DataType type = types[c];
+            // A model that moves a column between its own vectors takes the stretch whole.
+            if (done < count && builder.copyPickedColumn(c, av, bv, picks, done, count, dstFrom)) continue;
             for (int i = done; i < count; i++) {
                 int pick = picks[i];
                 copyCell(builder, c, dstFrom + i, pick < 0 ? bv : av, pick & Integer.MAX_VALUE,

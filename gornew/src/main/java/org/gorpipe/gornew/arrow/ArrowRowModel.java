@@ -470,6 +470,118 @@ public final class ArrowRowModel implements RowModel {
             return true;
         }
 
+        @Override
+        public boolean copyPickedColumn(int col, ColumnVector a, ColumnVector b, int[] picks,
+                                        int from, int count, int dstFrom) {
+            if (from >= count) return true;
+            FieldVector va = ArrowColumns.vectorOf(a);
+            FieldVector vb = ArrowColumns.vectorOf(b);
+            ArrowColumns.Raw ra = ArrowColumns.rawOf(a);
+            ArrowColumns.Raw rb = ArrowColumns.rawOf(b);
+            if (va == null || vb == null || ra == null || rb == null
+                    || va.getMinorType() != vb.getMinorType()) {
+                return false;
+            }
+            boolean text = va instanceof VarCharVector;
+            if (!text && !(va instanceof IntVector || va instanceof BigIntVector || va instanceof Float8Vector)) {
+                return false;
+            }
+            FieldVector existing = vectors.get(col);
+            if (existing != null && existing.getMinorType() != va.getMinorType()) return false;
+            if (existing == null && !text && va.getMinorType() != newVectorType(col)) return false;
+            FieldVector target = vector(col, text);
+            if (target.getMinorType() != va.getMinorType()) return false;
+            if (text) copyPickedText((VarCharVector) target, ra, rb, picks, from, count, dstFrom);
+            else copyPickedFixed(target, ra, rb, picks, from, count, dstFrom,
+                    va instanceof IntVector ? 4 : 8);
+            int last = dstFrom + count - 1;
+            if (last >= filled[col]) filled[col] = last + 1;
+            return true;
+        }
+
+        /** The Arrow type a column gets when its first value is a number of its declared type. */
+        private org.apache.arrow.vector.types.Types.MinorType newVectorType(int col) {
+            return switch (schema.field(col).type()) {
+                case INT -> org.apache.arrow.vector.types.Types.MinorType.INT;
+                case LONG -> org.apache.arrow.vector.types.Types.MinorType.BIGINT;
+                case DOUBLE -> org.apache.arrow.vector.types.Types.MinorType.FLOAT8;
+                case BOOLEAN -> org.apache.arrow.vector.types.Types.MinorType.BIT;
+                case STRING -> org.apache.arrow.vector.types.Types.MinorType.VARCHAR;
+            };
+        }
+
+        /** Fixed-width values, {@code width} bytes each, and their null bits, a pick at a time. */
+        private void copyPickedFixed(FieldVector target, ArrowColumns.Raw ra, ArrowColumns.Raw rb,
+                                     int[] picks, int from, int count, int dstFrom, int width) {
+            java.lang.foreign.MemorySegment validity = ArrowColumns.Raw.view(target.getValidityBuffer());
+            java.lang.foreign.MemorySegment data = ArrowColumns.Raw.view(target.getDataBuffer());
+            for (int i = from; i < count; i++) {
+                int pick = picks[i];
+                ArrowColumns.Raw src = pick < 0 ? rb : ra;
+                int row = pick & Integer.MAX_VALUE;
+                int dst = dstFrom + i;
+                if (src.isNull(row)) {
+                    clearBit(validity, dst);
+                    continue;
+                }
+                setBit(validity, dst);
+                java.lang.foreign.MemorySegment.copy(src.data, (long) row * width, data, (long) dst * width, width);
+            }
+        }
+
+        /** Text values: their bytes laid end to end after what the column holds, and offsets. */
+        private void copyPickedText(VarCharVector target, ArrowColumns.Raw ra, ArrowColumns.Raw rb,
+                                    int[] picks, int from, int count, int dstFrom) {
+            int first = dstFrom + from;
+            // Rows before this stretch that nothing wrote are empty; their offsets are filled in.
+            target.fillEmpties(first);
+            int start = target.getStartOffset(first);
+            long total = 0;
+            for (int i = from; i < count; i++) {
+                int pick = picks[i];
+                ArrowColumns.Raw src = pick < 0 ? rb : ra;
+                int row = pick & Integer.MAX_VALUE;
+                if (!src.isNull(row)) total += src.end(row) - src.start(row);
+            }
+            while (target.getDataBuffer().capacity() < start + total) target.reallocDataBuffer();
+            java.lang.foreign.MemorySegment validity = ArrowColumns.Raw.view(target.getValidityBuffer());
+            java.lang.foreign.MemorySegment offsets = ArrowColumns.Raw.view(target.getOffsetBuffer());
+            java.lang.foreign.MemorySegment data = ArrowColumns.Raw.view(target.getDataBuffer());
+            int at = start;
+            for (int i = from; i < count; i++) {
+                int pick = picks[i];
+                ArrowColumns.Raw src = pick < 0 ? rb : ra;
+                int row = pick & Integer.MAX_VALUE;
+                int dst = dstFrom + i;
+                if (src.isNull(row)) {
+                    clearBit(validity, dst);
+                } else {
+                    int s = src.start(row);
+                    int len = src.end(row) - s;
+                    java.lang.foreign.MemorySegment.copy(src.data, s, data, at, len);
+                    at += len;
+                    setBit(validity, dst);
+                }
+                offsets.set(OFFSET, 4L * (dst + 1), at);
+            }
+            target.setLastSet(dstFrom + count - 1);
+        }
+
+        private static final java.lang.foreign.ValueLayout.OfInt OFFSET =
+                java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED.withOrder(java.nio.ByteOrder.LITTLE_ENDIAN);
+
+        private static void setBit(java.lang.foreign.MemorySegment bits, int i) {
+            long at = i >>> 3;
+            byte b = bits.get(java.lang.foreign.ValueLayout.JAVA_BYTE, at);
+            bits.set(java.lang.foreign.ValueLayout.JAVA_BYTE, at, (byte) (b | (1 << (i & 7))));
+        }
+
+        private static void clearBit(java.lang.foreign.MemorySegment bits, int i) {
+            long at = i >>> 3;
+            byte b = bits.get(java.lang.foreign.ValueLayout.JAVA_BYTE, at);
+            bits.set(java.lang.foreign.ValueLayout.JAVA_BYTE, at, (byte) (b & ~(1 << (i & 7))));
+        }
+
         private void fill(int col, int row) {
             if (row >= filled[col]) filled[col] = row + 1;
         }

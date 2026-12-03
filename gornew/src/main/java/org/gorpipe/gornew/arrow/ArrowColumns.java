@@ -52,6 +52,16 @@ public final class ArrowColumns {
         return null;
     }
 
+    /** The buffer views of an Arrow column, or null for a column that is not one. */
+    static Raw rawOf(ColumnVector column) {
+        if (column instanceof Str c) return c.raw();
+        if (column instanceof TextTyped c) return c.text.raw();
+        if (column instanceof Int c) return c.raw();
+        if (column instanceof Long c) return c.raw();
+        if (column instanceof Dbl c) return c.raw();
+        return null;
+    }
+
     public static ColumnVector text(DataType declaredType, VarCharVector vector) {
         return new TextTyped(declaredType, vector);
     }
@@ -88,7 +98,7 @@ public final class ArrowColumns {
         /** Views onto the vector's buffers, made on first read; see {@link Raw}. */
         private Raw raw;
 
-        private Raw raw() {
+        Raw raw() {
             Raw r = raw;
             if (r == null) raw = r = new Raw(v);
             return r;
@@ -359,7 +369,7 @@ public final class ArrowColumns {
         /** Views onto the vector's buffers, made on first read; see {@link Raw}. */
         private Raw raw;
 
-        private Raw raw() {
+        Raw raw() {
             Raw r = raw;
             if (r == null) raw = r = new Raw(v);
             return r;
@@ -390,7 +400,7 @@ public final class ArrowColumns {
         /** Views onto the vector's buffers, made on first read; see {@link Raw}. */
         private Raw raw;
 
-        private Raw raw() {
+        Raw raw() {
             Raw r = raw;
             if (r == null) raw = r = new Raw(v);
             return r;
@@ -419,7 +429,7 @@ public final class ArrowColumns {
         /** Views onto the vector's buffers, made on first read; see {@link Raw}. */
         private Raw raw;
 
-        private Raw raw() {
+        Raw raw() {
             Raw r = raw;
             if (r == null) raw = r = new Raw(v);
             return r;
@@ -448,7 +458,7 @@ public final class ArrowColumns {
         /** Views onto the vector's buffers, made on first read; see {@link Raw}. */
         private Raw raw;
 
-        private Raw raw() {
+        Raw raw() {
             Raw r = raw;
             if (r == null) raw = r = new Raw(v);
             return r;

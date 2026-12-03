@@ -51,6 +51,18 @@ public class ArrowDirectWriteTest {
         assertEquals(run(root, "heap", "gor in.arrow"), run(root, "heap", "gor fromtext.arrow"));
     }
 
+    @Test
+    public void mergingArrowFilesUnderArrowAnswersAsTheHeapModelDoes() throws IOException {
+        Path root = fixture();
+        run(root, "heap", "gor in.gor | where Count > 3 | write other.arrow");
+        for (String q : java.util.List.of("gor in.arrow | merge in.arrow",
+                "gor in.arrow | merge other.arrow", "gor other.arrow | merge in.arrow",
+                "gor in.arrow | merge in.arrow | write merged.arrow")) {
+            assertEquals(q, run(root, "heap", q), run(root, "arrow", q));
+        }
+        assertEquals(run(root, "heap", "gor in.arrow | merge in.arrow"), run(root, "heap", "gor merged.arrow"));
+    }
+
     private Path fixture() throws IOException {
         Path root = tmp.getRoot().toPath();
         StringBuilder sb = new StringBuilder("##types:S,I,S,I\n#Chrom\tPos\tGene\tCount\n");
