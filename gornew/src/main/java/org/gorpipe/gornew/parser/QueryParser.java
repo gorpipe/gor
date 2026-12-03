@@ -116,6 +116,8 @@ public final class QueryParser {
     private LogicalPlan parseSource(String stage) {
         String s = stage.trim();
         String lower = s.toLowerCase();
+        if (lower.startsWith("gorrows ") || lower.equals("gorrows")) return new Scan(s, gorrows(s));
+        if (lower.startsWith("norrows ") || lower.equals("norrows")) return new Scan(s, norrows(s));
         String cmd;
         if (lower.startsWith("pgor ") || lower.equals("pgor")) cmd = "pgor";
         else if (lower.startsWith("partgor ") || lower.equals("partgor")) cmd = "partgor";
@@ -155,6 +157,67 @@ public final class QueryParser {
         org.gorpipe.gornew.macros.Macro macro = org.gorpipe.gornew.macros.MacroRegistry.get(cmd);
         if (macro != null) plan = macro.apply(plan);
         return plan;
+    }
+
+    /** {@code gorrows -p chr:start-stop [-step n] [-segment s]}, as old gorpipe reads it. */
+    private static DataSource gorrows(String stage) {
+        String[] args = stage.trim().split("\\s+");
+        String range = optionValue(args, "-p");
+        if (range == null) {
+            throw new IllegalArgumentException("Position option '-p' is required, e.g.: gorrows -p chr1:1-1000");
+        }
+        int colon = range.lastIndexOf(':');
+        int dash = colon < 0 ? -1 : range.indexOf('-', colon + 1);
+        if (colon <= 0 || dash < 0 || dash == range.length() - 1) {
+            throw new IllegalArgumentException("Error stop_position is required in the position option value '"
+                    + range + "', e.g.: gorrows -p chromosome:start_position-stop_position");
+        }
+        int start = Integer.parseInt(range.substring(colon + 1, dash).replace(",", ""));
+        int stop = Integer.parseInt(range.substring(dash + 1).replace(",", ""));
+        if (start < 0) throw new IllegalArgumentException("start_position must be 0 or more: " + start);
+        if (stop <= start) throw new IllegalArgumentException("stop_position must be above start_position: " + range);
+        int step = intOption(args, "-step", 1, 1);
+        int segment = intOption(args, "-segment", -1, 1);
+        return org.gorpipe.gornew.sources.CountingRowsDataSource.gorrows(
+                range.substring(0, colon), start, stop, step, segment);
+    }
+
+    /** {@code norrows n [-offset o] [-step s]}, as old gorpipe reads it. */
+    private static DataSource norrows(String stage) {
+        String[] args = stage.trim().split("\\s+");
+        String n = null;
+        for (int i = 1; i < args.length; i++) {
+            if (args[i].startsWith("-")) {
+                i++;
+            } else if (n == null) {
+                n = args[i];
+            } else {
+                throw new IllegalArgumentException("norrows takes one row count, got: " + stage);
+            }
+        }
+        if (n == null) throw new IllegalArgumentException("norrows needs a row count, e.g.: norrows 10");
+        int rows = Integer.parseInt(n);
+        if (rows < 0) throw new IllegalArgumentException("Norrows number of rows must be 0 or more: " + rows);
+        return org.gorpipe.gornew.sources.CountingRowsDataSource.norrows(rows,
+                intOption(args, "-offset", 0, 0), intOption(args, "-step", 1, 1));
+    }
+
+    private static String optionValue(String[] args, String option) {
+        for (int i = 1; i < args.length; i++) {
+            if (args[i].equalsIgnoreCase(option)) {
+                if (i + 1 >= args.length) throw new IllegalArgumentException("Option " + option + " needs a value");
+                return args[i + 1];
+            }
+        }
+        return null;
+    }
+
+    private static int intOption(String[] args, String option, int dflt, int min) {
+        String v = optionValue(args, option);
+        if (v == null) return dflt;
+        int n = Integer.parseInt(v);
+        if (n < min) throw new IllegalArgumentException("Option " + option + " must be " + min + " or more: " + n);
+        return n;
     }
 
     /**
@@ -336,7 +399,7 @@ public final class QueryParser {
         return switch (cmd) {
             case "top" -> new Limit(input, Long.parseLong(args));
             case "where" -> new Selection(input, parseExpr(args));
-            case "select" -> new Projection(input, parseSelectCols(args));
+            case "select" -> new Projection(input, parseSelectCols(args, input.schema()));
             case "calc" -> parseCalc(input, args);
             case "group" -> parseGroup(input, args);
             case "merge" -> parseMerge(input, args);
@@ -651,13 +714,17 @@ public final class QueryParser {
         return new AtExtrema(input, Integer.parseInt(parts[0]), parts[1], isMax);
     }
 
-    private static List<String> parseSelectCols(String args) {
-        List<String> out = new ArrayList<>();
-        for (String c : args.split(",")) {
-            String t = c.trim();
-            if (!t.isEmpty()) out.add(t);
+    /**
+     * SELECT's columns: names, 1-based numbers, {@code from-to} ranges of either (an open
+     * {@code 3-} runs to the last column) and {@code prefix*} wildcards, as old gorpipe takes them.
+     */
+    private static List<String> parseSelectCols(String args, org.gorpipe.gornew.api.Schema schema) {
+        List<String> entries = new ArrayList<>();
+        for (String c : args.split("[,\\s]+")) {
+            if (!c.isEmpty()) entries.add(c);
         }
-        return out;
+        if (entries.isEmpty()) throw new IllegalArgumentException("SELECT needs at least one column");
+        return org.gorpipe.gornew.logical.ColumnSpecs.resolve(String.join(",", entries), schema);
     }
 
     LogicalExpr parseExpr(String s) {
@@ -829,8 +896,11 @@ public final class QueryParser {
             }
             if (tk.type() == Type.NUMBER) {
                 advance();
-                if (tk.text().contains(".")) return Literal.ofDouble(Double.parseDouble(tk.text()));
-                long v = Long.parseLong(tk.text());
+                String t = tk.text();
+                if (t.contains(".") || t.contains("e") || t.contains("E")) {
+                    return Literal.ofDouble(Double.parseDouble(t));
+                }
+                long v = Long.parseLong(t);
                 if (v >= Integer.MIN_VALUE && v <= Integer.MAX_VALUE) return Literal.ofInt((int) v);
                 return Literal.ofLong(v);
             }

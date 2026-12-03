@@ -77,6 +77,15 @@ public final class Tokenizer {
                 }
             } else if (Character.isDigit(c)) {
                 while (i < src.length() && (Character.isDigit(src.charAt(i)) || src.charAt(i) == '.')) i++;
+                // An exponent, as in 1e-10 or 2.5E3: only when digits follow, so 2e alone is not one.
+                if (i < src.length() && (src.charAt(i) == 'e' || src.charAt(i) == 'E')) {
+                    int j = i + 1;
+                    if (j < src.length() && (src.charAt(j) == '+' || src.charAt(j) == '-')) j++;
+                    if (j < src.length() && Character.isDigit(src.charAt(j))) {
+                        while (j < src.length() && Character.isDigit(src.charAt(j))) j++;
+                        i = j;
+                    }
+                }
                 out.add(new Token(Type.NUMBER, src.substring(start, i), start));
             } else if (c == '+') {
                 out.add(new Token(Type.PLUS, "+", start));

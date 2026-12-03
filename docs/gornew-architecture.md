@@ -161,6 +161,10 @@ open(path)
 BGZF detection reads four magic bytes (`0x1f 0x8b 0x08 0x04`) from the file before committing to
 the native path; proprietary-format `.gorz` files fall through to the old driver.
 
+`gorrows -p chr:start-stop [-step n] [-segment s]` and `norrows n [-offset o] [-step s]` open no
+file: the parser makes their rows with `sources/CountingRowsDataSource`, columns and counting as
+old gorpipe's.
+
 ---
 
 ## Logical Plan (`logical/`)
