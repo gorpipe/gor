@@ -56,6 +56,19 @@ final class RowBuffer {
     /** Characters held by the text columns, for the caller's memory accounting. */
     private long textChars;
 
+    /**
+     * A buffer without the parsed positions a sort compares on, for one nothing orders by
+     * position — JOIN's, whose rows all share one.
+     */
+    static RowBuffer withoutPositions(Schema schema, int capacity) {
+        RowBuffer b = new RowBuffer(schema, capacity);
+        b.cachePositions = false;
+        return b;
+    }
+
+    /** Whether a text-held position is parsed once as rows arrive, for {@link #positionOf}. */
+    private boolean cachePositions = true;
+
     RowBuffer(Schema schema, int initialCapacity) {
         this.schema = schema;
         int n = schema.size();
@@ -202,7 +215,7 @@ final class RowBuffer {
                 text[col] = new byte[Math.max(64, capacity * 8)];
                 textStarts[col] = new int[capacity + 1];
                 columns[col] = null;
-                if (col == 1) positions = new long[capacity];
+                if (col == 1 && cachePositions) positions = new long[capacity];
             }
         }
         // A later batch whose column is not text — the two sides of a merge, say — falls back to

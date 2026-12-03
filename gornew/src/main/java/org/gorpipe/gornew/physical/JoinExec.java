@@ -67,7 +67,7 @@ public final class JoinExec implements PhysicalPlan {
         // Right rows sharing the current key, and the left row being crossed with them. Both are
         // column buffers: holding them as text meant every number was rendered and then parsed
         // back when the output batch was built.
-        private final RowBuffer rightBuf = new RowBuffer(rightPlan.schema(), 64);
+        private final RowBuffer rightBuf = RowBuffer.withoutPositions(rightPlan.schema(), 64);
         /**
          * The key the buffered right rows were gathered at, held as its parts.
          *
