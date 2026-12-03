@@ -29,7 +29,6 @@ import org.gorpipe.gor.table.dictionary.DictionaryTable;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryEntry;
 import org.gorpipe.gor.session.ProjectContext;
-import org.gorpipe.gor.table.Dictionary;
 import org.gorpipe.gor.table.lock.TableLock;
 import org.gorpipe.gor.table.lock.TableTransaction;
 import org.gorpipe.test.GorDictionarySetup;
@@ -309,21 +308,14 @@ public class UTestTableManager {
         long startTime;
 
         startTime = System.currentTimeMillis();
-        final Dictionary d = Dictionary.getDictionary(table.getPath().toString(), ProjectContext.DEFAULT_READER, ".", true);
-        Dictionary.DictionaryLine[] oldFiles = d.getSources( Collections.unmodifiableSortedSet(new TreeSet<>(Collections.singletonList("PN100"))), true, false);
-        long oldTime = System.currentTimeMillis() - startTime;
-        log.info("Time using old dictionary code: {}", oldTime);
-        System.out.println(String.format("Time using old dictionary code: %d", oldTime));
-
-        startTime = System.currentTimeMillis();
         table.reloadForce();
         List<? extends DictionaryEntry> newFiles = table.getOptimizedLines(new HashSet<>(Arrays.asList("PN100")), false, false);
         long newTime = System.currentTimeMillis() - startTime;
         log.info("Time using table manager (filter by tag): {}", newTime);
         System.out.println(String.format("Time using table manager (filter by tag): %d", newTime));
 
-        Assert.assertEquals("Old and new impl dont give same number of files", oldFiles.length, newFiles.size());
-        Assert.assertTrue("Much slower than old implementtion", newTime - oldTime < 500);
+        // The legacy Dictionary this was compared with is gone (ENGKNOW-4385).
+        Assert.assertEquals(1, newFiles.size());
     }
 
     @Ignore
@@ -341,22 +333,12 @@ public class UTestTableManager {
         DictionaryTable table = man.initTable(Paths.get("../../testing/gorman/100k_gorman_test/100k_orginal.gord"));
 
         startTime = System.currentTimeMillis();
-        final Dictionary d = Dictionary.getDictionary(table.getPath().toString(), ProjectContext.DEFAULT_READER, ".", true);
-        Dictionary.DictionaryLine[] oldFiles = d.getSources(Collections.unmodifiableSortedSet(new TreeSet<>(Collections.singletonList("PN515218"))), true, false);
-        long oldTime = System.currentTimeMillis() - startTime;
-
-        startTime = System.currentTimeMillis();
         table.reloadForce();
         List<? extends DictionaryEntry> newFiles = table.getOptimizedLines(new HashSet<>(Arrays.asList("PN515218")), true, false);
         long newTime = System.currentTimeMillis() - startTime;
         
         System.out.println(String.format("Time using table manager (load and filter by single tag): %d ms (%d files)", newTime, newFiles.size()));
         log.info("Time using table manager: {} ms", newTime);
-        System.out.println(String.format("Time using old dictionary code (load and filter by single tag): %d ms (%d files)", oldTime, oldFiles.length));
-        log.info("Time using old dictionary code: {} ms", oldTime);
-
-        Assert.assertEquals("Old and new impl dont give same number of files", oldFiles.length, newFiles.size());
-        Assert.assertTrue("Much slower than old implementation", newTime - oldTime < 500);
 
 
         Set<String> randomTags = new HashSet<>();
@@ -367,20 +349,11 @@ public class UTestTableManager {
         }
 
         startTime = System.currentTimeMillis();
-        oldFiles = d.getSources(Collections.unmodifiableSortedSet(new TreeSet<>(randomTags)), true, false);
-        oldTime = System.currentTimeMillis() - startTime;
-
-        startTime = System.currentTimeMillis();
         newFiles = table.getOptimizedLines(new HashSet<>(randomTags), true, false);
         newTime = System.currentTimeMillis() - startTime;
 
         System.out.println(String.format("Time using table manager (filter by %d tags): %d ms (%d files)", randomTags.size(), newTime, newFiles.size()));
         log.info("Time get {} using table manager: {} ms", randomTags.size(), newTime);
-        System.out.println(String.format("Time using old dictionary code (filter by %d tags): %d ms (%d files)", randomTags.size(), oldTime, oldFiles.length));
-        log.info("Time get {} using old dictionary code: {} ms", randomTags.size(), oldTime);
-
-        Assert.assertEquals("Old and new impl dont give same number of files", oldFiles.length, newFiles.size());
-        Assert.assertTrue("Much slower than old implementation", newTime - oldTime < 500);
     }
 
     @Ignore

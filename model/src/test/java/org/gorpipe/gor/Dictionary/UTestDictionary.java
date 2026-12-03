@@ -16,7 +16,9 @@ import gorsat.TestUtils;
 import org.apache.commons.io.FileUtils;
 import org.gorpipe.exceptions.GorDataException;
 import org.gorpipe.gor.session.ProjectContext;
-import org.gorpipe.gor.table.Dictionary;
+import org.gorpipe.gor.table.dictionary.DictionaryEntry;
+import org.gorpipe.gor.table.dictionary.gor.GorDictionaryCache;
+import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
 import org.gorpipe.test.utils.FileTestUtils;
 import org.junit.Assert;
 import org.junit.Before;
@@ -126,16 +128,16 @@ public class UTestDictionary {
         for (int i = 0; i < 81; ++i) tagList1.add("PN" + i);
         for (int i = 19; i < 100; ++i) tagList2.add("PN" + i);
 
-        Dictionary dictionary1 = getDictionary(tmpFile.getPath(), ".");
-        Dictionary dictionary2 = getDictionary(tmpFile.getPath(), ".");
-        Dictionary dictionary3 = getDictionary(tmpFile.getPath(), ".");
+        GorDictionaryTable dictionary1 = getDictionary(tmpFile.getPath(), ".");
+        GorDictionaryTable dictionary2 = getDictionary(tmpFile.getPath(), ".");
+        GorDictionaryTable dictionary3 = getDictionary(tmpFile.getPath(), ".");
 
         // Check the same query results in same file count.
-        Assert.assertEquals(tagList1.size(), dictionary1.getSources(tagList1, true, false).length);
-        Assert.assertEquals(dictionary1.getSources(tagList1, true, false).length, dictionary2.getSources(tagList1, true, false).length);
+        Assert.assertEquals(tagList1.size(), dictionary1.getOptimizedLines(tagList1, true, false).size());
+        Assert.assertEquals(dictionary1.getOptimizedLines(tagList1, true, false).size(), dictionary2.getOptimizedLines(tagList1, true, false).size());
 
         // Check if different tag list results in correct count.
-        Assert.assertEquals(tagList2.size(), dictionary3.getSources(tagList2, true, false).length);
+        Assert.assertEquals(tagList2.size(), dictionary3.getOptimizedLines(tagList2, true, false).size());
     }
 
     @Test
@@ -154,16 +156,16 @@ public class UTestDictionary {
             fileWriter.write("file2.gor\ttagList2\tchr1\t-1\tchrN\t-1\t" + tagList2.stream().collect(Collectors.joining(",")) + "\n");
         }
 
-        Dictionary dictionary1 = getDictionary(tmpFile.getPath(), ".");
-        Dictionary dictionary2 = getDictionary(tmpFile.getPath(), ".");
-        Dictionary dictionary3 = getDictionary(tmpFile.getPath(), ".");
+        GorDictionaryTable dictionary1 = getDictionary(tmpFile.getPath(), ".");
+        GorDictionaryTable dictionary2 = getDictionary(tmpFile.getPath(), ".");
+        GorDictionaryTable dictionary3 = getDictionary(tmpFile.getPath(), ".");
 
         // Check the same query results in same file count.
-        Assert.assertEquals(1, dictionary1.getSources(tagList1, true, false).length);
-        Assert.assertEquals(dictionary1.getSources(tagList1, true, false).length, dictionary2.getSources(tagList1, true, false).length);
+        Assert.assertEquals(1, dictionary1.getOptimizedLines(tagList1, true, false).size());
+        Assert.assertEquals(dictionary1.getOptimizedLines(tagList1, true, false).size(), dictionary2.getOptimizedLines(tagList1, true, false).size());
 
         // Check if different tag list results in correct count.
-        Assert.assertEquals(1, dictionary3.getSources(tagList2, true, false).length);
+        Assert.assertEquals(1, dictionary3.getOptimizedLines(tagList2, true, false).size());
     }
 
     @Test
@@ -174,17 +176,17 @@ public class UTestDictionary {
         tagList.add("tagL");
         tagList.add("tagA");
 
-        Dictionary dict1 = getDictionary(gordFile.getPath(), ".");
-        Dictionary dict2 = getDictionary(gordFile.getPath(), ".");
+        GorDictionaryTable dict1 = getDictionary(gordFile.getPath(), ".");
+        GorDictionaryTable dict2 = getDictionary(gordFile.getPath(), ".");
 
 
-        List<Dictionary.DictionaryLine> res1 = Arrays.asList(dict1.getSources(tagList, true, false));
-        List<Dictionary.DictionaryLine> res2 = Arrays.asList(dict2.getSources(tagList, true, false));
+        List<? extends DictionaryEntry> res1 = dict1.getOptimizedLines(tagList, true, false);
+        List<? extends DictionaryEntry> res2 = dict2.getOptimizedLines(tagList, true, false);
 
         Assert.assertEquals(res1.size(), res2.size());
 
-        String[] res1String = res1.stream().map(Dictionary.DictionaryLine::toPreciseString).sorted().toArray(String[]::new);
-        String[] res2String = res2.stream().map(Dictionary.DictionaryLine::toPreciseString).sorted().toArray(String[]::new);
+        String[] res1String = res1.stream().map(DictionaryEntry::formatEntry).sorted().toArray(String[]::new);
+        String[] res2String = res2.stream().map(DictionaryEntry::formatEntry).sorted().toArray(String[]::new);
 
         final int len = res1.size();
 
@@ -362,9 +364,8 @@ public class UTestDictionary {
         dictionaryFileWriter.write("gorfile1.gor\ttag1\n");
         dictionaryFileWriter.close();
 
-        final Dictionary dict1 = getDictionary(dictionaryFile, this.workDir.getRoot().getAbsolutePath());
-        final Dictionary.DictionaryLine[] lines1 = dict1.getSources(new HashSet<>(Collections.singletonList("tag1")), true, false);
-        Assert.assertEquals(1, lines1.length);
+        final GorDictionaryTable dict1 = getDictionary(dictionaryFile, this.workDir.getRoot().getAbsolutePath());
+        Assert.assertEquals(1, dict1.getOptimizedLines(new HashSet<>(Collections.singletonList("tag1")), true, false).size());
 
         // We are dealing with file timestamps here (some systems only have 1s resolution).
         Thread.sleep(1000);
@@ -373,10 +374,8 @@ public class UTestDictionary {
         newDictionaryFileWriter.write("gorfile1.gor\ttag1\ngorfile2.gor\ttag1\n");
         newDictionaryFileWriter.close();
 
-        final Dictionary dict2 = getDictionary(dictionaryFile, this.workDir.getRoot().getAbsolutePath());
-        final Dictionary.DictionaryLine[] lines2 = dict2.getSources(new HashSet<>(Collections.singletonList("tag1")), true, false);
-
-        Assert.assertEquals(2, lines2.length);
+        final GorDictionaryTable dict2 = getDictionary(dictionaryFile, this.workDir.getRoot().getAbsolutePath());
+        Assert.assertEquals(2, dict2.getOptimizedLines(new HashSet<>(Collections.singletonList("tag1")), true, false).size());
     }
 
     @Test
@@ -396,8 +395,9 @@ public class UTestDictionary {
         Assert.assertTrue(success);
     }
 
-    public static Dictionary getDictionary(String path, String commonRoot) throws IOException {
-        return Dictionary.getDictionary(path, ProjectContext.DEFAULT_READER, commonRoot, true);
+    /** The dictionary as queries read it: the table classes through the table cache (ENGKNOW-4385). */
+    public static GorDictionaryTable getDictionary(String path, String commonRoot) throws IOException {
+        return GorDictionaryCache.dictCache.getTable(path, ProjectContext.DEFAULT_READER);
     }
 
     @Test
@@ -408,12 +408,13 @@ public class UTestDictionary {
         //tagList.addAll(Arrays.asList("tagI", "tagJ", "tagK", "tag1000"));
         tagList.addAll(Arrays.asList("tagI", "tagJ", "tag1000"));
 
-        Dictionary dict1 = getDictionary(gordFile.getPath(), ".");
-        List<Dictionary.DictionaryLine> res1 = Arrays.asList(dict1.getSources(tagList, true, false));
+        GorDictionaryTable dict1 = getDictionary(gordFile.getPath(), ".");
+        List<? extends DictionaryEntry> res1 = dict1.getOptimizedLines(tagList, true, false);
+        DictionaryEntry bucket = res1.stream().filter(e -> e.getContentRelative().endsWith("bucket2")).findFirst().orElseThrow();
 
-        String[] res1String = res1.stream().map(Dictionary.DictionaryLine::toPreciseString).sorted().toArray(String[]::new);
-
-        Assert.assertTrue(res1String[0].endsWith("/bucket2 null null null -1 [tag1000, tagI, tagJ, tagK, tagL, tagL2]"));
+        Assert.assertTrue(bucket.isSourceInserted());
+        Assert.assertEquals(List.of("tag1000", "tagI", "tagJ", "tagK", "tagL", "tagL2"),
+                Arrays.stream(bucket.getTags()).sorted().collect(Collectors.toList()));
     }
 
     @Test
@@ -421,10 +422,10 @@ public class UTestDictionary {
         File gordDict = workDir.newFile("testDictionaryWithNoBucketAccess.gord");
         FileUtils.write(gordDict, gort1, (Charset) null);
 
-        Dictionary dict = getDictionary(gordDict.getPath(), ".");
+        GorDictionaryTable dict = getDictionary(gordDict.getPath(), ".");
 
-        Assert.assertEquals(1, dict.getSources(new HashSet<>(Arrays.asList("tagG", "tagH")), true, false).length);
-        Assert.assertEquals(2, dict.getSources(new HashSet<>(Arrays.asList("tagG", "tagH")), false, false).length);
+        Assert.assertEquals(1, dict.getOptimizedLines(new HashSet<>(Arrays.asList("tagG", "tagH")), true, false).size());
+        Assert.assertEquals(2, dict.getOptimizedLines(new HashSet<>(Arrays.asList("tagG", "tagH")), false, false).size());
     }
 
 }

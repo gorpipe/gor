@@ -25,16 +25,17 @@ package gorsat.Macros
 import gorsat.Commands.{CommandArguments, CommandParseUtilities}
 import gorsat.Script.{ExecutionBlock, MacroInfo, MacroParsingResult}
 import gorsat.Utilities.{AnalysisUtilities, MacroUtilities}
-import gorsat.gorsatGorIterator.MapAndListUtilities
 import gorsat.process.GorJavaUtilities
 import org.gorpipe.exceptions.{GorDataException, GorParsingException}
 import org.gorpipe.gor.driver.linkfile.LinkFileUtil
 import org.gorpipe.gor.model.FileReader
 import org.gorpipe.gor.session.{GorContext, GorSession}
+import org.gorpipe.gor.table.dictionary.gor.GorDictionaryCache
 import org.gorpipe.util.Strings
 
 import java.util
 import scala.collection.mutable
+import scala.jdk.CollectionConverters._
 
 /**
   * The partgor macro expands a partgor query into gor queries with different input filters. Partgor support dictionary inputs
@@ -172,14 +173,29 @@ class PartGor extends MacroInfo("PARTGOR", CommandArguments("-gordfolder", "-s -
 }
 
 object PartGor {
+  /**
+   * Buckets and tags of a dictionary, read with the table classes (header lines, links and folders like any other
+   * dictionary read).  The entries are given to [[readDictionaryBucketTags]] in the line form it parses.
+   */
   def readDictionaryBucketTagsFromFile(fileName: String, tags: String, fileReader: FileReader): mutable.Map[String, (List[String], Int)] = {
-    val dr = MapAndListUtilities.readArray(fileName, fileReader)
-    val header = dr.head.split("\t")
-    if (header.length == 1) {
+    val entries = GorDictionaryCache.dictCache.getTable(fileName, fileReader).getEntries.asScala
+    if (entries.isEmpty) {
+      throw new GorDataException("Dictionary has no entries. Check " + fileName)
+    }
+    val first = entries.head
+    if (first.getTags.isEmpty && Strings.isNullOrEmpty(first.getAlias)) {
       throw new GorDataException("Dictionary does only have one column and no tags. Check " + fileName)
     }
-    val dictContents = if (header(0).startsWith("#")) dr.tail else dr
-    readDictionaryBucketTags(tags, header.length, dictContents)
+    if (first.getTags.nonEmpty) {
+      // Lines with a tag column (7 columns): partitions follow the tag combinations.
+      readDictionaryBucketTags(tags, 7, entries.map(e => s"${e.getContentRelative}\t${e.getAlias}\t\t\t\t\t${e.getTags.mkString(",")}").toArray)
+    } else {
+      readDictionaryBucketTags(tags, 2, entries.map(e => {
+        val bucket = e.getBucket
+        val file = if (bucket == null) e.getContentRelative else s"${e.getContentRelative}|${if (e.isDeleted) "D|" else ""}$bucket"
+        s"$file\t${e.getAlias}"
+      }).toArray)
+    }
   }
 
   def readDictionaryBucketTags(tags: String, numColumns: Int, dictContents: Array[String]): mutable.Map[String, (List[String], Int)] = {
