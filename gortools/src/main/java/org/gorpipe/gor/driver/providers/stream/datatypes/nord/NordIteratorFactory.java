@@ -1,6 +1,7 @@
 package org.gorpipe.gor.driver.providers.stream.datatypes.nord;
 
 import gorsat.process.NordIterator;
+import gorsat.process.NordSource;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.meta.DataType;
 import org.gorpipe.gor.driver.meta.DictionaryOptions;
@@ -14,7 +15,6 @@ import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GenomicIterator;
 import org.gorpipe.gor.model.GenomicIteratorBase;
-import org.gorpipe.gor.table.NorDictionaryTable;
 
 import java.io.IOException;
 
@@ -45,9 +45,11 @@ public class NordIteratorFactory implements StreamSourceIteratorFactory {
         DictionaryOptions options = dictionary.getOptions();
         FileReader fileReader = dictionary.getSession() != null ? dictionary.getSession().getProjectContext().getFileReader()
                 : new DriverBackedFileReader(dictionary.getSecurityContext(), dictionary.getCommonRoot(), dictionary.queryTime);
-        NorDictionaryTable table = new NorDictionaryTable(dictionary.getUrl(), fileReader);
         String[] tags = options.tags() != null ? options.tags().toArray(String[]::new) : null;
-        return new NordIterator(table, tags, options.sourceColumnName() != null ? options.sourceColumnName() : "",
+        // A table provider's selection if one serves the table, the table file otherwise.
+        NordSource source = NordSource.open(dictionary.getUrl(), fileReader, tags, options.silentTagFilter(),
+                dictionary.getSession() != null ? dictionary.getSession().getRequestId() : null);
+        return new NordIterator(source, tags, options.sourceColumnName() != null ? options.sourceColumnName() : "",
                 options.silentTagFilter(), options.readEntryHeaders());
     }
 

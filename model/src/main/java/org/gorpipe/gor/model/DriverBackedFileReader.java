@@ -22,6 +22,11 @@
 
 package org.gorpipe.gor.model;
 
+import java.util.Set;
+import org.gorpipe.gor.table.provider.TableSelection;
+import org.gorpipe.gor.table.provider.SelectedSource;
+import org.gorpipe.gor.util.Util;
+import org.gorpipe.gor.table.provider.TableProviders;
 import org.apache.parquet.Strings;
 import org.gorpipe.exceptions.ExceptionUtilities;
 import org.gorpipe.exceptions.GorException;
@@ -370,10 +375,51 @@ public class DriverBackedFileReader extends FileReader {
 
     @Override
     public String getDictionarySignature(String dictionary, String[] tags) throws IOException {
+        // A table served by a provider is signed by its version there (the table file may not change with it), its
+        // path and the tags, and like the file signature below, for a few tags by the selected entry files too.
+        String providerSignature = providerDictionarySignature(dictionary, tags);
+        if (providerSignature != null) {
+            return providerSignature;
+        }
+
         final DataSource source = resolveUrl(dictionary);
         String dictpath = PathUtils.fixFileSchema(source.getName());
         return new GorDictionaryTable.Builder<>(dictpath).fileReader(this).build()
                 .getSignature(true, source.getSourceReference().commonRoot, tags);
+    }
+
+    private String providerDictionarySignature(String dictionary, String[] tags) {
+        Set<String> tagSet = tags != null && tags.length > 0 ? new HashSet<>(Arrays.asList(tags)) : null;
+        int maxFiles = Integer.getInteger("gor.table.signature.maxfiles", 10);
+        StringBuilder fingerprint = new StringBuilder();
+        if (tagSet != null && tagSet.size() <= maxFiles) {
+            Optional<TableSelection> selection = TableProviders.select(dictionary, this, tagSet, true, true, null);
+            if (selection.isEmpty()) {
+                return null;
+            }
+            fingerprint.append(selection.get().versionId());
+            for (SelectedSource source : selection.get().sources()) {
+                String content = PathUtils.resolve(selection.get().rootPath(), source.content());
+                fingerprint.append('\u0001').append(content).append('&').append(lastModifiedOrMissing(content));
+            }
+        } else {
+            Optional<String> version = TableProviders.versionId(dictionary, this, tagSet);
+            if (version.isEmpty()) {
+                return null;
+            }
+            fingerprint.append(version.get());
+        }
+        fingerprint.append('\u0001').append(resolveUrl(dictionary).getFullPath())
+                .append('\u0001').append(TableProviders.tagKey(tagSet));
+        return "table-version:" + Util.md5(fingerprint.toString());
+    }
+
+    private String lastModifiedOrMissing(String file) {
+        try {
+            return String.valueOf(resolveUrl(file).getSourceMetadata().getLastModified());
+        } catch (Exception e) {
+            return "missing";
+        }
     }
 
     @Override
