@@ -513,6 +513,32 @@ public final class ArrowRowModel implements RowModel {
         /** Fixed-width values, {@code width} bytes each, and their null bits, a pick at a time. */
         private void copyPickedFixed(FieldVector target, ArrowColumns.Raw ra, ArrowColumns.Raw rb,
                                      int[] picks, int from, int count, int dstFrom, int width) {
+            if (ArrowColumns.Raw.UNCHECKED) {
+                // By address, a run of consecutive rows of one side in one copy; see
+                // copyPickedTextUnchecked.
+                long validity = target.getValidityBuffer().memoryAddress();
+                long data = target.getDataBuffer().memoryAddress();
+                int i = from;
+                while (i < count) {
+                    int pick = picks[i];
+                    ArrowColumns.Raw src = pick < 0 ? rb : ra;
+                    int row = pick & Integer.MAX_VALUE;
+                    if (src.isNull(row)) {
+                        putBit(validity, dstFrom + i, false);
+                        i++;
+                        continue;
+                    }
+                    int j = i;
+                    while (j + 1 < count && picks[j + 1] == picks[j] + 1
+                            && !src.isNull(picks[j + 1] & Integer.MAX_VALUE)) {
+                        j++;
+                    }
+                    src.copyTo(row * width, data + (long) (dstFrom + i) * width, (j - i + 1) * width);
+                    for (int k = i; k <= j; k++) putBit(validity, dstFrom + k, true);
+                    i = j + 1;
+                }
+                return;
+            }
             java.lang.foreign.MemorySegment validity = ArrowColumns.Raw.view(target.getValidityBuffer());
             java.lang.foreign.MemorySegment data = ArrowColumns.Raw.view(target.getDataBuffer());
             for (int i = from; i < count; i++) {
@@ -544,6 +570,10 @@ public final class ArrowRowModel implements RowModel {
                 if (!src.isNull(row)) total += src.end(row) - src.start(row);
             }
             while (target.getDataBuffer().capacity() < start + total) target.reallocDataBuffer();
+            if (ArrowColumns.Raw.UNCHECKED) {
+                copyPickedTextUnchecked(target, ra, rb, picks, from, count, dstFrom, start);
+                return;
+            }
             java.lang.foreign.MemorySegment validity = ArrowColumns.Raw.view(target.getValidityBuffer());
             java.lang.foreign.MemorySegment offsets = ArrowColumns.Raw.view(target.getOffsetBuffer());
             java.lang.foreign.MemorySegment data = ArrowColumns.Raw.view(target.getDataBuffer());
@@ -565,6 +595,60 @@ public final class ArrowRowModel implements RowModel {
                 offsets.set(OFFSET, 4L * (dst + 1), at);
             }
             target.setLastSet(dstFrom + count - 1);
+        }
+
+        /**
+         * {@link #copyPickedText} by address, when Arrow's own bounds checks are off
+         * ({@link ArrowColumns.Raw#UNCHECKED}) — the data buffer has already been grown to hold
+         * the stretch. A checked segment copy per value cost a check per byte, which for short
+         * cells was most of the copy. Picks that are consecutive rows of one side, none of them
+         * null, lie end to end in its buffer and are copied in one go: the whole of a stretch
+         * where one input is ahead of the other.
+         */
+        private void copyPickedTextUnchecked(VarCharVector target, ArrowColumns.Raw ra,
+                                             ArrowColumns.Raw rb, int[] picks, int from, int count,
+                                             int dstFrom, int start) {
+            long validity = target.getValidityBuffer().memoryAddress();
+            long offsets = target.getOffsetBuffer().memoryAddress();
+            long data = target.getDataBuffer().memoryAddress();
+            int at = start;
+            int i = from;
+            while (i < count) {
+                int pick = picks[i];
+                ArrowColumns.Raw src = pick < 0 ? rb : ra;
+                int row = pick & Integer.MAX_VALUE;
+                if (src.isNull(row)) {
+                    int dst = dstFrom + i;
+                    putBit(validity, dst, false);
+                    org.apache.arrow.memory.util.MemoryUtil.putInt(offsets + 4L * (dst + 1), at);
+                    i++;
+                    continue;
+                }
+                int j = i;
+                while (j + 1 < count && picks[j + 1] == picks[j] + 1
+                        && !src.isNull((picks[j + 1]) & Integer.MAX_VALUE)) {
+                    j++;
+                }
+                int s = src.start(row);
+                int lastRow = picks[j] & Integer.MAX_VALUE;
+                src.copyTo(s, data + at, src.end(lastRow) - s);
+                for (int k = i; k <= j; k++) {
+                    int dst = dstFrom + k;
+                    putBit(validity, dst, true);
+                    int end = at + src.end(picks[k] & Integer.MAX_VALUE) - s;
+                    org.apache.arrow.memory.util.MemoryUtil.putInt(offsets + 4L * (dst + 1), end);
+                }
+                at += src.end(lastRow) - s;
+                i = j + 1;
+            }
+            target.setLastSet(dstFrom + count - 1);
+        }
+
+        private static void putBit(long bits, int i, boolean set) {
+            long a = bits + (i >>> 3);
+            byte b = org.apache.arrow.memory.util.MemoryUtil.getByte(a);
+            int mask = 1 << (i & 7);
+            org.apache.arrow.memory.util.MemoryUtil.putByte(a, (byte) (set ? b | mask : b & ~mask));
         }
 
         private static final java.lang.foreign.ValueLayout.OfInt OFFSET =

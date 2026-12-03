@@ -623,6 +623,11 @@ public final class ArrowColumns {
                     : offsets.get(INT, 4L * (i + 1));
         }
 
+        /** Copies {@code len} bytes of {@link #data} from {@code from} to an off-heap address. */
+        void copyTo(int from, long dstAddress, int len) {
+            org.apache.arrow.memory.util.MemoryUtil.copyMemory(dataAt + from, dstAddress, len);
+        }
+
         void copy(int from, byte[] dst, int at, int len) {
             if (UNCHECKED) {
                 org.apache.arrow.memory.util.MemoryUtil.copyFromMemory(dataAt + from, dst, at, len);
