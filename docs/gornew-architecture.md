@@ -269,7 +269,7 @@ calls.
 | `ProjectionExec` | Column index reordering |
 | `CalcExec` | Appends a computed column to each batch |
 | `LimitExec` | Stops after N rows across batches |
-| `GroupWindowExec` | Accumulates rows in a genomic bin; emits aggregate on bin change |
+| `GroupWindowExec` | Accumulates rows in a genomic bin; emits aggregate on bin change, the bin's groups sorted by their `-gc` values tab-joined as text, as old gorpipe orders them |
 | `AtExtremaExec` | Tracks max/min within a window; emits on window change |
 | `MergeExec` | Two-pointer merge of ordered streams |
 | `JoinExec` | Sliding-window merge-join; `leftOuter` flag for JOIN vs LEFTJOIN |
@@ -517,6 +517,9 @@ refined, its entry here is updated rather than a new one added.
    - a column a step makes, or one carried from several inputs (MERGE), gets a new id;
    - ids are assigned by the analysis, not stored on the plan, since rules and macros keep
      reshaping the plan.
+   - a carried column whose name depends on other input columns being there names them
+     (`OutColumn.namedBy`): a JOIN adds `x` to a right column whose name the left already has, as
+     old gorpipe does, so a needed `Countx` keeps the left `Count` from being pruned.
    Every native step describes itself (`LogicalPlan.flow`, which the sealed plan interface makes
    every node implement, so a new step cannot be added without saying what it reads); adapters
    are for old gorpipe commands only. The less an adapter knows, the more it must claim:

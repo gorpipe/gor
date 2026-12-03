@@ -19,7 +19,8 @@ import static org.junit.Assert.assertThrows;
 /**
  * Old gorpipe syntax gornew takes as old gorpipe does: the made-up sources GORROWS and NORROWS,
  * SELECT by column number, range and wildcard, and numbers written with an exponent. Each
- * expected answer is what old gorpipe gives for the same query.
+ * expected answer is what old gorpipe gives for the same query, except that old gorpipe starts a
+ * NOR result's header with {@code #} and gornew does not.
  */
 public class OldSyntaxTest {
 
