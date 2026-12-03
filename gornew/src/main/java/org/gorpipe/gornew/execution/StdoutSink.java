@@ -79,6 +79,14 @@ public final class StdoutSink {
     private void writeBatch(RecordBatch batch) {
         int cols = batch.schema().size();
         int n = batch.rowCount();
+        // A column already holding the bytes to write — a model's own, or a view over one, such
+        // as a filter's selection — is copied out as they are, whatever the kernel knows of it.
+        ColumnVector[] vs = new ColumnVector[cols];
+        boolean[] bytes = new boolean[cols];
+        for (int c = 0; c < cols; c++) {
+            vs[c] = batch.column(c);
+            bytes[c] = vs[c].holdsText();
+        }
         for (int r = 0; r < n; r++) {
             int p = 0;
             for (int c = 0; c < cols; c++) {
@@ -86,8 +94,13 @@ public final class StdoutSink {
                     ensure(p + 1);
                     line[p++] = '\t';
                 }
-                ColumnVector v = batch.column(c);
+                ColumnVector v = vs[c];
                 if (v.isNull(r)) continue;
+                if (bytes[c]) {
+                    ensure(p + v.byteLength(r) + 1);
+                    p += v.copyBytes(r, line, p);
+                    continue;
+                }
                 ensure(p + render.upperBound(v, r) + 1);
                 int written = render.render(v, r, line, p);
                 if (written == RenderKernel.DECLINED) {
