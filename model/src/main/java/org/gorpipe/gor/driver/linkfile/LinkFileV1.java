@@ -21,13 +21,14 @@ public class LinkFileV1 extends LinkFile {
     public static final String DEFAULT_TABLE_HEADER = "#File\tTimestamp\tMD5\tSerial\tInfo";
 
     enum LinkReuseStrategy {
-        REUSE,            // Reuse previous entru.
+        REUSE,            // Same MD5 as latest: bump the latest entry's serial.  Older match: new entry, reuse data.
+        REUSE_SILENT,     // As REUSE, but same MD5 as latest leaves the link file untouched.
         REUSE_DATA,       // Reuse the data, create new entry.
         NO_REUSE          // No reuse, create new entry and data.
     }
 
     public static LinkReuseStrategy defaultReuseStrategy
-            = LinkReuseStrategy.valueOf(System.getProperty("gor.link.versioned.reuse.strategy.default", "NO_REUSE"));
+            = LinkReuseStrategy.valueOf(System.getProperty("gor.link.versioned.reuse.strategy.default", "REUSE"));
 
     public static boolean allowOverwriteOfTargets
             = Boolean.parseBoolean(System.getProperty("gor.link.versioned.allow.overwrite", "true"));
@@ -35,6 +36,7 @@ public class LinkFileV1 extends LinkFile {
     protected LinkFileV1(StreamSource source, LinkFileMeta meta, String content) {
         super(source, meta, content);
         checkDefaultMeta();
+        markHeaderPersisted();
     }
 
     @Override
@@ -47,7 +49,8 @@ public class LinkFileV1 extends LinkFile {
         var latestEntry = getLatestEntry();
         var entry = new LinkFileEntryV1(link, System.currentTimeMillis(), md5, latestEntry != null ? latestEntry.serial() + 1 : 1, info);
         validateEntry(entry, latestEntry, reader);
-        entry = handleRepeatedEntries(entry, reader);
+        unchangedByAppend = false;
+        entry = handleRepeatedEntries(entry, latestEntry, reader);
         if (entry != null) {
             entries.add(entry);
         }
@@ -101,14 +104,14 @@ public class LinkFileV1 extends LinkFile {
         }
     }
 
-    private LinkFileEntryV1 handleRepeatedEntries(LinkFileEntryV1 newEntry, FileReader reader) {
+    private LinkFileEntryV1 handleRepeatedEntries(LinkFileEntryV1 newEntry, LinkFileEntry latestEntry, FileReader reader) {
         var reuseStrategy = LinkReuseStrategy.valueOf(getMeta().getProperty(LinkFileMeta.HEADER_REUSE_STRATEGY_KEY, defaultReuseStrategy.name()));
 
         if (reuseStrategy == LinkFileV1.LinkReuseStrategy.NO_REUSE) {
             return newEntry; // No reuse, always create new entry and data.
         }
 
-        var existingEntry = findExistingEntryByMD5(newEntry);
+        var existingEntry = findExistingEntryByMD5(newEntry, latestEntry);
         if (existingEntry == null) {
             return newEntry; // No existing entry with same MD5, create new entry and data.
         }
@@ -116,20 +119,29 @@ public class LinkFileV1 extends LinkFile {
         // Can clean now we are not going to use the file, and it is managed so we should be able to delete it.
         cleanEntryDataIfManaged(newEntry, reader);
 
-        var isExistingEntryLatestEntry = existingEntry.equals(getLatestEntry());
-        if (reuseStrategy == LinkReuseStrategy.REUSE && isExistingEntryLatestEntry) {
-            // Existing matching entry is the latest entry, do nothing.
+        boolean isLatest = existingEntry == latestEntry;
+        if (reuseStrategy == LinkReuseStrategy.REUSE_SILENT && isLatest) {
+            unchangedByAppend = true;
             return null;
-        } else if (reuseStrategy == LinkReuseStrategy.REUSE_DATA || reuseStrategy == LinkReuseStrategy.REUSE) {
+        } else if (reuseStrategy == LinkReuseStrategy.REUSE && isLatest) {
+            // Record that the update ran: new serial, but keep the timestamp (time travel picks the entry by it).
+            entries.set(entries.size() - 1, new LinkFileEntryV1(latestEntry.url(), latestEntry.timestamp(),
+                    latestEntry.md5(), newEntry.serial(), latestEntry.info()));
+            return null;
+        } else {
             // Reuse the data, create new entry with same URL but new timestamp, serial and info.
             return new LinkFileEntryV1(existingEntry.url(), newEntry.timestamp(), existingEntry.md5(), newEntry.serial(), newEntry.info());
-        } else {
-            throw new IllegalArgumentException("Unsupported reuse strategy: " + getMeta().getProperty(LinkFileMeta.HEADER_REUSE_STRATEGY_KEY));
         }
     }
 
-    private LinkFileEntry findExistingEntryByMD5(LinkFileEntry entry) {
+    /**
+     * Find an entry with the same MD5, preferring the latest entry.
+     */
+    private LinkFileEntry findExistingEntryByMD5(LinkFileEntry entry, LinkFileEntry latestEntry) {
         if (Strings.isNullOrEmpty(entry.md5())) return null;
+        if (latestEntry != null && entry.md5().equals(latestEntry.md5())) {
+            return latestEntry;
+        }
         for (LinkFileEntry existingEntry : entries) {
             if (!Strings.isNullOrEmpty(existingEntry.md5()) && existingEntry.md5().equals(entry.md5())) {
                 return existingEntry;

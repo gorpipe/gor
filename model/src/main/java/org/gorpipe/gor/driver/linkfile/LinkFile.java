@@ -55,6 +55,15 @@ import static org.gorpipe.gor.driver.linkfile.LinkFileMeta.HEADER_DATA_LIFECYCLE
  *     - SERIAL - serial number of this link file.
  *     - ENTRIES_COUNT_MAX - max entries to store in this file.
  *     - ENTRIES_AGE_MAX - max age of entries in milliseconds.
+ *     - REUSE_STRATEGY - what appending an entry whose MD5 matches an existing entry does (V1 only):
+ *         REUSE (default, gor.link.versioned.reuse.strategy.default) - same MD5 as the latest entry: no new entry,
+ *                the latest entry's serial is bumped (timestamp kept) and the file is saved, showing the update ran.
+ *                Identical updates = latest serial - (previous entry serial + 1).
+ *                Same MD5 as an older entry: new entry pointing at the existing data.
+ *         REUSE_SILENT - as REUSE, but same MD5 as the latest entry leaves the file untouched (not saved).
+ *         REUSE_DATA - always a new entry, pointing at the existing data on a match.
+ *         NO_REUSE - always a new entry with the new data.
+ * 8. The latest entry is never garbage collected.
  *
  */
 public abstract class LinkFile {
@@ -135,6 +144,11 @@ public abstract class LinkFile {
     protected final LinkFileMeta meta;
     protected final List<LinkFileEntry> entries;  // Entries sorted by time (oldest first)
 
+    // Header as last read from or written to the source, and whether the last append left the entries unchanged.
+    // Together they let a save that would write back the same content be skipped (REUSE_SILENT).
+    private String persistedHeader;
+    protected boolean unchangedByAppend;
+
 
     protected LinkFile(StreamSource source, LinkFileMeta meta, String content) {
         this.source = source;
@@ -185,6 +199,19 @@ public abstract class LinkFile {
 
     protected String getHeader() {
         return meta.formatHeader();
+    }
+
+    protected void markHeaderPersisted() {
+        persistedHeader = getHeader();
+        unchangedByAppend = false;
+    }
+
+    /**
+     * True when saving would write back what the source already holds: the last append changed nothing and the
+     * header is as read (or last written).
+     */
+    private boolean isUnchanged() {
+        return unchangedByAppend && getHeader().equals(persistedHeader) && source.exists();
     }
 
     public List<LinkFileEntry> getEntries() {
@@ -281,6 +308,7 @@ public abstract class LinkFile {
             return false;
         }
         entries.remove(entries.size() - 1);
+        unchangedByAppend = false;
         return true;
     }
 
@@ -295,6 +323,7 @@ public abstract class LinkFile {
         while (!entries.isEmpty() && entries.get(entries.size() - 1).timestamp() > timestamp) {
             entries.remove(entries.size() - 1);
             removed = true;
+            unchangedByAppend = false;
         }
         return removed;
     }
@@ -304,6 +333,10 @@ public abstract class LinkFile {
     }
 
     public void save(long timestamp, FileReader reader) {
+        if (isUnchanged()) {
+            log.debug("Link file {} unchanged, not saved", source.getFullPath());
+            return;
+        }
         try (OutputStream os = source.getOutputStream()) {
             save(os, timestamp, reader);
         } catch (IOException e) {
@@ -344,12 +377,17 @@ public abstract class LinkFile {
 
         try {
             os.write(content.toString().getBytes());
+            markHeaderPersisted();
         } catch (IOException e) {
             throw new GorResourceException("Could not save: " + source.getFullPath(), source.getFullPath(), e);
         }
     }
 
     private boolean isMaxEntriesReached(int entriesAdded, LinkFileEntry entry, long currentTimestamp, StringBuilder content) {
+        if (entriesAdded == 0) {
+            // Always keep the latest entry.  A reused entry keeps its original timestamp, so it can be old.
+            return false;
+        }
         boolean tooManyEntries = entriesAdded >= getEntriesCountMax();
         boolean entryTooOld = entry.timestamp() > 0 && currentTimestamp - entry.timestamp() > getEntriesAgeMax();
         boolean fileTooLarge = content.length() > LINK_FILE_MAX_SIZE;
