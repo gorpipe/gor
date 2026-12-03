@@ -1,6 +1,7 @@
 package org.gorpipe.gornew.adapters.scalabridge
 
 import gorsat.Commands.CommandParseUtilities
+import org.gorpipe.gornew.logical.OldHeader
 
 import java.util
 
@@ -36,8 +37,12 @@ import java.util
  */
 object OldCommandAdapters {
 
-  /** For each output column the input column it copies (or null), and what is read (null: any). */
-  final case class Description(from: util.List[String], reads: util.List[String])
+  /**
+   * For each output column the input column it copies (or null), what is read (null: any), and
+   * what happens to rows.
+   */
+  final case class Description(from: util.List[String], reads: util.List[String],
+                               rows: OldHeader.Rows = OldHeader.Rows.UNKNOWN)
 
   /**
    * What `command` does with columns, given the input header `in` and the header `out` old
@@ -53,10 +58,10 @@ object OldCommandAdapters {
         subset(in, out, nor)
 
       case "trywhere" | "until" | "throwif" if out == in =>
-        Some(Description(copies(in), expressionReads(args, in)))
+        Some(Description(copies(in), expressionReads(args, in), OldHeader.Rows.FILTERED))
 
       case "skip" if out == in =>
-        Some(Description(copies(in), new util.ArrayList()))
+        Some(Description(copies(in), new util.ArrayList(), OldHeader.Rows.FILTERED))
 
       case "rownum" if out.size == in.size + 1 && out.take(in.size) == in =>
         val grouped = CommandParseUtilities
@@ -64,11 +69,11 @@ object OldCommandAdapters {
           .map(given(_)).toSet
         val reads = new util.ArrayList[String]()
         in.foreach(n => if (grouped.contains(n)) reads.add(n))
-        Some(Description(copies(in :+ null), reads))
+        Some(Description(copies(in :+ null), reads, OldHeader.Rows.PRESERVED))
 
       case "calcifmissing" if out.take(in.size) == in =>
         Some(Description(copies(in ++ Seq.fill(out.size - in.size)(null)),
-          expressionReads(args, in)))
+          expressionReads(args, in), OldHeader.Rows.PRESERVED))
 
       case "replace" if out == in && args.trim.indexOf(' ') > 0 =>
         val trimmed = args.trim
@@ -82,7 +87,8 @@ object OldCommandAdapters {
           in.foreach(n => if (reads.contains(n) || targets.contains(n)) r.add(n))
           r
         }
-        Some(Description(copies(in.map(n => if (targets.contains(n)) null else n)), readsAll))
+        Some(Description(copies(in.map(n => if (targets.contains(n)) null else n)), readsAll,
+          OldHeader.Rows.PRESERVED))
 
       case _ => None
     }
@@ -100,7 +106,7 @@ object OldCommandAdapters {
     val positionKept = nor || (out.size >= 2 && out.take(2) == in.take(2))
     if (inUpper.distinct.size != in.size || outUpper.distinct.size != out.size
         || !out.forall(in.contains) || !positionKept) None
-    else Some(Description(copies(out), new util.ArrayList()))
+    else Some(Description(copies(out), new util.ArrayList(), OldHeader.Rows.PRESERVED))
   }
 
   private def copies(names: Seq[String]): util.List[String] = {

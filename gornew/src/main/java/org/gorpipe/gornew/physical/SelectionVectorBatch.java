@@ -21,7 +21,7 @@ import java.util.List;
  * Nothing here is model-specific: an Arrow column read through a selection is still read from its
  * buffer.
  */
-final class SelectionVectorBatch implements RecordBatch {
+public final class SelectionVectorBatch implements RecordBatch {
 
     private final RecordBatch parent;
     private final Schema schema;
@@ -45,7 +45,7 @@ final class SelectionVectorBatch implements RecordBatch {
      *
      * The selection array is kept, not copied, so the caller must not reuse it.
      */
-    static RecordBatch of(RecordBatch parent, int[] selection, int rowCount) {
+    public static RecordBatch of(RecordBatch parent, int[] selection, int rowCount) {
         return new SelectionVectorBatch(parent, selection, rowCount);
     }
 

@@ -32,7 +32,7 @@ class OldCommandHeaderResolver(gorContext: GorContext) extends OldCommandResolve
     val headerOnly = (result == null || result.step == null) && out.size == in.size
     if (headerOnly) new OldHeader(in.asJava, out.asJava, true)
     else OldCommandAdapters.describe(command, in, out, if (args == null) "" else args, given, nor) match {
-      case Some(d) => new OldHeader(in.asJava, out.asJava, false, d.from, d.reads)
+      case Some(d) => new OldHeader(in.asJava, out.asJava, false, d.from, d.reads, d.rows)
       case None    => new OldHeader(in.asJava, out.asJava, false)
     }
   }

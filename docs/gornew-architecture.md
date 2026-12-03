@@ -464,6 +464,23 @@ refined, its entry here is updated rather than a new one added.
        replaces and what the expression names; WHERE, TOP, SORT -c run as old commands over row
        views in `AdapterPlanner`).
 
+     How an old command runs follows from how much is known of it:
+     - columns picked and ordered, each row passed on (HIDE, TRYSELECT, ...): a `ProjectionExec`
+       over the input; old gorpipe is not run at all;
+     - a claim about rows (`OldHeader.Rows`: PRESERVED — one row out per row in, in order — or
+       FILTERED — one or none): `TracedOldCommandExec`. The command is set up against the full
+       header it was described with, so columns named by number or range mean what they meant,
+       but is shown only the cells it reads, the rest empty. Its output takes every carried
+       column from the input's own vectors (a selection over them when rows were dropped) and
+       only the columns it makes from the text it wrote. The claim is checked per row; a breach
+       fails the query;
+     - anything else: `OldAnalysisAdapter`, whole rows as text both ways.
+
+     The line model holds each batch's rows as one byte block, a row's cells side by side, so
+     where the command sees every input column in place a row's text is that span decoded once,
+     not built cell by cell. Heap and Arrow have no line, which is why the cells a command does
+     not read are left out for them.
+
      What is known about an old command is worked out once, when the query is parsed, and kept
      on the plan in `OldHeader`: the header old gorpipe gave, and — for a described command —
      which input column each output column copies unchanged and which input columns it reads
@@ -526,10 +543,10 @@ refined, its entry here is updated rather than a new one added.
   answers silently, since a column it says is not read arrives as an empty cell.
 - `OldAnalysisAdapter` hands old gorpipe one row at a time from each batch, as text, since old
   commands run unchanged and take rows one by one; that stays until a command is re-implemented.
-  What is around it is lean — one text buffer reused for the input rows, the output cells read
-  as slices of the line old gorpipe wrote, no copying of the rows waiting to be handed on — but
-  it still allocates more than old gorpipe on its own (bench case `old-command`: about 120 MB
-  against 105 MB for 100,000 rows), chiefly one String per input row.
+  For a command with a row claim only the cells it reads are made into text and only the
+  columns it makes are read back (bench case `old-command`, REPLACE: 74–97 MB against old
+  gorpipe's 107 on the uniform data, 114–214 against 351 on the wide). The generic path still
+  turns every cell into text and back.
 
 ---
 

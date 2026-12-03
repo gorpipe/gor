@@ -69,26 +69,8 @@ final class OldAnalysisAdapter(
   }
 
   /** The header the command sees: the one it was described with, typed from the input. */
-  private def rowHeaderOf(schema: Schema): RowHeader = {
-    val n = if (layout == null) schema.size() else layout.length
-    val names = new Array[String](n)
-    val types = new Array[String](n)
-    var i = 0
-    while (i < n) {
-      val from = if (layout == null) i else layout(i)
-      names(i) = if (layout == null) schema.field(i).name() else oldHeader.get(i)
-      types(i) = if (from < 0) "S" else schema.field(from).`type`() match {
-        case DataType.INT => "I"
-        case DataType.LONG => "L"
-        case DataType.DOUBLE => "D"
-        case DataType.BOOLEAN => "B"
-        case _ => "S"
-      }
-      i += 1
-    }
-    if (nor) RowHeader(Array("ChromNOR", "PosNOR") ++ names, Array("S", "I") ++ types)
-    else RowHeader(names, types)
-  }
+  private def rowHeaderOf(schema: Schema): RowHeader =
+    OldAnalysisAdapter.rowHeaderOf(schema, oldHeader, layout, nor)
 
   private final class BridgeIterator(
       inner: CloseableBatchIterator,
@@ -176,8 +158,18 @@ final class OldAnalysisAdapter(
     private def drainSinkInto(buf: mutable.ArrayBuffer[Row]): Unit = sink.drainTo(buf)
   }
 
+  /**
+   * Whether a row's own line can go to old gorpipe as it is: the command sees every column of
+   * the input, in the input's order. A line-model batch then already holds the row's text.
+   */
+  private val wholeLine: Boolean = !nor && (layout == null || OldAnalysisAdapter.isIdentity(layout))
+
   /** One row as old gorpipe text, laid out to the header the command was described with. */
   private def toOldRow(batch: RecordBatch, r: Int, inSchema: Schema, sb: java.lang.StringBuilder): Row = {
+    if (wholeLine) {
+      val line = OldAnalysisAdapter.lineOf(batch, r, if (layout == null) inSchema.size() else layout.length)
+      if (line != null) return new RowBase(line)
+    }
     sb.setLength(0)
     // Old gorpipe takes a NOR row behind two placeholder columns.
     if (nor) sb.append("chrN\t0\t")
@@ -188,7 +180,7 @@ final class OldAnalysisAdapter(
       val from = if (layout == null) c else layout(c)
       if (from >= 0) {
         val v = batch.column(from)
-        if (!v.isNull(r)) sb.append(v.getString(r))
+        if (!v.isNull(r)) v.appendTo(sb, r)
       }
       c += 1
     }
@@ -251,6 +243,53 @@ final class OldAnalysisAdapter(
 
 object OldAnalysisAdapter {
 
+  /** The header the command sees: the one it was described with, typed from the input. */
+  def rowHeaderOf(schema: Schema, oldHeader: util.List[String], layout: Array[Int],
+                  nor: Boolean): RowHeader = {
+    val n = if (layout == null) schema.size() else layout.length
+    val names = new Array[String](n)
+    val types = new Array[String](n)
+    var i = 0
+    while (i < n) {
+      val from = if (layout == null) i else layout(i)
+      names(i) = if (layout == null) schema.field(i).name() else oldHeader.get(i)
+      types(i) = if (from < 0) "S" else schema.field(from).`type`() match {
+        case DataType.INT => "I"
+        case DataType.LONG => "L"
+        case DataType.DOUBLE => "D"
+        case DataType.BOOLEAN => "B"
+        case _ => "S"
+      }
+      i += 1
+    }
+    if (nor) RowHeader(Array("ChromNOR", "PosNOR") ++ names, Array("S", "I") ++ types)
+    else RowHeader(names, types)
+  }
+
+  /** Whether `layout` takes every column from where it already is. */
+  def isIdentity(layout: Array[Int]): Boolean = {
+    var i = 0
+    while (i < layout.length) {
+      if (layout(i) != i) return false
+      i += 1
+    }
+    true
+  }
+
+  /**
+   * Row `r` as the line the batch already holds, or null when it holds none.
+   *
+   * A line-model batch keeps each row's cells next to each other, tabs between, as one span of
+   * bytes; decoding that span is the row's text, made once rather than cell by cell. Anything
+   * else — another model, or a batch whose columns are not all of that line — has no line.
+   */
+  def lineOf(batch: RecordBatch, r: Int, width: Int): String = batch match {
+    case b: org.gorpipe.gornew.line.LineRecordBatch if b.schema().size() == width =>
+      val from = b.rowStart(r)
+      new String(b.block(), from, b.rowEnd(r) - from, java.nio.charset.StandardCharsets.UTF_8)
+    case _ => null
+  }
+
   /** As the batch size: the one of the query, asked for when it runs. */
   val QueryBatchSize = 0
 
@@ -281,6 +320,15 @@ final class SinkAnalysis extends Analysis {
   }
 
   override def finish(): Unit = {}
+
+  /** How many rows have been captured and not yet taken. */
+  def size: Int = captured.length
+
+  /** The `i`-th captured row. */
+  def apply(i: Int): Row = captured(i)
+
+  /** Lets go of what was captured. */
+  def clear(): Unit = captured.clear()
 
   /** Moves everything captured so far onto the end of `buf`. */
   def drainTo(buf: mutable.ArrayBuffer[Row]): Unit = {

@@ -15,10 +15,11 @@ public final class DerivedRecordBatch implements RecordBatch {
     private final Schema schema;
     private final List<ColumnVector> columns;
     private final int rowCount;
-    private final RecordBatch parent;
+    private final List<RecordBatch> parents;
     private boolean closed;
 
-    private DerivedRecordBatch(Schema schema, List<ColumnVector> columns, int rowCount, RecordBatch parent) {
+    private DerivedRecordBatch(Schema schema, List<ColumnVector> columns, int rowCount,
+                               List<RecordBatch> parents) {
         if (columns.size() != schema.size()) {
             throw new IllegalArgumentException(
                     "Schema has " + schema.size() + " fields but batch has " + columns.size() + " columns");
@@ -26,12 +27,21 @@ public final class DerivedRecordBatch implements RecordBatch {
         this.schema = schema;
         this.columns = List.copyOf(columns);
         this.rowCount = rowCount;
-        this.parent = parent;
+        this.parents = List.copyOf(parents);
     }
 
     /** Takes ownership of {@code parent}; closing the result closes it. */
     public static RecordBatch of(Schema schema, List<ColumnVector> columns, int rowCount, RecordBatch parent) {
-        return new DerivedRecordBatch(schema, columns, rowCount, parent);
+        return new DerivedRecordBatch(schema, columns, rowCount, List.of(parent));
+    }
+
+    /**
+     * Columns drawn from several batches — an input's and the values a step made for it — taking
+     * ownership of all of them; closing the result closes each.
+     */
+    public static RecordBatch of(Schema schema, List<ColumnVector> columns, int rowCount,
+                                 List<RecordBatch> parents) {
+        return new DerivedRecordBatch(schema, columns, rowCount, parents);
     }
 
     @Override
@@ -53,6 +63,14 @@ public final class DerivedRecordBatch implements RecordBatch {
     public void close() {
         if (closed) return;
         closed = true;
-        parent.close();
+        RuntimeException first = null;
+        for (RecordBatch p : parents) {
+            try {
+                p.close();
+            } catch (RuntimeException e) {
+                if (first == null) first = e;
+            }
+        }
+        if (first != null) throw first;
     }
 }

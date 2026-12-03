@@ -35,9 +35,23 @@ import java.util.List;
  * @param headerOnly whether the command only renames columns
  * @param from       per output column, the input column it copies, or null; null if not described
  * @param reads      the input columns the command reads; null if it may read any
+ * @param rows       what the command does with rows, as far as is known
  */
 public record OldHeader(List<String> in, List<String> out, boolean headerOnly, List<String> from,
-                        List<String> reads) {
+                        List<String> reads, Rows rows) {
+
+    /**
+     * What a command does with rows. A claim the adapter checks while the command runs: an input
+     * row that gives more output rows than claimed fails the query.
+     */
+    public enum Rows {
+        /** Each input row gives exactly one output row, in order: REPLACE, ROWNUM. */
+        PRESERVED,
+        /** Each input row gives one output row or none, in order: TRYWHERE, SKIP. */
+        FILTERED,
+        /** Nothing is known: rows may be held back, made, or reordered. */
+        UNKNOWN
+    }
 
     public OldHeader {
         in = List.copyOf(in);
@@ -54,11 +68,18 @@ public record OldHeader(List<String> in, List<String> out, boolean headerOnly, L
             from = Collections.unmodifiableList(new ArrayList<>(from));
         }
         if (reads != null) reads = List.copyOf(reads);
+        if (rows == null || from == null) rows = Rows.UNKNOWN;
+    }
+
+    /** Described as to columns, with nothing known of rows. */
+    public OldHeader(List<String> in, List<String> out, boolean headerOnly, List<String> from,
+                     List<String> reads) {
+        this(in, out, headerOnly, from, reads, Rows.UNKNOWN);
     }
 
     /** Only the header is known. */
     public OldHeader(List<String> in, List<String> out, boolean headerOnly) {
-        this(in, out, headerOnly, null, null);
+        this(in, out, headerOnly, null, null, Rows.UNKNOWN);
     }
 
     /** Whether something said where the output columns come from and what is read. */

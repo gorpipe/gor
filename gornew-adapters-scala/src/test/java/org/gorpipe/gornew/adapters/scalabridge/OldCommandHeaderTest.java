@@ -93,7 +93,17 @@ public class OldCommandHeaderTest {
             // Commands that drop or count rows, followed by a filter or a limit on a column they
             // carry: the filter must stay after them, not move before.
             "skip 7 | where Num > 2", "rownum | where Num > 2", "until Num > 5 | where Frac > 1",
-            "skip 7 | top 3", "trywhere Num > 2 | top 4 | select Chrom,Pos,Word");
+            "skip 7 | top 3", "trywhere Num > 2 | top 4 | select Chrom,Pos,Word",
+            // Commands run on the cells they read, every column of the output kept: columns named
+            // by number or by range must still mean what they meant in the full header.
+            "replace #3 Num+1", "replace Num-Frac 'x'", "replace Word upper(Word)",
+            "rownum -gc #5", "rownum", "calcifmissing Extra Num*2", "calcifmissing Extra #4",
+            "trywhere Num > 2", "skip 5", "until Pos > 150", "throwif Num > 100",
+            // After a filter, whose batches are selections over the rows read.
+            "where Num > 2 | rownum", "trywhere Num > 2 | replace Word upper(Word)",
+            "skip 5 | calcifmissing Extra Num*2 | where Extra > 4",
+            // Picking and ordering columns: no old command needed at all.
+            "tryselect Chrom,Pos,Frac,Num", "hide Frac | where Num > 2");
 
     /** The same commands over NOR input, whose first two columns are not a position. */
     private static final List<String> NOR_QUERIES = List.of(

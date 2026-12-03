@@ -51,6 +51,10 @@ final class DescribedOldCommandAdapter implements CommandAdapter {
             }
         }
         return new StepFlow(CommandAdapters.commandOf(step), step.toString(),
-                List.of(new InputFlow(names, used)), out, RowEffect.UNKNOWN);
+                List.of(new InputFlow(names, used)), out, switch (h.rows()) {
+                    case PRESERVED -> RowEffect.PRESERVED;
+                    case FILTERED -> RowEffect.FILTERED;
+                    case UNKNOWN -> RowEffect.UNKNOWN;
+                });
     }
 }

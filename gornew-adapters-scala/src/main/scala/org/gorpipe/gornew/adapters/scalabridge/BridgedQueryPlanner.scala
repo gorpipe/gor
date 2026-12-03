@@ -3,8 +3,8 @@ package org.gorpipe.gornew.adapters.scalabridge
 import gorsat.Commands.Analysis
 import org.gorpipe.gor.session.GorContext
 import org.gorpipe.gornew.api.Schema
-import org.gorpipe.gornew.logical.{LogicalPlan, OldCommand}
-import org.gorpipe.gornew.physical.PhysicalPlan
+import org.gorpipe.gornew.logical.{LogicalPlan, OldCommand, OldHeader}
+import org.gorpipe.gornew.physical.{PhysicalPlan, ProjectionExec}
 import org.gorpipe.gornew.planner.QueryPlanner
 
 import scala.jdk.CollectionConverters._
@@ -71,7 +71,45 @@ class BridgedQueryPlanner(contextOf: () => GorContext) extends QueryPlanner {
       if (r != null && r.step != null) r.step else new Analysis() {}
     }
 
+    // A command known to pass each row on, keeping or dropping it, is shown only what it reads
+    // and only gives back what it makes; the rest comes from the input as it is.
+    if (traceable(oldHeader, nor)) {
+      val carriesAll = !oldHeader.from().contains(null) &&
+        oldHeader.rows() == OldHeader.Rows.PRESERVED
+      // Columns picked and reordered, each row passed on: nothing for old gorpipe to do.
+      if (carriesAll) projection(child, oldHeader, layout, outSchema).foreach(p => return p)
+      return new TracedOldCommandExec(child, factory, outSchema, oldHeader, layout,
+        oc.commandName() + " " + argsStr)
+    }
+
     new OldAnalysisAdapter(child, factory, outSchema, described, layout,
       OldAnalysisAdapter.QueryBatchSize, nor)
+  }
+
+  /**
+   * Whether the command's output rows can be traced to its input rows, so it can be run on the
+   * cells it reads alone. Not for NOR rows, whose two placeholder columns old gorpipe adds.
+   */
+  private def traceable(h: OldHeader, nor: Boolean): Boolean =
+    !nor && h.described() && (h.rows() == OldHeader.Rows.PRESERVED ||
+      (h.rows() == OldHeader.Rows.FILTERED && !h.from().contains(null)))
+
+  /** The output as input columns picked by name, if every one is still in the input. */
+  private def projection(child: PhysicalPlan, h: OldHeader, layout: Array[Int],
+                         outSchema: Schema): Option[PhysicalPlan] = {
+    val described = h.in()
+    val taken = new Array[Boolean](described.size())
+    val indexes = new Array[Int](h.out().size())
+    var j = 0
+    while (j < indexes.length) {
+      val source = h.from().get(j)
+      var k = 0
+      while (k < described.size() && (taken(k) || described.get(k) != source)) k += 1
+      if (k == described.size() || layout(k) < 0) return None
+      taken(k) = true
+      indexes(j) = layout(k)
+      j += 1
+    }
+    Some(new ProjectionExec(child, indexes, outSchema))
   }
 }
