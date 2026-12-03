@@ -15,7 +15,7 @@ import java.util.List;
  */
 public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
                           int rows, int warmup, int iterations, double tolerance,
-                          long floorBytes, List<String> only, String view) {
+                          long floorBytes, List<String> only, String view, String output) {
 
     public static BenchConfig fromProperties() {
         Path project = Paths.get("").toAbsolutePath();
@@ -30,14 +30,24 @@ public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
                 doubleProperty("bench.tolerance", 0.10),
                 (long) (doubleProperty("bench.floorMb", 8.0) * 1048576),
                 listProperty("bench.only"),
-                System.getProperty("bench.view", "matrix"));
+                System.getProperty("bench.view", "matrix"),
+                System.getProperty("bench.output", "text"));
     }
 
     /** The same layout at a smaller size, for the smoke test. */
     public BenchConfig withRows(int rows, int warmup, int iterations) {
         return new BenchConfig(casesDir, baselineDir,
                 dataDir.getParent().resolve("rows" + rows), rows, warmup, iterations, tolerance,
-                floorBytes, only, view);
+                floorBytes, only, view, output);
+    }
+
+    /**
+     * True when each variant's result goes to a file rather than out as text: {@code
+     * -Dbench.output=file} ends every query that does not already write with a WRITE to a file of
+     * the format it reads, so what is timed includes writing that file.
+     */
+    public boolean fileOutput() {
+        return "file".equalsIgnoreCase(output);
     }
 
     /** True when the results should be laid out as a format-by-model matrix. */

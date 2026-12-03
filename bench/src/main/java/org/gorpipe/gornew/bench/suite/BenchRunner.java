@@ -119,6 +119,7 @@ public final class BenchRunner {
         Map<String, Long> peak = new LinkedHashMap<>();
         Map<String, Long> offHeap = new LinkedHashMap<>();
         String first = null;
+        Map<String, java.nio.file.Path> written = new LinkedHashMap<>();
         for (String model : c.models()) {
             String format = c.nativeFormats().get(model);
             if (format == null) {
@@ -130,6 +131,7 @@ public final class BenchRunner {
             List<String> queries = c.queriesFor(
                             config.dataDir().resolve(DatasetGenerator.fileName(shape, format)).toString())
                     .stream().map(q -> q.replace("${OUT}", out)).toList();
+            if (writes(queries)) written.put(model, java.nio.file.Paths.get(out));
             if (first == null) first = queries.get(0);
             if (model.equals(OldEngineBenchmark.MODEL)) {
                 OldEngineBenchmark.Result r = new OldEngineBenchmark(
@@ -161,6 +163,12 @@ public final class BenchRunner {
                 offHeap.put(r.model(), r.offHeapBytesPerRun());
             }
         }
+        // A case that writes is checked on what it wrote, read back the same way for every model.
+        for (Map.Entry<String, java.nio.file.Path> e : written.entrySet()) {
+            RowModelBenchmark.Result back = readBack(List.of(e.getValue()));
+            rows.put(e.getKey(), back.rows());
+            hashes.put(e.getKey(), back.outputHash());
+        }
         return new Measurement(c.id(), shape, BenchCase.NATIVE, first, rows, hashes, heap, heapSpread,
                 median, minMillis, cpu, spread, peak, offHeap, c.nativeFormats());
     }
@@ -185,12 +193,25 @@ public final class BenchRunner {
 
         List<String> gornewModels = new ArrayList<>(c.models());
         boolean wantsOld = gornewModels.remove(OldEngineBenchmark.MODEL);
+        // Writing to a file: each model writes its own, so each runs its own queries.
+        boolean toFile = config.fileOutput() && !writes(queries);
+        Map<String, List<java.nio.file.Path>> written = new LinkedHashMap<>();
 
         if (!gornewModels.isEmpty()) {
             RowModelBenchmark bench = new RowModelBenchmark(
                     config.dataDir(), config.warmup(), config.iterations(),
                     c.parallelism(), textDir());
-            for (RowModelBenchmark.Result r : bench.run(queries, gornewModels)) {
+            List<RowModelBenchmark.Result> results = new ArrayList<>();
+            if (toFile) {
+                for (String model : gornewModels) {
+                    List<java.nio.file.Path> files = fileOutputs(c, shape, model, format, queries.size());
+                    written.put(model, files);
+                    results.addAll(bench.run(writingTo(queries, files), List.of(model)));
+                }
+            } else {
+                results.addAll(bench.run(queries, gornewModels));
+            }
+            for (RowModelBenchmark.Result r : results) {
                 rows.put(r.model(), r.rows());
                 hashes.put(r.model(), r.outputHash());
                 heap.put(r.model(), r.heapBytesPerRun());
@@ -207,7 +228,13 @@ public final class BenchRunner {
         if (wantsOld && supportsOldEngine(format)) {
             OldEngineBenchmark old = new OldEngineBenchmark(
                     config.dataDir(), config.warmup(), config.iterations(), textDir());
-            OldEngineBenchmark.Result r = old.run(queries);
+            List<String> oldQueries = queries;
+            if (toFile) {
+                List<java.nio.file.Path> files = fileOutputs(c, shape, OldEngineBenchmark.MODEL, format, queries.size());
+                written.put(OldEngineBenchmark.MODEL, files);
+                oldQueries = writingTo(queries, files);
+            }
+            OldEngineBenchmark.Result r = old.run(oldQueries);
             rows.put(OldEngineBenchmark.MODEL, r.rows());
             hashes.put(OldEngineBenchmark.MODEL, r.outputHash());
             heap.put(OldEngineBenchmark.MODEL, r.heapBytesPerRun());
@@ -220,10 +247,65 @@ public final class BenchRunner {
             offHeap.put(OldEngineBenchmark.MODEL, 0L);
         }
 
+        // The check, once the measuring is over: each model's files, read back the same way, so
+        // the rows and their text are compared rather than the bytes each engine laid them out in.
+        for (Map.Entry<String, List<java.nio.file.Path>> e : written.entrySet()) {
+            RowModelBenchmark.Result back = readBack(e.getValue());
+            rows.put(e.getKey(), back.rows());
+            hashes.put(e.getKey(), back.outputHash());
+        }
+
         Map<String, String> formats = new LinkedHashMap<>();
         for (String model : rows.keySet()) formats.put(model, format);
-        return new Measurement(c.id(), shape, format, query, rows, hashes, heap, heapSpread,
+        return new Measurement(c.id(), shape, toFile ? format + ">file" : format, query, rows, hashes, heap, heapSpread,
                 median, minMillis, cpu, spread, peak, offHeap, formats);
+    }
+
+    /** Whether any of the queries already ends by writing a file. */
+    private static boolean writes(List<String> queries) {
+        return queries.stream().anyMatch(gorsat.Utilities.MacroUtilities::isLastCommandWrite);
+    }
+
+    /**
+     * The queries, each ending by writing its result to its own file.
+     *
+     * A PGOR query's WRITE would run once per chromosome, each partition writing the same file —
+     * in old gorpipe as in gornew — so only one chromosome would be left in it. A PGOR result is
+     * gathered first, as an old gorpipe script would: {@code create #r# = pgor ...; gor [#r#] | write}.
+     */
+    private static List<String> writingTo(List<String> queries, List<java.nio.file.Path> files) {
+        List<String> out = new ArrayList<>(queries.size());
+        for (int i = 0; i < queries.size(); i++) {
+            String q = queries.get(i).trim();
+            String write = " | write " + files.get(i);
+            out.add(q.toLowerCase().startsWith("pgor ")
+                    ? "create #result# = " + q + "; gor [#result#]" + write
+                    : q + write);
+        }
+        return out;
+    }
+
+    /** Where a model writes a variant's results in file mode: one file a query, of the format read. */
+    private List<java.nio.file.Path> fileOutputs(BenchCase c, String shape, String model, String format, int n) {
+        java.nio.file.Path dir = config.dataDir().resolve("out").resolve("file");
+        try {
+            java.nio.file.Files.createDirectories(dir);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException("Failed to create " + dir, e);
+        }
+        List<java.nio.file.Path> files = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            String suffix = n == 1 ? "" : "-" + i;
+            files.add(dir.resolve(c.id() + "-" + shape + "-" + model + suffix + "." + format).toAbsolutePath());
+        }
+        return files;
+    }
+
+    /** Files read back as text under one model, so every engine's files are compared alike. */
+    private RowModelBenchmark.Result readBack(List<java.nio.file.Path> files) {
+        List<String> reads = files.stream().map(f -> "gor " + f).toList();
+        java.nio.file.Path dir = config.dataDir().resolve("out").resolve("readback");
+        return new RowModelBenchmark(config.dataDir(), 0, 1, 1, dir).run(reads, List.of("heap")).get(0);
     }
 
     /**
