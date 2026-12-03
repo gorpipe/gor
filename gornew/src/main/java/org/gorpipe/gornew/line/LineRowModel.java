@@ -132,14 +132,22 @@ public final class LineRowModel implements RowModel {
             put(col, row, buf, 0, len, false);
         }
 
+        /** Reused to render a decimal. */
+        private final StringBuilder doubleText = new StringBuilder(32);
+
         @Override
         public void setDouble(int col, int row, double value) {
             // Rendered here rather than on the way out, which is the model's whole idea: the value
             // is text from now on, and reading it back as a number parses what was written.
-            String text = Double.toString(value);
-            byte[] buf = scratch(text.length());
-            for (int i = 0; i < text.length(); i++) buf[i] = (byte) text.charAt(i);
-            put(col, row, buf, 0, text.length(), false);
+            // Into a reused builder: Double.toString makes a String, and on recent Java a byte
+            // array behind it, for every value.
+            StringBuilder text = doubleText;
+            text.setLength(0);
+            text.append(value);
+            int len = text.length();
+            byte[] buf = scratch(len);
+            for (int i = 0; i < len; i++) buf[i] = (byte) text.charAt(i);
+            put(col, row, buf, 0, len, false);
         }
 
         @Override
