@@ -119,7 +119,8 @@ public final class StdoutSink {
     }
 
     /**
-     * Writes a batch of lines — or a filter's selection over one — a whole row at a time: each
+     * Writes a batch that keeps its rows as lines — the line model's, or the heap model's read
+     * from text — or a filter's selection over one, a whole row at a time: each
      * row is already the bytes to write, cells and tabs, empty cells empty. False for any other.
      */
     private boolean writeLines(RecordBatch batch) {
@@ -129,16 +130,27 @@ public final class StdoutSink {
             selected = s;
             base = s.parent();
         }
-        if (!(base instanceof org.gorpipe.gornew.line.LineRecordBatch lines)
-                || lines.schema().size() != batch.schema().size()) {
+        byte[] block;
+        int[] starts = null;
+        int[] ends = null;
+        org.gorpipe.gornew.line.LineRecordBatch lines = null;
+        if (base instanceof org.gorpipe.gornew.line.LineRecordBatch l
+                && l.schema().size() == batch.schema().size()) {
+            lines = l;
+            block = l.block();
+        } else if (base instanceof org.gorpipe.gornew.api.HeapRecordBatch h && h.hasLines()
+                && h.schema().size() == batch.schema().size()) {
+            block = h.lines();
+            starts = h.rowStarts();
+            ends = h.rowEnds();
+        } else {
             return false;
         }
-        byte[] block = lines.block();
         int n = batch.rowCount();
         for (int i = 0; i < n; i++) {
             int r = selected == null ? i : selected.parentRow(i);
-            int from = lines.rowStart(r);
-            int len = lines.rowEnd(r) - from;
+            int from = lines != null ? lines.rowStart(r) : starts[r];
+            int len = (lines != null ? lines.rowEnd(r) : ends[r]) - from;
             ensure(len + 1);
             System.arraycopy(block, from, line, 0, len);
             line[len] = '\n';

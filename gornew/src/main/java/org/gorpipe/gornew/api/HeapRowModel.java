@@ -74,6 +74,24 @@ public final class HeapRowModel implements RowModel {
         /** How many rows of each column have been written, which a conversion has to carry over. */
         private final int[] filled;
 
+        // --- rows kept as lines ---
+        //
+        // While every row arrives whole, as a line of text, it is copied once into one block and
+        // the columns are views onto their cells there, as the line model keeps them: one copy a
+        // row rather than one a cell. Any other write turns the rows so far into cells as usual.
+
+        private static final int NO_ROWS_YET = 0;
+        private static final int LINES = 1;
+        private static final int CELLS = 2;
+        private int mode = NO_ROWS_YET;
+        private byte[] lineBlock;
+        private int lineUsed;
+        /** Where each cell ends; a cell starts one past the previous column's end, or at its row's start. */
+        private int[][] cellEnd;
+        private int[] rowStart;
+        private int[] rowEnd;
+        private int lineRows;
+
         HeapBuilder(Schema schema, int capacity) {
             this.schema = schema;
             this.capacity = capacity;
@@ -165,6 +183,7 @@ public final class HeapRowModel implements RowModel {
 
         @Override
         public void setString(int col, int row, String value) {
+            if (mode != CELLS) cells();
             if (types[col] != DataType.STRING && value != null) {
                 // A numeric column being handed text: keep the text, unless the column has
                 // already settled on numbers, which setText then honours.
@@ -183,11 +202,13 @@ public final class HeapRowModel implements RowModel {
 
         @Override
         public void setInt(int col, int row, int value) {
+            if (mode != CELLS) cells();
             setLong(col, row, value);
         }
 
         @Override
         public void setLong(int col, int row, long value) {
+            if (mode != CELLS) cells();
             decide(col, false);
             if (asText[col]) {
                 // The column settled on text before this value arrived, so it is rendered to
@@ -204,6 +225,7 @@ public final class HeapRowModel implements RowModel {
 
         @Override
         public void setDouble(int col, int row, double value) {
+            if (mode != CELLS) cells();
             decide(col, false);
             if (asText[col]) {
                 setText(col, row, Double.toString(value), 0, Double.toString(value).length());
@@ -215,6 +237,7 @@ public final class HeapRowModel implements RowModel {
 
         @Override
         public void setBoolean(int col, int row, boolean value) {
+            if (mode != CELLS) cells();
             decide(col, false);
             if (asText[col]) {
                 String rendered = Boolean.toString(value);
@@ -277,6 +300,7 @@ public final class HeapRowModel implements RowModel {
 
         @Override
         public void setNull(int col, int row) {
+            if (mode != CELLS) cells();
             // A null says nothing about how the column should be held, so it does not decide.
             nulls[col].setNull(row);
         }
@@ -288,6 +312,7 @@ public final class HeapRowModel implements RowModel {
          */
         @Override
         public void setFromText(int col, int row, String text) {
+            if (mode != CELLS) cells();
             if (text == null || text.isEmpty()) {
                 setNull(col, row);
                 return;
@@ -305,6 +330,7 @@ public final class HeapRowModel implements RowModel {
          */
         @Override
         public void setFromText(int col, int row, CharSequence line, int from, int to) {
+            if (mode != CELLS) cells();
             if (from >= to) {
                 setNull(col, row);
                 return;
@@ -325,6 +351,7 @@ public final class HeapRowModel implements RowModel {
          */
         @Override
         public void setFromText(int col, int row, byte[] line, int from, int to) {
+            if (mode != CELLS) cells();
             if (from >= to) {
                 setNull(col, row);
                 return;
@@ -382,8 +409,86 @@ public final class HeapRowModel implements RowModel {
         }
 
         @Override
+        public boolean appendLine(int row, byte[] src, int from, int[] srcEnds, int endsAt) {
+            int n = types.length;
+            if (mode == CELLS || row != lineRows || n == 0) return false;
+            if (mode == NO_ROWS_YET) {
+                mode = LINES;
+                lineBlock = new byte[Math.max(1 << 12, capacity * 16)];
+                cellEnd = new int[n][capacity];
+                rowStart = new int[capacity];
+                rowEnd = new int[capacity];
+            }
+            int len = srcEnds[endsAt + n - 1] - from;
+            if (lineUsed + len > lineBlock.length) {
+                // Grown to what the rows so far project for the batch, so a batch of long lines
+                // is copied once or twice rather than at every doubling.
+                long projected = (long) (lineUsed + len) * capacity / Math.max(1, lineRows);
+                long grown = Math.max(Math.max((long) lineBlock.length * 2, projected + projected / 8),
+                        (long) lineUsed + len);
+                lineBlock = java.util.Arrays.copyOf(lineBlock, (int) Math.min(grown, Integer.MAX_VALUE - 8));
+            }
+            System.arraycopy(src, from, lineBlock, lineUsed, len);
+            int shift = lineUsed - from;
+            int start = from;
+            for (int c = 0; c < n; c++) {
+                int end = srcEnds[endsAt + c];
+                cellEnd[c][row] = end + shift;
+                if (end == start) nulls[c].setNull(row);
+                start = end + 1;
+            }
+            rowStart[row] = lineUsed;
+            rowEnd[row] = lineUsed + len;
+            lineUsed += len;
+            lineRows++;
+            return true;
+        }
+
+        @Override
+        public boolean copyRow(RecordBatch src, int srcRow, int dstRow) {
+            int n = types.length;
+            if (!(src instanceof HeapRecordBatch h) || !h.hasLines() || h.schema().size() != n
+                    || mode == CELLS || dstRow != lineRows) {
+                return false;
+            }
+            if (scratchEnds == null) scratchEnds = new int[n];
+            for (int c = 0; c < n; c++) {
+                scratchEnds[c] = ((TextColumn) h.columns().get(c)).endOf(srcRow);
+            }
+            return appendLine(dstRow, h.lines(), h.rowStarts()[srcRow], scratchEnds, 0);
+        }
+
+        private int[] scratchEnds;
+
+        /** Turns rows kept as lines into cells, before a write that is not a whole line. */
+        private void cells() {
+            if (mode == CELLS) return;
+            boolean hadLines = mode == LINES;
+            mode = CELLS;
+            if (!hadLines) return;
+            for (int r = 0; r < lineRows; r++) {
+                for (int c = 0; c < types.length; c++) {
+                    int s = c == 0 ? rowStart[r] : cellEnd[c - 1][r] + 1;
+                    int e = cellEnd[c][r];
+                    if (s == e) setNull(c, r);
+                    else setTextBytes(c, r, lineBlock, s, e);
+                }
+            }
+        }
+
+        @Override
         public RecordBatch build(int rowCount) {
             int n = schema.size();
+            if (mode == LINES) {
+                List<ColumnVector> views = new ArrayList<>(n);
+                for (int c = 0; c < n; c++) {
+                    NullBitmap nb = rowCount == capacity ? nulls[c] : truncate(nulls[c], rowCount);
+                    views.add(c == 0
+                            ? new TextColumn(types[c], lineBlock, rowStart, 0, cellEnd[c], rowCount, nb)
+                            : new TextColumn(types[c], lineBlock, cellEnd[c - 1], 1, cellEnd[c], rowCount, nb));
+                }
+                return new HeapRecordBatch(schema, views, rowCount, lineBlock, rowStart, rowEnd);
+            }
             List<ColumnVector> cols = new ArrayList<>(n);
             for (int c = 0; c < n; c++) {
                 NullBitmap nb = rowCount == capacity ? nulls[c] : truncate(nulls[c], rowCount);

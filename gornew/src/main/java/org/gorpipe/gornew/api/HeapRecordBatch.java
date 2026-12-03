@@ -5,11 +5,26 @@ import java.util.List;
 /**
  * The default batch: column vectors backed by Java arrays on the heap.
  *
+ * A batch read from text as whole lines keeps them: {@code lines} holds every row as it was read,
+ * cells and tabs, row {@code r} from {@code rowStarts[r]} to {@code rowEnds[r]}, and each column
+ * is a view onto its cells there. Such a batch can be copied and written a row at a time. Any
+ * other has no lines (null).
+ *
  * Nothing needs releasing, so {@link #close()} does nothing — the batch stays readable afterwards.
  * Code must not rely on that: under Arrow the same call frees the buffers.
  */
-public record HeapRecordBatch(Schema schema, List<ColumnVector> columns, int rowCount)
+public record HeapRecordBatch(Schema schema, List<ColumnVector> columns, int rowCount,
+                              byte[] lines, int[] rowStarts, int[] rowEnds)
         implements RecordBatch {
+
+    public HeapRecordBatch(Schema schema, List<ColumnVector> columns, int rowCount) {
+        this(schema, columns, rowCount, null, null, null);
+    }
+
+    /** Whether the batch keeps its rows as lines. */
+    public boolean hasLines() {
+        return lines != null;
+    }
 
     public HeapRecordBatch {
         if (columns.size() != schema.size()) {

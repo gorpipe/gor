@@ -103,10 +103,14 @@ final class BatchCopy {
             }
             return;
         }
+        // Rows the builder can take whole — lines into a builder still keeping lines — go a row at
+        // a time; the rest, if any, column-wise.
+        int done = 0;
+        while (done < count && builder.copyRow(src, srcFrom + done, dstFrom + done)) done++;
         for (int c = 0; c < types.length; c++) {
             ColumnVector v = src.column(c);
             DataType type = types[c];
-            for (int i = 0; i < count; i++) {
+            for (int i = done; i < count; i++) {
                 copyCell(builder, c, dstFrom + i, v, srcFrom + i, type, copy);
             }
         }
@@ -137,11 +141,18 @@ final class BatchCopy {
             }
             return;
         }
+        // As in copyRun: rows the builder takes whole first, the rest column-wise.
+        int done = 0;
+        while (done < count) {
+            int pick = picks[done];
+            if (!builder.copyRow(pick < 0 ? b : a, pick & Integer.MAX_VALUE, dstFrom + done)) break;
+            done++;
+        }
         for (int c = 0; c < types.length; c++) {
             ColumnVector av = a == null ? null : a.column(c);
             ColumnVector bv = b == null ? null : b.column(c);
             DataType type = types[c];
-            for (int i = 0; i < count; i++) {
+            for (int i = done; i < count; i++) {
                 int pick = picks[i];
                 copyCell(builder, c, dstFrom + i, pick < 0 ? bv : av, pick & Integer.MAX_VALUE,
                         type, copy);

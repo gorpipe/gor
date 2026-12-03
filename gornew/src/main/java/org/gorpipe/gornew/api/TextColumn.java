@@ -21,8 +21,17 @@ public final class TextColumn implements ColumnVector, NumericArrays {
 
     private final DataType declaredType;
     private final byte[] block;
-    /** Cell {@code i} runs from {@code starts[i]} to {@code starts[i + 1]}. */
+    /**
+     * Cell {@code i} runs from {@code starts[i]} to {@code ends[i]}. A column that owns its block
+     * lays its cells end to end, so {@code ends} is {@code starts} shifted by one; one that is a
+     * view onto a batch's lines has its cells spread through them, and its own ends.
+     */
     private final int[] starts;
+    /** Added to {@code starts[i]}: a view whose starts are another column's ends, one tab back. */
+    private final int startAdd;
+    private final int[] ends;
+    /** Where {@code ends[i]} is found: {@code i + 1} into {@code starts}, or {@code i} into a separate array. */
+    private final int endShift;
     private final NullBitmap nulls;
     private final int size;
 
@@ -31,12 +40,38 @@ public final class TextColumn implements ColumnVector, NumericArrays {
         this.declaredType = declaredType;
         this.block = block;
         this.starts = starts;
+        this.startAdd = 0;
+        this.ends = starts;
+        this.endShift = 1;
         this.size = size;
         this.nulls = nulls;
     }
 
+    /**
+     * A column whose cells lie anywhere in {@code block} — a view onto the lines of a batch, cell
+     * {@code i} running from {@code starts[i] + startAdd} to {@code ends[i]}. A column's cells start
+     * one past the previous column's ends, so that column's ends serve as its starts with
+     * {@code startAdd} 1, and the first column's are the rows' own starts.
+     */
+    public TextColumn(DataType declaredType, byte[] block, int[] starts, int startAdd, int[] ends,
+                      int size, NullBitmap nulls) {
+        this.declaredType = declaredType;
+        this.block = block;
+        this.starts = starts;
+        this.startAdd = startAdd;
+        this.ends = ends;
+        this.endShift = 0;
+        this.size = size;
+        this.nulls = nulls;
+    }
+
+    /** Where cell {@code i} ends. */
+    private int end(int i) {
+        return ends[i + endShift];
+    }
+
     private int start(int i) {
-        return starts[i];
+        return starts[i] + startAdd;
     }
 
     /** The bytes every value lives in, for a copy within the heap model. */
@@ -46,15 +81,15 @@ public final class TextColumn implements ColumnVector, NumericArrays {
 
     /** Where value {@code i} begins in {@link #block}, and ({@link #endOf}) ends. */
     int startOf(int i) {
-        return starts[i];
+        return starts[i] + startAdd;
     }
 
     int endOf(int i) {
-        return starts[i + 1];
+        return end(i);
     }
 
     private int length(int i) {
-        return starts[i + 1] - starts[i];
+        return end(i) - (starts[i] + startAdd);
     }
 
     /** The bitmap of nulls, for a kernel that can count it faster than a loop can. */
@@ -101,7 +136,7 @@ public final class TextColumn implements ColumnVector, NumericArrays {
     public void appendTo(StringBuilder sb, int i) {
         if (nulls.isNull(i)) return;
         int from = start(i);
-        int end = starts[i + 1];
+        int end = end(i);
         if (Utf8Bytes.isAscii(block, from, end)) {
             // Widened into a reused array and appended in one call: a character at a time costs
             // a bounds check and a capacity check per character, which on a long value is most of
@@ -125,7 +160,7 @@ public final class TextColumn implements ColumnVector, NumericArrays {
     public int charLength(int i) {
         if (nulls.isNull(i)) return 0;
         int from = start(i);
-        int end = starts[i + 1];
+        int end = end(i);
         // A byte count is a character count exactly when every byte is ASCII, which a number is.
         return Utf8Bytes.isAscii(block, from, end) ? end - from
                 : Utf8Bytes.charLength(block, from, end);
@@ -135,7 +170,7 @@ public final class TextColumn implements ColumnVector, NumericArrays {
     public void appendRangeTo(StringBuilder sb, int i, int from, int to) {
         if (nulls.isNull(i)) return;
         int begin = start(i);
-        int end = starts[i + 1];
+        int end = end(i);
         if (Utf8Bytes.isAscii(block, begin, end)) {
             int len = end - begin;
             int lo = Math.max(0, from);
@@ -178,7 +213,7 @@ public final class TextColumn implements ColumnVector, NumericArrays {
      */
     public int compareToText(int i, String other) {
         int from = start(i);
-        int end = starts[i + 1];
+        int end = end(i);
         if (!Utf8Bytes.isAscii(block, from, end)) return getString(i).compareTo(other);
         int len = end - from;
         int n = Math.min(len, other.length());
@@ -199,7 +234,7 @@ public final class TextColumn implements ColumnVector, NumericArrays {
     public int textHashCode(int i) {
         if (nulls.isNull(i)) return 0;
         int from = start(i);
-        int end = starts[i + 1];
+        int end = end(i);
         if (!Utf8Bytes.isAscii(block, from, end)) {
             return getString(i).hashCode();
         }

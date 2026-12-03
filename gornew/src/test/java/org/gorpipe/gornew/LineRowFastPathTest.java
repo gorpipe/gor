@@ -20,9 +20,9 @@ import java.util.List;
 import static org.junit.Assert.assertEquals;
 
 /**
- * The line model takes a row into a batch, copies it on, and writes it out as a whole line where
- * it can — and a cell at a time where it cannot. Every query here answers the same under the line
- * model as under the heap model, which has no such paths, whatever the rows look like.
+ * The line and heap models take a row into a batch, copy it on, and write it out as a whole line
+ * where they can — and a cell at a time where they cannot. Every query here answers the same
+ * under both as under the Arrow model, which has no such paths, whatever the rows look like.
  */
 public class LineRowFastPathTest {
 
@@ -52,9 +52,14 @@ public class LineRowFastPathTest {
         List<String> differences = new ArrayList<>();
         for (String q : queries) {
             for (int size : new int[]{1, 2, 1024}) {
-                String heap = run(root, "heap", q, size);
-                String line = run(root, "line", q, size);
-                if (!heap.equals(line)) differences.add(q + " at " + size + ":\n" + heap + "vs\n" + line);
+                // Arrow writes and copies a cell at a time: the reference.
+                String cells = run(root, "arrow", q, size);
+                for (String model : List.of("line", "heap")) {
+                    String lines = run(root, model, q, size);
+                    if (!cells.equals(lines)) {
+                        differences.add(q + " [" + model + "] at " + size + ":\n" + cells + "vs\n" + lines);
+                    }
+                }
             }
         }
         assertEquals(String.join("\n", differences), 0, differences.size());
