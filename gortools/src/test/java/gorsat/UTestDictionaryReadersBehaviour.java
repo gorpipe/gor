@@ -63,6 +63,13 @@ public class UTestDictionaryReadersBehaviour {
     }
 
     @Test
+    public void partgorHeaderLines() {
+        // Changed with ENGKNOW-4385: failed ("Dictionary does only have one column and no tags") because only the
+        // first line was taken as the header.
+        Assert.assertEquals("'A','B' | 'C'", partitions("headers.gord"));
+    }
+
+    @Test
     public void partgorMultiTag() {
         Assert.assertEquals("'T1','T2' | 'T3'", partitions("multitag.gord"));
     }
