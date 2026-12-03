@@ -494,15 +494,30 @@ public final class ArrowColumns {
                 java.lang.foreign.ValueLayout.JAVA_DOUBLE_UNALIGNED.withOrder(java.nio.ByteOrder.LITTLE_ENDIAN);
         private static final java.lang.foreign.ValueLayout.OfByte BYTE = java.lang.foreign.ValueLayout.JAVA_BYTE;
 
+        /**
+         * Whether single values are read straight from their addresses. A memory segment checks
+         * every read against its bounds and its session, which per cell was a third of a merge;
+         * when Arrow itself has been told not to check ({@link ArrowMemory#UNSAFE_ACCESS}) gornew
+         * does not either. Arrow's buffers are little-endian, so only on a little-endian machine.
+         */
+        static final boolean UNCHECKED = !org.apache.arrow.memory.BoundsChecking.BOUNDS_CHECKING_ENABLED
+                && org.apache.arrow.memory.util.MemoryUtil.LITTLE_ENDIAN;
+
         final java.lang.foreign.MemorySegment validity;
         final java.lang.foreign.MemorySegment data;
         final java.lang.foreign.MemorySegment offsets;
+        private final long validityAt;
+        private final long dataAt;
+        private final long offsetsAt;
 
         Raw(FieldVector v) {
             this.validity = view(v.getValidityBuffer());
             this.data = view(v.getDataBuffer());
-            this.offsets = v instanceof org.apache.arrow.vector.BaseVariableWidthVector
-                    ? view(v.getOffsetBuffer()) : null;
+            boolean variable = v instanceof org.apache.arrow.vector.BaseVariableWidthVector;
+            this.offsets = variable ? view(v.getOffsetBuffer()) : null;
+            this.validityAt = v.getValidityBuffer().memoryAddress();
+            this.dataAt = v.getDataBuffer().memoryAddress();
+            this.offsetsAt = variable ? v.getOffsetBuffer().memoryAddress() : 0;
         }
 
         static java.lang.foreign.MemorySegment view(ArrowBuf b) {
@@ -512,35 +527,45 @@ public final class ArrowColumns {
         }
 
         boolean isNull(int i) {
-            return (validity.get(BYTE, i >>> 3) & (1 << (i & 7))) == 0;
+            byte bits = UNCHECKED ? org.apache.arrow.memory.util.MemoryUtil.getByte(validityAt + (i >>> 3))
+                    : validity.get(BYTE, i >>> 3);
+            return (bits & (1 << (i & 7))) == 0;
         }
 
         int intAt(int i) {
-            return data.get(INT, 4L * i);
+            return UNCHECKED ? org.apache.arrow.memory.util.MemoryUtil.getInt(dataAt + 4L * i) : data.get(INT, 4L * i);
         }
 
         long longAt(int i) {
-            return data.get(LONG, 8L * i);
+            return UNCHECKED ? org.apache.arrow.memory.util.MemoryUtil.getLong(dataAt + 8L * i) : data.get(LONG, 8L * i);
         }
 
         double doubleAt(int i) {
-            return data.get(DOUBLE, 8L * i);
+            return UNCHECKED ? java.lang.Double.longBitsToDouble(org.apache.arrow.memory.util.MemoryUtil.getLong(dataAt + 8L * i))
+                    : data.get(DOUBLE, 8L * i);
         }
 
         boolean bitAt(int i) {
-            return (data.get(BYTE, i >>> 3) & (1 << (i & 7))) != 0;
+            byte bits = UNCHECKED ? org.apache.arrow.memory.util.MemoryUtil.getByte(dataAt + (i >>> 3))
+                    : data.get(BYTE, i >>> 3);
+            return (bits & (1 << (i & 7))) != 0;
         }
 
         /** Where a variable-width value begins in {@link #data}, and ({@link #end}) ends. */
         int start(int i) {
-            return offsets.get(INT, 4L * i);
+            return UNCHECKED ? org.apache.arrow.memory.util.MemoryUtil.getInt(offsetsAt + 4L * i) : offsets.get(INT, 4L * i);
         }
 
         int end(int i) {
-            return offsets.get(INT, 4L * (i + 1));
+            return UNCHECKED ? org.apache.arrow.memory.util.MemoryUtil.getInt(offsetsAt + 4L * (i + 1))
+                    : offsets.get(INT, 4L * (i + 1));
         }
 
         void copy(int from, byte[] dst, int at, int len) {
+            if (UNCHECKED) {
+                org.apache.arrow.memory.util.MemoryUtil.copyFromMemory(dataAt + from, dst, at, len);
+                return;
+            }
             java.lang.foreign.MemorySegment.copy(data, BYTE, from, dst, at, len);
         }
 

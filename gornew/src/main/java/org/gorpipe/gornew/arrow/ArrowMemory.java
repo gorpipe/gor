@@ -16,6 +16,18 @@ import java.util.concurrent.atomic.LongAdder;
  */
 public final class ArrowMemory {
 
+    /**
+     * Arrow checks every access to a buffer against its bounds and its reference count, which on
+     * a text read is a third of the time. gornew sizes and indexes its vectors itself, so it turns
+     * that off unless told otherwise ({@code -Darrow.enable_unsafe_memory_access=false}). Set
+     * before the first allocator, because Arrow reads it once, when its buffers are first used.
+     */
+    public static final String UNSAFE_ACCESS = "arrow.enable_unsafe_memory_access";
+
+    static {
+        if (System.getProperty(UNSAFE_ACCESS) == null) System.setProperty(UNSAFE_ACCESS, "true");
+    }
+
     private static final LongAdder ALLOCATED = new LongAdder();
 
     private static final AllocationListener COUNTING = new AllocationListener() {
