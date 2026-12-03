@@ -64,6 +64,20 @@ public class RowModelBenchmarkTest {
     }
 
     @Test
+    public void eachModelWritesItsTextOutputToItsOwnFile() throws Exception {
+        Path out = dir.resolve("out");
+        var bench = new RowModelBenchmark(dir, 0, 2, 1, out);
+        var results = bench.run("gor b.gor | where Num > 10", List.of("heap", "line"));
+        for (var r : results) {
+            assertEquals(out.resolve(r.model() + ".txt"), r.output());
+            List<String> lines = Files.readAllLines(r.output());
+            assertEquals("Chrom\tPos\tCat\tNum", lines.get(0));
+            assertEquals(r.rows(), lines.size() - 1);
+        }
+        assertEquals(Files.readString(results.get(0).output()), Files.readString(results.get(1).output()));
+    }
+
+    @Test
     public void arrowReportsAnOffHeapPeakAndHeapDoesNot() {
         var bench = new RowModelBenchmark(dir, 0, 1);
         var results = bench.run("gor b.gor", List.of("heap", "arrow"));

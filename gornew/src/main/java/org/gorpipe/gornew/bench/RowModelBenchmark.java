@@ -1,9 +1,6 @@
 package org.gorpipe.gornew.bench;
 
 import org.gorpipe.gornew.api.CloseableBatchIterator;
-import org.gorpipe.gornew.api.ColumnVector;
-import org.gorpipe.gornew.api.DataType;
-import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.RowModels;
 import org.gorpipe.gornew.arrow.ArrowRowModel;
@@ -16,8 +13,12 @@ import org.gorpipe.gornew.planner.OldEngine;
 import org.gorpipe.gornew.script.PgorExpansion;
 import org.gorpipe.gornew.script.ScriptExecutor;
 
-import java.io.OutputStream;
+import java.io.BufferedOutputStream;
+import java.io.IOException;
 import java.io.PrintStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -26,9 +27,14 @@ import java.util.List;
 /**
  * Runs one query under several row models and reports how long each took and how much it allocated.
  *
- * The point is comparison, so the harness also checks that the models agree: it hashes the rows
- * each produces and fails loudly if they differ. A benchmark that silently compares different
- * answers is worse than no benchmark.
+ * What is measured is a query as it is used: its output written out as text through the real
+ * sink, to a file, or — for a query that ends in WRITE — the file it writes. Nothing the harness
+ * does to check the answer is inside the measurement.
+ *
+ * The point is comparison, so once a model's runs are done the harness checks that the models
+ * agree: their text output, read back from the files they wrote, must be the same bytes, and a
+ * run fails loudly if it is not. A benchmark that silently compares different answers is worse
+ * than no benchmark.
  *
  * <h2>Cost</h2>
  * Every iteration is measured for wall time, heap allocated and CPU time, the last two with
@@ -49,7 +55,7 @@ import java.util.List;
 public final class RowModelBenchmark {
 
     /** What one model did with one query, per iteration. */
-    public record Result(String model, long rows, long outputHash,
+    public record Result(String model, long rows, long outputHash, Path output,
                          List<Long> nanos, List<Long> heapBytes, List<Long> cpuNanos,
                          long arrowPeakBytes, List<Long> offHeapBytes) {
 
@@ -121,30 +127,44 @@ public final class RowModelBenchmark {
     private final Path projectRoot;
     private final int warmup;
     private final int iterations;
-    private final boolean render;
     private final int parallelism;
+    private Path outputDir;
+    private boolean temporary;
 
     public RowModelBenchmark(Path projectRoot, int warmup, int iterations) {
-        this(projectRoot, warmup, iterations, false, 1);
-    }
-
-    public RowModelBenchmark(Path projectRoot, int warmup, int iterations, boolean render) {
-        this(projectRoot, warmup, iterations, render, 1);
+        this(projectRoot, warmup, iterations, 1, null);
     }
 
     /**
-     * @param render      drain through the real text sink instead of checksumming cells. Most
-     *                    queries end in TSV output, and rendering is where a model that stores
-     *                    bytes has to turn them back into characters.
      * @param parallelism executor size for the query; allocation accounting no longer depends on
      *                    this being 1.
+     * @param outputDir   where each model writes its text output, one file a model, overwritten by
+     *                    every run; a temporary directory when null.
      */
-    public RowModelBenchmark(Path projectRoot, int warmup, int iterations, boolean render, int parallelism) {
+    public RowModelBenchmark(Path projectRoot, int warmup, int iterations, int parallelism, Path outputDir) {
         this.projectRoot = projectRoot;
         this.warmup = warmup;
         this.iterations = iterations;
-        this.render = render;
         this.parallelism = parallelism;
+        this.outputDir = outputDir;
+    }
+
+    /** The file a model's text output goes to. */
+    public Path outputFile(String modelName) {
+        try {
+            if (outputDir == null) {
+                // Nobody asked to keep the output: it goes when the process does.
+                outputDir = Files.createTempDirectory("gornew-bench");
+                outputDir.toFile().deleteOnExit();
+                temporary = true;
+            }
+            Files.createDirectories(outputDir);
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to create " + outputDir, e);
+        }
+        Path file = outputDir.resolve(modelName + ".txt");
+        if (temporary) file.toFile().deleteOnExit();
+        return file;
     }
 
     /** Benchmarks {@code query} under each named model, in order. */
@@ -178,7 +198,6 @@ public final class RowModelBenchmark {
         List<Long> cpu = new ArrayList<>(iterations);
         List<Long> offHeap = new ArrayList<>(iterations);
         long rows = 0;
-        long hash = 0;
         long arrowPeak = 0;
 
         for (int i = 0; i < iterations; i++) {
@@ -190,55 +209,58 @@ public final class RowModelBenchmark {
             heap.add(r.heapBytes);
             cpu.add(r.cpuNanos);
             rows = r.rows;
-            hash = r.hash;
             arrowPeak = Math.max(arrowPeak, r.arrowPeak);
         }
 
-        return new Result(modelName, rows, hash, nanos, heap, cpu, arrowPeak, offHeap);
+        // The check, once the measuring is over: what the last run wrote.
+        Path output = outputFile(modelName);
+        return new Result(modelName, rows, hashOf(output), output, nanos, heap, cpu, arrowPeak, offHeap);
     }
 
-    private record Run(long rows, long hash, long arrowPeak, long heapBytes, long cpuNanos) {}
+    /** A file's bytes, hashed. */
+    public static long hashOf(Path file) {
+        java.util.zip.CRC32C crc = new java.util.zip.CRC32C();
+        long length = 0;
+        try (java.io.InputStream in = Files.newInputStream(file)) {
+            byte[] buf = new byte[1 << 16];
+            for (int n; (n = in.read(buf)) > 0; ) {
+                crc.update(buf, 0, n);
+                length += n;
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to read " + file, e);
+        }
+        return crc.getValue() * 31 + length;
+    }
+
+    private record Run(long rows, long arrowPeak, long heapBytes, long cpuNanos) {}
 
     /**
-     * Runs every query of one iteration in a single session, and reports what they cost together.
+     * Runs every query of one iteration in a single session, writing their output to the model's
+     * file, and reports what they cost together — the file written and closed included.
      *
      * One session because that is the situation being measured: a service answering lookups holds
      * its sources open across them.
      */
     private Run executeAll(List<String> queries, String modelName) {
-        if (queries.size() == 1) return execute(queries.get(0), modelName);
+        Path file = outputFile(modelName);
         ResourceMeter meter = ResourceMeter.start();
         long rows = 0;
-        long hash = 1;
         long peak = 0;
-        try (SimpleContext ctx = new SimpleContext(projectRoot, parallelism, QUERY_ID)) {
+        try (PrintStream out = new PrintStream(new BufferedOutputStream(Files.newOutputStream(file), 1 << 16),
+                     false, StandardCharsets.UTF_8);
+             SimpleContext ctx = new SimpleContext(projectRoot, parallelism, QUERY_ID)) {
             RowModel model = RowModels.require(modelName);
             ctx.setRowModel(model);
             for (String query : queries) {
-                rows += isScript(query) ? executeScript(query, ctx) : executePlan(query, ctx);
-                hash = hash * 31 + lastHash;
+                rows += isScript(query) ? executeScript(query, ctx, out) : executePlan(query, ctx, out);
             }
+            out.close();
             if (model instanceof ArrowRowModel a) peak = a.peakAllocatedBytes();
             ResourceMeter.Usage usage = meter.usage();
-            return new Run(rows, hash, peak, usage.heapBytes(), usage.cpuNanos());
-        } finally {
-            meter.close();
-        }
-    }
-
-    private Run execute(String query, String modelName) {
-        ResourceMeter meter = ResourceMeter.start();
-        try (SimpleContext ctx = new SimpleContext(projectRoot, parallelism, QUERY_ID)) {
-            RowModel model = RowModels.require(modelName);
-            ctx.setRowModel(model);
-
-            long rows = isScript(query)
-                    ? executeScript(query, ctx)
-                    : executePlan(query, ctx);
-            long hash = isScript(query) ? 0 : lastHash;
-            long peak = model instanceof ArrowRowModel a ? a.peakAllocatedBytes() : 0;
-            ResourceMeter.Usage usage = meter.usage();
-            return new Run(rows, hash, peak, usage.heapBytes(), usage.cpuNanos());
+            return new Run(rows, peak, usage.heapBytes(), usage.cpuNanos());
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write " + file, e);
         } finally {
             meter.close();
         }
@@ -255,85 +277,27 @@ public final class RowModelBenchmark {
         return lower.contains("create ") || query.contains(";");
     }
 
-    private long executeScript(String query, SimpleContext ctx) {
-        return new ScriptExecutor(ctx).runCounting(query, new StdoutSink(discardingStream()));
+    private long executeScript(String query, SimpleContext ctx, PrintStream out) {
+        return new ScriptExecutor(ctx).runCounting(query, new StdoutSink(out));
     }
 
-    private long lastHash;
-
-    private long executePlan(String query, SimpleContext ctx) {
+    private long executePlan(String query, SimpleContext ctx, PrintStream out) {
         try (OldEngine.Session old = OldEngine.sessionFor(ctx)) {
             LogicalPlan logical = OldEngine.parser(ctx, old).parse(query);
             LogicalPlan optimized = Optimizer.defaults().optimize(logical);
-            return executePlan(PgorExpansion.plan(optimized, OldEngine.planner(old)), ctx);
+            return executePlan(PgorExpansion.plan(optimized, OldEngine.planner(old)), ctx, out);
         }
     }
 
-    private long executePlan(PhysicalPlan physical, SimpleContext ctx) {
-
-        if (render) {
-            try (CloseableBatchIterator it = physical.execute(ctx)) {
-                lastHash = 0;
-                return new StdoutSink(discardingStream())
-                        .withRenderKernel(ctx.rowModel()
-                                .kernel(org.gorpipe.gornew.api.kernels.RenderKernel.class)
-                                .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericRender))
-                        .drainCounting(physical.schema(), it);
-            }
-        }
-
-        long rows = 0;
-        long hash = 1;
-        StringBuilder scratch = new StringBuilder();
+    /** Drains the plan through the real text sink, as the command line does. */
+    private long executePlan(PhysicalPlan physical, SimpleContext ctx, PrintStream out) {
         try (CloseableBatchIterator it = physical.execute(ctx)) {
-            while (it.hasNext()) {
-                try (RecordBatch b = it.next()) {
-                    // Columns and their types once a batch, as a sink takes them: the cost being
-                    // measured is reading the cells, not finding them.
-                    int ncols = b.schema().size();
-                    ColumnVector[] cols = new ColumnVector[ncols];
-                    DataType[] types = new DataType[ncols];
-                    for (int c = 0; c < ncols; c++) {
-                        cols[c] = b.column(c);
-                        types[c] = b.schema().field(c).type();
-                    }
-                    for (int r = 0; r < b.rowCount(); r++) {
-                        for (int c = 0; c < ncols; c++) {
-                            hash = hash * 31 + cellHash(cols[c], types[c], r, scratch);
-                        }
-                        rows++;
-                    }
-                }
-            }
+            return new StdoutSink(out)
+                    .withRenderKernel(ctx.rowModel()
+                            .kernel(org.gorpipe.gornew.api.kernels.RenderKernel.class)
+                            .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericRender))
+                    .drainCounting(physical.schema(), it);
         }
-        lastHash = hash;
-        return rows;
-    }
-
-    /**
-     * Hashes one cell through the accessor matching its declared type.
-     *
-     * Reading every column as a String would have the harness allocate one String per value, which
-     * for a model that stores bytes or shares one character array is a cost the harness invented
-     * rather than one the query paid — and it would swamp the difference being measured. Text goes
-     * through appendTo into a reused builder instead, which is what an output sink does, so every
-     * model is read the way it expects to be read.
-     */
-    private static long cellHash(ColumnVector v, DataType type, int row, StringBuilder scratch) {
-        if (v.isNull(row)) return 0;
-        return switch (type) {
-            case STRING -> {
-                scratch.setLength(0);
-                v.appendTo(scratch, row);
-                long h = 1;
-                for (int i = 0; i < scratch.length(); i++) h = h * 31 + scratch.charAt(i);
-                yield h;
-            }
-            case INT -> v.getInt(row);
-            case LONG -> v.getLong(row);
-            case DOUBLE -> Double.doubleToLongBits(v.getDouble(row));
-            case BOOLEAN -> v.getBoolean(row) ? 1 : 2;
-        };
     }
 
     /** A comparison across models is only meaningful if they produced the same rows. */
@@ -342,16 +306,11 @@ public final class RowModelBenchmark {
         Result first = results.get(0);
         for (Result other : results.subList(1, results.size())) {
             if (other.rows() != first.rows() || other.outputHash() != first.outputHash()) {
-                throw new IllegalStateException("Row models disagree: " + first.model() + " produced "
-                        + first.rows() + " rows (hash " + first.outputHash() + ") but " + other.model()
-                        + " produced " + other.rows() + " rows (hash " + other.outputHash() + ")");
+                throw new IllegalStateException("Row models disagree: " + first.model() + " wrote "
+                        + first.rows() + " rows to " + first.output() + " but " + other.model()
+                        + " wrote " + other.rows() + " rows to " + other.output());
             }
         }
-    }
-
-    /** Swallows output so rendering is measured without paying for a terminal or a file. */
-    private static PrintStream discardingStream() {
-        return new PrintStream(OutputStream.nullOutputStream(), false);
     }
 
     /** Renders results as a fixed-width table. */

@@ -53,7 +53,6 @@ public final class CaseLoader {
                         strings(e.get("formats"), DEFAULT_FORMATS),
                         strings(e.get("models"), DEFAULT_MODELS),
                         strings(e.get("seeks"), List.of()),
-                        Boolean.TRUE.equals(e.get("render")),
                         e.get("parallelism") == null ? 1 : ((Number) e.get("parallelism")).intValue(),
                         formatsByModel(e.get("native"))));
             }

@@ -32,6 +32,7 @@ public final class BenchRunner {
                               String format,
                               String query,
                               Map<String, Long> rows,
+                              Map<String, Long> outputHash,
                               Map<String, Long> heapBytesPerRun,
                               Map<String, Double> heapSpreadPercent,
                               Map<String, Double> medianMillis,
@@ -48,6 +49,11 @@ public final class BenchRunner {
         /** True when the models did not all produce the same number of rows. */
         public boolean rowsDisagree() {
             return new LinkedHashSet<>(rows.values()).size() > 1;
+        }
+
+        /** True when the models agree on the row count but did not write the same text. */
+        public boolean textDisagrees() {
+            return !rowsDisagree() && new LinkedHashSet<>(outputHash.values()).size() > 1;
         }
     }
 
@@ -84,6 +90,7 @@ public final class BenchRunner {
      */
     private Measurement measureNative(BenchCase c, String shape) {
         Map<String, Long> rows = new LinkedHashMap<>();
+        Map<String, Long> hashes = new LinkedHashMap<>();
         Map<String, Long> heap = new LinkedHashMap<>();
         Map<String, Double> heapSpread = new LinkedHashMap<>();
         Map<String, Double> median = new LinkedHashMap<>();
@@ -107,8 +114,9 @@ public final class BenchRunner {
             if (first == null) first = queries.get(0);
             if (model.equals(OldEngineBenchmark.MODEL)) {
                 OldEngineBenchmark.Result r = new OldEngineBenchmark(
-                        config.dataDir(), config.warmup(), config.iterations(), c.render()).run(queries);
+                        config.dataDir(), config.warmup(), config.iterations(), textDir()).run(queries);
                 rows.put(model, r.rows());
+                hashes.put(model, r.outputHash());
                 heap.put(model, r.heapBytesPerRun());
                 heapSpread.put(model, r.heapSpreadPercent());
                 median.put(model, r.medianNanos() / 1e6);
@@ -120,9 +128,10 @@ public final class BenchRunner {
                 continue;
             }
             RowModelBenchmark bench = new RowModelBenchmark(
-                    config.dataDir(), config.warmup(), config.iterations(), c.render(), c.parallelism());
+                    config.dataDir(), config.warmup(), config.iterations(), c.parallelism(), textDir());
             for (RowModelBenchmark.Result r : bench.run(queries, List.of(model))) {
                 rows.put(r.model(), r.rows());
+                hashes.put(r.model(), r.outputHash());
                 heap.put(r.model(), r.heapBytesPerRun());
                 heapSpread.put(r.model(), r.heapSpreadPercent());
                 median.put(r.model(), r.medianNanos() / 1e6);
@@ -133,7 +142,7 @@ public final class BenchRunner {
                 offHeap.put(r.model(), r.offHeapBytesPerRun());
             }
         }
-        return new Measurement(c.id(), shape, BenchCase.NATIVE, first, rows, heap, heapSpread,
+        return new Measurement(c.id(), shape, BenchCase.NATIVE, first, rows, hashes, heap, heapSpread,
                 median, minMillis, cpu, spread, peak, offHeap);
     }
 
@@ -145,6 +154,7 @@ public final class BenchRunner {
         String query = queries.get(0);
 
         Map<String, Long> rows = new LinkedHashMap<>();
+        Map<String, Long> hashes = new LinkedHashMap<>();
         Map<String, Long> heap = new LinkedHashMap<>();
         Map<String, Double> heapSpread = new LinkedHashMap<>();
         Map<String, Double> median = new LinkedHashMap<>();
@@ -160,9 +170,10 @@ public final class BenchRunner {
         if (!gornewModels.isEmpty()) {
             RowModelBenchmark bench = new RowModelBenchmark(
                     config.dataDir(), config.warmup(), config.iterations(),
-                    c.render(), c.parallelism());
+                    c.parallelism(), textDir());
             for (RowModelBenchmark.Result r : bench.run(queries, gornewModels)) {
                 rows.put(r.model(), r.rows());
+                hashes.put(r.model(), r.outputHash());
                 heap.put(r.model(), r.heapBytesPerRun());
                 heapSpread.put(r.model(), r.heapSpreadPercent());
                 median.put(r.model(), r.medianNanos() / 1e6);
@@ -176,9 +187,10 @@ public final class BenchRunner {
 
         if (wantsOld && supportsOldEngine(format)) {
             OldEngineBenchmark old = new OldEngineBenchmark(
-                    config.dataDir(), config.warmup(), config.iterations(), c.render());
+                    config.dataDir(), config.warmup(), config.iterations(), textDir());
             OldEngineBenchmark.Result r = old.run(queries);
             rows.put(OldEngineBenchmark.MODEL, r.rows());
+            hashes.put(OldEngineBenchmark.MODEL, r.outputHash());
             heap.put(OldEngineBenchmark.MODEL, r.heapBytesPerRun());
             heapSpread.put(OldEngineBenchmark.MODEL, r.heapSpreadPercent());
             median.put(OldEngineBenchmark.MODEL, r.medianNanos() / 1e6);
@@ -189,8 +201,16 @@ public final class BenchRunner {
             offHeap.put(OldEngineBenchmark.MODEL, 0L);
         }
 
-        return new Measurement(c.id(), shape, format, query, rows, heap, heapSpread,
+        return new Measurement(c.id(), shape, format, query, rows, hashes, heap, heapSpread,
                 median, minMillis, cpu, spread, peak, offHeap);
+    }
+
+    /**
+     * Where each model writes the text output of a run, one file a model: every variant writes
+     * there in turn, so only the last variant's files are left to look at.
+     */
+    private java.nio.file.Path textDir() {
+        return config.dataDir().resolve("out").resolve("text");
     }
 
     /** Where a native case's model writes its output, created if need be; overwritten each run. */
@@ -252,6 +272,7 @@ public final class BenchRunner {
             }
         }
         sb.append(disagreementNote(disagreements));
+        sb.append(textNote(measurements));
         return sb.toString();
     }
 
@@ -303,6 +324,7 @@ public final class BenchRunner {
             }
         }
         sb.append(disagreementNote(disagreements));
+        sb.append(textNote(measurements));
         return sb.toString();
     }
 
@@ -370,6 +392,25 @@ public final class BenchRunner {
         for (Measurement m : disagreements) {
             sb.append("  ").append(m.caseId()).append(' ').append(m.variant())
                     .append("  ").append(m.rows()).append('\n');
+        }
+        return sb.toString();
+    }
+
+    /**
+     * The variants whose models agreed on the rows but wrote different text. gornew's own models
+     * cannot get here — a run fails when they differ — so this is gornew against old gorpipe, or
+     * models reading different native files: what to look at for a compatibility gap.
+     */
+    private static String textNote(List<Measurement> measurements) {
+        List<Measurement> differ = measurements.stream().filter(Measurement::textDisagrees).toList();
+        if (differ.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("\n");
+        sb.append("Engines agreed on the rows but wrote different text:\n");
+        for (Measurement m : differ) {
+            Map<Long, List<String>> byHash = new LinkedHashMap<>();
+            m.outputHash().forEach((model, h) -> byHash.computeIfAbsent(h, k -> new ArrayList<>()).add(model));
+            sb.append("  ").append(m.caseId()).append(' ').append(m.variant()).append("  ")
+                    .append(byHash.values()).append('\n');
         }
         return sb.toString();
     }

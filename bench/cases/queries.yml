@@ -5,19 +5,14 @@
 #   formats     gor (plain text), gorz (compressed), arrow (Arrow IPC)
 #   models      heap and arrow are gornew's row models; oldgor is the old engine,
 #               which has no Arrow reader and is skipped on .arrow variants
-#   render      drain through the real text sink instead of reading cells
+#
+# Every run writes its output as the command line does: as text, through the real sink, to a file
+# — or, for a query that ends in WRITE, the file it writes. The answers are checked once the
+# measuring is over.
 - id: scan
   behavior: "read every row and column, no operators"
   query: "gor ${DS}"
   shapes: [uniform, wide, nullheavy, unicode, longstrings, skewed]
-  formats: [gor, gorz, arrow]
-  models: [heap, arrow, line, oldgor]
-
-- id: scan-render
-  behavior: "read and render to text, which is where a byte-backed model pays to make characters"
-  query: "gor ${DS}"
-  render: true
-  shapes: [uniform, wide, unicode, longstrings]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 

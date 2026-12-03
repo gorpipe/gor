@@ -23,7 +23,6 @@ public record BenchCase(String id,
                         List<String> formats,
                         List<String> models,
                         List<String> seeks,
-                        boolean render,
                         int parallelism,
                         Map<String, String> nativeFormats) {
 
@@ -33,8 +32,8 @@ public record BenchCase(String id,
     /** A case read in the formats given, without per-model formats. */
     public BenchCase(String id, String behavior, String query, List<String> shapes,
                      List<String> formats, List<String> models, List<String> seeks,
-                     boolean render, int parallelism) {
-        this(id, behavior, query, shapes, formats, models, seeks, render, parallelism, Map.of());
+                     int parallelism) {
+        this(id, behavior, query, shapes, formats, models, seeks, parallelism, Map.of());
     }
 
     /**

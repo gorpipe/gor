@@ -43,10 +43,10 @@ public final class GornewBenchCli implements Callable<Integer> {
                     + "query's pool threads, so this no longer has to be 1.")
     private int parallelism = 1;
 
-    @Option(names = "--render",
-            description = "Drain through the text sink instead of checksumming cells, so the "
-                    + "cost of rendering output is included")
-    private boolean render = false;
+    @Option(names = "--output",
+            description = "Directory each model writes its text output to, one file a model, kept "
+                    + "for inspection (default: a temporary directory)")
+    private Path outputDir;
 
     @Override
     public Integer call() {
@@ -67,7 +67,7 @@ public final class GornewBenchCli implements Callable<Integer> {
             return 2;
         }
 
-        var bench = new RowModelBenchmark(root, warmup, iterations, render, parallelism);
+        var bench = new RowModelBenchmark(root, warmup, iterations, parallelism, outputDir);
         try {
             var results = bench.run(query, chosen);
             System.out.print(RowModelBenchmark.format(query, results));
