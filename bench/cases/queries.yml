@@ -164,3 +164,12 @@
   shapes: [uniform, wide]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
+
+- id: scan-native
+  behavior: "read every row and column with each model reading the format it holds data in
+    natively — GORZ for old gorpipe and the line model, the Arrow file for Arrow and heap — so no
+    model pays for reading text it would not keep as text"
+  query: "gor ${DS}"
+  shapes: [uniform, wide, nullheavy, unicode, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]

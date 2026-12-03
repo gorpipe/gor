@@ -64,12 +64,69 @@ public final class BenchRunner {
         List<Measurement> out = new ArrayList<>();
         for (BenchCase c : cases) {
             for (String shape : c.shapes()) {
+                if (c.isNative()) {
+                    out.add(measureNative(c, shape));
+                    continue;
+                }
                 for (String format : c.formats()) {
                     out.add(measure(c, shape, format));
                 }
             }
         }
         return out;
+    }
+
+    /**
+     * One shape of a native case: each model reads the data in its own format, measured on its
+     * own. Their cells are not compared — an Arrow file types its columns and a GORZ does not —
+     * but their row counts are, as for every variant.
+     */
+    private Measurement measureNative(BenchCase c, String shape) {
+        Map<String, Long> rows = new LinkedHashMap<>();
+        Map<String, Long> heap = new LinkedHashMap<>();
+        Map<String, Double> heapSpread = new LinkedHashMap<>();
+        Map<String, Double> median = new LinkedHashMap<>();
+        Map<String, Double> minMillis = new LinkedHashMap<>();
+        Map<String, Double> cpu = new LinkedHashMap<>();
+        Map<String, Double> spread = new LinkedHashMap<>();
+        Map<String, Long> peak = new LinkedHashMap<>();
+        String first = null;
+        for (String model : c.models()) {
+            String format = c.nativeFormats().get(model);
+            if (format == null) {
+                throw new IllegalStateException("Native case " + c.id() + " names no format for " + model);
+            }
+            List<String> queries = c.queriesFor(
+                    config.dataDir().resolve(DatasetGenerator.fileName(shape, format)).toString());
+            if (first == null) first = queries.get(0);
+            if (model.equals(OldEngineBenchmark.MODEL)) {
+                OldEngineBenchmark.Result r = new OldEngineBenchmark(
+                        config.dataDir(), config.warmup(), config.iterations(), c.render()).run(queries);
+                rows.put(model, r.rows());
+                heap.put(model, r.heapBytesPerRun());
+                heapSpread.put(model, r.heapSpreadPercent());
+                median.put(model, r.medianNanos() / 1e6);
+                minMillis.put(model, r.minNanos() / 1e6);
+                cpu.put(model, r.cpuNanosPerRun() / 1e6);
+                spread.put(model, r.spreadPercent());
+                peak.put(model, 0L);
+                continue;
+            }
+            RowModelBenchmark bench = new RowModelBenchmark(
+                    config.dataDir(), config.warmup(), config.iterations(), c.render(), c.parallelism());
+            for (RowModelBenchmark.Result r : bench.run(queries, List.of(model))) {
+                rows.put(r.model(), r.rows());
+                heap.put(r.model(), r.heapBytesPerRun());
+                heapSpread.put(r.model(), r.heapSpreadPercent());
+                median.put(r.model(), r.medianNanos() / 1e6);
+                minMillis.put(r.model(), r.minNanos() / 1e6);
+                cpu.put(r.model(), r.cpuNanosPerRun() / 1e6);
+                spread.put(r.model(), r.spreadPercent());
+                peak.put(r.model(), r.arrowPeakBytes());
+            }
+        }
+        return new Measurement(c.id(), shape, BenchCase.NATIVE, first, rows, heap, heapSpread,
+                median, minMillis, cpu, spread, peak);
     }
 
     private Measurement measure(BenchCase c, String shape, String format) {
@@ -141,7 +198,10 @@ public final class BenchRunner {
 
     private static List<String> formatsOf(List<BenchCase> cases) {
         Set<String> out = new LinkedHashSet<>();
-        for (BenchCase c : cases) out.addAll(c.formats());
+        for (BenchCase c : cases) {
+            if (c.isNative()) out.addAll(c.nativeFormats().values());
+            else out.addAll(c.formats());
+        }
         return new ArrayList<>(out);
     }
 

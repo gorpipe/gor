@@ -54,7 +54,8 @@ public final class CaseLoader {
                         strings(e.get("models"), DEFAULT_MODELS),
                         strings(e.get("seeks"), List.of()),
                         Boolean.TRUE.equals(e.get("render")),
-                        e.get("parallelism") == null ? 1 : ((Number) e.get("parallelism")).intValue()));
+                        e.get("parallelism") == null ? 1 : ((Number) e.get("parallelism")).intValue(),
+                        formatsByModel(e.get("native"))));
             }
             return out;
         } catch (IOException e) {
@@ -66,6 +67,17 @@ public final class CaseLoader {
         Object v = e.get(key);
         if (v == null) throw new IllegalStateException("Case in " + file + " has no '" + key + "'");
         return String.valueOf(v);
+    }
+
+    /** A case's {@code native} map, model to format, or empty when it has none. */
+    @SuppressWarnings("unchecked")
+    private static Map<String, String> formatsByModel(Object v) {
+        if (v == null) return Map.of();
+        Map<String, String> out = new java.util.LinkedHashMap<>();
+        for (Map.Entry<Object, Object> e : ((Map<Object, Object>) v).entrySet()) {
+            out.put(String.valueOf(e.getKey()), String.valueOf(e.getValue()));
+        }
+        return out;
     }
 
     @SuppressWarnings("unchecked")

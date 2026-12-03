@@ -1,5 +1,7 @@
 package org.gorpipe.gornew.bench.suite;
 
+import java.util.Map;
+
 import java.util.List;
 
 /**
@@ -10,7 +12,8 @@ import java.util.List;
  * what keeps the corpus honest about data — the same query is measured over uniform, wide,
  * null-heavy, unicode, long-string and skewed data rather than over one convenient table.
  *
- * {@code ${DS}} in the query is replaced with the dataset file for the variant.
+ * {@code ${DS}} in the query is replaced with the dataset file for the variant — in a native case,
+ * with each model's own file.
  */
 public record BenchCase(String id,
                         String behavior,
@@ -20,7 +23,27 @@ public record BenchCase(String id,
                         List<String> models,
                         List<String> seeks,
                         boolean render,
-                        int parallelism) {
+                        int parallelism,
+                        Map<String, String> nativeFormats) {
+
+    /** The format a native variant is named after: each model reads its own. */
+    public static final String NATIVE = "native";
+
+    /** A case read in the formats given, without per-model formats. */
+    public BenchCase(String id, String behavior, String query, List<String> shapes,
+                     List<String> formats, List<String> models, List<String> seeks,
+                     boolean render, int parallelism) {
+        this(id, behavior, query, shapes, formats, models, seeks, render, parallelism, Map.of());
+    }
+
+    /**
+     * Whether each model reads the data in a format of its own — GORZ for old gorpipe and the
+     * line model, an Arrow file for Arrow — rather than all of them reading the same file. Such
+     * a case has one variant per shape, named {@link #NATIVE}.
+     */
+    public boolean isNative() {
+        return !nativeFormats.isEmpty();
+    }
 
     /** The query with {@code ${DS}} bound to a dataset file name. */
     public String queryFor(String datasetFile) {
