@@ -63,12 +63,24 @@ public final class TextColumn implements ColumnVector, NumericArrays {
         return nulls.isNull(i);
     }
 
+    /**
+     * The Strings made so far, kept: a column read as text by more than one expression decodes
+     * each value once, as a column of Strings would have on reading it, and one only written
+     * out decodes none. Racing threads at worst decode a value twice.
+     */
+    private String[] decoded;
+
     @Override
     public String getString(int i) {
         if (nulls.isNull(i)) return null;
-        int from = start(i);
-        int len = length(i);
-        return new String(block, from, len, java.nio.charset.StandardCharsets.UTF_8);
+        String[] d = decoded;
+        if (d == null) decoded = d = new String[size];
+        String s = d[i];
+        if (s == null) {
+            s = new String(block, start(i), length(i), java.nio.charset.StandardCharsets.UTF_8);
+            d[i] = s;
+        }
+        return s;
     }
 
     @Override
@@ -77,11 +89,23 @@ public final class TextColumn implements ColumnVector, NumericArrays {
         int from = start(i);
         int end = starts[i + 1];
         if (Utf8Bytes.isAscii(block, from, end)) {
-            for (int p = from; p < end; p++) sb.append((char) block[p]);
+            // Widened into a reused array and appended in one call: a character at a time costs
+            // a bounds check and a capacity check per character, which on a long value is most of
+            // the work.
+            int len = end - from;
+            char[] chars = CHARS.get();
+            if (chars.length < len) {
+                chars = new char[Integer.highestOneBit(Math.max(64, len)) * 2];
+                CHARS.set(chars);
+            }
+            for (int k = 0; k < len; k++) chars[k] = (char) block[from + k];
+            sb.append(chars, 0, len);
         } else {
             Utf8Bytes.append(block, from, end, sb);
         }
     }
+
+    private static final ThreadLocal<char[]> CHARS = ThreadLocal.withInitial(() -> new char[64]);
 
     @Override
     public int charLength(int i) {

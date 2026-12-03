@@ -89,12 +89,9 @@ public final class HeapRowModel implements RowModel {
             this.decided = new boolean[n];
             this.filled = new int[n];
             for (int c = 0; c < n; c++) {
+                // A text column settles on its first value like any other: bytes read from a
+                // file stay bytes, held as they are; a String an operator made stays a String.
                 nulls[c] = new NullBitmap(capacity);
-                if (types[c] == DataType.STRING) {
-                    // Text stays text whatever happens, so there is nothing to decide.
-                    buffers[c] = new String[capacity];
-                    decided[c] = true;
-                }
             }
         }
 
@@ -154,9 +151,13 @@ public final class HeapRowModel implements RowModel {
             byte[] block = text[col];
             int used = textUsed[col];
             if (used + needed > block.length) {
-                int grown = block.length;
-                while (used + needed > grown) grown <<= 1;
-                block = java.util.Arrays.copyOf(block, grown);
+                // Grown to what the rows so far say the whole batch will take, with a margin, so
+                // a column of long values is copied once or twice rather than at every doubling.
+                int rows = Math.max(1, filled[col]);
+                long projected = (long) (used + needed) * capacity / rows;
+                long grown = Math.max((long) block.length * 2, projected + projected / 8);
+                grown = Math.max(grown, (long) used + needed);
+                block = java.util.Arrays.copyOf(block, (int) Math.min(grown, Integer.MAX_VALUE - 8));
                 text[col] = block;
             }
             return block;
@@ -319,9 +320,8 @@ public final class HeapRowModel implements RowModel {
         /**
          * Sets a value from a range of bytes, which is the form a text file's reader has them in.
          *
-         * A numeric column held as text is the whole point: its bytes are already UTF-8, so the
-         * field is one array copy with nothing looked at. A STRING column still has to hold a
-         * String, so those bytes are decoded.
+         * The bytes are already UTF-8, so the field is one array copy with nothing looked at, for
+         * a text column as for a number held as its text.
          */
         @Override
         public void setFromText(int col, int row, byte[] line, int from, int to) {
@@ -329,12 +329,9 @@ public final class HeapRowModel implements RowModel {
                 setNull(col, row);
                 return;
             }
-            if (types[col] == DataType.STRING) {
-                setString(col, row, new String(line, from, to - from,
-                        java.nio.charset.StandardCharsets.UTF_8));
-            } else {
-                setTextBytes(col, row, line, from, to);
-            }
+            // Bytes are kept as they are, text and numbers alike: a String is only made if
+            // something asks for one, and written out the bytes go back as they came.
+            setTextBytes(col, row, line, from, to);
         }
 
         /** Copies a field's bytes into its column's shared bytes, unexamined. */
