@@ -32,8 +32,8 @@ import java.util.concurrent.atomic.AtomicLong;
  * group accumulates whatever the requested aggregates need. Bins are closed and emitted as the
  * genomically ordered input moves past them, so only one bin is ever held in memory.
  *
- * Groups within a bin come out in first-appearance order. Old gorpipe leaves that order
- * unspecified (it uses a hash map); first-appearance at least makes it deterministic.
+ * Groups within a bin come out sorted by their {@code -gc} values joined with tabs, compared as
+ * text — the order old gorpipe gives them.
  */
 public final class GroupWindowExec implements PhysicalPlan {
     private static final int WHOLE_BIN_STOP = 1_000_000_000;
@@ -283,8 +283,15 @@ public final class GroupWindowExec implements PhysicalPlan {
                        Map<String, Integer> chromosomeSizes) {
         if (chr == null) return;
         int stop = stopFor(chr, bin, chromosomeSizes);
-        for (Group g : groups.values()) {
-            out.add(g.emit(chr, bin, stop));
+        if (groupColIdx.length == 0 || groups.size() < 2) {
+            for (Group g : groups.values()) out.add(g.emit(chr, bin, stop));
+        } else {
+            List<Map.Entry<String, Group>> sorted = new ArrayList<>(groups.size());
+            for (Map.Entry<GroupKey, Group> e : groups.entrySet()) {
+                sorted.add(Map.entry(String.join("\t", e.getKey().values), e.getValue()));
+            }
+            sorted.sort(Map.Entry.comparingByKey());
+            for (Map.Entry<String, Group> e : sorted) out.add(e.getValue().emit(chr, bin, stop));
         }
         groups.clear();
     }
@@ -444,11 +451,30 @@ public final class GroupWindowExec implements PhysicalPlan {
             } else {
                 row[c++] = firstPos;
             }
-            for (String k : key.values) row[c++] = k;
+            for (String k : key.values) {
+                row[c] = keyValue(k, outSchema.field(c).type());
+                c++;
+            }
             for (int a = 0; a < aggs.size(); a++) {
                 row[c++] = value(a);
             }
             return row;
+        }
+
+        /**
+         * A grouping value, held as text so groups sort as old gorpipe sorts them, as the type its
+         * column has. An empty one is a null cell.
+         */
+        private Object keyValue(String k, DataType type) {
+            if (type == DataType.STRING) return k;
+            if (k.isEmpty()) return null;
+            return switch (type) {
+                case INT -> Integer.parseInt(k);
+                case LONG -> Long.parseLong(k);
+                case DOUBLE -> Double.parseDouble(k);
+                case BOOLEAN -> k.equals("1") || k.equalsIgnoreCase("true");
+                case STRING -> k;
+            };
         }
 
         private Object value(int a) {

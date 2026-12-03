@@ -113,6 +113,16 @@ public class GroupCompatTest {
         assertTrue(rows.contains("chr1\t0\t1000\tc\t1"));
     }
 
+    /** Old gorpipe sorts a bin's groups by their -gc values joined with tabs, as text. */
+    @Test
+    public void aBinsGroupsComeOutSortedByTheirGroupingValues() {
+        assertEquals(List.of("chr1\t0\t1000\ta\t2", "chr1\t0\t1000\tb\t2", "chr1\t0\t1000\tc\t1"),
+                run("gor x | group 1000 -gc Cat -count"));
+        assertEquals(List.of("chr1\t0\t1000\ta\t1\t1", "chr1\t0\t1000\ta\t3\t1",
+                        "chr1\t0\t1000\tb\t5\t1", "chr1\t0\t1000\tb\t9\t1", "chr1\t0\t1000\tc\t7\t1"),
+                run("gor x | group 1000 -gc Cat,Num -count"));
+    }
+
     @Test
     public void sumMinMaxOnAnIntegerColumnStayIntegral() {
         assertEquals(List.of("chr1\t0\t1000\t1\t9\t25"),
