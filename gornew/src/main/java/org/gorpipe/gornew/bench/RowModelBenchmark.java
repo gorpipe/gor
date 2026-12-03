@@ -2,6 +2,7 @@ package org.gorpipe.gornew.bench;
 
 import org.gorpipe.gornew.api.CloseableBatchIterator;
 import org.gorpipe.gornew.api.ColumnVector;
+import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.RowModels;
@@ -287,10 +288,18 @@ public final class RowModelBenchmark {
         try (CloseableBatchIterator it = physical.execute(ctx)) {
             while (it.hasNext()) {
                 try (RecordBatch b = it.next()) {
+                    // Columns and their types once a batch, as a sink takes them: the cost being
+                    // measured is reading the cells, not finding them.
                     int ncols = b.schema().size();
+                    ColumnVector[] cols = new ColumnVector[ncols];
+                    DataType[] types = new DataType[ncols];
+                    for (int c = 0; c < ncols; c++) {
+                        cols[c] = b.column(c);
+                        types[c] = b.schema().field(c).type();
+                    }
                     for (int r = 0; r < b.rowCount(); r++) {
                         for (int c = 0; c < ncols; c++) {
-                            hash = hash * 31 + cellHash(b, c, r, scratch);
+                            hash = hash * 31 + cellHash(cols[c], types[c], r, scratch);
                         }
                         rows++;
                     }
@@ -310,10 +319,9 @@ public final class RowModelBenchmark {
      * through appendTo into a reused builder instead, which is what an output sink does, so every
      * model is read the way it expects to be read.
      */
-    private static long cellHash(RecordBatch b, int col, int row, StringBuilder scratch) {
-        ColumnVector v = b.column(col);
+    private static long cellHash(ColumnVector v, DataType type, int row, StringBuilder scratch) {
         if (v.isNull(row)) return 0;
-        return switch (b.schema().field(col).type()) {
+        return switch (type) {
             case STRING -> {
                 scratch.setLength(0);
                 v.appendTo(scratch, row);
