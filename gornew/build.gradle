@@ -41,8 +41,9 @@ project(':gornew') {
         manifest.attributes 'Main-Class': "org.gorpipe.gornew.cli.GornewCli"
     }
 
-    // Arrow reaches into java.nio to manage its off-heap buffers.
-    def arrowJvmArgs = ['--add-opens=java.base/java.nio=ALL-UNNAMED']
+    // Arrow reaches into java.nio to manage its off-heap buffers, and gornew reads those buffers
+    // through memory segments, which needs native access.
+    def arrowJvmArgs = ['--add-opens=java.base/java.nio=ALL-UNNAMED', '--enable-native-access=ALL-UNNAMED']
 
     tasks.withType(Test).configureEach {
         jvmArgs arrowJvmArgs
@@ -55,14 +56,16 @@ project(':gornew') {
     def scripts = [
             'gornewbench': ['className'     : 'org.gorpipe.gornew.bench.GornewBenchCli',
                             'defaultJvmOpts': ['-Djava.security.egd=file:/dev/./urandom',
-                                                '--add-opens=java.base/java.nio=ALL-UNNAMED']],
+                                                '--add-opens=java.base/java.nio=ALL-UNNAMED',
+                                          '--enable-native-access=ALL-UNNAMED']],
 
             'gornew': ['override'      : 'startScripts',
                        'className'     : 'org.gorpipe.gornew.cli.GornewCli',
                        // Arrow reaches into java.nio to manage its off-heap buffers; without
                        // this, --row-model arrow cannot initialise.
                        'defaultJvmOpts': ['-Djava.security.egd=file:/dev/./urandom',
-                                          '--add-opens=java.base/java.nio=ALL-UNNAMED']]
+                                          '--add-opens=java.base/java.nio=ALL-UNNAMED',
+                                          '--enable-native-access=ALL-UNNAMED']]
     ]
 
     scripts.each { scriptName, params ->

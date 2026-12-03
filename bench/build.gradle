@@ -26,8 +26,9 @@ project(':bench') {
         testImplementation "junit:junit:_"
     }
 
-    // Arrow reaches into java.nio to manage its off-heap buffers.
-    def arrowJvmArgs = ['--add-opens=java.base/java.nio=ALL-UNNAMED']
+    // Arrow reaches into java.nio to manage its off-heap buffers, and gornew reads those buffers
+    // through memory segments, which needs native access.
+    def arrowJvmArgs = ['--add-opens=java.base/java.nio=ALL-UNNAMED', '--enable-native-access=ALL-UNNAMED']
 
     tasks.withType(Test).configureEach {
         jvmArgs arrowJvmArgs

@@ -85,11 +85,20 @@ public final class ArrowColumns {
 
         Str(VarCharVector v) { this.v = v; }
 
+        /** Views onto the vector's buffers, made on first read; see {@link Raw}. */
+        private Raw raw;
+
+        private Raw raw() {
+            Raw r = raw;
+            if (r == null) raw = r = new Raw(v);
+            return r;
+        }
+
         FieldVector vector() { return v; }
 
         @Override public DataType type() { return DataType.STRING; }
         @Override public int size() { return v.getValueCount(); }
-        @Override public boolean isNull(int i) { return v.isNull(i); }
+        @Override public boolean isNull(int i) { return raw().isNull(i); }
 
         @Override
         public String getString(int i) {
@@ -102,15 +111,17 @@ public final class ArrowColumns {
 
         @Override
         public int byteLength(int i) {
-            return v.isNull(i) ? 0 : v.getEndOffset(i) - v.getStartOffset(i);
+            Raw r = raw();
+            return r.isNull(i) ? 0 : r.end(i) - r.start(i);
         }
 
         @Override
         public int copyBytes(int i, byte[] dst, int at) {
-            if (v.isNull(i)) return 0;
-            int start = v.getStartOffset(i);
-            int len = v.getEndOffset(i) - start;
-            v.getDataBuffer().getBytes(start, dst, at, len);
+            Raw r = raw();
+            if (r.isNull(i)) return 0;
+            int start = r.start(i);
+            int len = r.end(i) - start;
+            r.copy(start, dst, at, len);
             return len;
         }
 
@@ -121,18 +132,19 @@ public final class ArrowColumns {
          * value, which only trades a String allocation for an array one.
          */
         private int load(int i) {
-            int start = v.getStartOffset(i);
-            int len = v.getEndOffset(i) - start;
+            Raw r = raw();
+            int start = r.start(i);
+            int len = r.end(i) - start;
             if (scratch.length < len) {
                 scratch = new byte[Integer.highestOneBit(Math.max(64, len)) * 2];
             }
-            v.getDataBuffer().getBytes(start, scratch, 0, len);
+            r.copy(start, scratch, 0, len);
             return len;
         }
 
         @Override
         public void appendTo(StringBuilder sb, int i) {
-            if (v.isNull(i)) return;
+            if (raw().isNull(i)) return;
             int len = load(i);
             // Check the whole field before writing any of it: appending as ASCII and only then
             // discovering a multi-byte character would leave the ASCII prefix behind twice.
@@ -148,9 +160,13 @@ public final class ArrowColumns {
         @Override
         public int compareString(int i, ColumnVector other, int otherRow) {
             if (other instanceof Str o) {
-                // Both sides are Arrow buffers: order them byte for byte, no Strings involved.
-                // The pointers are reused, so the comparison itself allocates nothing.
-                return v.getDataPointer(i, mine).compareTo(o.v.getDataPointer(otherRow, theirs));
+                // Both sides are Arrow buffers: order them byte for byte where they lie.
+                Raw a = raw();
+                Raw b = o.raw();
+                boolean an = a.isNull(i);
+                boolean bn = b.isNull(otherRow);
+                if (an || bn) return an == bn ? 0 : (an ? -1 : 1);
+                return a.compare(a.start(i), a.end(i), b, b.start(otherRow), b.end(otherRow));
             }
             return ColumnVector.super.compareString(i, other, otherRow);
         }
@@ -163,7 +179,7 @@ public final class ArrowColumns {
          */
         @Override
         public int charLength(int i) {
-            if (v.isNull(i)) return 0;
+            if (raw().isNull(i)) return 0;
             int len = load(i);
             if (!Utf8Bytes.isAscii(scratch, 0, len)) return Utf8Bytes.charLength(scratch, 0, len);
             return len;
@@ -172,7 +188,7 @@ public final class ArrowColumns {
         /** Appends a character range straight from the buffer, ASCII permitting. */
         @Override
         public void appendRangeTo(StringBuilder sb, int i, int from, int to) {
-            if (v.isNull(i)) return;
+            if (raw().isNull(i)) return;
             int len = load(i);
             if (!Utf8Bytes.isAscii(scratch, 0, len)) {
                 Utf8Bytes.appendRange(scratch, 0, len, Math.max(0, from), Math.max(0, to), sb);
@@ -220,23 +236,19 @@ public final class ArrowColumns {
 
         @Override public DataType type() { return declaredType; }
         @Override public int size() { return v.getValueCount(); }
-        @Override public boolean isNull(int i) { return v.isNull(i); }
+        @Override public boolean isNull(int i) { return text.isNull(i); }
 
         /** The value is still the text it was read as, which is what this column is for. */
         @Override public boolean holdsText() { return true; }
 
         @Override
         public int byteLength(int i) {
-            return v.isNull(i) ? 0 : v.getEndOffset(i) - v.getStartOffset(i);
+            return text.byteLength(i);
         }
 
         @Override
         public int copyBytes(int i, byte[] dst, int at) {
-            if (v.isNull(i)) return 0;
-            int start = v.getStartOffset(i);
-            int len = v.getEndOffset(i) - start;
-            v.getDataBuffer().getBytes(start, dst, at, len);
-            return len;
+            return text.copyBytes(i, dst, at);
         }
         @Override public String getString(int i) { return text.getString(i); }
         @Override public void appendTo(StringBuilder sb, int i) { text.appendTo(sb, i); }
@@ -344,19 +356,28 @@ public final class ArrowColumns {
 
         Int(IntVector v) { this.v = v; }
 
+        /** Views onto the vector's buffers, made on first read; see {@link Raw}. */
+        private Raw raw;
+
+        private Raw raw() {
+            Raw r = raw;
+            if (r == null) raw = r = new Raw(v);
+            return r;
+        }
+
         FieldVector vector() { return v; }
 
         @Override public DataType type() { return DataType.INT; }
         @Override public int size() { return v.getValueCount(); }
-        @Override public boolean isNull(int i) { return v.isNull(i); }
-        @Override public String getString(int i) { return v.isNull(i) ? null : Integer.toString(v.get(i)); }
+        @Override public boolean isNull(int i) { return raw().isNull(i); }
+        @Override public String getString(int i) { return raw().isNull(i) ? null : Integer.toString(raw().intAt(i)); }
         // A null renders as nothing. Arrow throws on reading a null value, so the check is not
         // optional here the way it is for a column that would just hand back a null reference.
-        @Override public void appendTo(StringBuilder sb, int i) { if (!v.isNull(i)) sb.append(v.get(i)); }
-        @Override public int getInt(int i) { return v.get(i); }
-        @Override public long getLong(int i) { return v.get(i); }
-        @Override public double getDouble(int i) { return v.get(i); }
-        @Override public boolean getBoolean(int i) { return v.get(i) != 0; }
+        @Override public void appendTo(StringBuilder sb, int i) { if (!raw().isNull(i)) sb.append(raw().intAt(i)); }
+        @Override public int getInt(int i) { return raw().intAt(i); }
+        @Override public long getLong(int i) { return raw().intAt(i); }
+        @Override public double getDouble(int i) { return raw().intAt(i); }
+        @Override public boolean getBoolean(int i) { return raw().intAt(i) != 0; }
     }
 
     private static final class Long implements ColumnVector {
@@ -366,17 +387,26 @@ public final class ArrowColumns {
 
         Long(BigIntVector v) { this.v = v; }
 
+        /** Views onto the vector's buffers, made on first read; see {@link Raw}. */
+        private Raw raw;
+
+        private Raw raw() {
+            Raw r = raw;
+            if (r == null) raw = r = new Raw(v);
+            return r;
+        }
+
         FieldVector vector() { return v; }
 
         @Override public DataType type() { return DataType.LONG; }
         @Override public int size() { return v.getValueCount(); }
-        @Override public boolean isNull(int i) { return v.isNull(i); }
-        @Override public String getString(int i) { return v.isNull(i) ? null : java.lang.Long.toString(v.get(i)); }
-        @Override public void appendTo(StringBuilder sb, int i) { if (!v.isNull(i)) sb.append(v.get(i)); }
-        @Override public int getInt(int i) { return (int) v.get(i); }
-        @Override public long getLong(int i) { return v.get(i); }
-        @Override public double getDouble(int i) { return v.get(i); }
-        @Override public boolean getBoolean(int i) { return v.get(i) != 0; }
+        @Override public boolean isNull(int i) { return raw().isNull(i); }
+        @Override public String getString(int i) { return raw().isNull(i) ? null : java.lang.Long.toString(raw().longAt(i)); }
+        @Override public void appendTo(StringBuilder sb, int i) { if (!raw().isNull(i)) sb.append(raw().longAt(i)); }
+        @Override public int getInt(int i) { return (int) raw().longAt(i); }
+        @Override public long getLong(int i) { return raw().longAt(i); }
+        @Override public double getDouble(int i) { return raw().longAt(i); }
+        @Override public boolean getBoolean(int i) { return raw().longAt(i) != 0; }
     }
 
     private static final class Dbl implements ColumnVector {
@@ -386,17 +416,26 @@ public final class ArrowColumns {
 
         Dbl(Float8Vector v) { this.v = v; }
 
+        /** Views onto the vector's buffers, made on first read; see {@link Raw}. */
+        private Raw raw;
+
+        private Raw raw() {
+            Raw r = raw;
+            if (r == null) raw = r = new Raw(v);
+            return r;
+        }
+
         FieldVector vector() { return v; }
 
         @Override public DataType type() { return DataType.DOUBLE; }
         @Override public int size() { return v.getValueCount(); }
-        @Override public boolean isNull(int i) { return v.isNull(i); }
-        @Override public String getString(int i) { return v.isNull(i) ? null : java.lang.Double.toString(v.get(i)); }
-        @Override public void appendTo(StringBuilder sb, int i) { if (!v.isNull(i)) sb.append(v.get(i)); }
-        @Override public int getInt(int i) { return (int) v.get(i); }
-        @Override public long getLong(int i) { return (long) v.get(i); }
-        @Override public double getDouble(int i) { return v.get(i); }
-        @Override public boolean getBoolean(int i) { return v.get(i) != 0; }
+        @Override public boolean isNull(int i) { return raw().isNull(i); }
+        @Override public String getString(int i) { return raw().isNull(i) ? null : java.lang.Double.toString(raw().doubleAt(i)); }
+        @Override public void appendTo(StringBuilder sb, int i) { if (!raw().isNull(i)) sb.append(raw().doubleAt(i)); }
+        @Override public int getInt(int i) { return (int) raw().doubleAt(i); }
+        @Override public long getLong(int i) { return (long) raw().doubleAt(i); }
+        @Override public double getDouble(int i) { return raw().doubleAt(i); }
+        @Override public boolean getBoolean(int i) { return raw().doubleAt(i) != 0; }
     }
 
     private static final class Bool implements ColumnVector {
@@ -406,16 +445,104 @@ public final class ArrowColumns {
 
         Bool(BitVector v) { this.v = v; }
 
+        /** Views onto the vector's buffers, made on first read; see {@link Raw}. */
+        private Raw raw;
+
+        private Raw raw() {
+            Raw r = raw;
+            if (r == null) raw = r = new Raw(v);
+            return r;
+        }
+
         FieldVector vector() { return v; }
 
         @Override public DataType type() { return DataType.BOOLEAN; }
         @Override public int size() { return v.getValueCount(); }
-        @Override public boolean isNull(int i) { return v.isNull(i); }
-        @Override public String getString(int i) { return v.isNull(i) ? null : java.lang.Boolean.toString(v.get(i) != 0); }
-        @Override public void appendTo(StringBuilder sb, int i) { if (!v.isNull(i)) sb.append(v.get(i) != 0); }
-        @Override public int getInt(int i) { return v.get(i); }
-        @Override public long getLong(int i) { return v.get(i); }
-        @Override public double getDouble(int i) { return v.get(i); }
-        @Override public boolean getBoolean(int i) { return v.get(i) != 0; }
+        @Override public boolean isNull(int i) { return raw().isNull(i); }
+        @Override public String getString(int i) { return raw().isNull(i) ? null : java.lang.Boolean.toString(raw().bitAt(i)); }
+        @Override public void appendTo(StringBuilder sb, int i) { if (!raw().isNull(i)) sb.append(raw().bitAt(i)); }
+        @Override public int getInt(int i) { return (raw().bitAt(i) ? 1 : 0); }
+        @Override public long getLong(int i) { return (raw().bitAt(i) ? 1 : 0); }
+        @Override public double getDouble(int i) { return (raw().bitAt(i) ? 1 : 0); }
+        @Override public boolean getBoolean(int i) { return raw().bitAt(i); }
+    }
+
+    /**
+     * Views onto a vector's buffers, read directly.
+     *
+     * Every read through Arrow's own API checks the buffer's reference count and bounds and
+     * looks the buffer up again; for a value a cell wide that is most of the read. A batch's
+     * buffers do not change once it is built, so they are viewed once, as memory segments, and
+     * read straight from: the segment checks its bounds, which the JIT hoists out of a loop.
+     */
+    static final class Raw {
+        private static final java.lang.foreign.ValueLayout.OfInt INT =
+                java.lang.foreign.ValueLayout.JAVA_INT_UNALIGNED.withOrder(java.nio.ByteOrder.LITTLE_ENDIAN);
+        private static final java.lang.foreign.ValueLayout.OfLong LONG =
+                java.lang.foreign.ValueLayout.JAVA_LONG_UNALIGNED.withOrder(java.nio.ByteOrder.LITTLE_ENDIAN);
+        private static final java.lang.foreign.ValueLayout.OfDouble DOUBLE =
+                java.lang.foreign.ValueLayout.JAVA_DOUBLE_UNALIGNED.withOrder(java.nio.ByteOrder.LITTLE_ENDIAN);
+        private static final java.lang.foreign.ValueLayout.OfByte BYTE = java.lang.foreign.ValueLayout.JAVA_BYTE;
+
+        final java.lang.foreign.MemorySegment validity;
+        final java.lang.foreign.MemorySegment data;
+        final java.lang.foreign.MemorySegment offsets;
+
+        Raw(FieldVector v) {
+            this.validity = view(v.getValidityBuffer());
+            this.data = view(v.getDataBuffer());
+            this.offsets = v instanceof org.apache.arrow.vector.BaseVariableWidthVector
+                    ? view(v.getOffsetBuffer()) : null;
+        }
+
+        static java.lang.foreign.MemorySegment view(ArrowBuf b) {
+            long capacity = b.capacity();
+            return capacity == 0 ? java.lang.foreign.MemorySegment.NULL
+                    : java.lang.foreign.MemorySegment.ofAddress(b.memoryAddress()).reinterpret(capacity);
+        }
+
+        boolean isNull(int i) {
+            return (validity.get(BYTE, i >>> 3) & (1 << (i & 7))) == 0;
+        }
+
+        int intAt(int i) {
+            return data.get(INT, 4L * i);
+        }
+
+        long longAt(int i) {
+            return data.get(LONG, 8L * i);
+        }
+
+        double doubleAt(int i) {
+            return data.get(DOUBLE, 8L * i);
+        }
+
+        boolean bitAt(int i) {
+            return (data.get(BYTE, i >>> 3) & (1 << (i & 7))) != 0;
+        }
+
+        /** Where a variable-width value begins in {@link #data}, and ({@link #end}) ends. */
+        int start(int i) {
+            return offsets.get(INT, 4L * i);
+        }
+
+        int end(int i) {
+            return offsets.get(INT, 4L * (i + 1));
+        }
+
+        void copy(int from, byte[] dst, int at, int len) {
+            java.lang.foreign.MemorySegment.copy(data, BYTE, from, dst, at, len);
+        }
+
+        /** Orders {@code data[aFrom, aTo)} against {@code other.data[bFrom, bTo)} byte for byte. */
+        int compare(int aFrom, int aTo, Raw other, int bFrom, int bTo) {
+            long m = java.lang.foreign.MemorySegment.mismatch(data, aFrom, aTo, other.data, bFrom, bTo);
+            if (m < 0) return 0;
+            int aLen = aTo - aFrom;
+            int bLen = bTo - bFrom;
+            if (m == aLen) return -1;
+            if (m == bLen) return 1;
+            return (data.get(BYTE, aFrom + m) & 0xff) - (other.data.get(BYTE, bFrom + m) & 0xff);
+        }
     }
 }
