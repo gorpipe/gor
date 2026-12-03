@@ -45,6 +45,11 @@ public final class ScriptContext implements ExecutionContext {
     }
 
     @Override
+    public java.util.Map<String, Integer> chromosomeSizes() {
+        return delegate.chromosomeSizes();
+    }
+
+    @Override
     public java.util.Set<String> asOld() {
         return delegate.asOld();
     }

@@ -102,8 +102,10 @@ public final class GroupWindowExec implements PhysicalPlan {
         private final AggregateKernel aggregate;
         private final RunKernel runs;
         private final KeyKernel keys;
+        private final Map<String, Integer> chromosomeSizes;
 
         Grouper(ExecutionContext ctx) {
+            this.chromosomeSizes = ctx.chromosomeSizes();
             // -cdist counts distinct rows, which means rendering each row; nothing else needs
             // that, so it is only done when asked for.
             boolean needRowText = aggs.stream().anyMatch(a -> a.fn() == AggFn.CDIST);
@@ -156,14 +158,14 @@ public final class GroupWindowExec implements PhysicalPlan {
 
         /** The input is done: the last bin's groups go into {@code out}. */
         void finish(List<Object[]> out) {
-            flush(out, groups, curChr, curBin);
+            flush(out, groups, curChr, curBin, chromosomeSizes);
             curChr = null;
         }
 
         /** Moves to the given bin, handing out the previous one's groups if it is a new one. */
         private void enter(String groupChr, int bin, List<Object[]> out) {
             if (curChr == null || !groupChr.equals(curChr) || bin != curBin) {
-                flush(out, groups, curChr, curBin);
+                flush(out, groups, curChr, curBin, chromosomeSizes);
                 curChr = groupChr;
                 curBin = bin;
             }
@@ -277,18 +279,26 @@ public final class GroupWindowExec implements PhysicalPlan {
         };
     }
 
-    private void flush(List<Object[]> out, Map<GroupKey, Group> groups, String chr, int bin) {
+    private void flush(List<Object[]> out, Map<GroupKey, Group> groups, String chr, int bin,
+                       Map<String, Integer> chromosomeSizes) {
         if (chr == null) return;
+        int stop = stopFor(chr, bin, chromosomeSizes);
         for (Group g : groups.values()) {
-            out.add(g.emit(chr, bin));
+            out.add(g.emit(chr, bin, stop));
         }
         groups.clear();
     }
 
-    private int stopFor(int bin) {
+    /**
+     * Where a bin ends: a numeric bin after its size; a chromosome's at the chromosome's length
+     * in the reference build, or at {@link #WHOLE_BIN_STOP} for one the build does not know, as
+     * old gorpipe does; the genome's at {@link #WHOLE_BIN_STOP}.
+     */
+    private int stopFor(String chr, int bin, Map<String, Integer> chromosomeSizes) {
         return switch (mode) {
             case NUMERIC -> bin + binSize;
-            case CHROM, GENOME -> WHOLE_BIN_STOP;
+            case CHROM -> chromosomeSizes.getOrDefault(chr, WHOLE_BIN_STOP);
+            case GENOME -> WHOLE_BIN_STOP;
         };
     }
 
@@ -424,13 +434,13 @@ public final class GroupWindowExec implements PhysicalPlan {
             sb.append(s);
         }
 
-        Object[] emit(String chr, int bin) {
+        Object[] emit(String chr, int bin, int stop) {
             Object[] row = new Object[outSchema.size()];
             int c = 0;
             row[c++] = chr;
             if (binned) {
                 row[c++] = bin;
-                row[c++] = stopFor(bin);
+                row[c++] = stop;
             } else {
                 row[c++] = firstPos;
             }

@@ -183,7 +183,8 @@ public class GroupCompatTest {
 
     @Test
     public void chromBinGroupsWholeChromosome() {
-        assertEquals(List.of("chr1\t0\t1000000000\t5"), run("gor x | group chrom -count"));
+        // The bin ends at the chromosome's length in the reference build, the generic one here.
+        assertEquals(List.of("chr1\t0\t250000000\t5"), run("gor x | group chrom -count"));
     }
 
     // --- validation ---

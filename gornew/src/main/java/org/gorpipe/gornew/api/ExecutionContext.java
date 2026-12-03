@@ -31,6 +31,15 @@ public interface ExecutionContext extends AutoCloseable {
     }
 
     /**
+     * The length of each chromosome of the reference build the query runs against, by name.
+     * GROUP CHROM ends a chromosome's bin there. The default is the generic build old gorpipe
+     * uses when a project names none.
+     */
+    default java.util.Map<String, Integer> chromosomeSizes() {
+        return org.gorpipe.gor.reference.ReferenceBuildDefaults.buildSizeGeneric();
+    }
+
+    /**
      * Native commands this query runs on old gorpipe instead, through the adapters — to compare
      * the two. See {@link RunAsOld}.
      */

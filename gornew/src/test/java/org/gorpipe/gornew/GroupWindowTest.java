@@ -60,8 +60,9 @@ public class GroupWindowTest {
         var ctx = ctxFor(TestSources.sampleGor());
         List<String> rows = run(ctx, "gor sample.gor | group chrom -count");
         assertEquals(2, rows.size());
-        assertEquals("chr1\t0\t1000000000\t3", rows.get(0));
-        assertEquals("chr2\t0\t1000000000\t2", rows.get(1));
+        // A chromosome's bin ends at its length in the reference build: the generic one here.
+        assertEquals("chr1\t0\t250000000\t3", rows.get(0));
+        assertEquals("chr2\t0\t250000000\t2", rows.get(1));
     }
 
     @Test
@@ -80,7 +81,7 @@ public class GroupWindowTest {
         String[] c1 = rows.get(0).split("\t");
         assertEquals("chr1", c1[0]);
         assertEquals("0", c1[1]);
-        assertEquals("1000000000", c1[2]);
+        assertEquals("250000000", c1[2]);
         assertEquals("600", c1[3]);
         assertEquals("100", c1[4]);
         assertEquals("300", c1[5]);
