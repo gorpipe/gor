@@ -38,7 +38,8 @@ public final class BenchRunner {
                               Map<String, Double> minMillis,
                               Map<String, Double> cpuMillis,
                               Map<String, Double> spreadPercent,
-                              Map<String, Long> arrowPeakBytes) {
+                              Map<String, Long> arrowPeakBytes,
+                              Map<String, Long> offHeapBytesPerRun) {
 
         public String variant() {
             return BenchCase.variantId(shape, format);
@@ -90,6 +91,7 @@ public final class BenchRunner {
         Map<String, Double> cpu = new LinkedHashMap<>();
         Map<String, Double> spread = new LinkedHashMap<>();
         Map<String, Long> peak = new LinkedHashMap<>();
+        Map<String, Long> offHeap = new LinkedHashMap<>();
         String first = null;
         for (String model : c.models()) {
             String format = c.nativeFormats().get(model);
@@ -110,6 +112,7 @@ public final class BenchRunner {
                 cpu.put(model, r.cpuNanosPerRun() / 1e6);
                 spread.put(model, r.spreadPercent());
                 peak.put(model, 0L);
+                offHeap.put(model, 0L);
                 continue;
             }
             RowModelBenchmark bench = new RowModelBenchmark(
@@ -123,10 +126,11 @@ public final class BenchRunner {
                 cpu.put(r.model(), r.cpuNanosPerRun() / 1e6);
                 spread.put(r.model(), r.spreadPercent());
                 peak.put(r.model(), r.arrowPeakBytes());
+                offHeap.put(r.model(), r.offHeapBytesPerRun());
             }
         }
         return new Measurement(c.id(), shape, BenchCase.NATIVE, first, rows, heap, heapSpread,
-                median, minMillis, cpu, spread, peak);
+                median, minMillis, cpu, spread, peak, offHeap);
     }
 
     private Measurement measure(BenchCase c, String shape, String format) {
@@ -144,6 +148,7 @@ public final class BenchRunner {
         Map<String, Double> cpu = new LinkedHashMap<>();
         Map<String, Double> spread = new LinkedHashMap<>();
         Map<String, Long> peak = new LinkedHashMap<>();
+        Map<String, Long> offHeap = new LinkedHashMap<>();
 
         List<String> gornewModels = new ArrayList<>(c.models());
         boolean wantsOld = gornewModels.remove(OldEngineBenchmark.MODEL);
@@ -161,6 +166,7 @@ public final class BenchRunner {
                 cpu.put(r.model(), r.cpuNanosPerRun() / 1e6);
                 spread.put(r.model(), r.spreadPercent());
                 peak.put(r.model(), r.arrowPeakBytes());
+                offHeap.put(r.model(), r.offHeapBytesPerRun());
             }
         }
 
@@ -176,10 +182,11 @@ public final class BenchRunner {
             cpu.put(OldEngineBenchmark.MODEL, r.cpuNanosPerRun() / 1e6);
             spread.put(OldEngineBenchmark.MODEL, r.spreadPercent());
             peak.put(OldEngineBenchmark.MODEL, 0L);
+            offHeap.put(OldEngineBenchmark.MODEL, 0L);
         }
 
         return new Measurement(c.id(), shape, format, query, rows, heap, heapSpread,
-                median, minMillis, cpu, spread, peak);
+                median, minMillis, cpu, spread, peak, offHeap);
     }
 
     /**
@@ -208,23 +215,25 @@ public final class BenchRunner {
     /** Renders the measurements as a fixed-width table, one line per variant and model. */
     public static String format(List<Measurement> measurements) {
         StringBuilder sb = new StringBuilder();
-        sb.append(String.format("%-22s %-12s %-7s %7s %9s %11s %8s %9s %8s %8s %9s%n",
+        sb.append(String.format("%-22s %-12s %-7s %7s %9s %11s %8s %9s %8s %8s %9s %12s%n",
                 "case", "shape", "format", "model", "rows",
-                "heap MB", "heap+/-", "wall ms", "min ms", "cpu ms", "arrow MB"));
+                "heap MB", "heap+/-", "wall ms", "min ms", "cpu ms", "arrow MB", "off-heap MB"));
         List<Measurement> disagreements = new ArrayList<>();
         for (Measurement m : measurements) {
             if (m.rowsDisagree()) disagreements.add(m);
             for (String model : m.heapBytesPerRun().keySet()) {
                 long heap = m.heapBytesPerRun().get(model);
                 long peak = m.arrowPeakBytes().getOrDefault(model, 0L);
-                sb.append(String.format("%-22s %-12s %-7s %7s %9d %11s %7.0f%% %9.1f %8.1f %8.1f %9s%n",
+                long offHeap = m.offHeapBytesPerRun().getOrDefault(model, 0L);
+                sb.append(String.format("%-22s %-12s %-7s %7s %9d %11s %7.0f%% %9.1f %8.1f %8.1f %9s %12s%n",
                         m.caseId(), m.shape(), m.format(), model, m.rows().get(model),
                         heap < 0 ? "n/a" : String.format("%.1f", heap / 1048576.0),
                         m.heapSpreadPercent().getOrDefault(model, 0.0),
                         m.medianMillis().get(model),
                         m.minMillis().get(model),
                         m.cpuMillis().get(model),
-                        peak == 0 ? "-" : String.format("%.1f", peak / 1048576.0)));
+                        peak == 0 ? "-" : String.format("%.1f", peak / 1048576.0),
+                        offHeap == 0 ? "-" : String.format("%.1f", offHeap / 1048576.0)));
             }
         }
         sb.append(disagreementNote(disagreements));
@@ -264,6 +273,10 @@ public final class BenchRunner {
                     return heap == null ? null : String.format("%.1f", heap / 1048576.0);
                 });
                 appendCells(sb, models, m, model -> {
+                    Long off = m.offHeapBytesPerRun().get(model);
+                    return off == null ? null : off == 0 ? "-" : String.format("%.1f", off / 1048576.0);
+                });
+                appendCells(sb, models, m, model -> {
                     Double wall = m.medianMillis().get(model);
                     return wall == null ? null : String.format("%.1f", wall);
                 });
@@ -281,7 +294,7 @@ public final class BenchRunner {
     private static String header(List<String> models) {
         StringBuilder sb = new StringBuilder();
         sb.append(String.format("%-8s %9s", "format", "rows"));
-        for (String block : List.of("heap MB", "wall ms", "cpu ms")) {
+        for (String block : List.of("heap MB", "off-heap MB", "wall ms", "cpu ms")) {
             sb.append("  |");
             for (String model : models) {
                 sb.append(String.format(" %8s", abbreviate(model, block)));
@@ -295,6 +308,7 @@ public final class BenchRunner {
     private static String abbreviate(String model, String block) {
         String figure = switch (block) {
             case "heap MB" -> "MB";
+            case "off-heap MB" -> "off";
             case "wall ms" -> "ms";
             default -> "cpu";
         };

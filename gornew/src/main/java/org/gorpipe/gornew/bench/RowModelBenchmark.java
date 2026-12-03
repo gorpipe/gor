@@ -50,7 +50,15 @@ public final class RowModelBenchmark {
     /** What one model did with one query, per iteration. */
     public record Result(String model, long rows, long outputHash,
                          List<Long> nanos, List<Long> heapBytes, List<Long> cpuNanos,
-                         long arrowPeakBytes) {
+                         long arrowPeakBytes, List<Long> offHeapBytes) {
+
+        /**
+         * Off-heap bytes allocated by one run — Arrow's buffers, which the heap figure does not
+         * see — the minimum observed, as for the heap. Zero for a run that allocated none.
+         */
+        public long offHeapBytesPerRun() {
+            return offHeapBytes.isEmpty() ? 0 : min(offHeapBytes);
+        }
 
         public long medianNanos() {
             return median(nanos);
@@ -167,14 +175,17 @@ public final class RowModelBenchmark {
         List<Long> nanos = new ArrayList<>(iterations);
         List<Long> heap = new ArrayList<>(iterations);
         List<Long> cpu = new ArrayList<>(iterations);
+        List<Long> offHeap = new ArrayList<>(iterations);
         long rows = 0;
         long hash = 0;
         long arrowPeak = 0;
 
         for (int i = 0; i < iterations; i++) {
+            long offHeapBefore = org.gorpipe.gornew.arrow.ArrowMemory.allocatedBytes();
             long start = System.nanoTime();
             Run r = executeAll(queries, modelName);
             nanos.add(System.nanoTime() - start);
+            offHeap.add(org.gorpipe.gornew.arrow.ArrowMemory.allocatedBytes() - offHeapBefore);
             heap.add(r.heapBytes);
             cpu.add(r.cpuNanos);
             rows = r.rows;
@@ -182,7 +193,7 @@ public final class RowModelBenchmark {
             arrowPeak = Math.max(arrowPeak, r.arrowPeak);
         }
 
-        return new Result(modelName, rows, hash, nanos, heap, cpu, arrowPeak);
+        return new Result(modelName, rows, hash, nanos, heap, cpu, arrowPeak, offHeap);
     }
 
     private record Run(long rows, long hash, long arrowPeak, long heapBytes, long cpuNanos) {}
@@ -342,11 +353,11 @@ public final class RowModelBenchmark {
         if (!results.isEmpty()) {
             sb.append("rows:  ").append(results.get(0).rows()).append('\n');
         }
-        sb.append(String.format("%-10s %6s %11s %11s %8s %10s %11s %8s %13s%n",
+        sb.append(String.format("%-10s %6s %11s %11s %8s %10s %11s %8s %13s %15s%n",
                 "model", "iters", "median ms", "min ms", "spread",
-                "cpu ms", "heap MB/run", "heap +/-", "arrow peak MB"));
+                "cpu ms", "heap MB/run", "heap +/-", "arrow peak MB", "off-heap MB/run"));
         for (Result r : results) {
-            sb.append(String.format("%-10s %6d %11.2f %11.2f %7.0f%% %10s %11s %7.0f%% %13s%n",
+            sb.append(String.format("%-10s %6d %11.2f %11.2f %7.0f%% %10s %11s %7.0f%% %13s %15s%n",
                     r.model(),
                     r.nanos().size(),
                     r.medianNanos() / 1e6,
@@ -355,7 +366,8 @@ public final class RowModelBenchmark {
                     r.cpuNanosPerRun() < 0 ? "n/a" : String.format("%.1f", r.cpuNanosPerRun() / 1e6),
                     r.heapBytesPerRun() < 0 ? "n/a" : String.format("%.1f", r.heapBytesPerRun() / 1048576.0),
                     r.heapSpreadPercent(),
-                    r.arrowPeakBytes() == 0 ? "-" : String.format("%.1f", r.arrowPeakBytes() / 1048576.0)));
+                    r.arrowPeakBytes() == 0 ? "-" : String.format("%.1f", r.arrowPeakBytes() / 1048576.0),
+                    r.offHeapBytesPerRun() == 0 ? "-" : String.format("%.1f", r.offHeapBytesPerRun() / 1048576.0)));
         }
         return sb.toString();
     }

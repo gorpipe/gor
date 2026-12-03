@@ -2,7 +2,6 @@ package org.gorpipe.gornew.arrow;
 
 import org.apache.arrow.memory.ArrowBuf;
 import org.apache.arrow.memory.BufferAllocator;
-import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.FieldVector;
@@ -72,7 +71,7 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
 
     public ArrowFileDataSource(Path path) {
         this.path = path;
-        try (BufferAllocator allocator = new RootAllocator(Long.MAX_VALUE);
+        try (BufferAllocator allocator = ArrowMemory.newRoot();
              FileChannel channel = FileChannel.open(path, StandardOpenOption.READ);
              ArrowFileReader reader = new ArrowFileReader(channel, allocator)) {
             this.schema = ArrowSchemas.toGornew(reader.getVectorSchemaRoot().getSchema());
@@ -218,7 +217,7 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
             // the transferred buffers move up to the parent and live as long as their batch.
             this.allocator = model instanceof ArrowRowModel arrow
                     ? arrow.allocator().newChildAllocator("arrow-file-read", 0, Long.MAX_VALUE)
-                    : new RootAllocator(Long.MAX_VALUE);
+                    : ArrowMemory.newRoot();
             FileChannel ch = null;
             ArrowFileReader rd = null;
             try {

@@ -36,7 +36,7 @@ public final class ArrowRowModel implements RowModel {
     private final BufferAllocator allocator;
 
     public ArrowRowModel() {
-        this(new RootAllocator(Long.MAX_VALUE));
+        this(ArrowMemory.newRoot());
     }
 
     ArrowRowModel(BufferAllocator allocator) {

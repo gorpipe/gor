@@ -1,7 +1,6 @@
 package org.gorpipe.gornew.arrow;
 
 import org.apache.arrow.memory.BufferAllocator;
-import org.apache.arrow.memory.RootAllocator;
 import org.apache.arrow.vector.BigIntVector;
 import org.apache.arrow.vector.BitVector;
 import org.apache.arrow.vector.FieldVector;
@@ -72,7 +71,7 @@ public final class ArrowFileSink implements AutoCloseable {
      *              move into the writer — Arrow moves buffers only within one root allocator
      */
     public ArrowFileSink(Path path, Schema schema, BufferAllocator query) {
-        this.allocator = query == null ? new RootAllocator(Long.MAX_VALUE)
+        this.allocator = query == null ? ArrowMemory.newRoot()
                 : query.newChildAllocator("arrow-file-sink", 0, Long.MAX_VALUE);
         this.types = new DataType[schema.size()];
         for (int c = 0; c < types.length; c++) types[c] = schema.field(c).type();
