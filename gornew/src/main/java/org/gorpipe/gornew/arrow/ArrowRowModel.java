@@ -292,7 +292,7 @@ public final class ArrowRowModel implements RowModel {
      * on the way in and formatting them again on the way out is work for nothing. An operator
      * writing a computed value uses a typed setter and gets a typed vector, as before.
      */
-    private final class ArrowBuilder implements BatchBuilder {
+    final class ArrowBuilder implements BatchBuilder {
         private final Schema schema;
         private final int capacity;
         /** Null until the column's first value says how it should be held. */
@@ -456,6 +456,20 @@ public final class ArrowRowModel implements RowModel {
         }
 
         /** Records how far a column has been written, for a conversion that has to redo it. */
+        /**
+         * Copies a text cell from another Arrow vector, vector to vector, in one copy. False when
+         * the column does not hold text, and the caller copies it some other way.
+         */
+        boolean copyText(int col, int row, VarCharVector from, int fromRow) {
+            if (schema.field(col).type() != DataType.STRING && vectors.get(col) != null && !asText[col]) {
+                return false;
+            }
+            VarCharVector target = (VarCharVector) vector(col, true);
+            target.copyFromSafe(fromRow, row, from);
+            fill(col, row);
+            return true;
+        }
+
         private void fill(int col, int row) {
             if (row >= filled[col]) filled[col] = row + 1;
         }

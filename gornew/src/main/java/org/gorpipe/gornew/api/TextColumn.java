@@ -39,6 +39,20 @@ public final class TextColumn implements ColumnVector, NumericArrays {
         return starts[i];
     }
 
+    /** The bytes every value lives in, for a copy within the heap model. */
+    byte[] block() {
+        return block;
+    }
+
+    /** Where value {@code i} begins in {@link #block}, and ({@link #endOf}) ends. */
+    int startOf(int i) {
+        return starts[i];
+    }
+
+    int endOf(int i) {
+        return starts[i + 1];
+    }
+
     private int length(int i) {
         return starts[i + 1] - starts[i];
     }

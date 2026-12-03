@@ -44,6 +44,10 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
             dst.setNull(dstCol, dstRow);
             return true;
         }
+        // Arrow to Arrow: the cell goes vector to vector, without a copy out on the way.
+        if (dst instanceof ArrowRowModel.ArrowBuilder ab && ab.copyText(dstCol, dstRow, v, srcRow)) {
+            return true;
+        }
         int start = v.getStartOffset(srcRow);
         int len = v.getEndOffset(srcRow) - start;
         byte[] buf = COPY_SCRATCH.get();
