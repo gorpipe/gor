@@ -97,9 +97,14 @@ final class RowBuffer {
     }
 
     void clear() {
-        // The arrays stay; only the cells written next time are read.
+        // The arrays stay; only the cells written next time are read. Null bits are only ever
+        // set, so the words the held rows used are zeroed — and only those: every bit past the
+        // last row is already zero, since a grown bitmap is padded with zeros and each clear
+        // zeroes what the rows before it used. Zeroing the whole capacity instead cost a join,
+        // which clears once per key, a quarter of its time.
+        int words = (size + 63) >>> 6;
         for (int c = 0; c < nulls.length; c++) {
-            java.util.Arrays.fill(nulls[c], 0L);
+            java.util.Arrays.fill(nulls[c], 0, words, 0L);
             textUsed[c] = 0;
         }
         size = 0;
