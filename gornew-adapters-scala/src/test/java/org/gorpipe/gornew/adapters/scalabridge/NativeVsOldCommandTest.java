@@ -61,6 +61,10 @@ public class NativeVsOldCommandTest {
             {"atmin", "gor at.gor | atmin 1000 -s Txt"},
             {"atmax", "gor at.gor | atmax chrom Val"}, {"atmax", "gor at.gor | atmax 1000 Val -last"},
             {"merge", "gor in.gor | merge other.gor"},
+            {"merge", "gor other.gor | merge in.gor"},
+            // Rows level in position, ordered by the rest of their text.
+            {"merge", "gor in.gor | merge in.gor"},
+            {"merge", "gor in.gor | merge -s other.gor"}, {"merge", "gor in.gor | merge -i other.gor"},
             {"join", "gor in.gor | join -snpsnp other.gor"},
             {"leftjoin", "gor in.gor | leftjoin -snpsnp other.gor"}};
 
@@ -73,9 +77,7 @@ public class NativeVsOldCommandTest {
      * Native commands known to answer differently from old gorpipe, found by this comparison.
      * Each is a native difference to fix; once fixed, its query comes off this list.
      */
-    private static final Set<String> NATIVE_DIFFERS = Set.of(
-            // Inputs with different columns: old gorpipe merges into their union; native fails.
-            "gor in.gor | merge other.gor");
+    private static final Set<String> NATIVE_DIFFERS = Set.of();
 
     @Test
     public void theOldOriginalThroughTheAdaptersAnswersAsOldGorpipe() throws IOException {

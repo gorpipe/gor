@@ -6,21 +6,44 @@ import java.util.List;
 
 public record Merge(LogicalPlan left, LogicalPlan right) implements LogicalPlan {
 
+    /**
+     * The left input's columns, then the right's that the left does not have, matched by name
+     * regardless of case — as old gorpipe has it. A row from either side is empty in the columns
+     * its side lacks. A column both sides have keeps its type if they agree on it, and is text
+     * if they do not.
+     */
     @Override
     public Schema schema() {
         Schema ls = left.schema();
         Schema rs = right.schema();
-        if (ls.size() != rs.size()) {
-            throw new IllegalArgumentException("MERGE schemas differ in column count: " + ls.size() + " vs " + rs.size());
-        }
-        for (int i = 0; i < ls.size(); i++) {
-            if (!ls.field(i).name().equalsIgnoreCase(rs.field(i).name())
-                    || ls.field(i).type() != rs.field(i).type()) {
-                throw new IllegalArgumentException(
-                        "MERGE column mismatch at " + i + ": " + ls.field(i) + " vs " + rs.field(i));
+        java.util.List<org.gorpipe.gornew.api.Field> fields = new java.util.ArrayList<>(ls.fields());
+        for (int j = 0; j < ls.size(); j++) {
+            int k = indexOfIgnoreCase(rs, ls.field(j).name());
+            if (k >= 0 && j >= 2 && rs.field(k).type() != ls.field(j).type()) {
+                fields.set(j, new org.gorpipe.gornew.api.Field(ls.field(j).name(),
+                        org.gorpipe.gornew.api.DataType.STRING));
             }
         }
-        return new Schema(ls.fields(), ls.genomicOrdered() && rs.genomicOrdered());
+        for (int k = 2; k < rs.size(); k++) {
+            if (indexOfIgnoreCase(ls, rs.field(k).name()) < 0) fields.add(rs.field(k));
+        }
+        return new Schema(fields, ls.genomicOrdered() && rs.genomicOrdered());
+    }
+
+    /** For each column of the merged schema, where it is in {@code side}, or -1. */
+    public static int[] layout(Schema merged, Schema side) {
+        int[] at = new int[merged.size()];
+        for (int j = 0; j < at.length; j++) {
+            at[j] = j < 2 ? j : indexOfIgnoreCase(side, merged.field(j).name());
+        }
+        return at;
+    }
+
+    private static int indexOfIgnoreCase(Schema s, String name) {
+        for (int i = 0; i < s.size(); i++) {
+            if (s.field(i).name().equalsIgnoreCase(name)) return i;
+        }
+        return -1;
     }
 
     @Override

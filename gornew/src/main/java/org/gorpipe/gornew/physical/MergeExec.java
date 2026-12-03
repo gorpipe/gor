@@ -23,13 +23,34 @@ public final class MergeExec implements PhysicalPlan {
     private final PhysicalPlan rightPlan;
     private final Schema outSchema;
     private final boolean ordered;
+    /** Each side's own columns after Chrom and Pos, in its own order: the text a tie is broken on. */
+    private final int[] leftTie;
+    private final int[] rightTie;
     private final AtomicLong rowsOut = new AtomicLong();
 
+    /** Two inputs of the output's own shape. */
     public MergeExec(PhysicalPlan leftPlan, PhysicalPlan rightPlan, Schema outSchema) {
+        this(leftPlan, rightPlan, outSchema, rest(outSchema), rest(outSchema));
+    }
+
+    /**
+     * @param leftTie  where the left input's own columns after Chrom and Pos are in the output,
+     *                 in the input's order; likewise {@code rightTie}
+     */
+    public MergeExec(PhysicalPlan leftPlan, PhysicalPlan rightPlan, Schema outSchema,
+                     int[] leftTie, int[] rightTie) {
         this.leftPlan = leftPlan;
         this.rightPlan = rightPlan;
         this.outSchema = outSchema;
         this.ordered = outSchema.genomicOrdered();
+        this.leftTie = leftTie.clone();
+        this.rightTie = rightTie.clone();
+    }
+
+    private static int[] rest(Schema s) {
+        int[] cols = new int[Math.max(0, s.size() - 2)];
+        for (int i = 0; i < cols.length; i++) cols[i] = i + 2;
+        return cols;
     }
 
     @Override
@@ -130,6 +151,8 @@ public final class MergeExec implements PhysicalPlan {
             this.rowOrder = model.prefersRowOrder();
             this.copy = model.kernel(org.gorpipe.gornew.api.kernels.CopyKernel.class)
                     .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericCopy);
+            this.render = model.kernel(org.gorpipe.gornew.api.kernels.RenderKernel.class)
+                    .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericRender);
         }
 
         @Override
@@ -219,9 +242,13 @@ public final class MergeExec implements PhysicalPlan {
             boolean haveLeft = leftCur.hasRow();
             boolean haveRight = rightCur.hasRow();
             if (haveLeft && leftCur.row == 0) {
-                // Ties go to the left, so the left may also go when its last row draws level.
-                if (!haveRight || leftCur.endsAtOrBefore(rightCur.chromosomeAt(rightCur.row),
-                        rightCur.positionAt(rightCur.row))) {
+                // A tie in position is decided by the rows' text, so only a batch that ends
+                // strictly before the right one's row can go whole.
+                if (!haveRight) return leftCur;
+                String rightChrom = rightCur.chromosomeAt(rightCur.row);
+                long rightPos = rightCur.positionAt(rightCur.row);
+                if (leftCur.endsAtOrBefore(rightChrom, rightPos)
+                        && !leftCur.endsAt(rightChrom, rightPos)) {
                     return leftCur;
                 }
             }
@@ -254,7 +281,7 @@ public final class MergeExec implements PhysicalPlan {
             int rEnd = rb.rowCount();
             int m = 0;
             while (m < room && lrow < lEnd && rrow < rEnd) {
-                // Ties go to the left, which is the order the row-at-a-time merge produced.
+                // A right row goes first only when it is strictly before: a full tie goes left.
                 boolean takeLeft = compareRows(leftCur, lrow, rightCur, rrow) <= 0;
                 picks[m] = takeLeft ? lrow++ : (rrow++ | BatchCopy.FROM_B);
                 m++;
@@ -279,11 +306,71 @@ public final class MergeExec implements PhysicalPlan {
             return count;
         }
 
-        /** Orders two rows of the two sides, without either cursor having to be there. */
+        /**
+         * Orders a left row against a right one, as old gorpipe's MERGE does: by chromosome, then
+         * position, then the rest of each row as the text its own input has it.
+         */
         private int compareRows(Cursor a, int aRow, Cursor b, int bRow) {
             int cmp = a.chromosomeAt(aRow).compareTo(b.chromosomeAt(bRow));
             if (cmp != 0) return cmp;
-            return java.lang.Long.compare(a.positionAt(aRow), b.positionAt(bRow));
+            cmp = java.lang.Long.compare(a.positionAt(aRow), b.positionAt(bRow));
+            if (cmp != 0) return cmp;
+            return compareRest(a.batch, aRow, b.batch, bRow);
+        }
+
+        /**
+         * Orders the rest of two rows — each side's own columns after Chrom and Pos, in its own
+         * order — as their tab-separated text would order, a cell at a time and without building
+         * the text: cells compare as text, an empty cell before any other, and a row whose cells
+         * run out first before the other.
+         */
+        private int compareRest(RecordBatch a, int aRow, RecordBatch b, int bRow) {
+            int n = Math.min(leftTie.length, rightTie.length);
+            for (int i = 0; i < n; i++) {
+                ColumnVector va = a.column(leftTie[i]);
+                ColumnVector vb = b.column(rightTie[i]);
+                int la = va.isNull(aRow) ? 0 : bytesOf(va, aRow, 0);
+                int lb = vb.isNull(bRow) ? 0 : bytesOf(vb, bRow, 1);
+                int cmp = la >= 0 && lb >= 0
+                        ? java.util.Arrays.compareUnsigned(cell[0], 0, la, cell[1], 0, lb)
+                        : textOf(va, aRow).compareTo(textOf(vb, bRow));
+                if (cmp != 0) return cmp;
+            }
+            return Integer.compare(leftTie.length, rightTie.length);
+        }
+
+        private final org.gorpipe.gornew.api.kernels.RenderKernel render;
+
+        /** One reused buffer per side, for a cell's bytes. */
+        private final byte[][] cell = {new byte[64], new byte[64]};
+
+        /**
+         * A cell's text as UTF-8 bytes in {@code cell[side]}, returning how many, or -1 when it
+         * cannot be had without a String: text is copied as it is held, a whole number written
+         * out in digits.
+         */
+        private int bytesOf(ColumnVector v, int row, int side) {
+            if (v.holdsText()) {
+                int len = v.byteLength(row);
+                if (cell[side].length < len) cell[side] = new byte[Integer.highestOneBit(len) * 2];
+                return v.copyBytes(row, cell[side], 0);
+            }
+            // Anything else as the model would write it out, which is the text old gorpipe has.
+            int bound = Math.max(64, render.upperBound(v, row));
+            if (cell[side].length < bound) cell[side] = new byte[Integer.highestOneBit(bound) * 2];
+            int written = render.render(v, row, cell[side], 0);
+            if (written != org.gorpipe.gornew.api.kernels.RenderKernel.DECLINED) return written;
+            DataType t = v.type();
+            if (t == DataType.INT || t == DataType.LONG) {
+                return org.gorpipe.gornew.api.Digits.write(v.getLong(row), cell[side], 0);
+            }
+            return -1;
+        }
+
+        private static String textOf(ColumnVector v, int row) {
+            if (v.isNull(row)) return "";
+            String s = v.getString(row);
+            return s == null ? "" : s;
         }
 
         @Override

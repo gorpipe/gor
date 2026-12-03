@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -58,27 +59,27 @@ public class ColumnPruningTest {
     }
 
     @Test
-    public void pruningGoesThroughAMergeOnBothSides() throws Exception {
+    public void pruningStopsAtAMerge() throws Exception {
+        // MERGE orders rows level in position by the rest of their text, as old gorpipe does,
+        // so it reads every column of both inputs, wanted after it or not.
         try (SimpleContext ctx = ctx()) {
             String q = "gor in.gor | merge in.gor | select Chrom,Pos,Gene";
-            List<String> want = List.of("Chrom", "Pos", "Gene");
-            assertEquals(List.of(want, want), delivered(ctx, q));
+            List<String> all = List.of("Chrom", "Pos", "Ref", "Alt", "Gene", "Count", "Val");
+            assertEquals(List.of(all, all), delivered(ctx, q));
             assertSameAnswer(ctx, q);
         }
     }
 
     @Test
-    public void aMergeInputCarryingAColumnOnlyItsFilterNeedsIsTrimmed() throws Exception {
-        // The WHERE needs Count and passes it on; the MERGE does not, and its two inputs have to
-        // be the same shape. The left input is cut down to match before it reaches the MERGE.
+    public void columnsAfterAMergeArePrunedThere() throws Exception {
+        // Nothing before the MERGE is narrowed — it reads every column — but what follows it is.
         try (SimpleContext ctx = ctx()) {
             String q = "gor in.gor | where Count > 500 | merge in.gor | select Chrom,Pos,Gene";
-            assertEquals(List.of(List.of("Chrom", "Pos", "Gene", "Count"), List.of("Chrom", "Pos", "Gene")),
-                    delivered(ctx, q));
+            List<String> all = List.of("Chrom", "Pos", "Ref", "Alt", "Gene", "Count", "Val");
+            assertEquals(List.of(all, all), delivered(ctx, q));
             LogicalPlan optimized = optimize(ctx, q);
             Merge merge = find(optimized, Merge.class);
-            assertTrue(merge.left() instanceof Projection);
-            assertEquals(names(merge.left().schema()), names(merge.right().schema()));
+            assertFalse(merge.left() instanceof Projection);
             assertSameAnswer(ctx, q);
         }
     }

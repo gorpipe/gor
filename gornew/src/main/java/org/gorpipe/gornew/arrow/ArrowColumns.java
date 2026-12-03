@@ -97,6 +97,23 @@ public final class ArrowColumns {
             return bytes == null ? null : new String(bytes, StandardCharsets.UTF_8);
         }
 
+        /** The value is held as its UTF-8 bytes, which can be copied out as they are. */
+        @Override public boolean holdsText() { return true; }
+
+        @Override
+        public int byteLength(int i) {
+            return v.isNull(i) ? 0 : v.getEndOffset(i) - v.getStartOffset(i);
+        }
+
+        @Override
+        public int copyBytes(int i, byte[] dst, int at) {
+            if (v.isNull(i)) return 0;
+            int start = v.getStartOffset(i);
+            int len = v.getEndOffset(i) - start;
+            v.getDataBuffer().getBytes(start, dst, at, len);
+            return len;
+        }
+
         /**
          * Copies one value's bytes into {@link #scratch}, returning how many there are.
          *

@@ -546,11 +546,11 @@ refined, its entry here is updated rather than a new one added.
 
 ### Open items
 
-- Native commands that answer differently from old gorpipe, found by running each against its
-  old original (`NativeVsOldCommandTest.NATIVE_DIFFERS`): GROUP bins (position 100 falls in
-  100–200, not 0–100), GROUP chrom's bin end (1,000,000,000, not the chromosome's length), SORT's
-  place for empty cells in a numeric sort, ATMAX's treatment of an empty cell, ATMIN's spelling of
-  decimals, and MERGE of inputs with different columns (fails; old gorpipe merges into their union).
+- MERGE reads every column of both inputs, since old gorpipe breaks a tie in position on the rest
+  of the rows' text, so pruning stops at a MERGE. A tie on a decimal column an Arrow file types
+  builds a String per cell, as no allocation-free decimal writer exists yet.
+- ATMAX/ATMIN with options (-s, -last, -gc, CHROM/GENOME bins) and MERGE with options run on old
+  gorpipe; gornew implements the plain forms.
 - Native commands are described for the column flow by classes beside the old-command adapters
   (`SourceAdapter`, `RowFilterAdapter`, ...), registered by name, and LEFTJOIN, VARJOIN, ATMAX,
   ATMIN, WRITE, NOR and PARTGOR have no description, so they count as reading every column. Each

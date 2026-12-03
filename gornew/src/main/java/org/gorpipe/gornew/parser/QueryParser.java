@@ -575,9 +575,20 @@ public final class QueryParser {
         return s;
     }
 
+    /**
+     * MERGE. gornew implements the plain form, {@code merge <file>}; any other — options -s, -i,
+     * -u, -e, -c — runs on old gorpipe through its adapter.
+     */
     private LogicalPlan parseMerge(LogicalPlan input, String args) {
         String path = args.trim();
         if (path.isEmpty()) throw new IllegalArgumentException("merge requires a path");
+        if (tokenizeArgs(path).size() != 1 || !input.schema().genomicOrdered()) {
+            if (oldCommands == null) {
+                throw new IllegalArgumentException("MERGE " + args
+                        + ": only merge <file> is implemented natively, and old gorpipe is not on the classpath");
+            }
+            return oldCommand(input, "merge", args);
+        }
         DataSource src = ctx.open(path);
         return new Merge(input, new Scan(path, src));
     }

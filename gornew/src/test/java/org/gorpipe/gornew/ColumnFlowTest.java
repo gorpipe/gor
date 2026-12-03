@@ -183,11 +183,13 @@ public class ColumnFlowTest {
     }
 
     @Test
-    public void mergeReadsPositionsOnBothSidesAndCarriesFromEither() throws Exception {
+    public void mergeReadsEveryColumnButOnlyPositionsAsNumbersAndCarriesFromEither() throws Exception {
+        // Rows level in position are ordered by the rest of their text, as old gorpipe does.
         StepFlow f = last("gor in.gor | merge in.gor");
         assertEquals(2, f.inputs().size());
-        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).used());
-        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(1).used());
+        assertEquals(f.inputs().get(0).in(), f.inputs().get(0).used());
+        assertEquals(f.inputs().get(1).in(), f.inputs().get(1).used());
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).numeric());
         assertEquals(2, f.out().get(4).sources().size());
         assertEquals(RowEffect.COMBINED, f.rows());
     }
@@ -298,7 +300,8 @@ public class ColumnFlowTest {
                     writeNarrowed(root, name, sides.get(side));
                     narrowed = narrowed.replaceFirst("in\\.gor", name);
                 }
-                assertTrue(query, sides.get(1).size() < 7);
+                // MERGE reads every column; JOIN's right side can be narrowed.
+                if (query.contains("join")) assertTrue(query, sides.get(1).size() < 7);
                 assertEquals(query, run(ctx, query), run(ctx, narrowed));
             }
         }
