@@ -440,7 +440,10 @@ refined, its entry here is updated rather than a new one added.
 2. **Real types.** The row models (heap, arrow, line) hold typed columns. A source that declares
    its types — Arrow, Parquet, a `##types` line — is taken at its word and never re-inferred. An
    undeclared column is inferred, the way old gorpipe infers it (first 10,000 rows), only when
-   some step reads it as a number; a column only routed, or read as text, stays text.
+   some step reads it as a number; a column only routed, or read as text, stays text. Under the
+   Arrow model a text file's lines are held whole and laid into Arrow text vectors a column at a
+   time when the batch is built; a numeric column stays that text, keeping the file's spelling,
+   until a step reads it as a number.
 3. **Answers match old gorpipe.** Empty cells, number spelling, comparisons and sort order follow
    old gorpipe. Every change is checked by queries run through both engines.
 4. **Batches always.** Every operator — adapter or native — consumes and produces batches of rows,

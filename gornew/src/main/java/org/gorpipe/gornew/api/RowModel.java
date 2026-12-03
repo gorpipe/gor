@@ -149,8 +149,10 @@ public interface RowModel {
          * next starting one byte — the tab — after it, for every column of the batch. An empty
          * cell is null, as {@link #setFromText(int, int, byte[], int, int)} has it.
          *
-         * Only for a model that holds rows as lines, and only for the next row in order; any
-         * other declines, writing nothing, and the caller writes the row a cell at a time.
+         * Only for a model that can take a line whole — one that holds rows as lines, or lays
+         * them out a column at a time when the batch is built — and only for the next row in
+         * order; any other declines, writing nothing, and the caller writes the row a cell at a
+         * time.
          *
          * @return whether the row was written
          */
