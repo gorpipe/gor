@@ -412,10 +412,31 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
             }
         }
 
+        /**
+         * Hands a text column to a builder that takes one whole: its bytes and offsets read out of
+         * the Arrow buffers in one go each, rather than a value at a time.
+         */
+        private boolean textColumn(RowModel.BatchBuilder builder, int dstCol, VarCharVector s, int rows) {
+            if (rows == 0) return false;
+            int base = s.getStartOffset(0);
+            int[] offsets = new int[rows + 1];
+            org.gorpipe.gornew.api.NullBitmap nulls = new org.gorpipe.gornew.api.NullBitmap(rows);
+            for (int r = 0; r < rows; r++) {
+                offsets[r] = s.getStartOffset(r) - base;
+                if (s.isNull(r)) nulls.setNull(r);
+            }
+            int end = s.getEndOffset(rows - 1);
+            offsets[rows] = end - base;
+            byte[] bytes = new byte[end - base];
+            s.getDataBuffer().getBytes(base, bytes, 0, bytes.length);
+            return builder.setTextColumn(dstCol, bytes, offsets, nulls, rows);
+        }
+
         private void copyColumn(RowModel.BatchBuilder builder, int dstCol, FieldVector v, int rows) {
             switch (types[dstCol]) {
                 case STRING -> {
                     VarCharVector s = (VarCharVector) v;
+                    if (textColumn(builder, dstCol, s, rows)) return;
                     for (int r = 0; r < rows; r++) {
                         if (s.isNull(r)) builder.setNull(dstCol, r);
                         else setText(builder, dstCol, r, s);

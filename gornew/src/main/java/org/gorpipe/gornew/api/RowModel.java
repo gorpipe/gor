@@ -169,6 +169,18 @@ public interface RowModel {
             return false;
         }
 
+        /**
+         * Writes a whole text column in one go: row {@code r}'s value is
+         * {@code bytes[offsets[r]..offsets[r + 1])}, UTF-8, null where {@code nulls} says so. For
+         * a source that holds a column that way — an Arrow file's text — and a model that can take
+         * it as it is. Declines, writing nothing, when it cannot; the caller then writes cells.
+         *
+         * @return whether the column was written
+         */
+        default boolean setTextColumn(int col, byte[] bytes, int[] offsets, NullBitmap nulls, int rows) {
+            return false;
+        }
+
         /** Finishes the batch with {@code rowCount} rows and transfers ownership to the caller. */
         RecordBatch build(int rowCount);
 

@@ -460,6 +460,22 @@ public final class HeapRowModel implements RowModel {
 
         private int[] scratchEnds;
 
+        @Override
+        public boolean setTextColumn(int col, byte[] bytes, int[] offsets, NullBitmap colNulls, int rows) {
+            if (mode != CELLS) cells();
+            if (decided[col] || filled[col] > 0) return false;
+            // The bytes become the column's own, as they are: one copy, made by the caller.
+            decided[col] = true;
+            asText[col] = true;
+            text[col] = bytes;
+            textStarts[col] = offsets.length >= capacity + 1 ? offsets
+                    : java.util.Arrays.copyOf(offsets, capacity + 1);
+            textUsed[col] = offsets[rows];
+            filled[col] = rows;
+            for (int r = 0; r < rows; r++) if (colNulls.isNull(r)) nulls[col].setNull(r);
+            return true;
+        }
+
         /** Turns rows kept as lines into cells, before a write that is not a whole line. */
         private void cells() {
             if (mode == CELLS) return;

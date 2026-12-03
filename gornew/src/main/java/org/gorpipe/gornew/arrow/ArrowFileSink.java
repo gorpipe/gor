@@ -237,6 +237,13 @@ public final class ArrowFileSink implements AutoCloseable {
      * ASCII materializes one, so the UTF-8 encoder can handle it.
      */
     private void setText(VarCharVector v, int row, ColumnVector src) {
+        if (src.holdsText()) {
+            // Already UTF-8 bytes — the heap model's text, a line: copied as they are.
+            int len = src.byteLength(row);
+            if (ascii.length < len) ascii = new byte[Math.max(64, Integer.highestOneBit(len) << 1)];
+            v.setSafe(row, ascii, 0, src.copyBytes(row, ascii, 0));
+            return;
+        }
         text.setLength(0);
         src.appendTo(text, row);
         int len = text.length();
