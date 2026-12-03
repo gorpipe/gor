@@ -26,6 +26,14 @@ public record HeapRecordBatch(Schema schema, List<ColumnVector> columns, int row
         return lines != null;
     }
 
+    /**
+     * Where row {@code r}'s cells after Chrom and Pos begin in {@link #lines}; the rest runs to
+     * {@code rowEnds[r]}. Only for a batch that {@link #hasLines}.
+     */
+    public int restStart(int r) {
+        return columns.size() <= 2 ? rowEnds[r] : ((TextColumn) columns.get(1)).endOf(r) + 1;
+    }
+
     public HeapRecordBatch {
         if (columns.size() != schema.size()) {
             throw new IllegalArgumentException(

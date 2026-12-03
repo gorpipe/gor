@@ -331,11 +331,13 @@ public final class MergeExec implements PhysicalPlan {
         private int compareRest(RecordBatch a, int aRow, RecordBatch b, int bRow) {
             // Two lines with every column in place: the rest of each row is one span of bytes,
             // tabs included, which is exactly the text old gorpipe compares.
-            if (wholeRest && a instanceof org.gorpipe.gornew.line.LineRecordBatch la
-                    && b instanceof org.gorpipe.gornew.line.LineRecordBatch lb
-                    && la.schema().size() == outSchema.size() && lb.schema().size() == outSchema.size()) {
-                return java.util.Arrays.compareUnsigned(la.block(), la.restStart(aRow), la.rowEnd(aRow),
-                        lb.block(), lb.restStart(bRow), lb.rowEnd(bRow));
+            if (wholeRest) {
+                byte[] al = linesOf(a);
+                byte[] bl = linesOf(b);
+                if (al != null && bl != null) {
+                    return java.util.Arrays.compareUnsigned(al, restStart(a, aRow), rowEnd(a, aRow),
+                            bl, restStart(b, bRow), rowEnd(b, bRow));
+                }
             }
             int n = Math.min(leftTie.length, rightTie.length);
             for (int i = 0; i < n; i++) {
@@ -373,6 +375,28 @@ public final class MergeExec implements PhysicalPlan {
                 if (cmp != 0) return cmp;
             }
             return Integer.compare(leftTie.length, rightTie.length);
+        }
+
+        /**
+         * The block a batch keeps its rows in as whole lines, every column in place, or null: line
+         * batches, and heap batches read from text that nothing has rewritten.
+         */
+        private byte[] linesOf(RecordBatch b) {
+            if (b.schema().size() != outSchema.size()) return null;
+            if (b instanceof org.gorpipe.gornew.line.LineRecordBatch l) return l.block();
+            if (b instanceof org.gorpipe.gornew.api.HeapRecordBatch h && h.hasLines()) return h.lines();
+            return null;
+        }
+
+        /** Where row {@code r}'s cells after Chrom and Pos begin, in a batch {@link #linesOf} gave. */
+        private static int restStart(RecordBatch b, int r) {
+            if (b instanceof org.gorpipe.gornew.line.LineRecordBatch l) return l.restStart(r);
+            return ((org.gorpipe.gornew.api.HeapRecordBatch) b).restStart(r);
+        }
+
+        private static int rowEnd(RecordBatch b, int r) {
+            return b instanceof org.gorpipe.gornew.line.LineRecordBatch l ? l.rowEnd(r)
+                    : ((org.gorpipe.gornew.api.HeapRecordBatch) b).rowEnds()[r];
         }
 
         private final org.gorpipe.gornew.api.kernels.RenderKernel render;
