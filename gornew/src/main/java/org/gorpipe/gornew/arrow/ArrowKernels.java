@@ -365,6 +365,9 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
         if (vector instanceof org.apache.arrow.vector.BigIntVector v) {
             return org.gorpipe.gornew.api.Digits.write(v.get(row), dst, at);
         }
+        if (vector instanceof org.apache.arrow.vector.Float8Vector v) {
+            return org.gorpipe.gornew.api.Digits.write(v.get(row), dst, at);
+        }
         return RenderKernel.DECLINED;
     }
 
@@ -377,6 +380,9 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
         if (vector instanceof org.apache.arrow.vector.IntVector
                 || vector instanceof org.apache.arrow.vector.BigIntVector) {
             return 20;
+        }
+        if (vector instanceof org.apache.arrow.vector.Float8Vector) {
+            return org.gorpipe.gornew.api.Digits.MAX_DOUBLE_BYTES;
         }
         return 0;
     }

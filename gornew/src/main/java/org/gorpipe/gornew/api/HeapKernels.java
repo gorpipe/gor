@@ -275,6 +275,9 @@ final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel, Cop
         if (column instanceof LongColumn c) {
             return Digits.write(c.values()[row], dst, at);
         }
+        if (column instanceof DoubleColumn c) {
+            return Digits.write(c.values()[row], dst, at);
+        }
         if (column instanceof StringColumn c) {
             String value = c.getString(row);
             if (value == null) return 0;
@@ -287,6 +290,7 @@ final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel, Cop
     public int upperBound(ColumnVector column, int row) {
         if (column instanceof TextColumn c) return c.byteLength(row);
         if (column instanceof IntColumn || column instanceof LongColumn) return 20;
+        if (column instanceof DoubleColumn) return Digits.MAX_DOUBLE_BYTES;
         if (column instanceof StringColumn c) {
             String value = c.getString(row);
             return value == null ? 0 : Utf8Bytes.maxEncodedLength(value.length());
