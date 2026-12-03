@@ -97,11 +97,22 @@ public final class LineColumn implements ColumnVector {
         int from = start(i);
         int to = end(i);
         if (Utf8Bytes.isAscii(block, from, to)) {
-            for (int p = from; p < to; p++) sb.append((char) block[p]);
+            // Widened into a reused array and appended in one call, rather than a bounds and
+            // capacity check per character.
+            int len = to - from;
+            char[] chars = CHARS.get();
+            if (chars.length < len) {
+                chars = new char[Integer.highestOneBit(Math.max(64, len)) * 2];
+                CHARS.set(chars);
+            }
+            for (int k = 0; k < len; k++) chars[k] = (char) block[from + k];
+            sb.append(chars, 0, len);
         } else {
             Utf8Bytes.append(block, from, to, sb);
         }
     }
+
+    private static final ThreadLocal<char[]> CHARS = ThreadLocal.withInitial(() -> new char[64]);
 
     @Override
     public int charLength(int i) {
