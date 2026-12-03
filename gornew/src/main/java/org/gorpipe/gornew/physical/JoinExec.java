@@ -109,6 +109,26 @@ public final class JoinExec implements PhysicalPlan {
         private RecordBatch pending = null;
         private boolean exhausted = false;
 
+        /**
+         * Left rows whose cells are still to be written: output rows {@code pickFrom} onward take
+         * rows {@code picks} of {@code pickBatch}, in order.
+         *
+         * A pair's left cells used to be copied one at a time as the pair was made, every column
+         * of the left row for every right row it met. They are instead noted and copied a column
+         * at a time once a stretch is complete — as MERGE copies — which is where a model that
+         * holds columns, Arrow above all, copies cheaply. The stretch ends before the left cursor
+         * leaves its batch, which closes it, and before anything else writes a left cell. Right
+         * cells are still written as each pair is made: the rows they come from go when the
+         * right side moves to the next key, which in a join on position is every row.
+         *
+         * Only for a model that does not need a row's cells written together.
+         */
+        private final boolean deferLeft;
+        private int[] picks;
+        private int pickCount;
+        private int pickFrom;
+        private RecordBatch pickBatch;
+
         private final org.gorpipe.gornew.api.RowModel model;
 
         JoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt,
@@ -123,6 +143,37 @@ public final class JoinExec implements PhysicalPlan {
             RunKernel runKernel = model.kernel(RunKernel.class).orElseGet(Kernels::genericRun);
             this.left = new Cursor(leftIt, positionKernel, runKernel);
             this.right = new Cursor(rightIt, positionKernel, runKernel);
+            this.deferLeft = !model.prefersRowOrder();
+            this.picks = deferLeft ? new int[Math.max(1, batchRows)] : null;
+        }
+
+        /** Copies the noted left rows into their output rows, a column at a time. */
+        private void flushLeft(org.gorpipe.gornew.api.RowModel.BatchBuilder builder) {
+            if (pickCount == 0) return;
+            // Every pick is a row of the first batch; the same batch is passed as the second so
+            // that a model copying a stretch whole, which wants both sides, takes it.
+            BatchCopy.copyPicked(builder, leftTypes, pickBatch, pickBatch, picks, pickCount,
+                    pickFrom, false, copy);
+            pickCount = 0;
+            pickBatch = null;
+        }
+
+        /** Notes the held left row for output row {@code n}, ending the stretch if it cannot join it. */
+        private void pickLeft(org.gorpipe.gornew.api.RowModel.BatchBuilder builder, int n) {
+            if (pickCount > 0 && (pickBatch != left.batch || pickFrom + pickCount != n)) {
+                flushLeft(builder);
+            }
+            if (pickCount == 0) {
+                pickBatch = left.batch;
+                pickFrom = n;
+            }
+            picks[pickCount++] = left.row;
+        }
+
+        /** Moves the left cursor on, first writing out the rows it is about to let go of. */
+        private void advanceLeft(org.gorpipe.gornew.api.RowModel.BatchBuilder builder) {
+            if (pickCount > 0 && left.row + 1 >= left.batch.rowCount()) flushLeft(builder);
+            left.advance();
         }
 
         @Override
@@ -168,7 +219,7 @@ public final class JoinExec implements PhysicalPlan {
                 // Cross-product for this left row is done; advance left
                 if (haveLeft) {
                     haveLeft = false;
-                    left.advance();
+                    advanceLeft(builder);
                 }
 
                 if (!left.hasRow()) { exhausted = true; break; }
@@ -187,7 +238,7 @@ public final class JoinExec implements PhysicalPlan {
                     if (leftOuter) {
                         emitLeftOuter(builder, n, leftCols, extraRight);
                         n++;
-                        left.advance();
+                        advanceLeft(builder);
                     } else {
                         exhausted = true;
                     }
@@ -215,13 +266,14 @@ public final class JoinExec implements PhysicalPlan {
                         emitLeftOuter(builder, n, leftCols, extraRight);
                         n++;
                     }
-                    left.advance();
+                    advanceLeft(builder);
                 } else {
                     // left key > right key
                     right.advance();
                 }
             }
 
+            flushLeft(builder);
             if (n == 0) { exhausted = true; return; }
             pending = builder.build(n);
             }
@@ -269,11 +321,16 @@ public final class JoinExec implements PhysicalPlan {
                                int n, int leftCols, int extraRight) {
             int ref = rightRef[rightBufIdx];
             if (ref < 0 && linesOut && LineRows.has(left.batch)) {
+                flushLeft(builder);
                 if (appendPairLine(builder, n, -1 - ref)) return;
                 linesOut = false;
             }
-            for (int c = 0; c < leftCols; c++) {
-                BatchCopy.copyCell(builder, c, n, left.batch.column(c), left.row, leftTypes[c], copy);
+            if (deferLeft) {
+                pickLeft(builder, n);
+            } else {
+                for (int c = 0; c < leftCols; c++) {
+                    BatchCopy.copyCell(builder, c, n, left.batch.column(c), left.row, leftTypes[c], copy);
+                }
             }
             for (int k = 0; k < extraRight; k++) {
                 if (ref >= 0) {
@@ -336,6 +393,7 @@ public final class JoinExec implements PhysicalPlan {
          */
         private void emitLeftOuter(org.gorpipe.gornew.api.RowModel.BatchBuilder builder,
                                    int dstRow, int leftCols, int extraRight) {
+            flushLeft(builder);
             Schema leftSchema = leftPlan.schema();
             for (int c = 0; c < leftCols; c++) {
                 BatchCopy.copyCell(builder, c, dstRow, left.batch.column(c), left.row,
