@@ -25,6 +25,7 @@ package org.gorpipe.gor.table.dictionary;
 import com.google.common.collect.*;
 import org.gorpipe.exceptions.GorDataException;
 import org.gorpipe.exceptions.GorResourceException;
+import org.gorpipe.exceptions.GorSourceChangedException;
 import org.gorpipe.gor.table.TableInfo;
 import org.gorpipe.gor.table.TableHeader;
 import org.slf4j.Logger;
@@ -382,6 +383,16 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
         boolean hasNeverBeenSavedProperly = serial == null || TableHeader.NO_SERIAL.equals(serial);
         boolean needsRelativize = hasNeverBeenSavedProperly;
 
+        try {
+            return readLines(needsRelativize);
+        } catch (GorSourceChangedException e) {
+            // The dictionary was replaced while we read it (ENGKNOW-4312). Read the new one from the start, once.
+            log.info("Dictionary {} changed during read, reading it again", table.getPath());
+            return readLines(needsRelativize);
+        }
+    }
+
+    private List<T> readLines(boolean needsRelativize) {
         try {
             List<T> newRawLines =  new ArrayList<>();
             if (table.getFileReader().exists(table.getPath())) {
