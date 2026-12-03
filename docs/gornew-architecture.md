@@ -495,6 +495,15 @@ refined, its entry here is updated rather than a new one added.
      two placeholder columns old gorpipe itself puts in front of them.
    - *Native*: a full re-implementation that makes full use of the columnar model (vectorized
      WHERE, CALC over arrays, MERGE, JOIN, GROUP, SORT).
+
+   Every native command keeps its adapter: a query can run any native command as its old
+   gorpipe original instead (`--as-old where,group` or `all` on the CLI, `gornew.asOld` for the
+   process, `ExecutionContext.asOld()`), on the same data and row model, to compare the two —
+   answers in `NativeVsOldCommandTest`, which holds the old route to old gorpipe's answers and
+   lists every native command known to answer differently; cost with the benchmark run under
+   `-Dgornew.asOld`. A native step is described by its own node's description and an old
+   command by what old gorpipe said of it; the two are never mixed, so MERGE run on old gorpipe
+   is never read as native MERGE.
 6. **Every step describes its columns.** For each input: the columns in (ordered header), the
    columns it uses (reads values of), and which of those it reads as numbers; for its output: the
    ordered header, each column's origin (carried from which input column, produced, or unknown).
@@ -536,6 +545,16 @@ refined, its entry here is updated rather than a new one added.
 | Typing undeclared sources | `QueryParser.inferUndeclaredTypes` → `InferredTypesDataSource` / `DataSource.withTypes` |
 
 ### Open items
+
+- Native commands that answer differently from old gorpipe, found by running each against its
+  old original (`NativeVsOldCommandTest.NATIVE_DIFFERS`): GROUP bins (position 100 falls in
+  100–200, not 0–100), GROUP chrom's bin end (1,000,000,000, not the chromosome's length), SORT's
+  place for empty cells in a numeric sort, ATMAX's treatment of an empty cell, ATMIN's spelling of
+  decimals, and MERGE of inputs with different columns (fails; old gorpipe merges into their union).
+- Native commands are described for the column flow by classes beside the old-command adapters
+  (`SourceAdapter`, `RowFilterAdapter`, ...), registered by name, and LEFTJOIN, VARJOIN, ATMAX,
+  ATMIN, WRITE, NOR and PARTGOR have no description, so they count as reading every column. Each
+  native node should describe itself, which the sealed plan interface would make complete.
 
 - Old commands other than those above have only the generic adapter: they read every column,
   which stops pruning and inference at them. More group and per-command adapters are added by

@@ -31,6 +31,14 @@ public interface ExecutionContext extends AutoCloseable {
     }
 
     /**
+     * Native commands this query runs on old gorpipe instead, through the adapters — to compare
+     * the two. See {@link RunAsOld}.
+     */
+    default java.util.Set<String> asOld() {
+        return RunAsOld.processDefault();
+    }
+
+    /**
      * The in-memory row model this query runs under. Operators build their output through it, so
      * the same plan can execute over heap column vectors, Arrow, or the old engine's row model.
      */

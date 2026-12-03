@@ -1,0 +1,196 @@
+package org.gorpipe.gornew.adapters.scalabridge;
+
+import org.gorpipe.gornew.api.RowModels;
+import org.gorpipe.gornew.execution.SimpleContext;
+import org.gorpipe.gornew.execution.StdoutSink;
+import org.gorpipe.gornew.script.ScriptExecutor;
+import org.junit.BeforeClass;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.PrintStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+/**
+ * Every native command against its old gorpipe original, run through the adapters on the same
+ * data and row model, and against old gorpipe itself.
+ *
+ * The adapter route is what {@code --as-old} gives: the query's native step is planned as the old
+ * command. All three must answer the same; where they do not, that is either a native command
+ * that differs from old gorpipe or an adapter that does.
+ */
+public class NativeVsOldCommandTest {
+
+    @Rule
+    public TemporaryFolder tmp = new TemporaryFolder();
+
+    private static final List<String> MODELS = List.of("heap", "arrow", "line");
+
+    /** A query per native command, and the command it is about. */
+    private static final String[][] QUERIES = {
+            {"top", "gor in.gor | top 7"},
+            {"where", "gor in.gor | where Num > 2"},
+            {"where", "gor in.gor | where Word = 'apple' or Frac > 1"},
+            {"select", "gor in.gor | select Chrom,Pos,Word"},
+            {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
+            {"calc", "gor in.gor | calc X Num*2"},
+            {"calc", "gor in.gor | calc X Num*2 | where X > 4"},
+            {"sort", "gor in.gor | sort genome -c Word"},
+            {"sort", "gor in.gor | sort 100 -c Num:n"},
+            {"group", "gor in.gor | group 100 -count"},
+            {"group", "gor in.gor | group chrom -sum -ic Num"},
+            {"atmax", "gor in.gor | atmax 100 Num"},
+            {"atmin", "gor in.gor | atmin 100 Num"},
+            {"merge", "gor in.gor | merge other.gor"},
+            {"join", "gor in.gor | join -snpsnp other.gor"},
+            {"leftjoin", "gor in.gor | leftjoin -snpsnp other.gor"}};
+
+    @BeforeClass
+    public static void oldEngine() {
+        OldEngineTestSupport.ensureOldEngineReady();
+    }
+
+    /**
+     * Native commands known to answer differently from old gorpipe, found by this comparison.
+     * Each is a native difference to fix; once fixed, its query comes off this list.
+     */
+    private static final Set<String> NATIVE_DIFFERS = Set.of(
+            // Empty cells are ordered first; old gorpipe orders them otherwise.
+            "gor in.gor | sort 100 -c Num:n",
+            // Bins are taken from the position itself, so position 100 falls in 100-200; old
+            // gorpipe puts it in 0-100.
+            "gor in.gor | group 100 -count",
+            // A chromosome's bin ends at 1,000,000,000; old gorpipe ends it at the chromosome's
+            // length.
+            "gor in.gor | group chrom -sum -ic Num",
+            // Old gorpipe takes the row with the empty Num; native skips empty cells.
+            "gor in.gor | atmax 100 Num",
+            // A decimal spelled 1.00 is written 1.0.
+            "gor in.gor | atmin 100 Num",
+            // Inputs with different columns: old gorpipe merges into their union; native fails.
+            "gor in.gor | merge other.gor");
+
+    @Test
+    public void theOldOriginalThroughTheAdaptersAnswersAsOldGorpipe() throws IOException {
+        Path root = fixture();
+        List<String> differences = new ArrayList<>();
+        for (String[] q : QUERIES) {
+            List<String> old = old(root, q[1]);
+            for (String model : MODELS) {
+                List<String> viaOld;
+                try {
+                    viaOld = gornew(root, q[1], model, Set.of(q[0]));
+                } catch (RuntimeException e) {
+                    differences.add(q[1] + " [" + model + "]: " + e);
+                    continue;
+                }
+                if (!viaOld.equals(old)) {
+                    differences.add(q[1] + " [" + model + "]: " + firstDifference(old, viaOld));
+                }
+            }
+        }
+        assertEquals(String.join("\n", differences), 0, differences.size());
+    }
+
+    @Test
+    public void nativeCommandsAnswerAsOldGorpipeButForTheKnownDifferences() throws IOException {
+        Path root = fixture();
+        List<String> unexpected = new ArrayList<>();
+        java.util.Set<String> differing = new java.util.TreeSet<>();
+        for (String[] q : QUERIES) {
+            List<String> old = old(root, q[1]);
+            for (String model : MODELS) {
+                List<String> nativeOut;
+                try {
+                    nativeOut = gornew(root, q[1], model, Set.of());
+                } catch (RuntimeException e) {
+                    nativeOut = List.of("failed: " + e);
+                }
+                if (nativeOut.equals(old)) continue;
+                differing.add(q[1]);
+                if (!NATIVE_DIFFERS.contains(q[1])) {
+                    unexpected.add(q[1] + " [" + model + "]: " + firstDifference(old, nativeOut));
+                }
+            }
+        }
+        assertEquals("new differences:\n" + String.join("\n", unexpected), 0, unexpected.size());
+        assertEquals("fixed, so off the list", new java.util.TreeSet<>(NATIVE_DIFFERS), differing);
+    }
+
+    @Test
+    public void allRunsEveryNativeCommandOnOldGorpipe() throws IOException {
+        Path root = fixture();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "asold")) {
+            ctx.setAsOld(Set.of("all"));
+            var old = org.gorpipe.gornew.planner.OldEngine.sessionFor(ctx);
+            var logical = org.gorpipe.gornew.planner.OldEngine.parser(ctx, old)
+                    .parse("gor in.gor | where Num > 2 | calc X Num*2 | top 3");
+            String explained = logical.explainTree();
+            assertTrue(explained, explained.contains("OldCommand") && !explained.contains("Selection")
+                    && !explained.contains("Calc(") && !explained.contains("Limit"));
+            old.close();
+        }
+    }
+
+    private static List<String> gornew(Path root, String q, String model, Set<String> asOld) {
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "asold")) {
+            ctx.setRowModel(RowModels.require(model));
+            ctx.setAsOld(asOld);
+            new ScriptExecutor(ctx).run(q, new StdoutSink(new PrintStream(bytes, true, StandardCharsets.UTF_8)));
+        }
+        return lines(bytes.toString(StandardCharsets.UTF_8));
+    }
+
+    private static List<String> old(Path root, String q) {
+        return lines(gorsat.TestUtils.runGorPipe(q, root.toString(), false, ""));
+    }
+
+    private static List<String> lines(String text) {
+        List<String> out = new ArrayList<>(List.of(text.split("\n")));
+        if (!out.isEmpty()) out.set(0, out.get(0).replaceFirst("^#", ""));
+        return out;
+    }
+
+    private static String firstDifference(List<String> expected, List<String> actual) {
+        int n = Math.min(expected.size(), actual.size());
+        for (int i = 0; i < n; i++) {
+            if (!expected.get(i).equals(actual.get(i))) {
+                return "line " + i + ": expected <" + expected.get(i) + "> got <" + actual.get(i) + ">";
+            }
+        }
+        return "expected " + expected.size() + " lines, got " + actual.size();
+    }
+
+    private Path fixture() throws IOException {
+        Path root = tmp.newFolder().toPath();
+        StringBuilder sb = new StringBuilder("#Chrom\tPos\tNum\tFrac\tWord\n");
+        String[] words = {"apple", "", "banana", "x", "cherry"};
+        for (int i = 0; i < 60; i++) {
+            sb.append(i < 40 ? "chr1" : "chr2").append('\t').append(100 + (i % 40 / 3) * 10).append('\t')
+              .append(i % 3 == 0 ? "" : String.valueOf((i * 7) % 11 - 2)).append('\t')
+              .append(i % 4 == 0 ? "" : String.format(Locale.ROOT, "%.2f", (i % 9) / 3.0)).append('\t')
+              .append(i % 5 == 0 ? "" : words[i % words.length]).append('\n');
+        }
+        Files.writeString(root.resolve("in.gor"), sb.toString());
+        StringBuilder other = new StringBuilder("#Chrom\tPos\tTag\n");
+        for (int i = 0; i < 20; i++) {
+            other.append(i < 12 ? "chr1" : "chr2").append('\t').append(100 + i * 10).append('\t')
+                 .append("t").append(i).append('\n');
+        }
+        Files.writeString(root.resolve("other.gor"), other.toString());
+        return root;
+    }
+}

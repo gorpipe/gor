@@ -25,6 +25,7 @@ public final class SimpleContext implements ExecutionContext {
     private String securityContext = "";
     private org.gorpipe.gornew.api.RowModel rowModel = org.gorpipe.gornew.api.RowModels.defaultModel();
     private int batchRows = org.gorpipe.gornew.api.Batches.rows();
+    private java.util.Set<String> asOld = org.gorpipe.gornew.api.RunAsOld.processDefault();
 
     public SimpleContext(Path projectRoot, int parallelism, String queryId) {
         this.projectRoot = projectRoot;
@@ -106,6 +107,14 @@ public final class SimpleContext implements ExecutionContext {
 
     @Override
     public int defaultBatchSize() { return batchRows; }
+
+    /** Runs these native commands on old gorpipe instead, as {@code --as-old} does on the CLI. */
+    public void setAsOld(java.util.Set<String> commands) {
+        this.asOld = commands == null ? org.gorpipe.gornew.api.RunAsOld.NONE : java.util.Set.copyOf(commands);
+    }
+
+    @Override
+    public java.util.Set<String> asOld() { return asOld; }
 
     public void setCacheDir(java.nio.file.Path dir) { this.cacheDir = dir; }
 

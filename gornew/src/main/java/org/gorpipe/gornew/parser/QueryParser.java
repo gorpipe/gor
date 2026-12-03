@@ -325,6 +325,14 @@ public final class QueryParser {
         int sp = firstSpace(s);
         String cmd = (sp < 0 ? s : s.substring(0, sp)).toLowerCase();
         String args = sp < 0 ? "" : s.substring(sp + 1).trim();
+        if (NATIVE_STEPS.contains(cmd) && org.gorpipe.gornew.api.RunAsOld.covers(ctx.asOld(), cmd)) {
+            // Asked to run the old gorpipe original of a native command, to compare the two.
+            if (oldCommands == null) {
+                throw new IllegalStateException("Cannot run " + cmd.toUpperCase()
+                        + " on old gorpipe: old gorpipe is not on the classpath");
+            }
+            return oldCommand(input, cmd, args);
+        }
         return switch (cmd) {
             case "top" -> new Limit(input, Long.parseLong(args));
             case "where" -> new Selection(input, parseExpr(args));
@@ -342,6 +350,10 @@ public final class QueryParser {
             default -> oldCommand(input, cmd, args);
         };
     }
+
+    /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
+    static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "group",
+            "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write", "sort");
 
     private LogicalPlan oldCommand(LogicalPlan input, String cmd, String args) {
         if (oldCommands == null) return new OldCommand(input, cmd, args);

@@ -23,42 +23,46 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
- * The adapters, by the command name a query uses.
+ * What each step of a plan does with columns.
  *
- * Keyed by command rather than by plan node so that a command gornew does not implement itself —
- * one that reaches the plan as an {@link OldCommand} and runs on old gorpipe — can be described
- * by registering an adapter under its name, from a module that can see the old engine. A command
- * with no adapter is described by {@link OpaqueAdapter}, which assumes the worst.
- *
- * Only the commands the benchmark exercises have adapters so far.
+ * Two kinds of step, kept apart. A native step is described by the description of its node;
+ * an old gorpipe command is described by what old gorpipe said of it when the query was parsed
+ * ({@code OldHeader}), or by an adapter registered under its name. The two never mix: an old
+ * command with the name of a native one — MERGE run on old gorpipe, say — is the old command, and
+ * a native description would misread it. A step nothing describes gets {@link OpaqueAdapter},
+ * which assumes the worst.
  */
 public final class CommandAdapters {
 
+    /** Descriptions of gornew's own steps, by the name of the command they implement. */
+    private static final Map<String, CommandAdapter> NATIVE = new ConcurrentHashMap<>();
+
+    /** Adapters for old gorpipe commands, registered by name. */
     private static final Map<String, CommandAdapter> ADAPTERS = new ConcurrentHashMap<>();
 
     static {
         CommandAdapter source = new SourceAdapter();
-        register("gor", source);
-        register("pgor", source);
+        NATIVE.put("gor", source);
+        NATIVE.put("pgor", source);
         CommandAdapter rowFilter = new RowFilterAdapter();
-        register("where", rowFilter);
-        register("top", rowFilter);
-        register("select", new ProjectionAdapter());
-        register("calc", new CalcAdapter());
-        register("sort", new SortAdapter());
-        register("group", new GroupAdapter());
-        register("merge", new MergeAdapter());
-        register("join", new JoinAdapter());
+        NATIVE.put("where", rowFilter);
+        NATIVE.put("top", rowFilter);
+        NATIVE.put("select", new ProjectionAdapter());
+        NATIVE.put("calc", new CalcAdapter());
+        NATIVE.put("sort", new SortAdapter());
+        NATIVE.put("group", new GroupAdapter());
+        NATIVE.put("merge", new MergeAdapter());
+        NATIVE.put("join", new JoinAdapter());
     }
 
     private CommandAdapters() {}
 
-    /** Registers, or replaces, the adapter for a command. Names are case-insensitive. */
+    /** Registers, or replaces, the adapter for an old gorpipe command. Names are case-insensitive. */
     public static void register(String command, CommandAdapter adapter) {
         ADAPTERS.put(command.toLowerCase(), adapter);
     }
 
-    /** The adapter for a command, or the pessimistic default when there is none. */
+    /** The adapter for an old gorpipe command, or the pessimistic default when there is none. */
     public static CommandAdapter forCommand(String command) {
         return ADAPTERS.getOrDefault(command.toLowerCase(), OpaqueAdapter.INSTANCE);
     }
@@ -72,11 +76,12 @@ public final class CommandAdapters {
      */
     public static CommandAdapter forNode(LogicalPlan node) {
         // What old gorpipe said about an old command when the query was parsed, if anything.
-        if (node instanceof OldCommand o && o.header() != null) {
-            if (o.header().headerOnly()) return HeaderOnlyAdapter.INSTANCE;
-            if (o.header().described()) return DescribedOldCommandAdapter.INSTANCE;
+        if (node instanceof OldCommand o) {
+            if (o.header() != null && o.header().headerOnly()) return HeaderOnlyAdapter.INSTANCE;
+            if (o.header() != null && o.header().described()) return DescribedOldCommandAdapter.INSTANCE;
+            return forCommand(o.commandName());
         }
-        return forCommand(commandOf(node));
+        return NATIVE.getOrDefault(commandOf(node), OpaqueAdapter.INSTANCE);
     }
 
     /**
@@ -88,7 +93,7 @@ public final class CommandAdapters {
         return OpaqueAdapter.INSTANCE;
     }
 
-    /** Whether a command has an adapter of its own. */
+    /** Whether an old gorpipe command has an adapter of its own. */
     public static boolean described(String command) {
         return ADAPTERS.containsKey(command.toLowerCase());
     }
