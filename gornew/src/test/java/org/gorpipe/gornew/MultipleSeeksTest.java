@@ -252,6 +252,98 @@ public class MultipleSeeksTest {
     }
 
     @Test
+    public void aRangeOnAnArrowFileConvertsOnlyItsOwnRowsIntoAnotherModel() throws IOException {
+        // Batches of thousands of rows, ranges that start and stop inside them and cross from
+        // one to the next. A model other than Arrow copies every cell it is handed, so a range
+        // should hand it the rows it covers rather than every batch it touches.
+        StringBuilder gor = new StringBuilder("##types:S,I,S,D\n#Chrom\tPos\tNote\tScore\n");
+        for (String chrom : List.of("chr1", "chr2", "chr3")) {
+            for (int pos = 1000; pos < 200000; pos += 20) {
+                gor.append(chrom).append('\t').append(pos).append("\tpad").append(pos % 7)
+                        .append('\t').append(pos / 8.0).append('\n');
+            }
+        }
+        Files.writeString(root.resolve("many.gor"), gor.toString());
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            run(ctx, "gor many.gor | write many.arrow");
+        }
+        List<String> ranges = List.of("chr2:100000-100200", "chr1:1-1500", "chr3:199000-300000",
+                "chr2:1-200000", "chr2:150010-150019", "chr4:1-10");
+        for (String model : RowModels.names()) {
+            for (String range : ranges) {
+                List<String> expected;
+                try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+                    ctx.setRowModel(RowModels.require(model));
+                    expected = within(collect(ctx, "gor many.gor"), range);
+                }
+                ArrowFileDataSource.resetRowsConverted();
+                List<String> rows;
+                try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+                    ctx.setRowModel(RowModels.require(model));
+                    rows = collect(ctx, "gor -p " + range + " many.arrow");
+                }
+                assertEquals(range + " under " + model, expected, rows);
+                if (!model.equals("arrow")) {
+                    assertEquals("rows converted for " + range + " under " + model,
+                            rows.size(), ArrowFileDataSource.rowsConverted());
+                }
+            }
+        }
+    }
+
+    @Test
+    public void aRangeOnAnArrowFileWithoutRecordedBoundsStopsReadingPastIt() throws IOException {
+        // No spans in the footer, so every batch is a candidate; reading still ends at the first
+        // row past the range rather than at the end of the file.
+        Path plain = root.resolve("nobounds-many.arrow");
+        org.gorpipe.gornew.api.Schema schema = org.gorpipe.gornew.api.Schema.of(List.of(
+                new org.gorpipe.gornew.api.Field("Chrom", org.gorpipe.gornew.api.DataType.STRING),
+                new org.gorpipe.gornew.api.Field("Pos", org.gorpipe.gornew.api.DataType.INT)));
+        try (org.gorpipe.gornew.arrow.ArrowFileSink sink =
+                     new org.gorpipe.gornew.arrow.ArrowFileSink(plain, schema)) {
+            for (int b = 0; b < 20; b++) {
+                String[] chroms = new String[100];
+                int[] pos = new int[100];
+                for (int r = 0; r < 100; r++) {
+                    chroms[r] = "chr1";
+                    pos[r] = b * 1000 + r * 10 + 1;
+                }
+                sink.write(org.gorpipe.gornew.api.RecordBatch.of(schema,
+                        List.of((org.gorpipe.gornew.api.ColumnVector)
+                                        new org.gorpipe.gornew.api.StringColumn(chroms),
+                                new org.gorpipe.gornew.api.IntColumn(pos)),
+                        100));
+            }
+        }
+        for (String model : RowModels.names()) {
+            ArrowFileDataSource.resetBatchesLoaded();
+            try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+                ctx.setRowModel(RowModels.require(model));
+                List<String> rows = collect(ctx, "gor -p chr1:2001-2051 " + plain);
+                assertEquals(model, List.of("chr1\t2001", "chr1\t2011", "chr1\t2021", "chr1\t2031",
+                        "chr1\t2041", "chr1\t2051"), rows);
+            }
+            assertTrue(model + " loaded " + ArrowFileDataSource.batchesLoaded() + " of 20 batches",
+                    ArrowFileDataSource.batchesLoaded() <= 4);
+        }
+    }
+
+    /** The rows of a range, by filtering every row. */
+    private static List<String> within(List<String> all, String range) {
+        String chrom = range.substring(0, range.indexOf(':'));
+        String[] bounds = range.substring(range.indexOf(':') + 1).split("-");
+        int from = Integer.parseInt(bounds[0]);
+        int to = Integer.parseInt(bounds[1]);
+        List<String> out = new ArrayList<>();
+        for (String row : all) {
+            String[] cols = row.split("\t");
+            int pos = Integer.parseInt(cols[1]);
+            if (cols[0].equals(chrom) && pos >= from && pos <= to) out.add(row);
+        }
+        return out;
+    }
+
+    @Test
     public void anArrowFileWithoutRecordedBoundsStillReadsCorrectly() throws IOException {
         // A file from another tool carries no spans in its footer. Every batch is then read, as
         // before, and the answer is the same.

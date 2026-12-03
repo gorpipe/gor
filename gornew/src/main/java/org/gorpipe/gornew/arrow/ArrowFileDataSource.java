@@ -62,6 +62,13 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
     private static final java.util.concurrent.atomic.LongAdder BATCHES_LOADED =
             new java.util.concurrent.atomic.LongAdder();
 
+    /**
+     * How many rows have been copied out of Arrow into another row model, across every reader.
+     * A range should copy only the rows it covers, not the whole of every batch it touches.
+     */
+    private static final java.util.concurrent.atomic.LongAdder ROWS_CONVERTED =
+            new java.util.concurrent.atomic.LongAdder();
+
     private final Path path;
     private final Schema schema;
     /** Set on a view made for a range; batches outside it are then never read. */
@@ -100,6 +107,16 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
     /** Zeroes the batch counter, so a test can measure one query. */
     public static void resetBatchesLoaded() {
         BATCHES_LOADED.reset();
+    }
+
+    /** Rows copied into a model other than Arrow so far. For tests that check a range trims. */
+    public static long rowsConverted() {
+        return ROWS_CONVERTED.sum();
+    }
+
+    /** Zeroes the converted-row counter. */
+    public static void resetRowsConverted() {
+        ROWS_CONVERTED.reset();
     }
 
     /** True when the file begins with the Arrow IPC file magic. */
@@ -200,6 +217,20 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
         private List<org.apache.arrow.vector.ipc.message.ArrowBlock> blocks;
         private int nextBlock;
 
+        /**
+         * The range, as UTF-8, when its rows are to be cut out of each batch before converting
+         * them; null to convert whole batches. See {@link #trim}.
+         */
+        private final byte[] trimChrom;
+        private final int trimStart;
+        private final int trimStop;
+        /** The loaded batch's rows to hand out, from {@code lo} up to {@code hi}. */
+        private int lo;
+        private int hi;
+        /** Whether a row of the range's chromosome has been seen, and whether one past it has. */
+        private boolean sawChrom;
+        private boolean pastRange;
+
         /** Reused when copying text out to a model that is not Arrow-backed. */
         /** Reused landing space for one string cell's bytes on their way out of Arrow. */
         private byte[] cell = new byte[64];
@@ -235,6 +266,15 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
             this.channel = ch;
             this.reader = rd;
             if (rangeChrom != null) this.blocks = blocksFor(rangeChrom, rangeStart, rangeStop);
+            // Arrow hands its vectors over whole, for nothing; every other model copies each
+            // cell, and a range that touches one row of a batch would pay for all of them.
+            boolean trim = rangeChrom != null && !(model instanceof ArrowRowModel)
+                    && fileSchema.size() >= 2
+                    && root.getVector(0) instanceof VarCharVector
+                    && root.getVector(1) instanceof IntVector;
+            this.trimChrom = trim ? rangeChrom.getBytes(StandardCharsets.UTF_8) : null;
+            this.trimStart = rangeStart;
+            this.trimStop = rangeStop;
         }
 
         /**
@@ -308,24 +348,22 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
             loaded = null;
-            return build(root.getRowCount());
+            if (model instanceof ArrowRowModel arrow) return transfer(arrow, root.getRowCount());
+            return build(lo, hi - lo);
         }
 
-        /** Loads the next non-empty batch; an empty one carries no rows and no information. */
+        /**
+         * Loads the next batch with rows to hand out; an empty one carries no rows and no
+         * information, and nor does one the range cuts nothing out of.
+         */
         private boolean advance() {
             try {
-                if (blocks != null) {
-                    // Only the batches the range falls in; the rest are never read.
-                    while (nextBlock < blocks.size()) {
-                        reader.loadRecordBatch(blocks.get(nextBlock++));
-                        BATCHES_LOADED.increment();
-                        if (root.getRowCount() > 0) return true;
-                    }
-                    return false;
-                }
-                while (reader.loadNextBatch()) {
+                while (!pastRange && loadNext()) {
                     BATCHES_LOADED.increment();
-                    if (root.getRowCount() > 0) return true;
+                    lo = 0;
+                    hi = root.getRowCount();
+                    if (trimChrom != null) trim();
+                    if (hi > lo) return true;
                 }
                 return false;
             } catch (IOException e) {
@@ -333,10 +371,71 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
             }
         }
 
-        private RecordBatch build(int rows) {
-            if (model instanceof ArrowRowModel arrow) {
-                return transfer(arrow, rows);
+        private boolean loadNext() throws IOException {
+            if (blocks == null) return reader.loadNextBatch();
+            // Only the batches the range falls in; the rest are never read.
+            if (nextBlock >= blocks.size()) return false;
+            reader.loadRecordBatch(blocks.get(nextBlock++));
+            return true;
+        }
+
+        /**
+         * Narrows {@code lo}..{@code hi} to the loaded batch's rows in the range, reading only
+         * Chrom and Pos.
+         *
+         * The rows are in genomic order, so the range's rows are one run: those of its chromosome
+         * from the start position to the stop. A row past that run — a later position, or another
+         * chromosome after the range's — means no later row can be in range either, and reading
+         * stops there, as the range filter downstream would stop it; that filter never sees those
+         * rows now, so it is this iterator that has to. The filter still runs over what is handed
+         * out, so a run cut too wide costs only time. A batch with a null Chrom or Pos is handed
+         * out whole: the filter takes a row without a chromosome as the range's own.
+         */
+        private void trim() {
+            VarCharVector chrom = (VarCharVector) root.getVector(0);
+            IntVector pos = (IntVector) root.getVector(1);
+            int n = hi;
+            if (chrom.getNullCount() > 0 || pos.getNullCount() > 0) return;
+            int first = n;
+            int end = n;
+            for (int r = 0; r < n; r++) {
+                boolean same = sameChrom(chrom, r);
+                if (!same) {
+                    if (sawChrom) {
+                        end = r;
+                        pastRange = true;
+                        break;
+                    }
+                    continue;
+                }
+                sawChrom = true;
+                int p = pos.get(r);
+                if (p > trimStop) {
+                    end = r;
+                    pastRange = true;
+                    break;
+                }
+                if (p >= trimStart && first == n) first = r;
             }
+            lo = Math.min(first, end);
+            hi = end;
+        }
+
+        /** Whether row {@code r}'s chromosome is the range's, compared as bytes. */
+        private boolean sameChrom(VarCharVector chrom, int r) {
+            int start = chrom.getStartOffset(r);
+            int len = chrom.getEndOffset(r) - start;
+            if (len != trimChrom.length) return false;
+            org.apache.arrow.memory.ArrowBuf data = chrom.getDataBuffer();
+            for (int i = 0; i < len; i++) {
+                if (data.getByte(start + i) != trimChrom[i]) return false;
+            }
+            return true;
+        }
+
+        /** Rows {@code from} to {@code from + rows} of the loaded batch, in the query's model. */
+        private RecordBatch build(int from, int rows) {
+            ROWS_CONVERTED.add(rows);
             try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, rows)) {
                 if (model.prefersRowOrder()) {
                     // A model that stores a row together has to be filled that way; column at a
@@ -346,13 +445,13 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
                     for (int i = 0; i < cols.length; i++) vectors[i] = root.getVector(cols[i]);
                     for (int r = 0; r < rows; r++) {
                         for (int i = 0; i < cols.length; i++) {
-                            copyCell(builder, i, r, vectors[i]);
+                            copyCell(builder, i, r, vectors[i], from + r);
                         }
                     }
                     return builder.build(rows);
                 }
                 for (int i = 0; i < cols.length; i++) {
-                    copyColumn(builder, i, root.getVector(cols[i]), rows);
+                    copyColumn(builder, i, root.getVector(cols[i]), from, rows);
                 }
                 return builder.build(rows);
             }
@@ -389,26 +488,28 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
          * then encoded back — cost a bounds-checked off-heap read per byte to produce exactly
          * the bytes it started from.
          */
-        private void setText(RowModel.BatchBuilder builder, int dstCol, int row, VarCharVector v) {
-            int start = v.getStartOffset(row);
-            int len = v.getEndOffset(row) - start;
+        private void setText(RowModel.BatchBuilder builder, int dstCol, int row, VarCharVector v,
+                             int src) {
+            int start = v.getStartOffset(src);
+            int len = v.getEndOffset(src) - start;
             if (cell.length < len) cell = new byte[Integer.highestOneBit(Math.max(64, len)) * 2];
             v.getDataBuffer().getBytes(start, cell, 0, len);
             builder.setFromText(dstCol, row, cell, 0, len);
         }
 
-        /** One cell, for the row-at-a-time path. */
-        private void copyCell(RowModel.BatchBuilder builder, int dstCol, int row, FieldVector v) {
-            if (v.isNull(row)) {
+        /** Cell {@code src} of a vector into row {@code row}, for the row-at-a-time path. */
+        private void copyCell(RowModel.BatchBuilder builder, int dstCol, int row, FieldVector v,
+                              int src) {
+            if (v.isNull(src)) {
                 builder.setNull(dstCol, row);
                 return;
             }
             switch (types[dstCol]) {
-                case STRING -> setText(builder, dstCol, row, (VarCharVector) v);
-                case INT -> builder.setInt(dstCol, row, ((IntVector) v).get(row));
-                case LONG -> builder.setLong(dstCol, row, ((BigIntVector) v).get(row));
-                case DOUBLE -> builder.setDouble(dstCol, row, ((Float8Vector) v).get(row));
-                case BOOLEAN -> builder.setBoolean(dstCol, row, ((BitVector) v).get(row) != 0);
+                case STRING -> setText(builder, dstCol, row, (VarCharVector) v, src);
+                case INT -> builder.setInt(dstCol, row, ((IntVector) v).get(src));
+                case LONG -> builder.setLong(dstCol, row, ((BigIntVector) v).get(src));
+                case DOUBLE -> builder.setDouble(dstCol, row, ((Float8Vector) v).get(src));
+                case BOOLEAN -> builder.setBoolean(dstCol, row, ((BitVector) v).get(src) != 0);
             }
         }
 
@@ -416,58 +517,60 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
          * Hands a text column to a builder that takes one whole: its bytes and offsets read out of
          * the Arrow buffers in one go each, rather than a value at a time.
          */
-        private boolean textColumn(RowModel.BatchBuilder builder, int dstCol, VarCharVector s, int rows) {
+        private boolean textColumn(RowModel.BatchBuilder builder, int dstCol, VarCharVector s,
+                                   int from, int rows) {
             if (rows == 0) return false;
-            int base = s.getStartOffset(0);
+            int base = s.getStartOffset(from);
             int[] offsets = new int[rows + 1];
             org.gorpipe.gornew.api.NullBitmap nulls = new org.gorpipe.gornew.api.NullBitmap(rows);
             for (int r = 0; r < rows; r++) {
-                offsets[r] = s.getStartOffset(r) - base;
-                if (s.isNull(r)) nulls.setNull(r);
+                offsets[r] = s.getStartOffset(from + r) - base;
+                if (s.isNull(from + r)) nulls.setNull(r);
             }
-            int end = s.getEndOffset(rows - 1);
+            int end = s.getEndOffset(from + rows - 1);
             offsets[rows] = end - base;
             byte[] bytes = new byte[end - base];
             s.getDataBuffer().getBytes(base, bytes, 0, bytes.length);
             return builder.setTextColumn(dstCol, bytes, offsets, nulls, rows);
         }
 
-        private void copyColumn(RowModel.BatchBuilder builder, int dstCol, FieldVector v, int rows) {
+        private void copyColumn(RowModel.BatchBuilder builder, int dstCol, FieldVector v,
+                                int from, int rows) {
             switch (types[dstCol]) {
                 case STRING -> {
                     VarCharVector s = (VarCharVector) v;
-                    if (textColumn(builder, dstCol, s, rows)) return;
+                    if (textColumn(builder, dstCol, s, from, rows)) return;
                     for (int r = 0; r < rows; r++) {
-                        if (s.isNull(r)) builder.setNull(dstCol, r);
-                        else setText(builder, dstCol, r, s);
+                        if (s.isNull(from + r)) builder.setNull(dstCol, r);
+                        else setText(builder, dstCol, r, s, from + r);
                     }
                 }
                 case INT -> {
                     IntVector i = (IntVector) v;
                     for (int r = 0; r < rows; r++) {
-                        if (i.isNull(r)) builder.setNull(dstCol, r);
-                        else builder.setInt(dstCol, r, i.get(r));
+                        if (i.isNull(from + r)) builder.setNull(dstCol, r);
+                        else builder.setInt(dstCol, r, i.get(from + r));
                     }
                 }
                 case LONG -> {
                     BigIntVector l = (BigIntVector) v;
                     for (int r = 0; r < rows; r++) {
-                        if (l.isNull(r)) builder.setNull(dstCol, r);
-                        else builder.setLong(dstCol, r, l.get(r));
+                        if (l.isNull(from + r)) builder.setNull(dstCol, r);
+                        else builder.setLong(dstCol, r, l.get(from + r));
                     }
                 }
                 case DOUBLE -> {
                     Float8Vector d = (Float8Vector) v;
                     for (int r = 0; r < rows; r++) {
-                        if (d.isNull(r)) builder.setNull(dstCol, r);
-                        else builder.setDouble(dstCol, r, d.get(r));
+                        if (d.isNull(from + r)) builder.setNull(dstCol, r);
+                        else builder.setDouble(dstCol, r, d.get(from + r));
                     }
                 }
                 case BOOLEAN -> {
                     BitVector b = (BitVector) v;
                     for (int r = 0; r < rows; r++) {
-                        if (b.isNull(r)) builder.setNull(dstCol, r);
-                        else builder.setBoolean(dstCol, r, b.get(r) != 0);
+                        if (b.isNull(from + r)) builder.setNull(dstCol, r);
+                        else builder.setBoolean(dstCol, r, b.get(from + r) != 0);
                     }
                 }
             }
