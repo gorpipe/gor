@@ -23,7 +23,7 @@ public final class ScriptParser {
         // subqueries become anonymous CREATEs, because the nested query text must still be
         // intact for #{tags} substitution.
         source = PartGorExpansion.expand(source, projectRoot);
-        // Rewrite inline <(...)> subqueries into anonymous CREATE blocks, yielding a list of creates plus a rewritten main.
+        // Rewrite inline <(...) subqueries into anonymous CREATE blocks, yielding a list of creates plus a rewritten main.
         Rewrite rewrite = extractInlineSubqueries(source);
         List<String> rawStatements = splitStatements(rewrite.mainSource);
         List<Statement> out = new ArrayList<>();
@@ -104,13 +104,9 @@ public final class ScriptParser {
         int i = 0;
         int anonCount = 0;
         while (i < src.length()) {
-            if (i + 1 < src.length() && src.charAt(i) == '<' && src.charAt(i + 1) == '(') {
+            if (opensSubquery(src, i)) {
                 int end = findMatchingParen(src, i + 1);
                 if (end < 0) throw new IllegalArgumentException("Unmatched <( at " + i);
-                int closing = end + 1;
-                if (closing >= src.length() || src.charAt(closing) != '>') {
-                    throw new IllegalArgumentException("<(...) must be closed with )> at " + closing);
-                }
                 String inner = src.substring(i + 2, end);
                 Rewrite nested = extractInlineSubqueries(inner);
                 creates.addAll(nested.anonymousCreates);
@@ -120,13 +116,38 @@ public final class ScriptParser {
                 }
                 creates.add(Statement.create(name, nested.mainSource.trim()));
                 out.append('[').append(name).append(']');
-                i = closing + 1;
+                i = end + 1;
             } else {
                 out.append(src.charAt(i));
                 i++;
             }
         }
         return new Rewrite(out.toString(), creates);
+    }
+
+    /**
+     * The commands a nested query can begin with, as old gorpipe's input sources. A {@code <(} is
+     * a subquery only when one of these follows it: closed, as old gorpipe closes it, by a plain
+     * {@code )}, it would otherwise take an expression such as {@code Pos <(Count+1)} for one.
+     */
+    private static final java.util.Set<String> NESTED_SOURCES = java.util.Set.of(
+            "gor", "nor", "pgor", "partgor", "parallel", "gorrows", "norrows",
+            "cmd", "gorcmd", "norcmd", "sql", "gorsql", "norsql");
+
+    /** Whether a nested query opens at {@code i}: {@code <(} at a token start, then a source command. */
+    static boolean opensSubquery(String src, int i) {
+        int n = src.length();
+        if (i + 1 >= n || src.charAt(i) != '<' || src.charAt(i + 1) != '(') return false;
+        if (i > 0) {
+            char before = src.charAt(i - 1);
+            if (!Character.isWhitespace(before) && before != '(' && before != ',' && before != '=') return false;
+        }
+        int p = i + 2;
+        while (p < n && Character.isWhitespace(src.charAt(p))) p++;
+        int q = p;
+        while (q < n && Character.isLetter(src.charAt(q))) q++;
+        if (q == p || q < n && !Character.isWhitespace(src.charAt(q)) && src.charAt(q) != ')') return false;
+        return NESTED_SOURCES.contains(src.substring(p, q).toLowerCase(java.util.Locale.ROOT));
     }
 
     private static int findMatchingParen(String s, int openIdx) {

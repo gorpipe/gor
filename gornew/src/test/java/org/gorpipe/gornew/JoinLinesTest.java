@@ -53,7 +53,7 @@ public class JoinLinesTest {
                 "gor a.gor | join -snpsnp b.gor",
                 "gor a.gor | join -snpsnp -l -e missing b.gor",
                 "gor a.gor | where Count > 2 | join -snpsnp b.gor",
-                "gor a.gor | join -snpsnp <(gor b.gor | where Score > 300)>")) {
+                "gor a.gor | join -snpsnp <(gor b.gor | where Score > 300)")) {
             String cells = run(root, "arrow", q);
             assertTrue(q + " produced nothing", cells.split("\n").length > 100);
             assertEquals(q, cells, run(root, "heap", q));

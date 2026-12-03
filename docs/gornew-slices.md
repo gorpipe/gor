@@ -109,7 +109,7 @@ Write sink and external merge sort with spill-to-disk.
 
 ## Slice 4 — Scripts
 
-Multi-statement scripts with CREATE blocks, inline `<(...)>` subqueries, macro hook.
+Multi-statement scripts with CREATE blocks, inline `<(...)` subqueries, macro hook.
 
 **Script framework**
 - `Statement` — record holding optional name + body.
@@ -120,8 +120,8 @@ Multi-statement scripts with CREATE blocks, inline `<(...)>` subqueries, macro h
 - `TsvFileDataSource` — native gornew data source that reads a TSV file with a known schema, preserving column types across CREATE boundaries.
 
 **Inline subquery rewriter**
-- `ScriptParser.extractInlineSubqueries` rewrites `<(q)>` → `[__anonN__]` and emits synthesized `CREATE __anonN__ = q` statements.
-- Handles nested `<(...)>` recursively; tracks bracket/paren depth and strings so splits only happen at true top level.
+- `ScriptParser.extractInlineSubqueries` rewrites `<(q)` → `[__anonN__]` and emits synthesized `CREATE __anonN__ = q` statements.
+- Handles nested `<(...)` recursively; a `<(` is a subquery only when a source command (`gor`, `nor`, `pgor`, ...) follows it, so `Pos <(Count+1)` stays an expression; tracks bracket/paren depth and strings so splits only happen at true top level.
 
 **Macro hook (PGOR/PARTGOR stubs in slice 4)**
 - `Macro` interface (`name`, `apply(LogicalPlan) -> LogicalPlan`).
@@ -356,7 +356,7 @@ TSV output matches for non-null data. Pure-null comparison edge cases may differ
 |---|---|---|
 | `create <name> = <q>; ...` | Full support; materialises each CREATE to a temp `.gor` | Same; uses virtual relations and session result cache |
 | `[name]` reference | Rewrites to the temp file path | Reads from session cache if available |
-| Inline `<(...)>` subquery | Parser rewrites to anonymous CREATE — works from CLI | Rejected by old gorpipe's CLI at parse time ("Nested gorpipe command not closed with a bracket") |
+| Inline `<(...)` subquery | Parser rewrites to anonymous CREATE, closed by a plain `)` as old gorpipe closes it | Nested iterator, built by the command that takes it |
 | Macro expansion | AST rewriter (`LogicalPlan → LogicalPlan`) | Text-based rewriter (query string → query string) |
 | PGOR macro | Real per-chromosome partitioning (follow-up #43) | Same behaviour |
 | PARTGOR macro | Works on `.gord` files (follow-up #45) | Same; broader tag-bucket support |
@@ -463,7 +463,6 @@ Queries that are expected to diverge and should not be parity-tested:
 - `gor x | where Pos % 200 = 0` — use `mod(Pos, 200)` for old gorpipe.
 - Anything using old-only syntax that gornew still lacks (`-steps`, `-ff`).
 - `.gorz` written by one engine and read by the other (format mismatch).
-- `<(inline)>` subqueries — gornew accepts, old rejects at parse time.
 
 ---
 

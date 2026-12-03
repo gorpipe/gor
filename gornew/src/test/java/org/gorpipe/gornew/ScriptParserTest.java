@@ -34,7 +34,7 @@ public class ScriptParserTest {
 
     @Test
     public void inlineSubqueryBecomesAnonymousCreate() {
-        Script s = ScriptParser.parse("gor <(gor x | top 3)>");
+        Script s = ScriptParser.parse("gor <(gor x | top 3)");
         assertEquals(2, s.statements().size());
         Statement anon = s.creates().get(0);
         assertTrue(anon.isCreate());
@@ -45,12 +45,27 @@ public class ScriptParserTest {
 
     @Test
     public void nestedInlineSubqueries() {
-        Script s = ScriptParser.parse("gor <(gor <(gor x)> | top 2)> | top 1");
+        Script s = ScriptParser.parse("gor <(gor <(gor x) | top 2) | top 1");
         // Two anonymous creates (innermost first) plus the main.
         assertEquals(3, s.statements().size());
         List<Statement> cs = s.creates();
         assertTrue(cs.get(0).name().startsWith("__anon"));
         assertTrue(cs.get(1).name().startsWith("__anon"));
+    }
+
+    @Test
+    public void subqueryInAPipeClosesAsOldGorpipeClosesIt() {
+        Script s = ScriptParser.parse("gor a.gor | join -snpsnp <(gor b.gor | where Pos > 3) | top 2");
+        Statement anon = s.creates().get(0);
+        assertEquals("gor b.gor | where Pos > 3", anon.body());
+        assertEquals("gor a.gor | join -snpsnp [" + anon.name() + "] | top 2", s.main().body().trim());
+    }
+
+    @Test
+    public void aComparisonWithAParenthesisIsNotASubquery() {
+        Script s = ScriptParser.parse("gor a.gor | where Pos <(Count+1) and Pos <( 5 )");
+        assertEquals(1, s.statements().size());
+        assertEquals("gor a.gor | where Pos <(Count+1) and Pos <( 5 )", s.main().body().trim());
     }
 
     @Test

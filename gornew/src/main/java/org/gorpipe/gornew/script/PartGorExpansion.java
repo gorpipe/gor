@@ -134,9 +134,8 @@ public final class PartGorExpansion {
     private record NestedSpan(int contentStart, int contentEnd, int after) {}
 
     /**
-     * Locates the nested query opened by the {@code <(} at {@code start}. Old gorpipe closes it
-     * with a plain {@code )} while gornew's own script parser writes {@code )>}; both are accepted
-     * here so an old query pastes in unchanged.
+     * Locates the nested query opened by the {@code <(} at {@code start}, closed as old gorpipe
+     * closes it, by a plain {@code )}.
      */
     private static NestedSpan findNested(String s, int start) {
         int depth = 0;
@@ -150,9 +149,7 @@ public final class PartGorExpansion {
             } else if (c == ')') {
                 depth--;
                 if (depth == 0) {
-                    int after = i + 1;
-                    if (after < s.length() && s.charAt(after) == '>') after++;
-                    return new NestedSpan(start + 2, i, after);
+                    return new NestedSpan(start + 2, i, i + 1);
                 }
             }
         }

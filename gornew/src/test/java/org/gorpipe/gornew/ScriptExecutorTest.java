@@ -71,7 +71,7 @@ public class ScriptExecutorTest {
         ByteArrayOutputStream buf = new ByteArrayOutputStream();
         PrintStream ps = new PrintStream(buf);
         new ScriptExecutor(ctx(TestSources.sampleGor()))
-                .run("gor <(gor sample.gor | top 3)> | top 1", new StdoutSink(ps));
+                .run("gor <(gor sample.gor | top 3) | top 1", new StdoutSink(ps));
         String out = buf.toString(StandardCharsets.UTF_8);
         assertTrue(out.contains("chr1\t100\tA\tG"));
         // Exactly one data row + header

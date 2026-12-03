@@ -40,7 +40,7 @@ gornew-adapters-scala/    Scala bridge to old gorpipe command registry (Scala 2.
                              │
 ┌────────────────────────────▼─────────────────────────────────────────┐
 │  Script layer  (ScriptParser → ScriptExecutor)                       │
-│    DEF expansion · CREATE materialisation · inline <(...)> subqueries│
+│    DEF expansion · CREATE materialisation · inline <(...) subqueries │
 │    #var# substitution · SHA-256 result cache · PgorExpansion         │
 └────────────────────────────┬─────────────────────────────────────────┘
                              │  one logical plan per statement
@@ -300,7 +300,7 @@ rewriting.
 ```
 ScriptParser.parse(source)
   1. expandDefs()              — substitute DEF name = value aliases (up to 10 passes)
-  2. extractInlineSubqueries() — rewrite <(...)> → anonymous CREATE blocks
+  2. extractInlineSubqueries() — rewrite <(...) → anonymous CREATE blocks
   3. splitStatements()         — split on ';'
   4. classify each statement   — CREATE name = ...  |  main query
   → Script(creates: List<Statement>, main: Statement)
