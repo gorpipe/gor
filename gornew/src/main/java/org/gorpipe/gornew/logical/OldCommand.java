@@ -1,5 +1,6 @@
 package org.gorpipe.gornew.logical;
 
+import org.gorpipe.gornew.flow.StepFlow;
 import org.gorpipe.gornew.api.Schema;
 
 import java.util.List;
@@ -29,4 +30,14 @@ public record OldCommand(LogicalPlan input, String commandName, String args, Old
 
     @Override
     public String toString() { return "OldCommand(" + commandName + " " + args + ")"; }
+
+
+    /**
+     * An old gorpipe command is described by what old gorpipe said of it when the query was
+     * parsed, or by an adapter registered for it, or — knowing nothing — as reading everything.
+     */
+    @Override
+    public StepFlow flow(List<Schema> inputs) {
+        return org.gorpipe.gornew.flow.CommandAdapters.forOldCommand(this).flow(this, inputs);
+    }
 }

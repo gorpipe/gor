@@ -25,7 +25,7 @@ final class HeaderOnlyAdapter implements CommandAdapter {
             carried.add(OutColumn.carried(out.field(i).name(),
                     new ColumnRef(0, i, in.field(i).name())));
         }
-        return new StepFlow(CommandAdapters.commandOf(step), step.toString(),
+        return new StepFlow(CommandAdapters.nameOf(step), step.toString(),
                 List.of(new InputFlow(Flows.names(in), List.of())), carried, RowEffect.PRESERVED);
     }
 }

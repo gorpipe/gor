@@ -85,6 +85,22 @@ public class ColumnPruningTest {
     }
 
     @Test
+    public void pruningGoesThroughStepsThatOnlyNowDescribeThemselves() throws Exception {
+        // LEFTJOIN, VARJOIN and ATMAX used to count as reading every column; each now says what it
+        // reads, so a source delivers less — and the answer must not change.
+        try (SimpleContext ctx = ctx()) {
+            String[][] cases = {
+                    {"gor in.gor | leftjoin -snpsnp in.gor | select Chrom,Pos,Gene", "Chrom,Pos,Gene"},
+                    {"gor in.gor | varjoin in.gor | select Chrom,Pos,Gene", "Chrom,Pos,Gene"},
+                    {"gor in.gor | atmax 1000 Count | select Chrom,Pos,Gene", "Chrom,Pos,Gene,Count"}};
+            for (String[] c : cases) {
+                assertEquals(c[0], List.of(c[1].split(",")), delivered(ctx, c[0]).get(0));
+                assertSameAnswer(ctx, c[0]);
+            }
+        }
+    }
+
+    @Test
     public void pruningGoesThroughAJoinOnBothSides() throws Exception {
         try (SimpleContext ctx = ctx()) {
             String q = "gor in.gor | join -snpsnp in.gor | select Chrom,Pos,Gene";

@@ -66,7 +66,10 @@ public class NativeVsOldCommandTest {
             {"merge", "gor in.gor | merge in.gor"},
             {"merge", "gor in.gor | merge -s other.gor"}, {"merge", "gor in.gor | merge -i other.gor"},
             {"join", "gor in.gor | join -snpsnp other.gor"},
-            {"leftjoin", "gor in.gor | leftjoin -snpsnp other.gor"}};
+            {"leftjoin", "gor in.gor | leftjoin -snpsnp other.gor"},
+            // Columns dropped before a step that says what it reads.
+            {"leftjoin", "gor in.gor | leftjoin -snpsnp other.gor | select Chrom,Pos,Word,Tag"},
+            {"atmax", "gor in.gor | atmax 100 Num | select Chrom,Pos,Word"}};
 
     @BeforeClass
     public static void oldEngine() {

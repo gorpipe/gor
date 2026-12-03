@@ -37,7 +37,7 @@ public final class ColumnFlowAnalyzer {
             visit(child, flows, typed, order, nextId);
             inputs.add(child.schema());
         }
-        StepFlow flow = CommandAdapters.forNode(node).flow(node, inputs);
+        StepFlow flow = node.flow(inputs);
         flows.put(node, flow);
         typed.put(node, typeOut(node, flow, typed, nextId));
         order.add(node);

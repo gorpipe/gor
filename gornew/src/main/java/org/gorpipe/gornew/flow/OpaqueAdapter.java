@@ -24,7 +24,7 @@ final class OpaqueAdapter implements CommandAdapter {
         for (Schema s : inputs) in.add(new InputFlow(Flows.names(s), Flows.names(s)));
         List<OutColumn> out = new ArrayList<>();
         for (String name : Flows.names(step.schema())) out.add(OutColumn.unknown(name));
-        return new StepFlow(CommandAdapters.commandOf(step), step.toString(), in, out,
+        return new StepFlow(CommandAdapters.nameOf(step), step.toString(), in, out,
                 RowEffect.UNKNOWN);
     }
 }

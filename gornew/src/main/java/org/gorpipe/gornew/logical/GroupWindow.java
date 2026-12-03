@@ -1,5 +1,10 @@
 package org.gorpipe.gornew.logical;
 
+import org.gorpipe.gornew.flow.StepFlow;
+import org.gorpipe.gornew.flow.InputFlow;
+import org.gorpipe.gornew.flow.RowEffect;
+import org.gorpipe.gornew.flow.Flows;
+import org.gorpipe.gornew.flow.OutColumn;
 import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.Field;
 import org.gorpipe.gornew.api.Schema;
@@ -105,5 +110,28 @@ public record GroupWindow(LogicalPlan input, BinMode mode, int binSize, List<Agg
               .append(a.sourceCol() == null ? "*" : a.sourceCol()).append(')');
         }
         return sb.append(')').toString();
+    }
+
+
+    /**
+     * GROUP: rows collapse into new ones, so nothing is carried. Reads Chrom and Pos for the
+     * window, the -gc columns and each aggregate's column; -cdist counts distinct whole rows, so
+     * it reads all of them. Keys group as text, and -ic, -fc and -sc state how a column is read,
+     * so nothing depends on a type worked out from the data.
+     */
+    @Override
+    public StepFlow flow(List<Schema> inputs) {
+        Schema in = inputs.get(0);
+        List<String> used = new ArrayList<>(Flows.genomicKey(in));
+        used.addAll(groupCols());
+        for (AggSpec a : aggs()) {
+            if (a.sourceCol() != null) used.add(a.sourceCol());
+            if (a.fn() == AggFn.CDIST) used.addAll(Flows.names(in));
+        }
+        List<OutColumn> out = new ArrayList<>();
+        for (String name : Flows.names(schema())) out.add(OutColumn.produced(name));
+        return new StepFlow("group", toString(),
+                List.of(new InputFlow(Flows.names(in), Flows.inInputOrder(in, used), List.of())), out,
+                RowEffect.AGGREGATED);
     }
 }

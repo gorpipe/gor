@@ -1,5 +1,10 @@
 package org.gorpipe.gornew.logical;
 
+import org.gorpipe.gornew.flow.StepFlow;
+import org.gorpipe.gornew.flow.InputFlow;
+import org.gorpipe.gornew.flow.RowEffect;
+import org.gorpipe.gornew.flow.Flows;
+import java.util.ArrayList;
 import org.gorpipe.gornew.api.Schema;
 
 import java.util.List;
@@ -46,5 +51,30 @@ public record Sort(LogicalPlan input, BinMode mode, int window, List<SortCol> co
             case NUMERIC -> String.valueOf(window);
         };
         return "Sort(" + bin + (cols.isEmpty() ? "" : ", -c " + cols) + ")";
+    }
+
+
+    /**
+     * SORT: every row on, in a new order. Reads Chrom and Pos; then the -c columns — only a :n
+     * one as a number — or, without -c, every remaining column, since ties on position are
+     * broken by comparing the rest of the row as text.
+     */
+    @Override
+    public StepFlow flow(List<Schema> inputs) {
+        Schema in = inputs.get(0);
+        List<String> used = new ArrayList<>(Flows.genomicKey(in));
+        List<String> numeric = new ArrayList<>();
+        if (cols().isEmpty()) {
+            used.addAll(Flows.names(in));
+        } else {
+            for (SortCol col : cols()) {
+                used.add(col.name());
+                if (col.numeric()) numeric.add(col.name());
+            }
+        }
+        return new StepFlow("sort", toString(),
+                List.of(new InputFlow(Flows.names(in), Flows.inInputOrder(in, used),
+                        Flows.inInputOrder(in, numeric))),
+                Flows.carryAll(in, 0), RowEffect.REORDERED);
     }
 }

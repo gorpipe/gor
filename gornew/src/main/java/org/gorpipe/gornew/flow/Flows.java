@@ -6,19 +6,19 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 
-/** Small pieces the adapters have in common. */
-final class Flows {
+/** Small pieces the column-flow descriptions have in common. */
+public final class Flows {
 
     private Flows() {}
 
-    static List<String> names(Schema s) {
+    public static List<String> names(Schema s) {
         List<String> names = new ArrayList<>(s.size());
         for (int i = 0; i < s.size(); i++) names.add(s.field(i).name());
         return names;
     }
 
     /** Every column of {@code input}, handed on unchanged and in order. */
-    static List<OutColumn> carryAll(Schema in, int input) {
+    public static List<OutColumn> carryAll(Schema in, int input) {
         List<OutColumn> out = new ArrayList<>(in.size());
         for (int i = 0; i < in.size(); i++) {
             String name = in.field(i).name();
@@ -34,7 +34,7 @@ final class Flows {
      * does not have is an error here rather than a silent omission, since leaving a column out of
      * what a step reads is the mistake that lets an optimization drop it.
      */
-    static List<String> inInputOrder(Schema in, Collection<String> names) {
+    public static List<String> inInputOrder(Schema in, Collection<String> names) {
         boolean[] wanted = new boolean[in.size()];
         for (String n : names) {
             int i = in.indexOf(n);
@@ -47,7 +47,7 @@ final class Flows {
     }
 
     /** Chrom and Pos: the columns a genomic step reads by position, whatever they are called. */
-    static List<String> genomicKey(Schema in) {
+    public static List<String> genomicKey(Schema in) {
         return List.of(in.field(0).name(), in.field(1).name());
     }
 }

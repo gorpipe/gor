@@ -50,7 +50,7 @@ final class DescribedOldCommandAdapter implements CommandAdapter {
                 out.add(OutColumn.carried(name, new ColumnRef(0, k, source)));
             }
         }
-        return new StepFlow(CommandAdapters.commandOf(step), step.toString(),
+        return new StepFlow(CommandAdapters.nameOf(step), step.toString(),
                 List.of(new InputFlow(names, used)), out, switch (h.rows()) {
                     case PRESERVED -> RowEffect.PRESERVED;
                     case FILTERED -> RowEffect.FILTERED;

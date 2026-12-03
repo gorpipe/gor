@@ -501,9 +501,9 @@ refined, its entry here is updated rather than a new one added.
    process, `ExecutionContext.asOld()`), on the same data and row model, to compare the two —
    answers in `NativeVsOldCommandTest`, which holds the old route to old gorpipe's answers and
    lists every native command known to answer differently; cost with the benchmark run under
-   `-Dgornew.asOld`. A native step is described by its own node's description and an old
-   command by what old gorpipe said of it; the two are never mixed, so MERGE run on old gorpipe
-   is never read as native MERGE.
+   `-Dgornew.asOld`. A native step describes itself and an old command is described by what old
+   gorpipe said of it; the two are never mixed, so MERGE run on old gorpipe is never read as
+   native MERGE.
 6. **Every step describes its columns.** For each input: the columns in (ordered header), the
    columns it uses (reads values of), and which of those it reads as numbers; for its output: the
    ordered header, each column's origin (carried from which input column, produced, or unknown).
@@ -513,8 +513,11 @@ refined, its entry here is updated rather than a new one added.
    - a column a step makes, or one carried from several inputs (MERGE), gets a new id;
    - ids are assigned by the analysis, not stored on the plan, since rules and macros keep
      reshaping the plan.
-   The less an adapter knows, the more it must claim: reporting a column as used when it is not
-   only costs an optimization, the reverse gives wrong answers.
+   Every native step describes itself (`LogicalPlan.flow`, which the sealed plan interface makes
+   every node implement, so a new step cannot be added without saying what it reads); adapters
+   are for old gorpipe commands only. The less an adapter knows, the more it must claim:
+   reporting a column as used when it is not only costs an optimization, the reverse gives wrong
+   answers.
 7. **Two passes over the pipe.** Forward, from the sources, each step gets its input headers with
    types. Backward, from the result, each step learns which of its output columns something
    downstream needs (`PlanFlow.typedNeeded`), and so what it needs from its inputs: what it uses,
@@ -538,7 +541,8 @@ refined, its entry here is updated rather than a new one added.
 | Per-step description | `flow/StepFlow`, `InputFlow`, `OutColumn`, `ColumnRef` (input + position) |
 | Typed header with ids | `flow/FlowColumn` (id, name, type, declared) |
 | Both passes | `flow/ColumnFlowAnalyzer` (forward, assigns ids), `flow/PlanFlow` (backward: `liveColumns`, `typedNeeded`, `assumedFromSources`) |
-| Adapters by command | `flow/CommandAdapters.forNode` → `HeaderOnlyAdapter` / `DescribedOldCommandAdapter` for an old command old gorpipe described, else the command's own adapter, else `OpaqueAdapter` |
+| Native steps' columns | `LogicalPlan.flow` on each node (`Scan`, `Selection`, `Calc`, `Merge`, ...; the joins share `logical/Joins`) |
+| Old commands' columns | `flow/CommandAdapters.forOldCommand` → `HeaderOnlyAdapter` / `DescribedOldCommandAdapter` for an old command old gorpipe described, else an adapter registered for it, else `OpaqueAdapter` |
 | Old-command header and description | `parser/OldCommandResolver`, `logical/OldHeader`; Scala `OldCommandHeaderResolver`, `OldCommandAdapters` |
 | Finding old gorpipe | `planner/OldEngine` (ServiceLoader); Scala `BridgedOldEngine`, in the CLI distribution's `lib`, the benchmark's and the tests' runtime classpath — not in gornew's POM |
 | Pruning to the driver | `optimizer/ColumnPruningRule` → `Scan.withProjection` → `ScanExec` → `DataSource.scan(columns)` |
@@ -551,11 +555,6 @@ refined, its entry here is updated rather than a new one added.
   builds a String per cell, as no allocation-free decimal writer exists yet.
 - ATMAX/ATMIN with options (-s, -last, -gc, CHROM/GENOME bins) and MERGE with options run on old
   gorpipe; gornew implements the plain forms.
-- Native commands are described for the column flow by classes beside the old-command adapters
-  (`SourceAdapter`, `RowFilterAdapter`, ...), registered by name, and LEFTJOIN, VARJOIN, ATMAX,
-  ATMIN, WRITE, NOR and PARTGOR have no description, so they count as reading every column. Each
-  native node should describe itself, which the sealed plan interface would make complete.
-
 - Old commands other than those above have only the generic adapter: they read every column,
   which stops pruning and inference at them. More group and per-command adapters are added by
   use, each with a pruned parity case against old gorpipe; a wrong description gives wrong

@@ -1,5 +1,12 @@
 package org.gorpipe.gornew.logical;
 
+import org.gorpipe.gornew.flow.StepFlow;
+import org.gorpipe.gornew.flow.InputFlow;
+import org.gorpipe.gornew.flow.RowEffect;
+import org.gorpipe.gornew.flow.Flows;
+import org.gorpipe.gornew.flow.OutColumn;
+import org.gorpipe.gornew.flow.ColumnRef;
+import java.util.ArrayList;
 import org.gorpipe.gornew.api.Schema;
 
 import java.util.List;
@@ -54,5 +61,32 @@ public record Merge(LogicalPlan left, LogicalPlan right) implements LogicalPlan 
     @Override
     public String toString() {
         return "Merge";
+    }
+
+
+    /**
+     * MERGE: two inputs interleaved by position, laid out to the left's columns followed by the
+     * right's extra ones. Each output column comes from whichever input has it. Every column of
+     * both inputs is read — a tie in position is broken on the rest of the rows' text, as old
+     * gorpipe does — but only the position as a number.
+     */
+    @Override
+    public StepFlow flow(List<Schema> inputs) {
+        Schema ls = inputs.get(0);
+        Schema rs = inputs.get(1);
+        Schema merged = new Merge(left, right).schema();
+        int[] leftAt = layout(merged, ls);
+        int[] rightAt = layout(merged, rs);
+        List<OutColumn> out = new ArrayList<>(merged.size());
+        for (int j = 0; j < merged.size(); j++) {
+            List<ColumnRef> sources = new ArrayList<>(2);
+            if (leftAt[j] >= 0) sources.add(new ColumnRef(0, leftAt[j], ls.field(leftAt[j]).name()));
+            if (rightAt[j] >= 0) sources.add(new ColumnRef(1, rightAt[j], rs.field(rightAt[j]).name()));
+            out.add(OutColumn.carried(merged.field(j).name(), sources.toArray(new ColumnRef[0])));
+        }
+        return new StepFlow("merge", toString(),
+                List.of(new InputFlow(Flows.names(ls), Flows.names(ls), Flows.genomicKey(ls)),
+                        new InputFlow(Flows.names(rs), Flows.names(rs), Flows.genomicKey(rs))),
+                out, RowEffect.COMBINED);
     }
 }

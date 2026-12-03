@@ -215,11 +215,45 @@ public class ColumnFlowTest {
     }
 
     @Test
-    public void aCommandWithoutAnAdapterIsAssumedToReadEverything() throws Exception {
-        StepFlow f = last("gor in.gor | leftjoin -snpsnp in.gor");
+    public void anOldCommandNothingDescribesIsAssumedToReadEverything() throws Exception {
+        StepFlow f = last("gor in.gor | distinct");
         assertEquals(RowEffect.UNKNOWN, f.rows());
         assertEquals(7, f.inputs().get(0).used().size());
         for (OutColumn c : f.out()) assertEquals(OutColumn.Origin.UNKNOWN, c.origin());
+    }
+
+    @Test
+    public void leftJoinReadsPositionsAndCarriesBothSides() throws Exception {
+        StepFlow f = last("gor in.gor | leftjoin -snpsnp in.gor");
+        assertEquals("leftjoin", f.command());
+        assertEquals(RowEffect.PAIRED, f.rows());
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).used());
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(1).used());
+        assertEquals(new ColumnRef(1, 2, "Ref"), f.out().get(7).sources().get(0));
+    }
+
+    @Test
+    public void varJoinAlsoReadsTheRightSidesAlt() throws Exception {
+        StepFlow f = last("gor in.gor | varjoin in.gor");
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).used());
+        assertEquals(List.of("Chrom", "Pos", "Alt"), f.inputs().get(1).used());
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(1).numeric());
+    }
+
+    @Test
+    public void atMaxReadsItsColumnAsANumberAndKeepsWholeRows() throws Exception {
+        StepFlow f = last("gor in.gor | atmax 1000 Count");
+        assertEquals("atmax", f.command());
+        assertEquals(RowEffect.FILTERED, f.rows());
+        assertEquals(List.of("Chrom", "Pos", "Count"), f.inputs().get(0).numeric());
+        for (OutColumn c : f.out()) assertEquals(OutColumn.Origin.CARRIED, c.origin());
+    }
+
+    @Test
+    public void writeReadsEveryColumn() throws Exception {
+        StepFlow f = last("gor in.gor | write out.gor");
+        assertEquals(7, f.inputs().get(0).used().size());
+        assertEquals(0, f.inputs().get(0).numeric().size());
     }
 
     // --- agreement with what already prunes columns ---
