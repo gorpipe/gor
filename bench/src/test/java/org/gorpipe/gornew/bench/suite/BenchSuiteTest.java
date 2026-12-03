@@ -67,7 +67,7 @@ public class BenchSuiteTest {
                             + " — run ./gradlew :bench:accept and commit it",
                     baseline.isEmpty());
             for (String shape : c.shapes()) {
-                for (String format : c.formats()) {
+                for (String format : c.variantFormats()) {
                     String variant = BenchCase.variantId(shape, format);
                     Baselines.Entry entry = baseline.get(variant);
                     assertTrue("case " + c.id() + " has no baseline for " + variant,

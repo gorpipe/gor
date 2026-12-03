@@ -45,6 +45,11 @@ public record BenchCase(String id,
         return !nativeFormats.isEmpty();
     }
 
+    /** The format part of this case's variant names: its formats, or {@link #NATIVE} alone. */
+    public List<String> variantFormats() {
+        return isNative() ? List.of(NATIVE) : formats;
+    }
+
     /** The query with {@code ${DS}} bound to a dataset file name. */
     public String queryFor(String datasetFile) {
         return query.replace("${DS}", datasetFile);
