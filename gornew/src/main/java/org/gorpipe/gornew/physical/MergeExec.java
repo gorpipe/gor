@@ -340,10 +340,11 @@ public final class MergeExec implements PhysicalPlan {
                 }
             }
             int n = Math.min(leftTie.length, rightTie.length);
+            tieColumns(a, b, n);
             for (int i = 0; i < n; i++) {
-                ColumnVector va = a.column(leftTie[i]);
-                ColumnVector vb = b.column(rightTie[i]);
-                if (va.getClass() == vb.getClass() && comparesInPlace(va)) {
+                ColumnVector va = tieA[i];
+                ColumnVector vb = tieB[i];
+                if (tieInPlace[i]) {
                     // Text of the same kind compares where it lies, or as the Strings it holds.
                     boolean aEmpty = va.isNull(aRow) || isEmpty(va, aRow);
                     boolean bEmpty = vb.isNull(bRow) || isEmpty(vb, bRow);
@@ -356,8 +357,7 @@ public final class MergeExec implements PhysicalPlan {
                 // they compare equal without being written out — which is most of a tie in practice.
                 // Only values that differ are compared as the text they print as.
                 DataType ta = va.type();
-                if (ta == vb.type() && !va.holdsText() && !vb.holdsText()
-                        && (ta == DataType.INT || ta == DataType.LONG || ta == DataType.DOUBLE)) {
+                if (tieNumeric[i]) {
                     boolean an = va.isNull(aRow);
                     boolean bn = vb.isNull(bRow);
                     if (an && bn) continue;
@@ -375,6 +375,43 @@ public final class MergeExec implements PhysicalPlan {
                 if (cmp != 0) return cmp;
             }
             return Integer.compare(leftTie.length, rightTie.length);
+        }
+
+        /** The batches {@link #tieA} and {@link #tieB} were read from. */
+        private RecordBatch tieFromA;
+        private RecordBatch tieFromB;
+        /** The tie-breaking columns of the two batches being compared, in tie order. */
+        private ColumnVector[] tieA = new ColumnVector[0];
+        private ColumnVector[] tieB = new ColumnVector[0];
+        /** Per tie column: text of one kind compared where it lies; numbers of one type. */
+        private boolean[] tieInPlace = new boolean[0];
+        private boolean[] tieNumeric = new boolean[0];
+
+        /**
+         * Looks up the tie-breaking columns of a pair of batches and how each compares — once
+         * for the pair, rather than for every row, which is what a tie on every row cost.
+         */
+        private void tieColumns(RecordBatch a, RecordBatch b, int n) {
+            if (a == tieFromA && b == tieFromB) return;
+            if (tieA.length != n) {
+                tieA = new ColumnVector[n];
+                tieB = new ColumnVector[n];
+                tieInPlace = new boolean[n];
+                tieNumeric = new boolean[n];
+            }
+            for (int i = 0; i < n; i++) {
+                ColumnVector va = a.column(leftTie[i]);
+                ColumnVector vb = b.column(rightTie[i]);
+                tieA[i] = va;
+                tieB[i] = vb;
+                tieInPlace[i] = va.getClass() == vb.getClass() && comparesInPlace(va);
+                DataType ta = va.type();
+                tieNumeric[i] = !tieInPlace[i] && ta == vb.type() && !va.holdsText()
+                        && !vb.holdsText()
+                        && (ta == DataType.INT || ta == DataType.LONG || ta == DataType.DOUBLE);
+            }
+            tieFromA = a;
+            tieFromB = b;
         }
 
         /**
