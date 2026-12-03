@@ -298,7 +298,9 @@ public final class TsvFileDataSource implements DataSource {
                 len = lines.next();
             } while (len == 0);
             if (len < 0) return false;
-            LINES_READ.increment();
+            // Counted here and added to the shared total a batch at a time: a shared counter
+            // touched for every line costs readers on several threads more than the count is worth.
+            linesSinceFlush++;
             line = lines.buffer();
             lineFrom = lines.offset();
             lineLen = len;
@@ -344,7 +346,18 @@ public final class TsvFileDataSource implements DataSource {
                     }
                     n++;
                 }
+                flushLineCount();
                 return builder.build(n);
+            }
+        }
+
+        /** Lines read since the shared count was last brought up to date. */
+        private long linesSinceFlush;
+
+        private void flushLineCount() {
+            if (linesSinceFlush > 0) {
+                LINES_READ.add(linesSinceFlush);
+                linesSinceFlush = 0;
             }
         }
 
@@ -352,6 +365,7 @@ public final class TsvFileDataSource implements DataSource {
         public void close() {
             if (closed) return;
             closed = true;
+            flushLineCount();
             closeStream();
         }
 
