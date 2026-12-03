@@ -68,6 +68,11 @@ public final class LineRecordBatch implements RecordBatch {
         return ends[r * width + width - 1];
     }
 
+    /** Where row {@code r}'s cells after Chrom and Pos begin: its rest, which runs to {@link #rowEnd}. */
+    public int restStart(int r) {
+        return width <= 2 ? rowEnd(r) : ends[r * width + 1] + 1;
+    }
+
     /** The block every row lives in. */
     public byte[] block() {
         return block;

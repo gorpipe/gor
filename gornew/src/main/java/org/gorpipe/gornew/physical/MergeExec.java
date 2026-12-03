@@ -26,6 +26,8 @@ public final class MergeExec implements PhysicalPlan {
     /** Each side's own columns after Chrom and Pos, in its own order: the text a tie is broken on. */
     private final int[] leftTie;
     private final int[] rightTie;
+    /** Whether both sides' rest is the output's columns after Chrom and Pos, in order. */
+    private final boolean wholeRest;
     private final AtomicLong rowsOut = new AtomicLong();
 
     /** Two inputs of the output's own shape. */
@@ -45,6 +47,8 @@ public final class MergeExec implements PhysicalPlan {
         this.ordered = outSchema.genomicOrdered();
         this.leftTie = leftTie.clone();
         this.rightTie = rightTie.clone();
+        this.wholeRest = java.util.Arrays.equals(this.leftTie, rest(outSchema))
+                && java.util.Arrays.equals(this.rightTie, rest(outSchema));
     }
 
     private static int[] rest(Schema s) {
@@ -325,10 +329,27 @@ public final class MergeExec implements PhysicalPlan {
          * run out first before the other.
          */
         private int compareRest(RecordBatch a, int aRow, RecordBatch b, int bRow) {
+            // Two lines with every column in place: the rest of each row is one span of bytes,
+            // tabs included, which is exactly the text old gorpipe compares.
+            if (wholeRest && a instanceof org.gorpipe.gornew.line.LineRecordBatch la
+                    && b instanceof org.gorpipe.gornew.line.LineRecordBatch lb
+                    && la.schema().size() == outSchema.size() && lb.schema().size() == outSchema.size()) {
+                return java.util.Arrays.compareUnsigned(la.block(), la.restStart(aRow), la.rowEnd(aRow),
+                        lb.block(), lb.restStart(bRow), lb.rowEnd(bRow));
+            }
             int n = Math.min(leftTie.length, rightTie.length);
             for (int i = 0; i < n; i++) {
                 ColumnVector va = a.column(leftTie[i]);
                 ColumnVector vb = b.column(rightTie[i]);
+                if (va.getClass() == vb.getClass() && comparesInPlace(va)) {
+                    // Text of the same kind compares where it lies, or as the Strings it holds.
+                    boolean aEmpty = va.isNull(aRow) || isEmpty(va, aRow);
+                    boolean bEmpty = vb.isNull(bRow) || isEmpty(vb, bRow);
+                    int cmp = aEmpty || bEmpty ? Boolean.compare(!aEmpty, !bEmpty)
+                            : va.compareString(aRow, vb, bRow);
+                    if (cmp != 0) return cmp;
+                    continue;
+                }
                 int la = va.isNull(aRow) ? 0 : bytesOf(va, aRow, 0);
                 int lb = vb.isNull(bRow) ? 0 : bytesOf(vb, bRow, 1);
                 int cmp = la >= 0 && lb >= 0
@@ -365,6 +386,23 @@ public final class MergeExec implements PhysicalPlan {
                 return org.gorpipe.gornew.api.Digits.write(v.getLong(row), cell[side], 0);
             }
             return -1;
+        }
+
+        /**
+         * Whether a column's text compares where it lies, cheaply: heap bytes or Strings. An
+         * Arrow buffer is read a checked byte at a time that way, so its cells are copied out in
+         * one go and compared as bytes instead.
+         */
+        private static boolean comparesInPlace(ColumnVector v) {
+            return v instanceof org.gorpipe.gornew.api.TextColumn
+                    || v instanceof org.gorpipe.gornew.line.LineColumn
+                    || v instanceof org.gorpipe.gornew.api.StringColumn;
+        }
+
+        private static boolean isEmpty(ColumnVector v, int row) {
+            if (v.holdsText()) return v.byteLength(row) == 0;
+            String s = v.getString(row);
+            return s == null || s.isEmpty();
         }
 
         private static String textOf(ColumnVector v, int row) {
