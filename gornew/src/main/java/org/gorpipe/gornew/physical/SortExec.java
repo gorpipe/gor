@@ -131,10 +131,26 @@ public final class SortExec implements PhysicalPlan {
         // while the default sort spills on size instead.
         long spillBytes = spillThreshold == DEFAULT_SPILL_THRESHOLD ? DEFAULT_SPILL_BYTES : Long.MAX_VALUE;
         List<Path> spills = new ArrayList<>();
+        // Input that arrives in order is held as it is, its batches untouched, as old gorpipe
+        // keeps rows it finds already sorted: if it is in order to the end, the batches go on as
+        // they came. The first row out of order — or more than the sort would hold in memory —
+        // and the held batches are copied into the buffer, and the sort goes on as ever.
+        InOrder held = new InOrder(spillBytes);
         try (CloseableBatchIterator inner = input.execute(ctx)) {
             while (inner.hasNext()) {
+                RecordBatch b = inner.next();
+                if (held.active && held.take(b)) continue;
+                if (held.active) {
+                    held.active = false;
+                    for (RecordBatch h : held.batches) {
+                        try (h) {
+                            buf.addAll(h);
+                        }
+                    }
+                    held.batches.clear();
+                }
                 // The values are copied into the buffer, so the input batch is done with.
-                try (RecordBatch b = inner.next()) {
+                try (b) {
                     buf.addAll(b);
                 }
                 if (buf.size() >= spillThreshold || buf.estimatedBytes() >= spillBytes) {
@@ -142,7 +158,11 @@ public final class SortExec implements PhysicalPlan {
                     buf.clear();
                 }
             }
+        } catch (RuntimeException e) {
+            held.closeAll();
+            throw e;
         }
+        if (held.active) return held.iterator();
 
         if (spills.isEmpty()) {
             return new BufferedIt(buf, sortedOrder(buf), model, ctx.defaultBatchSize());
@@ -218,6 +238,110 @@ public final class SortExec implements PhysicalPlan {
         for (int i = 0; i < n; i++) order[i] = i;
         IndexSort.sort(order, n, (a, b) -> compareRows(buf, a, buf, b));
         return order;
+    }
+
+    /**
+     * Input batches held while every row has come in order, and the check that it has.
+     *
+     * Rows are compared on Chrom and Pos where they lie, as {@link #compareRows} does; two rows
+     * level on both are copied into a two-row buffer and compared there by {@link #compareRows}
+     * itself, so the check and the sort can never disagree about an order.
+     */
+    private final class InOrder {
+        boolean active = true;
+        final List<RecordBatch> batches = new ArrayList<>();
+        private final long maxBytes;
+        private long cells;
+        private RecordBatch last;
+        private int lastRow;
+        private RowBuffer pair;
+
+        InOrder(long maxBytes) {
+            this.maxBytes = maxBytes;
+        }
+
+        /** Holds {@code b} if its rows follow the ones held so far in order; false if not. */
+        boolean take(RecordBatch b) {
+            int n = b.rowCount();
+            if (n == 0) {
+                b.close();
+                return true;
+            }
+            // No more than the sort would hold in memory before spilling.
+            if (rows() + n > spillThreshold || (cells + (long) n * schema.size()) * 16 >= maxBytes) return false;
+            if (last != null && !inOrder(last, lastRow, b, 0)) return false;
+            for (int r = 1; r < n; r++) {
+                if (!inOrder(b, r - 1, b, r)) return false;
+            }
+            batches.add(b);
+            cells += (long) n * schema.size();
+            last = b;
+            lastRow = n - 1;
+            return true;
+        }
+
+        private long rows() {
+            return schema.size() == 0 ? 0 : cells / schema.size();
+        }
+
+        /** Whether row {@code ra} of {@code a} may come before row {@code rb} of {@code b}. */
+        private boolean inOrder(RecordBatch a, int ra, RecordBatch b, int rb) {
+            ColumnVector ca = a.column(0);
+            ColumnVector cb = b.column(0);
+            boolean aNull = ca.isNull(ra);
+            boolean bNull = cb.isNull(rb);
+            if (aNull || bNull) {
+                if (aNull != bNull) return aNull;
+            } else {
+                int c = ca.compareString(ra, cb, rb);
+                if (c != 0) return c < 0;
+            }
+            ColumnVector pa = a.column(1);
+            ColumnVector pb = b.column(1);
+            boolean aPosNull = pa.isNull(ra);
+            boolean bPosNull = pb.isNull(rb);
+            if (aPosNull || bPosNull) {
+                if (aPosNull != bPosNull) return aPosNull;
+            } else {
+                int c = Long.compare(pa.getLong(ra), pb.getLong(rb));
+                if (c != 0) return c < 0;
+            }
+            // Level on both: what decides is the sort's own comparison of the whole rows.
+            if (pair == null) pair = new RowBuffer(schema, 2);
+            pair.clear();
+            pair.addRow(a, ra);
+            pair.addRow(b, rb);
+            return compareRows(pair, 0, pair, 1) <= 0;
+        }
+
+        void closeAll() {
+            for (RecordBatch h : batches) h.close();
+            batches.clear();
+        }
+
+        /** The held batches, as they came. */
+        CloseableBatchIterator iterator() {
+            java.util.Iterator<RecordBatch> it = new ArrayList<>(batches).iterator();
+            batches.clear();
+            return new CloseableBatchIterator() {
+                @Override
+                public boolean hasNext() {
+                    return it.hasNext();
+                }
+
+                @Override
+                public RecordBatch next() {
+                    RecordBatch b = it.next();
+                    rowsOut.addAndGet(b.rowCount());
+                    return b;
+                }
+
+                @Override
+                public void close() {
+                    while (it.hasNext()) it.next().close();
+                }
+            };
+        }
     }
 
     /**
