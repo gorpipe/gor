@@ -31,6 +31,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.io.BufferedReader;
 import java.io.IOException;
+import org.gorpipe.gor.util.DataUtil;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -170,8 +171,10 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
         updateTagMap();
         if (tagHashToLines != null && aliasesAndTags != null) {
             // If we have tags and tag map to lines we use that to get a better list of lines to search..
+            // Distinct by identity: lines for the same file (same key) with different ranges or tags are kept.
+            Set<T> seen = Collections.newSetFromMap(new IdentityHashMap<>());
             lines2Search = Arrays.stream(aliasesAndTags).flatMap(t -> tagHashToLines.get(t.hashCode()).stream())
-                    .sorted(Comparator.comparing(T::getKey)).distinct()
+                    .sorted(Comparator.comparing(T::getKey)).filter(seen::add)
                     .collect(Collectors.toList());
         }
         return lines2Search;
@@ -327,7 +330,9 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
         if (dataLoaded) return;
         log.trace("Loading entries into table {} {}", table.getName(), table);
         this.rawLines = this.loadLines();
-        if (table.getColumns().length == 0 && !this.rawLines.isEmpty()) {
+        if (table.getColumns().length == 0 && !this.rawLines.isEmpty()
+                && !DataUtil.isDictionary(this.rawLines.get(0).getContentRelative())) {
+            // A nested dictionary is not opened here: that would read all its entries while holding this lock.
             try {
                 // Update header from the first file.
                 table.updateValidateHeader(this.rawLines.get(0).getContentReal(table.getRootPath()));

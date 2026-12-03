@@ -49,7 +49,7 @@ public enum DataType {
     GVCFGZ(VARIANTS, ".gvcf.gz", true),
     TBI(INDEX, ".tbi"),
     CSI(INDEX, ".csi"),
-    GORD(TABLE, ".gord", false), // Note: gord is not handled by the driver framework, so must set dpendents as false (even though it has meta).
+    GORD(TABLE, ".gord", false), // Read by GordIteratorFactory. No dependents: a dictionary's entries are not its dependents.
     GORT(TABLE, ".gort", true),
     GORP(TABLE, ".gorp", true),
     GORQ(REPORT, ".gorq"),

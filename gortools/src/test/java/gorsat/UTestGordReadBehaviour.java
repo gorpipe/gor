@@ -113,6 +113,21 @@ public class UTestGordReadBehaviour {
     }
 
     @Test
+    public void openEndedRange() {
+        // A range with only a start chromosome is open-ended (no stop), as the legacy reader treated it.
+        write2("openended.gord", "a.gor\tA\tchr1\t\t\t\n");
+        Assert.assertEquals("Chrom\tPos\tval\tSource\nchr2\t1\ta2\tA\n", run("gor -p chr2 openended.gord"));
+    }
+
+    private void write2(String name, String content) {
+        try {
+            write(name, content);
+        } catch (IOException e) {
+            throw new RuntimeException(e);
+        }
+    }
+
+    @Test
     public void nested() {
         Assert.assertEquals("Chrom\tPos\tval\tPN\nchr1\t1\ta\tA\nchr1\t2\tb\tB\nchr1\t3\tc\tC\nchr2\t1\ta2\tA\n",
                 run("gor nested.gord"));
@@ -146,6 +161,49 @@ public class UTestGordReadBehaviour {
     @Test
     public void missingDictionary() {
         Assert.assertTrue(error("gor missing.gord"), error("gor missing.gord").contains("missing.gord"));
+    }
+
+    @Test
+    public void bucketedWithPlainFile() {
+        // Changed with ENGKNOW-4385: the plain file's rows were filtered on its last column with the dictionary's
+        // tags (and dropped); the dictionary's tags now only apply to the dictionary.
+        Assert.assertEquals("Chrom\tPos\tval\tPN\nchr1\t1\ta\tA\nchr1\t2\tb\tB\nchr1\t3\tc\tc.gor\nchr2\t1\ta2\tA\n",
+                run("gor bucketed.gord c.gor"));
+    }
+
+    @Test
+    public void untaggedWithTagged() {
+        // Changed with ENGKNOW-4385: rows of the untagged dictionary get the dictionary's name as source (was each
+        // entry's file name).
+        String out = run("gor untagged.gord t.gord");
+        Assert.assertTrue(out, out.startsWith("Chrom\tPos\tval\tPN\n"));
+        Assert.assertTrue(out, out.contains("chr1\t1\ta\tuntagged.gord\n"));
+        Assert.assertTrue(out, out.contains("chr1\t1\ta\tA\n"));
+    }
+
+    @Test
+    public void tabSeparatedTags() throws IOException {
+        // Tags in columns 7, 8, ... (tab separated): the entry is selected by them, rows are filtered on the alias.
+        write("tabtags.gord", "a.gor\tA\tchr1\t0\tchr2\t1000\tT1\tT2\nb.gor\tB\tchr1\t0\tchr2\t1000\tT3\tT4\n");
+        Assert.assertEquals("Chrom\tPos\tval\tSource\n", run("gor -f T1 tabtags.gord"));
+        Assert.assertEquals("Chrom\tPos\tval\tSource\n", run("gor -f T3,T2 tabtags.gord"));
+        Assert.assertTrue(error("gor -f A tabtags.gord"), error("gor -f A tabtags.gord").contains("Following are not in dictionary A"));
+    }
+
+    @Test
+    public void emptyTagFile() throws IOException {
+        // An empty -ff file selects nothing (the legacy reader failed on a dictionary with deleted bucket entries).
+        write("empty.txt", "");
+        Assert.assertEquals("Chrom\tPos\tval\tPN\n", run("gor -ff empty.txt t.gord"));
+        Assert.assertEquals("Chrom\tPos\tval\tPN\n", run("gor -ff empty.txt bucketed.gord"));
+    }
+
+    @Test
+    public void sameDictionaryFromTwoProjectRoots() throws IOException {
+        // The table read in one project must not be reused with that project's paths in another.
+        Path sub = Files.createDirectories(root.resolve("sub"));
+        String expected = run("gor t.gord");
+        Assert.assertEquals(expected, TestUtils.runGorPipe("gor " + root.resolve("t.gord"), sub.toString(), false));
     }
 
     @Test

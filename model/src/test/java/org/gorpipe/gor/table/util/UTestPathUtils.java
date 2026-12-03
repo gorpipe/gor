@@ -99,5 +99,10 @@ public class UTestPathUtils {
         Assert.assertEquals("b/c/f", PathUtils.relativize("/a/b/c", "b/c/f"));
 
         Assert.assertEquals("d/x.gor", PathUtils.relativize(Path.of("a/b/c/y.gord").getParent().toString(), "a/b/c/d/x.gor"));
+
+        // The root must match whole path segments (ENGKNOW-4385).
+        Assert.assertEquals("../tests/data/x.gor", PathUtils.relativize("./", "../tests/data/x.gor"));
+        Assert.assertEquals("../tests/data/x.gor", PathUtils.relativize(".", "../tests/data/x.gor"));
+        Assert.assertEquals("/a/bc/d", PathUtils.relativize("/a/b", "/a/bc/d"));
     }
 }

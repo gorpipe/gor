@@ -86,6 +86,7 @@ public abstract class TableCache<T extends Table> {
     }
 
     protected String dictCacheKeyFromPathAndRoot(String path, FileReader fileReader) {
-        return fileReader.resolveUrl(path).getFullPath();
+        // Per project root: a table resolves its entries against the root of the reader that loaded it.
+        return fileReader.resolveUrl(path).getFullPath() + "|" + fileReader.getCommonRoot();
     }
 }

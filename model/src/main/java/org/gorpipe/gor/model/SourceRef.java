@@ -24,7 +24,9 @@ package org.gorpipe.gor.model;
 import org.gorpipe.exceptions.ExceptionUtilities;
 import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.GorDriverFactory;
+import org.gorpipe.gor.driver.meta.DictionarySourceReference;
 import org.gorpipe.gor.driver.meta.IndexableSourceReference;
+import org.gorpipe.gor.driver.meta.TableQuery;
 import org.gorpipe.gor.driver.meta.SourceReference;
 import org.gorpipe.gor.binsearch.GorSeekableIterator;
 import org.gorpipe.gor.session.GorSession;
@@ -97,6 +99,11 @@ public class SourceRef {
      * The minimum part of the filename, from the right side, to form a unique name
      */
     private String uniqueFileNamePart;
+
+    /**
+     * Query options for a dictionary table source, which selects and filters its own entries.  Null for other sources.
+     */
+    private TableQuery tableQuery;
 
     private final String securityContext; // The client specified security context needed to access the sources
     private final String commonRoot; // The common root to apply to file names, e.g. if specified then link files content will be prefixed with this path
@@ -249,6 +256,25 @@ public class SourceRef {
 
 
     /**
+     * Mark this source as a dictionary table that applies {@code query} to its own entries.
+     */
+    public void setTableQuery(TableQuery query) {
+        this.tableQuery = query;
+    }
+
+    public TableQuery getTableQuery() {
+        return tableQuery;
+    }
+
+    /**
+     * @return true if the source applies the query's tags itself (a dictionary table), so the tags must not be used to
+     * skip or filter it.
+     */
+    public boolean filtersOwnTags() {
+        return tableQuery != null;
+    }
+
+    /**
      * @param name The rightmost unique part of the file name to use
      */
     public void setUniqueFileNamePart(String name) {
@@ -373,16 +399,19 @@ public class SourceRef {
             return new StdInGenomicIterator(lookup);
         }
 
-        return iterateFile(file, indexFile, referenceFile, securityContext, commonRoot, lookup, session);
+        return iterateFile(file, indexFile, referenceFile, securityContext, commonRoot, lookup, session, tableQuery);
     }
 
     private static GenomicIterator iterateFile(String file, String index, String reference, String securityContext,
-                                               String commonRoot, ChromoLookup lookup, GorSession session) throws IOException {
+                                               String commonRoot, ChromoLookup lookup, GorSession session,
+                                               TableQuery tableQuery) throws IOException {
         try {
             var isMem = file.startsWith("mem:");
             if (!isMem && GorDriverFactory.fromConfig().config().enabled()) {
-                SourceReference sourceReference = new IndexableSourceReference(file, index, reference, securityContext,
-                        commonRoot, session != null ? session.getProjectContext().getFileReader().getQueryTime() : Long.MAX_VALUE, lookup);
+                long queryTime = session != null ? session.getProjectContext().getFileReader().getQueryTime() : Long.MAX_VALUE;
+                SourceReference sourceReference = tableQuery != null
+                        ? new DictionarySourceReference(file, securityContext, commonRoot, queryTime, lookup, tableQuery, session)
+                        : new IndexableSourceReference(file, index, reference, securityContext, commonRoot, queryTime, lookup);
                 GenomicIterator newIt;
                 if (session != null) {
                     // Use the datasource if possible.

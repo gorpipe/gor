@@ -1,0 +1,169 @@
+package org.gorpipe.gor.driver.providers.stream.datatypes.gord;
+
+import org.gorpipe.exceptions.GorResourceException;
+import org.gorpipe.exceptions.GorSystemException;
+import org.gorpipe.gor.driver.meta.DictionarySourceReference;
+import org.gorpipe.gor.driver.meta.TableQuery;
+import org.gorpipe.gor.model.DriverBackedFileReader;
+import org.gorpipe.gor.model.FileReader;
+import org.gorpipe.gor.model.GenomicIterator;
+import org.gorpipe.gor.model.GorOptions;
+import org.gorpipe.gor.session.GorSession;
+import org.gorpipe.gor.table.TableHeader;
+import org.gorpipe.gor.table.dictionary.DictionaryEntry;
+import org.gorpipe.gor.table.dictionary.gor.GorDictionaryCache;
+import org.gorpipe.gor.table.dictionary.gor.GorDictionaryEntry;
+import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
+import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTableMeta;
+import org.gorpipe.gor.table.util.GenomicRange;
+import org.gorpipe.gor.table.util.PathUtils;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.ForkJoinWorkerThread;
+import java.util.function.Supplier;
+
+/**
+ * Reads a .gord dictionary: selects the entries for the query from the table classes and merges them.
+ *
+ * <p>Entries are opened through the driver framework like any other source, so a nested dictionary entry is read
+ * by another {@link GordReader}.
+ */
+public final class GordReader {
+
+    private static final String DEFAULT_SOURCE_COLUMN = "Source";
+
+    private GordReader() {}
+
+    /**
+     * Open the dictionary referenced by {@code reference} with its query.
+     */
+    public static GenomicIterator iterator(DictionarySourceReference reference) {
+        GorSession session = reference.getSession();
+        FileReader fileReader = session != null ? session.getProjectContext().getFileReader()
+                : new DriverBackedFileReader(reference.getSecurityContext(), reference.getCommonRoot(), reference.queryTime);
+        String path = reference.getUrl();
+        TableQuery query = reference.getQuery();
+
+        // Loading and selecting may wait on table locks and storage: let the seek pool add a thread meanwhile.
+        Selection selection = blocking(() -> select(path, query, fileReader));
+
+        GorOptions options = GorOptions.forTableEntries(session, path, query, selection.entries, selection.tags,
+                selection.noLineFilter, selection.insertSource, selection.sourceColumnName, selection.tableHeader,
+                reference.getSecurityContext(), fileReader.getCommonRoot());
+        GenomicIterator iterator = options.getIterator();
+        iterator.setSourceAlreadyInserted(selection.insertSource);
+        return iterator;
+    }
+
+    private record Selection(List<GorOptions.TableEntry> entries, Set<String> tags, boolean noLineFilter,
+                             boolean insertSource, String sourceColumnName, String tableHeader) {}
+
+    private static Selection select(String path, TableQuery query, FileReader fileReader) {
+        GorDictionaryTable table = GorDictionaryCache.dictCache.getTable(path, fileReader);
+        if (!fileReader.exists(table.getPath())) {
+            throw new GorResourceException(String.format("Dictionary file '%s' was not found", path), path);
+        }
+
+        boolean noLineFilter = query.noLineFilter() || !table.getLineFilter();
+        Set<String> tags = query.tags() != null ? new HashSet<>(query.tags()) : null;
+        List<? extends DictionaryEntry> selected = table.getOptimizedLines(tags, query.allowBucketAccess(), query.silentTagFilter());
+
+        Set<String> activeTags = table.getAllActiveTags();
+        if (tags == null && table.hasDeletedEntries()) {
+            // Rows of deleted entries are still in the buckets: select the active tags so they are filtered out.
+            tags = new HashSet<>(activeTags);
+        }
+
+        if (selected.isEmpty()) {
+            // Nothing selected (silent or empty tag filter): read the first active entry for its header, its rows
+            // are filtered out by the tag filter.
+            DictionaryEntry first = firstActive(table);
+            selected = first != null ? List.of(first) : List.of();
+        }
+
+        boolean insertSource = query.sourceColumnName() != null
+                || (!noLineFilter && (query.tags() != null || !activeTags.isEmpty()));
+        String sourceColumnName = query.sourceColumnName() != null ? query.sourceColumnName()
+                : table.getProperty(GorDictionaryTableMeta.HEADER_SOURCE_COLUMN_KEY);
+        String columns = table.getProperty(TableHeader.HEADER_COLUMNS_KEY);
+
+        String contentRoot = table.getContentRootPath();
+        String projectPath = table.getProjectPath();
+        List<GorOptions.TableEntry> entries = new ArrayList<>(selected.size());
+        for (DictionaryEntry e : selected) {
+            String content = PathUtils.relativize(projectPath, PathUtils.resolve(contentRoot, e.getContentRelative()));
+            Set<String> entryTags = new HashSet<>(Arrays.asList(e.getTags()));
+            Collection<String> deletedTags = e.isSourceInserted()
+                    ? table.getBucketDeletedFiles(PathUtils.getFileName(e.getContent())) : null;
+            if (e instanceof GorDictionaryEntry ge && ge.getRange() != null) {
+                // As written: unset values stay null / -1, so a range without a stop is open-ended.
+                GenomicRange r = ge.getRange();
+                entries.add(new GorOptions.TableEntry(content, e.getAlias(), r.getStartChr(), r.getStartPosAsSet(),
+                        r.getStopChrAsSet(), r.getStopPosAsSet(), entryTags, deletedTags, e.isSourceInserted()));
+            } else {
+                // Buckets have no range.
+                entries.add(new GorOptions.TableEntry(content, e.getAlias(), null, -1, null, -1, entryTags,
+                        deletedTags, e.isSourceInserted()));
+            }
+        }
+        return new Selection(entries, tags, noLineFilter, insertSource,
+                sourceColumnName != null ? sourceColumnName : DEFAULT_SOURCE_COLUMN,
+                columns != null ? columns.replace(',', '\t') : null);
+    }
+
+    private static DictionaryEntry firstActive(GorDictionaryTable table) {
+        for (GorDictionaryEntry e : table.getEntries()) {
+            if (!e.isDeleted()) {
+                return e;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Run {@code task}; on a ForkJoin worker as a managed block, so the pool can add a thread while it waits on
+     * locks or I/O.
+     */
+    private static <T> T blocking(Supplier<T> task) {
+        if (!(Thread.currentThread() instanceof ForkJoinWorkerThread)) {
+            return task.get();
+        }
+        var blocker = new ForkJoinPool.ManagedBlocker() {
+            T result;
+            RuntimeException error;
+            boolean done;
+
+            @Override
+            public boolean block() {
+                try {
+                    result = task.get();
+                } catch (RuntimeException e) {
+                    error = e;
+                }
+                done = true;
+                return true;
+            }
+
+            @Override
+            public boolean isReleasable() {
+                return done;
+            }
+        };
+        try {
+            ForkJoinPool.managedBlock(blocker);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new GorSystemException("Interrupted while reading dictionary", e);
+        }
+        if (blocker.error != null) {
+            throw blocker.error;
+        }
+        return blocker.result;
+    }
+}
