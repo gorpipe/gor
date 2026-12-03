@@ -8,7 +8,7 @@ import java.util.regex.Pattern;
 public final class ScriptParser {
 
     private static final Pattern CREATE = Pattern.compile(
-            "(?is)^\\s*create\\s+([A-Za-z_][A-Za-z_0-9]*)\\s*=\\s*(.*)$");
+            "(?is)^\\s*create\\s+(#?[A-Za-z_][A-Za-z_0-9]*#?)\\s*=\\s*(.*)$");
 
     private ScriptParser() {}
 

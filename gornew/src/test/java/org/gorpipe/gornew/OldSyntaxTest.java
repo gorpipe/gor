@@ -60,6 +60,11 @@ public class OldSyntaxTest {
     }
 
     @Test
+    public void aCreatedTableMayBeNamedBetweenHashes() {
+        same("create #r# = gorrows -p chr1:1-3; gor [#r#]", "chrom\tpos\nchr1\t1\nchr1\t2\n");
+    }
+
+    @Test
     public void aNumberMayHaveAnExponent() {
         same("gorrows -p chr1:1-3 | calc d 1e-10 | calc e 1E3 | calc f 2.5e2 | calc g 3e+2",
                 "chrom\tpos\td\te\tf\tg\nchr1\t1\t1.0E-10\t1000.0\t250.0\t300.0\n"

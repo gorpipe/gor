@@ -156,7 +156,7 @@ public final class ScriptExecutor {
         Schema schema = physical.schema();
         Path tmp;
         try {
-            tmp = Files.createTempFile("gornew-create-" + s.name() + "-", ".gor");
+            tmp = Files.createTempFile("gornew-create-" + s.name().replace("#", "") + "-", ".gor");
         } catch (IOException e) {
             throw new RuntimeException("Failed to create temp for " + s.name(), e);
         }
