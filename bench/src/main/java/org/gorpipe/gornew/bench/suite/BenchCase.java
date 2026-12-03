@@ -13,7 +13,8 @@ import java.util.List;
  * null-heavy, unicode, long-string and skewed data rather than over one convenient table.
  *
  * {@code ${DS}} in the query is replaced with the dataset file for the variant — in a native case,
- * with each model's own file.
+ * with each model's own file. A native case may also write: {@code ${OUT}} is a file of each
+ * model's own format, so the query goes from a native file through GOR and back to one.
  */
 public record BenchCase(String id,
                         String behavior,

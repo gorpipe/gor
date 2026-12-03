@@ -173,3 +173,41 @@
   shapes: [uniform, wide, nullheavy, unicode, longstrings, skewed]
   native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
   models: [heap, arrow, line, oldgor]
+
+# Round trips: each model reads its own native format, runs GOR steps, and writes its own native
+# format again — GORZ for old gorpipe and the line model, the Arrow file for Arrow and heap. This is
+# what a pipeline step does, and no model pays for text it would not keep as text.
+- id: roundtrip-copy
+  behavior: "native file in, native file out, nothing in between"
+  query: "gor ${DS} | write ${OUT}"
+  shapes: [uniform, wide, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]
+
+- id: roundtrip-where
+  behavior: "native file in, a filter on a number, native file out"
+  query: "gor ${DS} | where Count > 500 | write ${OUT}"
+  shapes: [uniform, wide, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]
+
+- id: roundtrip-calc
+  behavior: "native file in, a computed column, native file out"
+  query: "gor ${DS} | calc Twice Count * 2 | write ${OUT}"
+  shapes: [uniform, wide, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]
+
+- id: roundtrip-group
+  behavior: "native file in, grouped by a text column, native file out"
+  query: "gor ${DS} | group 1000000 -gc Gene -count | write ${OUT}"
+  shapes: [uniform, wide, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]
+
+- id: roundtrip-merge
+  behavior: "native file merged with itself, native file out"
+  query: "gor ${DS} | merge ${DS} | write ${OUT}"
+  shapes: [uniform, wide, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]

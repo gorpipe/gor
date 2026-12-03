@@ -99,7 +99,17 @@ public class BenchSuiteTest {
                     .count();
             assertEquals("no measurement for every model of " + m.caseId(),
                     expected, m.heapBytesPerRun().size());
+            BenchCase c = cases.stream().filter(x -> x.id().equals(m.caseId())).findFirst().orElseThrow();
             for (var e : m.rows().entrySet()) {
+                if (c.query().contains("${OUT}")) {
+                    // A case that writes hands on no rows: what it made is the file.
+                    java.nio.file.Path out = config.dataDir().resolve("out").resolve(
+                            c.id() + "-" + m.shape() + "-" + e.getKey() + "."
+                                    + c.nativeFormats().get(e.getKey()));
+                    assertTrue("case " + m.caseId() + "/" + m.variant() + " wrote nothing under "
+                            + e.getKey(), out.toFile().length() > 0);
+                    continue;
+                }
                 assertTrue("case " + m.caseId() + "/" + m.variant() + " produced no rows under "
                         + e.getKey(), e.getValue() > 0);
             }

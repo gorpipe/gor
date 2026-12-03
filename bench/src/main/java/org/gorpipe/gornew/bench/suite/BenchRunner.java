@@ -98,8 +98,12 @@ public final class BenchRunner {
             if (format == null) {
                 throw new IllegalStateException("Native case " + c.id() + " names no format for " + model);
             }
+            // ${OUT}, where the query writes, is a file of the model's own format too: a round
+            // trip from a native file through GOR and back to one.
+            String out = outputFile(c, shape, model, format);
             List<String> queries = c.queriesFor(
-                    config.dataDir().resolve(DatasetGenerator.fileName(shape, format)).toString());
+                            config.dataDir().resolve(DatasetGenerator.fileName(shape, format)).toString())
+                    .stream().map(q -> q.replace("${OUT}", out)).toList();
             if (first == null) first = queries.get(0);
             if (model.equals(OldEngineBenchmark.MODEL)) {
                 OldEngineBenchmark.Result r = new OldEngineBenchmark(
@@ -187,6 +191,17 @@ public final class BenchRunner {
 
         return new Measurement(c.id(), shape, format, query, rows, heap, heapSpread,
                 median, minMillis, cpu, spread, peak, offHeap);
+    }
+
+    /** Where a native case's model writes its output, created if need be; overwritten each run. */
+    private String outputFile(BenchCase c, String shape, String model, String format) {
+        java.nio.file.Path dir = config.dataDir().resolve("out");
+        try {
+            java.nio.file.Files.createDirectories(dir);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException("Failed to create " + dir, e);
+        }
+        return dir.resolve(c.id() + "-" + shape + "-" + model + "." + format).toString();
     }
 
     /**
