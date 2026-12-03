@@ -269,6 +269,8 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         private final Schema outSchema;
         private final RowModel model;
         private final int batchRows;
+        /** Whether every source column is read, in order, so a line can go into a batch whole. */
+        private final boolean wholeLine;
         private final Unzipper unzipper = new Unzipper();
 
         /** Decompressed block text, reused and grown as blocks demand. */
@@ -315,6 +317,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
                       int batchRows, String rangeChrom, int rangeStart, int rangeStop,
                       long blocksStart) {
             this.batchRows = batchRows;
+            this.wholeLine = TsvFileDataSource.isIdentity(indexes, sourceColumns);
             this.rangeChrom = rangeChrom == null ? null
                     : rangeChrom.getBytes(StandardCharsets.UTF_8);
             this.rangeStart = rangeStart;
@@ -370,12 +373,16 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
                     if (to == from) continue; // blank line between blocks carries no fields
                     int fields = BlockText.splitOffsets(plain, from, to - from, sourceColumns,
                             starts, ends);
-                    for (int c = 0; c < ncols; c++) {
-                        int f = indexes[c];
-                        // Past the end of a ragged row: the column reads as null.
-                        int start = f < fields ? starts[f] : 0;
-                        int end = f < fields ? ends[f] : 0;
-                        builder.setFromText(c, n, plain, start, end);
+                    // The whole line at once, where it is exactly the row.
+                    if (!(wholeLine && fields == ncols && ends[ncols - 1] == to
+                            && builder.appendLine(n, plain, from, ends, 0))) {
+                        for (int c = 0; c < ncols; c++) {
+                            int f = indexes[c];
+                            // Past the end of a ragged row: the column reads as null.
+                            int start = f < fields ? starts[f] : 0;
+                            int end = f < fields ? ends[f] : 0;
+                            builder.setFromText(c, n, plain, start, end);
+                        }
                     }
                     n++;
                 }

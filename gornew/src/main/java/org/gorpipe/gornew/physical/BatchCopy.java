@@ -96,6 +96,7 @@ final class BatchCopy {
             // A model that stores rows together wants them written that way; see
             // RowModel#prefersRowOrder.
             for (int i = 0; i < count; i++) {
+                if (builder.copyRow(src, srcFrom + i, dstFrom + i)) continue;
                 for (int c = 0; c < types.length; c++) {
                     copyCell(builder, c, dstFrom + i, src.column(c), srcFrom + i, types[c], copy);
                 }
@@ -129,6 +130,7 @@ final class BatchCopy {
                 int pick = picks[i];
                 RecordBatch src = pick < 0 ? b : a;
                 int srcRow = pick & Integer.MAX_VALUE;
+                if (builder.copyRow(src, srcRow, dstFrom + i)) continue;
                 for (int c = 0; c < types.length; c++) {
                     copyCell(builder, c, dstFrom + i, src.column(c), srcRow, types[c], copy);
                 }

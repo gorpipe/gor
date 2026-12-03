@@ -152,6 +152,13 @@ public final class TsvFileDataSource implements DataSource {
         });
     }
 
+    /** Whether {@code indexes} picks every one of {@code width} columns, in order. */
+    static boolean isIdentity(int[] indexes, int width) {
+        if (indexes.length != width) return false;
+        for (int i = 0; i < width; i++) if (indexes[i] != i) return false;
+        return true;
+    }
+
     /** Reads a plain file as bytes, decoding a buffer at a time. */
     private final class ByteIt implements CloseableBatchIterator {
         private final Path path;
@@ -162,6 +169,8 @@ public final class TsvFileDataSource implements DataSource {
         private final Schema outSchema;
         private final RowModel model;
         private final int batchRows;
+        /** Whether every source column is read, in order, so a line can go into a batch whole. */
+        private final boolean wholeLine;
         private final int[] starts;
         private final int[] ends;
         /** The current line, as bytes of the reader's own buffer. */
@@ -184,6 +193,7 @@ public final class TsvFileDataSource implements DataSource {
                int batchRows, String rangeChrom, int rangeStart, int rangeStop) {
             this.path = path;
             this.batchRows = batchRows;
+            this.wholeLine = isIdentity(indexes, schema.size());
             this.headerLines = headerLines;
             this.indexes = indexes;
             this.outSchema = outSchema;
@@ -320,12 +330,17 @@ public final class TsvFileDataSource implements DataSource {
                         }
                         if (verdict == BEFORE_RANGE) continue;
                     }
-                    for (int c = 0; c < ncols; c++) {
-                        int f = indexes[c];
-                        // Past the end of a ragged row: the column reads as null.
-                        int from = f < fields ? starts[f] : 0;
-                        int to = f < fields ? ends[f] : 0;
-                        builder.setFromText(c, n, line, from, to);
+                    // The whole line at once, where it is exactly the row: every column, in order,
+                    // and nothing after the last one.
+                    if (!(wholeLine && fields == ncols && ends[ncols - 1] == lineFrom + lineLen
+                            && builder.appendLine(n, line, lineFrom, ends, 0))) {
+                        for (int c = 0; c < ncols; c++) {
+                            int f = indexes[c];
+                            // Past the end of a ragged row: the column reads as null.
+                            int from = f < fields ? starts[f] : 0;
+                            int to = f < fields ? ends[f] : 0;
+                            builder.setFromText(c, n, line, from, to);
+                        }
                     }
                     n++;
                 }

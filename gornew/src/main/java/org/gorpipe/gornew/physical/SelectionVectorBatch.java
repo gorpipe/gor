@@ -24,6 +24,7 @@ import java.util.List;
 public final class SelectionVectorBatch implements RecordBatch {
 
     private final RecordBatch parent;
+    private final int[] selection;
     private final Schema schema;
     private final List<ColumnVector> columns;
     private final int rowCount;
@@ -31,6 +32,7 @@ public final class SelectionVectorBatch implements RecordBatch {
 
     private SelectionVectorBatch(RecordBatch parent, int[] selection, int rowCount) {
         this.parent = parent;
+        this.selection = selection;
         this.schema = parent.schema();
         this.rowCount = rowCount;
         List<ColumnVector> views = new ArrayList<>(schema.size());
@@ -52,6 +54,16 @@ public final class SelectionVectorBatch implements RecordBatch {
     @Override
     public Schema schema() {
         return schema;
+    }
+
+    /** The batch the rows are selected from. */
+    public RecordBatch parent() {
+        return parent;
+    }
+
+    /** Which row of {@link #parent} row {@code i} of this batch is. */
+    public int parentRow(int i) {
+        return selection[i];
     }
 
     @Override

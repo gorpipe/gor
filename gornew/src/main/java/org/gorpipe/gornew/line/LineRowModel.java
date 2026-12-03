@@ -210,6 +210,50 @@ public final class LineRowModel implements RowModel {
             if (isNull) nulls.setNull(idx);
         }
 
+        @Override
+        public boolean appendLine(int row, byte[] src, int from, int[] srcEnds, int endsAt) {
+            if (scattered != null || row != nextRow || nextCol != 0 || width == 0) return false;
+            appendSpan(row, src, from, srcEnds, endsAt, null, 0);
+            return true;
+        }
+
+        @Override
+        public boolean copyRow(RecordBatch src, int srcRow, int dstRow) {
+            if (!(src instanceof LineRecordBatch l) || l.width != width
+                    || scattered != null || dstRow != nextRow || nextCol != 0 || width == 0) {
+                return false;
+            }
+            // The source's own null bits: a line may hold an empty cell that is not null.
+            appendSpan(dstRow, l.block, l.rowStart[srcRow], l.ends, srcRow * width, l.nulls,
+                    srcRow * width);
+            return true;
+        }
+
+        /**
+         * Appends a whole row, its cells already side by side with tabs between, in one copy;
+         * the cell ends are moved over from the source. Null bits come from {@code srcNulls}
+         * when given, and otherwise an empty cell is null.
+         */
+        private void appendSpan(int row, byte[] src, int from, int[] srcEnds, int endsAt,
+                                NullBitmap srcNulls, int nullsAt) {
+            int len = srcEnds[endsAt + width - 1] - from;
+            ensure(len);
+            rowStart[row] = used;
+            System.arraycopy(src, from, block, used, len);
+            int shift = used - from;
+            int base = row * width;
+            int cellStart = from;
+            for (int c = 0; c < width; c++) {
+                int end = srcEnds[endsAt + c];
+                ends[base + c] = end + shift;
+                boolean isNull = srcNulls != null ? srcNulls.isNull(nullsAt + c) : end == cellStart;
+                if (isNull) nulls.setNull(base + c);
+                cellStart = end + 1;
+            }
+            used += len;
+            nextRow++;
+        }
+
         /** Appends a cell at the end of the block, where the next one belongs. */
         private void append(int col, int row, byte[] src, int from, int len, boolean isNull) {
             ensure(len + 1);

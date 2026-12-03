@@ -143,6 +143,32 @@ public interface RowModel {
                     : new String(line, from, to - from, java.nio.charset.StandardCharsets.UTF_8));
         }
 
+        /**
+         * Writes row {@code row} from a line of tab-separated text in one go: the cells of
+         * {@code src} from {@code from}, cell {@code c} ending at {@code ends[endsAt + c]} and the
+         * next starting one byte — the tab — after it, for every column of the batch. An empty
+         * cell is null, as {@link #setFromText(int, int, byte[], int, int)} has it.
+         *
+         * Only for a model that holds rows as lines, and only for the next row in order; any
+         * other declines, writing nothing, and the caller writes the row a cell at a time.
+         *
+         * @return whether the row was written
+         */
+        default boolean appendLine(int row, byte[] src, int from, int[] ends, int endsAt) {
+            return false;
+        }
+
+        /**
+         * Copies row {@code srcRow} of {@code src} as row {@code dstRow} in one go, if this
+         * builder can take it so — a line from a batch of lines of the same width, as the next
+         * row. Declines, writing nothing, otherwise.
+         *
+         * @return whether the row was copied
+         */
+        default boolean copyRow(RecordBatch src, int srcRow, int dstRow) {
+            return false;
+        }
+
         /** Finishes the batch with {@code rowCount} rows and transfers ownership to the caller. */
         RecordBatch build(int rowCount);
 

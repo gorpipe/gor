@@ -77,6 +77,7 @@ public final class StdoutSink {
      * declines is built as characters and encoded here, which is what a double needs.
      */
     private void writeBatch(RecordBatch batch) {
+        if (writeLines(batch)) return;
         int cols = batch.schema().size();
         int n = batch.rowCount();
         // A column already holding the bytes to write — a model's own, or a view over one, such
@@ -115,6 +116,35 @@ public final class StdoutSink {
             line[p++] = '\n';
             out.write(line, 0, p);
         }
+    }
+
+    /**
+     * Writes a batch of lines — or a filter's selection over one — a whole row at a time: each
+     * row is already the bytes to write, cells and tabs, empty cells empty. False for any other.
+     */
+    private boolean writeLines(RecordBatch batch) {
+        org.gorpipe.gornew.physical.SelectionVectorBatch selected = null;
+        RecordBatch base = batch;
+        if (batch instanceof org.gorpipe.gornew.physical.SelectionVectorBatch s) {
+            selected = s;
+            base = s.parent();
+        }
+        if (!(base instanceof org.gorpipe.gornew.line.LineRecordBatch lines)
+                || lines.schema().size() != batch.schema().size()) {
+            return false;
+        }
+        byte[] block = lines.block();
+        int n = batch.rowCount();
+        for (int i = 0; i < n; i++) {
+            int r = selected == null ? i : selected.parentRow(i);
+            int from = lines.rowStart(r);
+            int len = lines.rowEnd(r) - from;
+            ensure(len + 1);
+            System.arraycopy(block, from, line, 0, len);
+            line[len] = '\n';
+            out.write(line, 0, len + 1);
+        }
+        return true;
     }
 
     /** Grows the row buffer so it can hold at least {@code needed} bytes. */
