@@ -27,6 +27,11 @@ public final class NorFileDataSource implements DataSource {
     }
 
     @Override
+    public boolean norContext() {
+        return true;
+    }
+
+    @Override
     public List<Partition> partitions() {
         return delegate.partitions();
     }

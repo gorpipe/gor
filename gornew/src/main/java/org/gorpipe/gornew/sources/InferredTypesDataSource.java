@@ -169,6 +169,11 @@ public final class InferredTypesDataSource implements DataSource {
     }
 
     @Override
+    public boolean norContext() {
+        return inner.norContext();
+    }
+
+    @Override
     public List<Partition> partitions() {
         List<Partition> out = new ArrayList<>();
         for (Partition p : inner.partitions()) out.add(new Retyped(p));

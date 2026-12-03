@@ -19,8 +19,8 @@ import static org.junit.Assert.assertThrows;
 /**
  * Old gorpipe syntax gornew takes as old gorpipe does: the made-up sources GORROWS and NORROWS,
  * SELECT by column number, range and wildcard, and numbers written with an exponent. Each
- * expected answer is what old gorpipe gives for the same query, except that old gorpipe starts a
- * NOR result's header with {@code #} and gornew does not.
+ * expected answer is what old gorpipe gives for the same query — a NOR result's header starting
+ * with {@code #}, as old gorpipe writes it.
  */
 public class OldSyntaxTest {
 
@@ -46,8 +46,17 @@ public class OldSyntaxTest {
 
     @Test
     public void norrowsNumbersItsRows() {
-        same("norrows 3", "RowNum\n0\n1\n2\n");
-        same("norrows 3 -offset 2 -step 5", "RowNum\n2\n7\n12\n");
+        same("norrows 3", "#RowNum\n0\n1\n2\n");
+        same("norrows 3 -offset 2 -step 5", "#RowNum\n2\n7\n12\n");
+    }
+
+    @Test
+    public void aNorQuerysHeaderStartsWithAHashAndAGorQuerysDoesNot() throws Exception {
+        java.nio.file.Path tsv = tmp.newFile("t.tsv").toPath();
+        java.nio.file.Files.writeString(tsv, "#A\tB\n1\tx\n");
+        same("nor t.tsv", "#A\tB\n1\tx\n");
+        same("nor t.tsv | calc c 2", "#A\tB\tc\n1\tx\t2\n");
+        same("gorrows -p chr1:1-2 | merge <(gorrows -p chr1:1-2)", "chrom\tpos\nchr1\t1\nchr1\t1\n");
     }
 
     @Test
@@ -55,7 +64,7 @@ public class OldSyntaxTest {
         same("gorrows -p chr1:1-3 | calc d 1e-10 | calc e 1E3 | calc f 2.5e2 | calc g 3e+2",
                 "chrom\tpos\td\te\tf\tg\nchr1\t1\t1.0E-10\t1000.0\t250.0\t300.0\n"
                         + "chr1\t2\t1.0E-10\t1000.0\t250.0\t300.0\n");
-        same("norrows 2 | calc x 1.5E-3*2", "RowNum\tx\n0\t0.003\n1\t0.003\n");
+        same("norrows 2 | calc x 1.5E-3*2", "#RowNum\tx\n0\t0.003\n1\t0.003\n");
     }
 
     @Test
@@ -65,7 +74,7 @@ public class OldSyntaxTest {
         same(rows + "1-3", "chrom\tpos\ta\nchr1\t1\t1\n");
         same(rows + "1,2,3-", "chrom\tpos\ta\tb\nchr1\t1\t1\t2\n");
         same("gorrows -p chr1:1-2 | calc a 1 | calc ab 2 | select 1,2,a*", "chrom\tpos\ta\tab\nchr1\t1\t1\t2\n");
-        same("norrows 2 | calc a 1 | select 2,1", "a\tRowNum\n1\t0\n1\t1\n");
+        same("norrows 2 | calc a 1 | select 2,1", "#a\tRowNum\n1\t0\n1\t1\n");
     }
 
     private void same(String query, String expected) {

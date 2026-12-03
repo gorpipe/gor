@@ -18,6 +18,7 @@ public final class StdoutSink {
     private final StringBuilder scratch = new StringBuilder();
     /** How values become bytes; the generic one declines everything, so characters are used. */
     private RenderKernel render = Kernels.genericRender();
+    private boolean norHeader;
 
     public StdoutSink(PrintStream out) {
         this.out = out;
@@ -38,6 +39,25 @@ public final class StdoutSink {
     public StdoutSink withRenderKernel(RenderKernel render) {
         this.render = render;
         return this;
+    }
+
+    /**
+     * Writes the header as old gorpipe does in NOR context, starting with {@code #}. A query is in
+     * NOR context when it starts from a NOR source; see {@link #norContext(LogicalPlan)}.
+     */
+    public StdoutSink withNorHeader(boolean nor) {
+        this.norHeader = nor;
+        return this;
+    }
+
+    /**
+     * Whether a query runs in NOR context: whether the source it starts from — the first input,
+     * followed down to a source — is a NOR one, as old gorpipe decides by the query's first command.
+     */
+    public static boolean norContext(org.gorpipe.gornew.logical.LogicalPlan plan) {
+        org.gorpipe.gornew.logical.LogicalPlan p = plan;
+        while (!p.children().isEmpty()) p = p.children().get(0);
+        return p instanceof org.gorpipe.gornew.logical.Scan s && s.source().norContext();
     }
 
     public void drain(Schema schema, CloseableBatchIterator it) {
@@ -62,6 +82,7 @@ public final class StdoutSink {
     private void writeHeader(Schema schema) {
         List<org.gorpipe.gornew.api.Field> fs = schema.fields();
         StringBuilder sb = new StringBuilder();
+        if (norHeader) sb.append('#');
         for (int i = 0; i < fs.size(); i++) {
             if (i > 0) sb.append('\t');
             sb.append(fs.get(i).name());

@@ -74,6 +74,12 @@ public final class CountingRowsDataSource implements DataSource {
         return true;
     }
 
+    /** norrows is a NOR source; gorrows is not. */
+    @Override
+    public boolean norContext() {
+        return chrom == null;
+    }
+
     @Override
     public List<Partition> partitions() {
         return List.of(new Partition() {

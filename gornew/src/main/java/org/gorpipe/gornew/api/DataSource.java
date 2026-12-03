@@ -25,6 +25,14 @@ public interface DataSource {
     }
 
     /**
+     * Whether this is a NOR source — {@code nor}, {@code norrows} — so that a query starting from
+     * it runs in NOR context, as old gorpipe has it: its result's header starts with {@code #}.
+     */
+    default boolean norContext() {
+        return false;
+    }
+
+    /**
      * This source, delivering its columns as the given types — same names, same order — or null if
      * it cannot.
      *

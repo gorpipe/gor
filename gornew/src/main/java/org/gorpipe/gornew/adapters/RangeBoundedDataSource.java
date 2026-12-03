@@ -63,6 +63,11 @@ public final class RangeBoundedDataSource implements DataSource {
     }
 
     @Override
+    public boolean norContext() {
+        return inner.norContext();
+    }
+
+    @Override
     public List<Partition> partitions() {
         List<Partition> in = inner.partitions();
         List<Partition> out = new ArrayList<>(in.size());

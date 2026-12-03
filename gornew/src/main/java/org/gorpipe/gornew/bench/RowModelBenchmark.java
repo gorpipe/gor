@@ -285,14 +285,16 @@ public final class RowModelBenchmark {
         try (OldEngine.Session old = OldEngine.sessionFor(ctx)) {
             LogicalPlan logical = OldEngine.parser(ctx, old).parse(query);
             LogicalPlan optimized = Optimizer.defaults().optimize(logical);
-            return executePlan(PgorExpansion.plan(optimized, OldEngine.planner(old)), ctx, out);
+            return executePlan(PgorExpansion.plan(optimized, OldEngine.planner(old)), ctx, out,
+                    StdoutSink.norContext(logical));
         }
     }
 
     /** Drains the plan through the real text sink, as the command line does. */
-    private long executePlan(PhysicalPlan physical, SimpleContext ctx, PrintStream out) {
+    private long executePlan(PhysicalPlan physical, SimpleContext ctx, PrintStream out, boolean nor) {
         try (CloseableBatchIterator it = physical.execute(ctx)) {
             return new StdoutSink(out)
+                    .withNorHeader(nor)
                     .withRenderKernel(ctx.rowModel()
                             .kernel(org.gorpipe.gornew.api.kernels.RenderKernel.class)
                             .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericRender))

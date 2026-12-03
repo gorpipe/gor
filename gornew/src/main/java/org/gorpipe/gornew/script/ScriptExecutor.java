@@ -67,6 +67,7 @@ public final class ScriptExecutor {
             LogicalPlan logical = OldEngine.parser(ctx, old).parse(main.body());
             LogicalPlan optimized = optimizer.optimize(logical);
             PhysicalPlan physical = PgorExpansion.plan(optimized, runPlanner);
+            sink.withNorHeader(StdoutSink.norContext(logical));
             try (CloseableBatchIterator it = physical.execute(ctx)) {
                 return sink.drainCounting(physical.schema(), it);
             }
