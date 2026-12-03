@@ -116,6 +116,35 @@ public class BenchSuiteTest {
         }
     }
 
+    /** Text differences between files of different formats are expected; within one, they are findings. */
+    @Test
+    public void textDifferencesAreFindingsOnlyBetweenModelsReadingTheSameFile() {
+        Map<String, Long> rows = Map.of("heap", 5L, "line", 5L, "oldgor", 5L);
+        Map<String, String> native_ = Map.of("heap", "arrow", "line", "gorz", "oldgor", "gorz");
+        Map<String, String> oneFile = Map.of("heap", "gor", "line", "gor", "oldgor", "gor");
+
+        BenchRunner.Measurement byFormat = measurement(rows, Map.of("heap", 1L, "line", 2L, "oldgor", 2L), native_);
+        assertFalse(byFormat.textDisagrees());
+        assertTrue(byFormat.textDiffersByFormat());
+
+        BenchRunner.Measurement sameFormat = measurement(rows, Map.of("heap", 2L, "line", 1L, "oldgor", 2L), native_);
+        assertTrue(sameFormat.textDisagrees());
+        assertFalse(sameFormat.textDiffersByFormat());
+
+        BenchRunner.Measurement oneFileDiffers = measurement(rows, Map.of("heap", 1L, "line", 1L, "oldgor", 2L), oneFile);
+        assertTrue(oneFileDiffers.textDisagrees());
+
+        BenchRunner.Measurement agree = measurement(rows, Map.of("heap", 1L, "line", 1L, "oldgor", 1L), native_);
+        assertFalse(agree.textDisagrees());
+        assertFalse(agree.textDiffersByFormat());
+    }
+
+    private static BenchRunner.Measurement measurement(Map<String, Long> rows, Map<String, Long> hashes,
+                                                       Map<String, String> formats) {
+        return new BenchRunner.Measurement("c", "uniform", "native", "q", rows, hashes, Map.of(), Map.of(),
+                Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), formats);
+    }
+
     @Test
     public void datasetShapesHaveThePropertiesTheyClaim() throws IOException {
         new DatasetGenerator(config.dataDir(), SMOKE_ROWS)

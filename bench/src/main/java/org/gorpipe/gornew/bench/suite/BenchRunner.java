@@ -40,7 +40,8 @@ public final class BenchRunner {
                               Map<String, Double> cpuMillis,
                               Map<String, Double> spreadPercent,
                               Map<String, Long> arrowPeakBytes,
-                              Map<String, Long> offHeapBytesPerRun) {
+                              Map<String, Long> offHeapBytesPerRun,
+                              Map<String, String> readFormats) {
 
         public String variant() {
             return BenchCase.variantId(shape, format);
@@ -51,9 +52,27 @@ public final class BenchRunner {
             return new LinkedHashSet<>(rows.values()).size() > 1;
         }
 
-        /** True when the models agree on the row count but did not write the same text. */
+        /**
+         * True when the models agree on the row count but two that read the same file did not
+         * write the same text: a compatibility finding.
+         */
         public boolean textDisagrees() {
-            return !rowsDisagree() && new LinkedHashSet<>(outputHash.values()).size() > 1;
+            if (rowsDisagree()) return false;
+            Map<String, Long> byFormat = new java.util.HashMap<>();
+            for (Map.Entry<String, Long> e : outputHash.entrySet()) {
+                Long seen = byFormat.putIfAbsent(readFormats.get(e.getKey()), e.getValue());
+                if (seen != null && !seen.equals(e.getValue())) return true;
+            }
+            return false;
+        }
+
+        /**
+         * True when models reading different native files wrote different text, and those reading
+         * the same one agree. Expected where one format holds values rather than their text: an
+         * Arrow file's double is written back without the source's trailing zeros.
+         */
+        public boolean textDiffersByFormat() {
+            return !rowsDisagree() && !textDisagrees() && new LinkedHashSet<>(outputHash.values()).size() > 1;
         }
     }
 
@@ -143,7 +162,7 @@ public final class BenchRunner {
             }
         }
         return new Measurement(c.id(), shape, BenchCase.NATIVE, first, rows, hashes, heap, heapSpread,
-                median, minMillis, cpu, spread, peak, offHeap);
+                median, minMillis, cpu, spread, peak, offHeap, c.nativeFormats());
     }
 
     private Measurement measure(BenchCase c, String shape, String format) {
@@ -201,8 +220,10 @@ public final class BenchRunner {
             offHeap.put(OldEngineBenchmark.MODEL, 0L);
         }
 
+        Map<String, String> formats = new LinkedHashMap<>();
+        for (String model : rows.keySet()) formats.put(model, format);
         return new Measurement(c.id(), shape, format, query, rows, hashes, heap, heapSpread,
-                median, minMillis, cpu, spread, peak, offHeap);
+                median, minMillis, cpu, spread, peak, offHeap, formats);
     }
 
     /**
@@ -398,21 +419,32 @@ public final class BenchRunner {
 
     /**
      * The variants whose models agreed on the rows but wrote different text. gornew's own models
-     * cannot get here — a run fails when they differ — so this is gornew against old gorpipe, or
-     * models reading different native files: what to look at for a compatibility gap.
+     * cannot get here — a run fails when they differ — so this is gornew against old gorpipe:
+     * what to look at for a compatibility gap. Models reading different native files are listed
+     * apart, since a format that holds values rather than text is expected to write them back
+     * differently.
      */
     private static String textNote(List<Measurement> measurements) {
         List<Measurement> differ = measurements.stream().filter(Measurement::textDisagrees).toList();
-        if (differ.isEmpty()) return "";
-        StringBuilder sb = new StringBuilder("\n");
-        sb.append("Engines agreed on the rows but wrote different text:\n");
-        for (Measurement m : differ) {
-            Map<Long, List<String>> byHash = new LinkedHashMap<>();
-            m.outputHash().forEach((model, h) -> byHash.computeIfAbsent(h, k -> new ArrayList<>()).add(model));
-            sb.append("  ").append(m.caseId()).append(' ').append(m.variant()).append("  ")
-                    .append(byHash.values()).append('\n');
+        List<Measurement> byFormat = measurements.stream().filter(Measurement::textDiffersByFormat).toList();
+        StringBuilder sb = new StringBuilder();
+        if (!differ.isEmpty()) {
+            sb.append("\nEngines agreed on the rows but wrote different text:\n");
+            for (Measurement m : differ) appendHashGroups(sb, m);
+        }
+        if (!byFormat.isEmpty()) {
+            sb.append("\nModels reading different native files wrote different text — expected, a typed\n")
+              .append("format keeps values, not their text (an Arrow double loses trailing zeros):\n");
+            for (Measurement m : byFormat) appendHashGroups(sb, m);
         }
         return sb.toString();
+    }
+
+    private static void appendHashGroups(StringBuilder sb, Measurement m) {
+        Map<Long, List<String>> byHash = new LinkedHashMap<>();
+        m.outputHash().forEach((model, h) -> byHash.computeIfAbsent(h, k -> new ArrayList<>()).add(model));
+        sb.append("  ").append(m.caseId()).append(' ').append(m.variant()).append("  ")
+                .append(byHash.values()).append('\n');
     }
 
     /** True when any variant's models produced different row counts. */
