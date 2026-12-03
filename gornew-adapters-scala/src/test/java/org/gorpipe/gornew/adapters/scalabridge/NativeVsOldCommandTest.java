@@ -67,8 +67,6 @@ public class NativeVsOldCommandTest {
      * Each is a native difference to fix; once fixed, its query comes off this list.
      */
     private static final Set<String> NATIVE_DIFFERS = Set.of(
-            // Empty cells are ordered first; old gorpipe orders them otherwise.
-            "gor in.gor | sort 100 -c Num:n",
             // Old gorpipe takes the row with the empty Num; native skips empty cells.
             "gor in.gor | atmax 100 Num",
             // A decimal spelled 1.00 is written 1.0.

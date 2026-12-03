@@ -196,9 +196,13 @@ public final class SortExec implements PhysicalPlan {
         return v == null ? "" : v.toString();
     }
 
-    /** Non-numeric text sorts as 0, matching colAsDouble's behaviour in the old engine. */
+    /**
+     * A cell as the old engine's colAsDouble reads it for a numeric sort: an empty cell is NaN,
+     * which {@link Double#compare} ranks above every number, so it goes last — as on the buffered
+     * path ({@link #numericKey}). Non-numeric text sorts as 0.
+     */
     private static double toDouble(Object v) {
-        if (v == null) return 0;
+        if (v == null) return Double.NaN;
         if (v instanceof Number n) return n.doubleValue();
         try {
             return Double.parseDouble(v.toString());
