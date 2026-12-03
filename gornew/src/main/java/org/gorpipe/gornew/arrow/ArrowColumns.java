@@ -25,6 +25,16 @@ public final class ArrowColumns {
     /** Where a text cell's bytes are put to be parsed as a number, without a String per cell. */
     private static final ThreadLocal<byte[]> NUMBER_SCRATCH = ThreadLocal.withInitial(() -> new byte[64]);
 
+    /** Whether text standing in for a number is parsed once a column ({@link TextTyped}). */
+    static final boolean PARSE_ONCE = !"text".equals(System.getProperty("gornew.arrow.parse", "once"));
+
+    /** A text column's values as numbers, with the cells that did not parse marked. */
+    private record Parsed(long[] longs, double[] doubles, long[] bad) {
+        boolean isBad(int i) {
+            return bad != null && (bad[i >>> 6] & (1L << i)) != 0;
+        }
+    }
+
     private ArrowColumns() {}
 
     /**
@@ -283,10 +293,12 @@ public final class ArrowColumns {
      * Text standing in for a typed column: string access reads the bytes, typed access parses
      * them.
      *
-     * The parse is not cached. A column read once — which is the common case, and the reason this
-     * exists — pays exactly what the eager path paid, only later and only if asked; a column read
-     * repeatedly by an operator pays per read. Nothing in the engine reads the same cell twice
-     * except the sort comparator, which compares chromosomes as text.
+     * The first number read parses the whole column, once, and later reads come from the values
+     * kept: a column no step reads as a number is never parsed, and one that a step reads again
+     * and again — a sort comparing positions, a merge breaking ties — is parsed only the once.
+     * The text stays, so writing the column out gives the spelling the file had. A cell that does
+     * not parse is an error only when it is itself read, as it was when each read parsed its
+     * cell; {@code -Dgornew.arrow.parse=text} goes back to that, for comparison.
      */
     private static final class TextTyped implements ColumnVector {
 
@@ -297,6 +309,14 @@ public final class ArrowColumns {
         @Override public boolean mayHaveNulls() { return v.getNullCount() > 0; }
         /** Reused when a parse needs characters rather than bytes. */
         private char[] scratch = new char[32];
+
+        /*
+         * The column's values, parsed on the first read of each kind. Volatile because a batch
+         * may be read on another thread than the one that first parsed it; the arrays are filled
+         * before they are published.
+         */
+        private volatile Parsed longs;
+        private volatile Parsed doubles;
 
         TextTyped(DataType declaredType, VarCharVector v) {
             this.declaredType = declaredType;
@@ -343,6 +363,47 @@ public final class ArrowColumns {
 
         @Override
         public long getLong(int i) {
+            if (!PARSE_ONCE) return parseLong(i);
+            Parsed p = longs;
+            if (p == null) longs = p = parseLongs();
+            return p.isBad(i) ? parseIntegralText(i) : p.longs[i];
+        }
+
+        /** Every cell as an integer, once; a cell that is not one is marked rather than thrown. */
+        private Parsed parseLongs() {
+            int n = size();
+            long[] values = new long[n];
+            long[] bad = null;
+            for (int i = 0; i < n; i++) {
+                if (text.isNull(i)) continue;
+                try {
+                    values[i] = parseLong(i);
+                } catch (NumberFormatException e) {
+                    if (bad == null) bad = new long[(n + 63) >>> 6];
+                    bad[i >>> 6] |= 1L << i;
+                }
+            }
+            return new Parsed(values, null, bad);
+        }
+
+        /** Every cell as a decimal, once; see {@link #parseLongs}. */
+        private Parsed parseDoubles() {
+            int n = size();
+            double[] values = new double[n];
+            long[] bad = null;
+            for (int i = 0; i < n; i++) {
+                if (text.isNull(i)) continue;
+                try {
+                    values[i] = parseDouble(i);
+                } catch (NumberFormatException e) {
+                    if (bad == null) bad = new long[(n + 63) >>> 6];
+                    bad[i >>> 6] |= 1L << i;
+                }
+            }
+            return new Parsed(null, values, bad);
+        }
+
+        private long parseLong(int i) {
             int start = v.getStartOffset(i);
             int end = v.getEndOffset(i);
             ArrowBuf data = v.getDataBuffer();
@@ -363,6 +424,13 @@ public final class ArrowColumns {
 
         @Override
         public double getDouble(int i) {
+            if (!PARSE_ONCE) return parseDouble(i);
+            Parsed p = doubles;
+            if (p == null) doubles = p = parseDoubles();
+            return p.isBad(i) ? parseDouble(i) : p.doubles[i];
+        }
+
+        private double parseDouble(int i) {
             // An empty cell reads as NaN as a decimal, as old gorpipe reads it.
             int start = v.getStartOffset(i);
             int len = v.getEndOffset(i) - start;
