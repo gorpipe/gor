@@ -29,13 +29,20 @@ public class LinkRollbackCommand extends HelpOptions implements Runnable {
         var normalizedLinkPath = LinkFile.validateAndUpdateLinkFileName(linkFilePath);
         try {
             var linkFile = LinkFile.load(LinkStreamSourceProvider.resolve(normalizedLinkPath, mainCmd.getSecurityContext(), mainCmd.getProjectRoot(),  true, this));
-            boolean changed = rollbackDate == null ? linkFile.rollbackLatestEntry() : linkFile.rollbackToTimestamp(parseDate(rollbackDate));
-            if (!changed) {
+            var result = rollbackDate == null
+                    ? linkFile.rollbackLatest()
+                    : new LinkFile.RollbackResult(linkFile.rollbackToTimestamp(parseDate(rollbackDate)), 0);
+            if (result.equals(LinkFile.RollbackResult.NOTHING)) {
                 throw new CommandLine.ParameterException(new CommandLine(this),
                         "No entries were removed. Link file may already be at the requested state.");
             }
             linkFile.save(new DriverBackedFileReader(mainCmd.getSecurityContext(), mainCmd.getProjectRoot()));
-            System.err.printf("Rolled back link file %s%n", normalizedLinkPath);
+            if (result.entryRemoved()) {
+                System.err.printf("Rolled back link file %s%n", normalizedLinkPath);
+            } else {
+                System.err.printf("Undid %d identical update(s) of link file %s, target unchanged%n",
+                        result.identicalUpdatesUndone(), normalizedLinkPath);
+            }
         } catch (IOException e) {
             throw new CommandLine.ExecutionException(new CommandLine(this),
                     "Failed to load link file: " + normalizedLinkPath, e);
