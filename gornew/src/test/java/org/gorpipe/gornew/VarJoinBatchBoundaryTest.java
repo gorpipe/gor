@@ -23,7 +23,9 @@ import static org.junit.Assert.assertEquals;
 /**
  * A left row's matches are written from the left row where it lies, its batch held open until
  * the last of them is written — however the left batches, the right batches and the output
- * batches fall across those matches. The expected rows are worked out here, by brute force.
+ * batches fall across those matches. The expected rows are worked out here, by brute force,
+ * by gornew's interval rule — a right row covers its position up to its Alt's length — which is
+ * not how old gorpipe's VARJOIN matches; this pins how matches are written, not that rule.
  */
 public class VarJoinBatchBoundaryTest {
 
@@ -86,7 +88,7 @@ public class VarJoinBatchBoundaryTest {
             Batches.setRows(batch);
             for (String model : RowModels.names()) {
                 assertEquals(model + ", " + batch + " rows a batch", expected.toString(),
-                        run(root, model, "gor l.gor | varjoin -r r.gor"));
+                        run(root, model, "gor l.gor | varjoin r.gor"));
             }
         }
     }

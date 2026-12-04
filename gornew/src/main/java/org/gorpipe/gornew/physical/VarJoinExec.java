@@ -197,7 +197,11 @@ public final class VarJoinExec implements PhysicalPlan {
                         }
                         int rPos = rightBatch.column(1).getInt(rightRow);
                         if (rPos > lPos) break; // right pos past left pos
-                        addToWindow(intervalEnd(rightBatch, rightRow));
+                        // An interval over before this left row is over before every later one
+                        // too, the left stream only moving forward: it would be added only to be
+                        // dropped, so it is not copied in at all.
+                        int end = intervalEnd(rightBatch, rightRow);
+                        if (end > lPos) addToWindow(end);
                         advanceRight();
                     }
 
