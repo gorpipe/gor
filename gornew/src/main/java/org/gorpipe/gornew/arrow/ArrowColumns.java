@@ -375,7 +375,7 @@ public final class ArrowColumns {
             long[] values = new long[n];
             long[] bad = null;
             for (int i = 0; i < n; i++) {
-                if (text.isNull(i)) continue;
+                // A null cell too: it is empty, which reads as 0.
                 try {
                     values[i] = parseLong(i);
                 } catch (NumberFormatException e) {
@@ -392,7 +392,7 @@ public final class ArrowColumns {
             double[] values = new double[n];
             long[] bad = null;
             for (int i = 0; i < n; i++) {
-                if (text.isNull(i)) continue;
+                // A null cell too: it is empty, which reads as NaN, as old gorpipe reads it.
                 try {
                     values[i] = parseDouble(i);
                 } catch (NumberFormatException e) {

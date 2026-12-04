@@ -40,12 +40,14 @@ public class TextTypedParseTest {
     @Test
     public void decimalsReadAsTheirValuesAndKeepTheirSpelling() {
         try (BufferAllocator allocator = new RootAllocator();
-             VarCharVector v = vector(allocator, "1.50", "abc", "-2e3", "7")) {
+             VarCharVector v = vector(allocator, "1.50", "abc", "-2e3", "7", null)) {
             ColumnVector c = ArrowColumns.text(DataType.DOUBLE, v);
             for (int pass = 0; pass < 2; pass++) {
                 assertEquals(1.5, c.getDouble(0), 0);
                 assertEquals(-2000.0, c.getDouble(2), 0);
                 assertEquals(7.0, c.getDouble(3), 0);
+                // An empty cell reads as NaN as a decimal, as old gorpipe reads it.
+                assertTrue(Double.isNaN(c.getDouble(4)));
                 assertThrows(NumberFormatException.class, () -> c.getDouble(1));
             }
             assertEquals("1.50", c.getString(0));

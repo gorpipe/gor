@@ -124,6 +124,7 @@ public class ArrowLineIngestTest {
         }
         Files.writeString(root.resolve("in.gor"), rows.toString());
         for (String query : List.of("gor in.gor", "gor in.gor | where Depth > 1000",
+                "gor in.gor | where Score <= 0.5",
                 "gor in.gor | calc S Score * 2 | select Chrom,Pos,Gene,S")) {
             Batches.setRows(1024);
             String reference = run(root, "heap", query);
