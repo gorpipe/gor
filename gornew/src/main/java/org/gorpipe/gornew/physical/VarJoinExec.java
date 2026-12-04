@@ -63,9 +63,9 @@ public final class VarJoinExec implements PhysicalPlan {
         private int[] liveEnd = new int[64];
         private int liveCount;
 
-        // The current left row, copied so the left batch can be released, and the window rows it
-        // matches.
-        private final RowBuffer leftHold = new RowBuffer(leftPlan.schema(), 1);
+        // Whether the left row under the cursor has had its matches found, and which window rows
+        // they are. The cursor stays on the row, and its batch open, until they are all written:
+        // copying the row out first cost a copy of every left row, matched or not.
         private boolean haveLeft;
         private int[] matches = new int[64];
         private int matchCount;
@@ -75,6 +75,8 @@ public final class VarJoinExec implements PhysicalPlan {
         private boolean exhausted = false;
 
         private final org.gorpipe.gornew.api.RowModel model;
+        private final org.gorpipe.gornew.api.kernels.CopyKernel copy;
+        private final DataType[] leftTypes = BatchCopy.typesOf(leftPlan.schema());
 
         VarJoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt,
                   org.gorpipe.gornew.api.RowModel model, int batchRows) {
@@ -82,6 +84,7 @@ public final class VarJoinExec implements PhysicalPlan {
             this.leftIt = leftIt;
             this.rightIt = rightIt;
             this.model = model;
+            this.copy = model.kernel(org.gorpipe.gornew.api.kernels.CopyKernel.class).orElse(null);
             // Prime the left and right cursors
             if (leftIt.hasNext()) { leftBatch = leftIt.next(); leftRow = 0; }
             if (rightIt.hasNext()) { rightBatch = rightIt.next(); rightRow = 0; }
@@ -107,7 +110,7 @@ public final class VarJoinExec implements PhysicalPlan {
             if (leftBatch != null && leftRow + 1 < leftBatch.rowCount()) {
                 leftRow++;
             } else {
-                // currentLeft holds a copy of the row, so the batch just finished is done.
+                // Every row of the batch has had its matches written, so it is done with.
                 if (leftBatch != null) leftBatch.close();
                 if (leftIt.hasNext()) {
                     leftBatch = leftIt.next(); leftRow = 0;
@@ -159,18 +162,22 @@ public final class VarJoinExec implements PhysicalPlan {
                 int n = 0;
                 while (n < batchRows) {
                     // Emit pending matches for the current left row.
-                    if (haveLeft && matchIdx < matchCount) {
-                        for (int c = 0; c < lCols; c++) {
-                            leftHold.writeCell(builder, c, 0, c, n);
+                    if (haveLeft) {
+                        if (matchIdx < matchCount) {
+                            for (int c = 0; c < lCols; c++) {
+                                BatchCopy.copyCell(builder, c, n, leftBatch.column(c), leftRow,
+                                        leftTypes[c], copy);
+                            }
+                            int wr = matches[matchIdx++];
+                            for (int k = 0; k < rExtra; k++) {
+                                window.writeCell(builder, k + 2, wr, lCols + k, n);
+                            }
+                            n++;
+                            continue;
                         }
-                        int wr = matches[matchIdx++];
-                        for (int k = 0; k < rExtra; k++) {
-                            window.writeCell(builder, k + 2, wr, lCols + k, n);
-                        }
-                        n++;
-                        continue;
+                        haveLeft = false;
+                        advanceLeft();
                     }
-                    haveLeft = false;
 
                     if (!hasLeft()) { exhausted = true; break; }
 
@@ -197,13 +204,8 @@ public final class VarJoinExec implements PhysicalPlan {
                     expireWindow(lChr, lPos);
                     collectMatches(lChr, lPos);
 
-                    // One copy of the left row, so its batch can be released while its matches
-                    // are still being emitted.
-                    leftHold.clear();
-                    leftHold.addRow(leftBatch, leftRow);
                     haveLeft = true;
                     matchIdx = 0;
-                    advanceLeft();
                 }
 
                 if (n == 0) { exhausted = true; return; }
