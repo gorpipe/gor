@@ -292,6 +292,21 @@ public final class ArrowRowModel implements RowModel {
      * on the way in and formatting them again on the way out is work for nothing. An operator
      * writing a computed value uses a typed setter and gets a typed vector, as before.
      */
+    /** The arrays a builder holds a reader's lines in, reused batch after batch on a thread. */
+    private static final class LineScratch {
+        byte[] block;
+        int[] start;
+        int[] ends;
+        byte[] col;
+        int[] offsets;
+        byte[] bits;
+    }
+
+    private static final ThreadLocal<LineScratch> FREE_SCRATCH = new ThreadLocal<>();
+
+    /** Larger line arrays than this are let go after their batch rather than kept for the next. */
+    private static final int MAX_KEPT_LINE_BYTES = 1 << 24;
+
     final class ArrowBuilder implements BatchBuilder {
         private final Schema schema;
         private final int capacity;
@@ -312,6 +327,8 @@ public final class ArrowRowModel implements RowModel {
          * lineEnds[c * capacity + r] with a tab between.
          */
         private byte[] lineBlock;
+        /** Where lineBlock and the arrays around it came from, and go back to once laid out. */
+        private LineScratch scratch;
         private int lineUsed;
         private int[] lineStart;
         private int[] lineEnds;
@@ -793,11 +810,7 @@ public final class ArrowRowModel implements RowModel {
         public boolean appendLine(int row, byte[] src, int from, int[] srcEnds, int endsAt) {
             int width = schema.size();
             if (cellWrites || row != lineRows || width == 0) return false;
-            if (lineBlock == null) {
-                lineBlock = new byte[Math.max(1 << 12, capacity * 16)];
-                lineStart = new int[capacity];
-                lineEnds = new int[capacity * width];
-            }
+            if (lineBlock == null) borrowScratch(width);
             int len = srcEnds[endsAt + width - 1] - from;
             if (lineUsed + len > lineBlock.length) {
                 // Grown to what the rows so far project for the batch, as the heap model does.
@@ -833,12 +846,19 @@ public final class ArrowRowModel implements RowModel {
         private void layOutLines() {
             int width = schema.size();
             int rows = lineRows;
-            int[] offsets = new int[rows + 1];
-            byte[] bits = new byte[(rows + 7) >>> 3];
+            // offsets[0] is never written, so stays 0.
+            if (scratch.offsets == null || scratch.offsets.length < rows + 1) scratch.offsets = new int[capacity + 1];
+            int[] offsets = scratch.offsets;
+            int bitBytes = (rows + 7) >>> 3;
+            if (scratch.bits == null || scratch.bits.length < bitBytes) scratch.bits = new byte[(capacity + 7) >>> 3];
+            byte[] bits = scratch.bits;
             // No column holds more than the lines do.
-            byte[] data = colBytes(lineUsed);
+            if (scratch.col == null || scratch.col.length < lineUsed) {
+                scratch.col = new byte[Math.max(1 << 12, Math.max(lineUsed, lineBlock.length))];
+            }
+            byte[] data = scratch.col;
             for (int c = 0; c < width; c++) {
-                java.util.Arrays.fill(bits, (byte) 0);
+                java.util.Arrays.fill(bits, 0, bitBytes, (byte) 0);
                 int ends = c * capacity;
                 int prev = ends - capacity;
                 int at = 0;
@@ -870,7 +890,7 @@ public final class ArrowRowModel implements RowModel {
                             ArrowColumns.Raw.view(v.getOffsetBuffer()), OFFSET, 0, rows + 1);
                     java.lang.foreign.MemorySegment.copy(bits, 0,
                             ArrowColumns.Raw.view(v.getValidityBuffer()), java.lang.foreign.ValueLayout.JAVA_BYTE, 0,
-                            bits.length);
+                            bitBytes);
                     v.setLastSet(rows - 1);
                 } catch (RuntimeException e) {
                     v.close();
@@ -882,15 +902,38 @@ public final class ArrowRowModel implements RowModel {
             }
             lineRows = 0;
             lineUsed = 0;
+            returnScratch();
         }
 
-        private byte[] colBytes;
+        /**
+         * Takes the line arrays from this thread's free set, sized for this batch. A builder is
+         * filled and built within one call of a reader, so a thread rarely has two at once; when
+         * it does, the second gets new arrays.
+         */
+        private void borrowScratch(int width) {
+            LineScratch s = FREE_SCRATCH.get();
+            if (s != null) FREE_SCRATCH.remove();
+            else s = new LineScratch();
+            if (s.block == null || s.block.length < capacity * 16) s.block = new byte[Math.max(1 << 12, capacity * 16)];
+            if (s.start == null || s.start.length < capacity) s.start = new int[capacity];
+            if (s.ends == null || s.ends.length < capacity * width) s.ends = new int[capacity * width];
+            scratch = s;
+            lineBlock = s.block;
+            lineStart = s.start;
+            lineEnds = s.ends;
+        }
 
-        private byte[] colBytes(int len) {
-            if (colBytes == null || colBytes.length < len) {
-                colBytes = new byte[Math.max(1 << 12, len)];
-            }
-            return colBytes;
+        /** Gives the line arrays back once the lines are laid out, or the builder is dropped. */
+        private void returnScratch() {
+            if (scratch == null) return;
+            // A block grown for one batch of very long lines is not kept for every batch after.
+            scratch.block = lineBlock.length <= MAX_KEPT_LINE_BYTES ? lineBlock : null;
+            if (scratch.col != null && scratch.col.length > MAX_KEPT_LINE_BYTES) scratch.col = null;
+            FREE_SCRATCH.set(scratch);
+            scratch = null;
+            lineBlock = null;
+            lineStart = null;
+            lineEnds = null;
         }
 
         @Override
@@ -913,6 +956,7 @@ public final class ArrowRowModel implements RowModel {
 
         @Override
         public void close() {
+            returnScratch();
             // build() handed the buffers to the batch; only an abandoned builder frees them here.
             if (built) return;
             // A column nothing was written to has no vector yet.
