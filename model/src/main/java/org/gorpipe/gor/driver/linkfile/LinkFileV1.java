@@ -22,6 +22,7 @@ public class LinkFileV1 extends LinkFile {
 
     enum LinkReuseStrategy {
         REUSE,            // Same MD5 as latest: bump the latest entry's serial.  Older match: new entry, reuse data.
+                          // Data is only reused from an entry with the same URL, unless the link is managed.
         REUSE_SILENT,     // As REUSE, but same MD5 as latest leaves the link file untouched.
         REUSE_DATA,       // Reuse the data, create new entry.
         NO_REUSE          // No reuse, create new entry and data.
@@ -36,7 +37,6 @@ public class LinkFileV1 extends LinkFile {
     protected LinkFileV1(StreamSource source, LinkFileMeta meta, String content) {
         super(source, meta, content);
         checkDefaultMeta();
-        markHeaderPersisted();
     }
 
     @Override
@@ -49,12 +49,27 @@ public class LinkFileV1 extends LinkFile {
         var latestEntry = getLatestEntry();
         var entry = new LinkFileEntryV1(link, System.currentTimeMillis(), md5, latestEntry != null ? latestEntry.serial() + 1 : 1, info);
         validateEntry(entry, latestEntry, reader);
-        unchangedByAppend = false;
         entry = handleRepeatedEntries(entry, latestEntry, reader);
         if (entry != null) {
             entries.add(entry);
+            markEntriesChanged();
         }
         return this;
+    }
+
+    @Override
+    protected boolean undoIdenticalUpdates() {
+        if (entries.size() < 2) {
+            return false;  // No previous entry: can't tell identical updates from garbage collected entries.
+        }
+        var latest = entries.get(entries.size() - 1);
+        var previous = entries.get(entries.size() - 2);
+        if (previous.serial() <= 0 || latest.serial() <= previous.serial() + 1) {
+            return false;
+        }
+        entries.set(entries.size() - 1, new LinkFileEntryV1(latest.url(), latest.timestamp(), latest.md5(),
+                previous.serial() + 1, latest.info()));
+        return true;
     }
 
     /**
@@ -96,7 +111,7 @@ public class LinkFileV1 extends LinkFile {
 
         if (!Strings.isNullOrEmpty(oldEntry.md5()) && !Strings.isNullOrEmpty(newEntry.md5())) {
             // Use md5 if available.
-            return oldEntry.md5().equals(newEntry.md5());
+            return oldEntry.md5().equalsIgnoreCase(newEntry.md5());
         } else {
             // The old entry timestamp should be newer than the old file (as the file existed before the entry was added).
             // If the new file as timestamp larger the old entry timestamp, we assume it is a different underlying file.
@@ -111,9 +126,9 @@ public class LinkFileV1 extends LinkFile {
             return newEntry; // No reuse, always create new entry and data.
         }
 
-        var existingEntry = findExistingEntryByMD5(newEntry, latestEntry);
+        var existingEntry = findReusableEntryByMD5(newEntry, latestEntry);
         if (existingEntry == null) {
-            return newEntry; // No existing entry with same MD5, create new entry and data.
+            return newEntry; // No reusable entry with same MD5, create new entry and data.
         }
 
         // Can clean now we are not going to use the file, and it is managed so we should be able to delete it.
@@ -121,12 +136,14 @@ public class LinkFileV1 extends LinkFile {
 
         boolean isLatest = existingEntry == latestEntry;
         if (reuseStrategy == LinkReuseStrategy.REUSE_SILENT && isLatest) {
-            unchangedByAppend = true;
+            silentNoOp = true;
             return null;
         } else if (reuseStrategy == LinkReuseStrategy.REUSE && isLatest) {
             // Record that the update ran: new serial, but keep the timestamp (time travel picks the entry by it).
+            var info = Strings.isNullOrEmpty(newEntry.info()) ? latestEntry.info() : newEntry.info();
             entries.set(entries.size() - 1, new LinkFileEntryV1(latestEntry.url(), latestEntry.timestamp(),
-                    latestEntry.md5(), newEntry.serial(), latestEntry.info()));
+                    latestEntry.md5(), newEntry.serial(), info));
+            markEntriesChanged();
             return null;
         } else {
             // Reuse the data, create new entry with same URL but new timestamp, serial and info.
@@ -135,19 +152,32 @@ public class LinkFileV1 extends LinkFile {
     }
 
     /**
-     * Find an entry with the same MD5, preferring the latest entry.
+     * Find an entry with the same MD5 whose data can be reused, preferring the latest entry.
      */
-    private LinkFileEntry findExistingEntryByMD5(LinkFileEntry entry, LinkFileEntry latestEntry) {
+    private LinkFileEntry findReusableEntryByMD5(LinkFileEntry entry, LinkFileEntry latestEntry) {
         if (Strings.isNullOrEmpty(entry.md5())) return null;
-        if (latestEntry != null && entry.md5().equals(latestEntry.md5())) {
+        if (latestEntry != null && isReusable(latestEntry, entry)) {
             return latestEntry;
         }
-        for (LinkFileEntry existingEntry : entries) {
-            if (!Strings.isNullOrEmpty(existingEntry.md5()) && existingEntry.md5().equals(entry.md5())) {
-                return existingEntry;
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            if (isReusable(entries.get(i), entry)) {
+                return entries.get(i);
             }
         }
         return null;
+    }
+
+    /**
+     * The existing entry's data can be reused for the new entry if it has the same MD5 and either the link is
+     * lifecycle managed (it owns its data, nothing else rewrites it) or the entry has the same URL (the new data was
+     * written there).  Another URL of an unmanaged link may have been overwritten or deleted since.
+     */
+    private boolean isReusable(LinkFileEntry existingEntry, LinkFileEntry newEntry) {
+        if (Strings.isNullOrEmpty(existingEntry.md5()) || !existingEntry.md5().equalsIgnoreCase(newEntry.md5())) {
+            return false;
+        }
+        return getMeta().getPropertyBool(HEADER_DATA_LIFECYCLE_MANAGED_KEY, false)
+                || getUrlFromEntry(existingEntry).equals(getUrlFromEntry(newEntry));
     }
 
     private LinkFileEntry findExistingEntryByUrl(LinkFileEntry entry) {

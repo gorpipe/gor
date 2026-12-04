@@ -451,16 +451,26 @@ public class LinkFileTest {
 
     @Test
     public void testReuseStrategyReuseSkipsDuplicateLatestEntryUnManaged() throws IOException {
-        var setupRes = setupReuseStrategyTest(REUSE, false);
+        var setupRes = setupReuseStrategyTest(REUSE, false, "source/v1/ver2.gorz");
 
         assertEquals(setupRes.initialCount, setupRes.linkFile.getEntriesCount());
-        assertLatestSerialBumped(setupRes.latestBefore, setupRes.linkFile.getLatestEntry());
+        assertLatestSerialBumped(setupRes.latestBefore, setupRes.linkFile.getLatestEntry(), "new entry info");
         assertTrue(Files.exists(setupRes.newFile)); // Verify the new file is not used and not deleted.
     }
 
     @Test
+    public void testReuseStrategyReuseNewUrlAddsEntryUnManaged() throws IOException {
+        // Unmanaged: a new URL with the latest MD5 must not be dropped, the old URL may be deleted later.
+        var setupRes = setupReuseStrategyTest(REUSE, false);
+
+        assertEquals(setupRes.initialCount + 1, setupRes.linkFile.getEntriesCount());
+        assertEquals(setupRes.newFile.toString(), setupRes.linkFile.getLatestEntry().url());
+        assertTrue(Files.exists(setupRes.newFile));
+    }
+
+    @Test
     public void testReuseStrategyReuseDataCreatesNewEntryWithExistingUrlUnManaged() throws IOException {
-        var setupRes = setupReuseStrategyTest(LinkFileV1.LinkReuseStrategy.REUSE_DATA, false);
+        var setupRes = setupReuseStrategyTest(LinkFileV1.LinkReuseStrategy.REUSE_DATA, false, "source/v1/ver2.gorz");
 
         assertEquals(setupRes.initialCount + 1, setupRes.linkFile.getEntriesCount());
         var latestAfter = setupRes.linkFile.getLatestEntry();
@@ -468,6 +478,14 @@ public class LinkFileTest {
         assertEquals("new entry info", latestAfter.info());
         assertEquals(setupRes.latestBefore.serial() + 1, latestAfter.serial());
         assertTrue(Files.exists(setupRes.newFile)); // Verify the new file is not used and not deleted.
+    }
+
+    @Test
+    public void testReuseStrategyReuseDataNewUrlKeepsNewUrlUnManaged() throws IOException {
+        var setupRes = setupReuseStrategyTest(LinkFileV1.LinkReuseStrategy.REUSE_DATA, false);
+
+        assertEquals(setupRes.initialCount + 1, setupRes.linkFile.getEntriesCount());
+        assertEquals(setupRes.newFile.toString(), setupRes.linkFile.getLatestEntry().url());
     }
 
     @Test
@@ -486,7 +504,7 @@ public class LinkFileTest {
         var setupRes = setupReuseStrategyTest(REUSE, true);
 
         assertEquals(setupRes.initialCount, setupRes.linkFile.getEntriesCount());
-        assertLatestSerialBumped(setupRes.latestBefore, setupRes.linkFile.getLatestEntry());
+        assertLatestSerialBumped(setupRes.latestBefore, setupRes.linkFile.getLatestEntry(), "new entry info");
         assertFalse(Files.exists(setupRes.newFile)); // Verify the new file is not used and deleted.
     }
 
@@ -730,10 +748,10 @@ public class LinkFileTest {
         LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);  // No REUSE_STRATEGY header.
         var latestBefore = linkFile.getLatestEntry();
 
-        linkFile.appendEntry("source/v1/ver3.gorz", latestBefore.md5(), "same data", fileReader);
+        linkFile.appendEntry(latestBefore.url(), latestBefore.md5(), "", fileReader);
 
         assertEquals(2, linkFile.getEntriesCount());
-        assertLatestSerialBumped(latestBefore, linkFile.getLatestEntry());
+        assertLatestSerialBumped(latestBefore, linkFile.getLatestEntry(), latestBefore.info());
     }
 
     @Test
@@ -743,19 +761,19 @@ public class LinkFileTest {
         LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
         var md5A = linkFile.getEntries().get(0).md5();
 
-        linkFile.appendEntry("source/v1/ver3.gorz", md5A, "A again", fileReader);
+        linkFile.appendEntry("source/v1/ver1.gorz", md5A, "A again", fileReader);
         assertEquals(3, linkFile.getEntriesCount());
         var latestBefore = linkFile.getLatestEntry();
         assertEquals("source/v1/ver1.gorz", latestBefore.url());
 
-        linkFile.appendEntry("source/v1/ver4.gorz", md5A, "A once more", fileReader);
-        linkFile.appendEntry("source/v1/ver5.gorz", md5A, "and again", fileReader);
+        linkFile.appendEntry("source/v1/ver1.gorz", md5A, "A once more", fileReader);
+        linkFile.appendEntry("source/v1/ver1.gorz", md5A, "", fileReader);
 
         assertEquals(3, linkFile.getEntriesCount());
         var latestAfter = linkFile.getLatestEntry();
         assertEquals(latestBefore.url(), latestAfter.url());
         assertEquals(latestBefore.timestamp(), latestAfter.timestamp());
-        assertEquals(latestBefore.info(), latestAfter.info());
+        assertEquals("A once more", latestAfter.info());  // Latest non-empty INFO kept.
         assertEquals(latestBefore.serial() + 2, latestAfter.serial());
         // Identical updates = latest serial - (previous entry serial + 1).
         var previous = linkFile.getEntries().get(1);
@@ -769,18 +787,18 @@ public class LinkFileTest {
         var linkFile = LinkFile.load(source);
         var latestBefore = linkFile.getLatestEntry();
 
-        linkFile.appendEntry("source/v1/ver3.gorz", latestBefore.md5(), "same data", fileReader);
+        linkFile.appendEntry(latestBefore.url(), latestBefore.md5(), "same data", fileReader);
         linkFile.save(fileReader);
 
         var saved = LinkFile.load(source);
         assertEquals(2, saved.getEntriesCount());
         assertEquals(linkFile.getSerial(), saved.getSerial());
-        assertLatestSerialBumped(latestBefore, saved.getLatestEntry());
+        assertLatestSerialBumped(latestBefore, saved.getLatestEntry(), "same data");
     }
 
     @Test
     public void testReuseSilentSkipsDuplicateLatestEntryUnManaged() throws IOException {
-        var setupRes = setupReuseStrategyTest(REUSE_SILENT, false);
+        var setupRes = setupReuseStrategyTest(REUSE_SILENT, false, "source/v1/ver2.gorz");
 
         assertEquals(setupRes.initialCount, setupRes.linkFile.getEntriesCount());
         assertEquals(setupRes.latestBefore, setupRes.linkFile.getLatestEntry());
@@ -805,7 +823,7 @@ public class LinkFileTest {
         var contentBefore = Files.readString(linkPath);
 
         var linkFile = LinkFile.load(source);
-        linkFile.appendEntry("source/v1/ver3.gorz", linkFile.getLatestEntry().md5(), "same data", fileReader);
+        linkFile.appendEntry("source/v1/ver2.gorz", linkFile.getLatestEntry().md5(), "same data", fileReader);
         linkFile.save(fileReader);
 
         assertEquals(contentBefore, Files.readString(linkPath));
@@ -819,7 +837,7 @@ public class LinkFileTest {
 
         var linkFile = LinkFile.load(source);
         linkFile.getMeta().setProperty(LinkFileMeta.HEADER_ENTRIES_COUNT_MAX_KEY, "7");
-        linkFile.appendEntry("source/v1/ver3.gorz", linkFile.getLatestEntry().md5(), "same data", fileReader);
+        linkFile.appendEntry("source/v1/ver2.gorz", linkFile.getLatestEntry().md5(), "same data", fileReader);
         linkFile.save(fileReader);
 
         var saved = LinkFile.load(source);
@@ -850,7 +868,7 @@ public class LinkFileTest {
         created.save(fileReader);
 
         var linkFile = LinkFile.load(source);
-        linkFile.appendEntry("source/v1/ver3.gorz", linkFile.getLatestEntry().md5(), "same data", fileReader);
+        linkFile.appendEntry("source/v1/ver2.gorz", linkFile.getLatestEntry().md5(), "same data", fileReader);
         linkFile.rollbackLatestEntry();
         linkFile.save(fileReader);
 
@@ -863,7 +881,7 @@ public class LinkFileTest {
         linkFile.getMeta().setProperty(LinkFileMeta.HEADER_REUSE_STRATEGY_KEY, REUSE_SILENT.name());
         var oldest = linkFile.getEntries().get(0);
 
-        linkFile.appendEntry("source/v1/ver3.gorz", oldest.md5(), "back to ver1", fileReader);
+        linkFile.appendEntry(oldest.url(), oldest.md5(), "back to ver1", fileReader);
 
         assertEquals(3, linkFile.getEntriesCount());
         assertEquals(oldest.url(), linkFile.getLatestEntry().url());
@@ -876,10 +894,10 @@ public class LinkFileTest {
         linkFile.getMeta().setProperty(LinkFileMeta.HEADER_REUSE_STRATEGY_KEY, NO_REUSE.name());
         var latestBefore = linkFile.getLatestEntry();
 
-        linkFile.appendEntry("source/v1/ver3.gorz", latestBefore.md5(), "same data", fileReader);
+        linkFile.appendEntry(latestBefore.url(), latestBefore.md5(), "same data", fileReader);
 
         assertEquals(3, linkFile.getEntriesCount());
-        assertEquals("source/v1/ver3.gorz", linkFile.getLatestEntry().url());
+        assertEquals(latestBefore.serial() + 1, linkFile.getLatestEntry().serial());
     }
 
     @Test
@@ -901,7 +919,7 @@ public class LinkFileTest {
         // ver1, ver2, then ver1's data again (REUSE of an older match): GC of the oldest entry must not
         // delete ver1's data, which the latest entry still points at.
         LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
-        linkFile.appendEntry("source/v1/ver3.gorz", linkFile.getEntries().get(0).md5(), "ver1 again", fileReader);
+        linkFile.appendEntry("source/v1/ver1.gorz", linkFile.getEntries().get(0).md5(), "ver1 again", fileReader);
         linkFile.setEntriesCountMax(2);
         linkFile.setEntriesCountMin(0);
         linkFile.setEntriesAgeMin(0);
@@ -917,15 +935,178 @@ public class LinkFileTest {
         verify(mockReader, after(500).never()).resolveUrl(contains("ver1.gorz"));
     }
 
-    private static void assertLatestSerialBumped(LinkFileEntry before, LinkFileEntry after) {
+    // --- ENGKNOW-4417 review: regression tests ---
+
+    @Test
+    public void testRollbackAfterIdenticalUpdateKeepsLatestData() throws IOException {
+        // v1 (A), v2 (B), identical B update: rollback undoes the update, not v2.
+        LinkFile.create(source, v1LinkFileContent).save(fileReader);
+        var linkFile = LinkFile.load(source);
+        var v2 = linkFile.getLatestEntry();
+        linkFile.appendEntry(v2.url(), v2.md5(), "", fileReader);
+        linkFile.appendEntry(v2.url(), v2.md5(), "", fileReader);
+        linkFile.save(fileReader);
+        assertEquals(v2.serial() + 2, LinkFile.load(source).getLatestEntry().serial());
+
+        linkFile = LinkFile.load(source);
+        assertTrue(linkFile.rollbackLatestEntry());
+        linkFile.save(fileReader);
+        linkFile = LinkFile.load(source);
+        assertEquals(2, linkFile.getEntriesCount());
+        assertEquals(v2, linkFile.getLatestEntry());
+
+        assertTrue(linkFile.rollbackLatestEntry());
+        assertEquals(1, linkFile.getEntriesCount());
+        assertEquals("source/v1/ver1.gorz", linkFile.getLatestEntry().url());
+    }
+
+    @Test
+    public void testRollbackOfOnlyEntryRemovesIt() {
+        // A single entry can not tell identical updates from garbage collected predecessors: rollback removes it.
+        LinkFile linkFile = LinkFile.createV1(source, "");
+        linkFile.appendEntry("a.gor", "X", "", fileReader);
+        linkFile.appendEntry("a.gor", "X", "", fileReader);
+        assertEquals(2, linkFile.getLatestEntry().serial());
+
+        assertTrue(linkFile.rollbackLatestEntry());
+        assertEquals(0, linkFile.getEntriesCount());
+    }
+
+    @Test
+    public void testDefaultReuseNewUrlSameMd5AddsEntryUnmanaged() {
+        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
+        var latestBefore = linkFile.getLatestEntry();
+
+        linkFile.appendEntry("source/v1/data_v2.gorz", latestBefore.md5(), "", fileReader);
+
+        assertEquals(3, linkFile.getEntriesCount());
+        assertEquals("source/v1/data_v2.gorz", linkFile.getLatestEntry().url());
+    }
+
+    @Test
+    public void testDefaultReuseDoesNotPointAtOverwrittenData() {
+        // a.gor (X), a.gor overwritten (Y), b.gor (X): a.gor now holds Y, so b.gor must be used.
+        LinkFile linkFile = LinkFile.createV1(source, "");
+        linkFile.appendEntry("a.gor", "X", "", fileReader);
+        linkFile.appendEntry("a.gor", "Y", "", fileReader);
+        linkFile.appendEntry("b.gor", "X", "", fileReader);
+
+        assertEquals(3, linkFile.getEntriesCount());
+        assertEquals("b.gor", linkFile.getLatestEntry().url());
+        assertEquals("X", linkFile.getLatestEntry().md5());
+    }
+
+    @Test
+    public void testReuseOlderMatchSameUrlReusesData() {
+        // a.gor (X), a.gor (Y), a.gor (X): a.gor holds X again, reusing the first entry is safe.
+        LinkFile linkFile = LinkFile.createV1(source, "");
+        linkFile.appendEntry("a.gor", "X", "", fileReader);
+        linkFile.appendEntry("a.gor", "Y", "", fileReader);
+        linkFile.appendEntry("a.gor", "X", "back", fileReader);
+
+        assertEquals(3, linkFile.getEntriesCount());
+        assertEquals("a.gor", linkFile.getLatestEntry().url());
+        assertEquals("back", linkFile.getLatestEntry().info());
+    }
+
+    @Test
+    public void testReuseSilentSavesEntryAddedBeforeNoOp() throws IOException {
+        var created = LinkFile.create(source, v1LinkFileContent);
+        created.getMeta().setProperty(LinkFileMeta.HEADER_REUSE_STRATEGY_KEY, REUSE_SILENT.name());
+        created.save(fileReader);
+
+        var linkFile = LinkFile.load(source);
+        linkFile.appendEntry("source/v1/ver3.gorz", "NEWMD5", "new data", fileReader);
+        linkFile.appendEntry("source/v1/ver3.gorz", "NEWMD5", "same data", fileReader);
+        linkFile.save(fileReader);
+
+        var saved = LinkFile.load(source);
+        assertEquals(3, saved.getEntriesCount());
+        assertEquals("NEWMD5", saved.getLatestEntry().md5());
+    }
+
+    @Test
+    public void testReuseSilentSavesContentNotFromSource() throws IOException {
+        LinkFile.create(source, v1LinkFileContent).save(fileReader);
+
+        var other = """
+                ## SERIAL = 5
+                ## VERSION = 1
+                ## REUSE_STRATEGY = REUSE_SILENT
+                #FILE\tTIMESTAMP\tMD5\tSERIAL\tINFO
+                source/v1/other.gorz\t2024-12-15T11:21:30.790Z\tOTHERMD5\t1\t
+                """;
+        var linkFile = LinkFile.create(source, other);
+        linkFile.appendEntry("source/v1/other.gorz", "OTHERMD5", "", fileReader);
+        linkFile.save(fileReader);
+
+        var saved = LinkFile.load(source);
+        assertEquals(1, saved.getEntriesCount());
+        assertEquals("source/v1/other.gorz", saved.getLatestEntry().url());
+    }
+
+    @Test
+    public void testReuseSilentNoOpStillGarbageCollects() throws IOException {
+        Files.writeString(Path.of(source.getFullPath()), """
+                ## SERIAL = 2
+                ## VERSION = 1
+                ## REUSE_STRATEGY = REUSE_SILENT
+                ## ENTRIES_COUNT_MIN = 0
+                ## ENTRIES_AGE_MIN = 0
+                ## ENTRIES_AGE_MAX = 1000
+                #FILE\tTIMESTAMP\tMD5\tSERIAL\tINFO
+                source/v1/ver1.gorz\t2024-12-15T11:21:30.790Z\tABCDEAF13422\t1\t
+                source/v1/ver2.gorz\t2024-12-15T23:25:24.533Z\t334DEAF13422\t2\t
+                """);
+
+        var linkFile = LinkFile.load(source);
+        linkFile.appendEntry("source/v1/ver2.gorz", "334DEAF13422", "", fileReader);
+        linkFile.save(fileReader);
+
+        var saved = LinkFile.load(source);
+        assertEquals(1, saved.getEntriesCount());
+        assertEquals("source/v1/ver2.gorz", saved.getLatestEntry().url());
+    }
+
+    @Test
+    public void testReuseMd5MatchIgnoresCase() {
+        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
+        var latestBefore = linkFile.getLatestEntry();
+
+        linkFile.appendEntry(latestBefore.url(), latestBefore.md5().toLowerCase(), "", fileReader);
+
+        assertEquals(2, linkFile.getEntriesCount());
+        assertEquals(latestBefore.serial() + 1, linkFile.getLatestEntry().serial());
+    }
+
+    @Test
+    public void testManagedSameUrlMd5DifferentCaseIsNotDuplicate() {
+        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
+        linkFile.getMeta().setProperty(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, "true");
+        var latestBefore = linkFile.getLatestEntry();
+
+        linkFile.appendEntry(latestBefore.url(), latestBefore.md5().toLowerCase(), "", fileReader);  // Must not throw.
+
+        assertEquals(2, linkFile.getEntriesCount());
+    }
+
+    private static void assertLatestSerialBumped(LinkFileEntry before, LinkFileEntry after, String expectedInfo) {
         assertEquals(before.url(), after.url());
         assertEquals(before.timestamp(), after.timestamp());
         assertEquals(before.md5(), after.md5());
-        assertEquals(before.info(), after.info());
+        assertEquals(expectedInfo, after.info());
         assertEquals(before.serial() + 1, after.serial());
     }
 
     private ReuseStrategySetupResult setupReuseStrategyTest(LinkFileV1.LinkReuseStrategy reuseStrategy, boolean lifecycleManaged) throws IOException {
+        return setupReuseStrategyTest(reuseStrategy, lifecycleManaged, null);
+    }
+
+    /**
+     * Append the latest entry's MD5 with url (or a new file if null).
+     */
+    private ReuseStrategySetupResult setupReuseStrategyTest(LinkFileV1.LinkReuseStrategy reuseStrategy, boolean lifecycleManaged,
+                                                            String url) throws IOException {
         LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
         linkFile.getMeta().setProperty(LinkFileMeta.HEADER_REUSE_STRATEGY_KEY, reuseStrategy.name());
         linkFile.getMeta().setProperty(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, String.valueOf(lifecycleManaged));
@@ -936,7 +1117,7 @@ public class LinkFileTest {
         Path newFile = workPath.resolve("ver3.gor");
         Files.writeString(newFile, "#Chrom\tPos\nchr1\t100\n");
 
-        linkFile.appendEntry(newFile.toString(), "334DEAF13422", "new entry info", fileReader);
+        linkFile.appendEntry(url != null ? url : newFile.toString(), "334DEAF13422", "new entry info", fileReader);
 
         return new ReuseStrategySetupResult(linkFile, initialCount, latestBefore, newFile);
     }

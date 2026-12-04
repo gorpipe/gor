@@ -58,12 +58,19 @@ import static org.gorpipe.gor.driver.linkfile.LinkFileMeta.HEADER_DATA_LIFECYCLE
  *     - REUSE_STRATEGY - what appending an entry whose MD5 matches an existing entry does (V1 only):
  *         REUSE (default, gor.link.versioned.reuse.strategy.default) - same MD5 as the latest entry: no new entry,
  *                the latest entry's serial is bumped (timestamp kept) and the file is saved, showing the update ran.
- *                Identical updates = latest serial - (previous entry serial + 1).
+ *                A non-empty new INFO replaces the entry's INFO.
+ *                Identical updates = latest serial - (previous entry serial + 1).  Not known when the latest entry
+ *                is the only one (its predecessors may have been garbage collected).
  *                Same MD5 as an older entry: new entry pointing at the existing data.
- *         REUSE_SILENT - as REUSE, but same MD5 as the latest entry leaves the file untouched (not saved).
+ *         REUSE_SILENT - as REUSE, but same MD5 as the latest entry leaves the file untouched (not saved), unless
+ *                the save has entries to garbage collect.
  *         REUSE_DATA - always a new entry, pointing at the existing data on a match.
  *         NO_REUSE - always a new entry with the new data.
+ *     An entry's data is only reused when the link is lifecycle managed or the entry has the same URL: an unmanaged
+ *     link can not tell whether another URL still holds that data.  MD5 is compared ignoring case.
  * 8. The latest entry is never garbage collected.
+ * 9. Rolling back the latest entry first undoes its identical updates (restores its serial to previous serial + 1).
+ *    Not possible when it is the only entry, or after REUSE_SILENT (which leaves no trace).
  *
  */
 public abstract class LinkFile {
@@ -92,13 +99,13 @@ public abstract class LinkFile {
     public static LinkFile load(StreamSource source) throws IOException {
         var content = loadContentFromSource(source);
         var meta = LinkFileMeta.createOrLoad(content, null, false);
-        return create(source, meta, content);
+        return create(source, meta, content).markPersisted();
     }
 
     public static LinkFile createOrLoad(StreamSource source, String version) throws IOException {
         var content = loadContentFromSource(source);
         var meta = LinkFileMeta.createOrLoad(content, version, false);
-        return create(source, meta, content);
+        return create(source, meta, content).markPersisted();
     }
 
     public static LinkFile create(StreamSource source, String content) {
@@ -116,12 +123,12 @@ public abstract class LinkFile {
 
     public static LinkFile loadV0(StreamSource source) throws IOException {
         var content = loadContentFromSource(source);
-        return new LinkFileV0(source, LinkFileMeta.createOrLoad(content, LinkFileV0.VERSION, true), content);
+        return new LinkFileV0(source, LinkFileMeta.createOrLoad(content, LinkFileV0.VERSION, true), content).markPersisted();
     }
 
     public static LinkFile loadV1(StreamSource source) throws IOException {
         var content = loadContentFromSource(source);
-        return new LinkFileV1(source, LinkFileMeta.createOrLoad(content, LinkFileV1.VERSION, true), content);
+        return new LinkFileV1(source, LinkFileMeta.createOrLoad(content, LinkFileV1.VERSION, true), content).markPersisted();
     }
 
     public static LinkFile createV0(StreamSource source, String content) {
@@ -144,10 +151,12 @@ public abstract class LinkFile {
     protected final LinkFileMeta meta;
     protected final List<LinkFileEntry> entries;  // Entries sorted by time (oldest first)
 
-    // Header as last read from or written to the source, and whether the last append left the entries unchanged.
-    // Together they let a save that would write back the same content be skipped (REUSE_SILENT).
+    // Header as last read from or written to the source (null if the content did not come from the source), whether
+    // the entries changed since, and whether a REUSE_SILENT append was a no-op.  Together they let a save that would
+    // write back the same content be skipped.
     private String persistedHeader;
-    protected boolean unchangedByAppend;
+    private boolean entriesChanged = true;
+    protected boolean silentNoOp;
 
 
     protected LinkFile(StreamSource source, LinkFileMeta meta, String content) {
@@ -201,17 +210,27 @@ public abstract class LinkFile {
         return meta.formatHeader();
     }
 
-    protected void markHeaderPersisted() {
+    /**
+     * Mark the content as what the source holds (just loaded from or saved to it).
+     */
+    protected LinkFile markPersisted() {
         persistedHeader = getHeader();
-        unchangedByAppend = false;
+        entriesChanged = false;
+        silentNoOp = false;
+        return this;
+    }
+
+    protected void markEntriesChanged() {
+        entriesChanged = true;
     }
 
     /**
-     * True when saving would write back what the source already holds: the last append changed nothing and the
-     * header is as read (or last written).
+     * True when saving would write back what the source already holds: a REUSE_SILENT append was a no-op, no entry
+     * changed and the header is as read (or last written).
      */
     private boolean isUnchanged() {
-        return unchangedByAppend && getHeader().equals(persistedHeader) && source.exists();
+        return silentNoOp && !entriesChanged && persistedHeader != null && getHeader().equals(persistedHeader)
+                && source.exists();
     }
 
     public List<LinkFileEntry> getEntries() {
@@ -307,9 +326,20 @@ public abstract class LinkFile {
         if (entries.isEmpty()) {
             return false;
         }
-        entries.remove(entries.size() - 1);
-        unchangedByAppend = false;
+        if (!undoIdenticalUpdates()) {
+            entries.remove(entries.size() - 1);
+        }
+        markEntriesChanged();
         return true;
+    }
+
+    /**
+     * Undo the identical updates recorded on the latest entry (REUSE), if any.
+     *
+     * @return true if the latest entry had identical updates, which are now undone.
+     */
+    protected boolean undoIdenticalUpdates() {
+        return false;
     }
 
     /**
@@ -323,7 +353,7 @@ public abstract class LinkFile {
         while (!entries.isEmpty() && entries.get(entries.size() - 1).timestamp() > timestamp) {
             entries.remove(entries.size() - 1);
             removed = true;
-            unchangedByAppend = false;
+            markEntriesChanged();
         }
         return removed;
     }
@@ -333,7 +363,7 @@ public abstract class LinkFile {
     }
 
     public void save(long timestamp, FileReader reader) {
-        if (isUnchanged()) {
+        if (isUnchanged() && countEntriesToKeep(timestamp, new StringBuilder(getHeader())) == entries.size()) {
             log.debug("Link file {} unchanged, not saved", source.getFullPath());
             return;
         }
@@ -360,27 +390,37 @@ public abstract class LinkFile {
 
         meta.setProperty(LinkFileMeta.HEADER_SERIAL_KEY, Integer.toString(Integer.parseInt(meta.getProperty(LinkFileMeta.HEADER_SERIAL_KEY, "0")) + 1));
 
-        var currentTimestamp = timestamp > 0 ? timestamp : System.currentTimeMillis();
-        var header = getHeader();
-        var content = new StringBuilder(header);
-
-        for (var i = 0; i < entries.size(); i++) {
-            var entry = entries.get(entries.size() - 1 - i);
-
-            if (isMaxEntriesReached(i, entry, currentTimestamp, content)) {
-                checkAndGCEntries(0, entries.size() - 1 - i, reader);
-                break;
-            }
-
-            content.insert(header.length(), entry.format() + "\n");
+        var content = new StringBuilder(getHeader());
+        int kept = countEntriesToKeep(timestamp, content);
+        if (kept < entries.size()) {
+            checkAndGCEntries(0, entries.size() - 1 - kept, reader);
         }
 
         try {
             os.write(content.toString().getBytes());
-            markHeaderPersisted();
+            markPersisted();
         } catch (IOException e) {
             throw new GorResourceException("Could not save: " + source.getFullPath(), source.getFullPath(), e);
         }
+    }
+
+    /**
+     * Add the entries to keep, newest first until the retention limits are reached, to the content (which holds the
+     * header).
+     *
+     * @return the number of (newest) entries kept.
+     */
+    private int countEntriesToKeep(long timestamp, StringBuilder content) {
+        var currentTimestamp = timestamp > 0 ? timestamp : System.currentTimeMillis();
+        int headerLength = content.length();
+        for (var i = 0; i < entries.size(); i++) {
+            var entry = entries.get(entries.size() - 1 - i);
+            if (isMaxEntriesReached(i, entry, currentTimestamp, content)) {
+                return i;
+            }
+            content.insert(headerLength, entry.format() + "\n");
+        }
+        return entries.size();
     }
 
     private boolean isMaxEntriesReached(int entriesAdded, LinkFileEntry entry, long currentTimestamp, StringBuilder content) {

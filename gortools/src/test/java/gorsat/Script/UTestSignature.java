@@ -253,9 +253,6 @@ public class UTestSignature {
 
         var dataPath1 = workPath.resolve("data1.gor");
         Files.writeString(dataPath1, "#Chrom\tPos\nchr1\t1\n");
-        var dataPath2 = workPath.resolve("data2.gor");
-        Files.writeString(dataPath2, "#Chrom\tPos\nchr1\t1\n");
-
         var linkFile = workPath.resolve("link1.gor.link");
         Files.writeString(linkFile, """
                         ## VERSION = 1
@@ -274,7 +271,7 @@ public class UTestSignature {
         var linkContentBefore = Files.readString(linkFile);
 
         LinkFile.load(new FileSource(linkFile.toString()))
-                .appendEntry(dataPath2.toString(), "AAA", "same data", new DriverBackedFileReader(null, workPath.toString()))
+                .appendEntry("data1.gor", "AAA", "same data", new DriverBackedFileReader(null, workPath.toString()))
                 .save(new DriverBackedFileReader(null, workPath.toString()));
         Files.setLastModifiedTime(linkFile, FileTime.fromMillis(Files.getLastModifiedTime(linkFile).toMillis() + 1000));
 
