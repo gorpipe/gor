@@ -86,6 +86,10 @@ final class OldAnalysisAdapter(
     private var from = 0
     /** One row of input text at a time, reused. */
     private val line = new java.lang.StringBuilder()
+    /** Where one row's bytes are gathered, reused. */
+    private val rowBytes = new RowBytes
+    /** Where one output row's bytes are gathered, reused. */
+    private val outBytes = new RowBytes
     private var upstreamDone = false
     private var finished = false
     private var closed = false
@@ -99,7 +103,7 @@ final class OldAnalysisAdapter(
     override def next(): RecordBatch = {
       if (!hasNext) throw new NoSuchElementException
       val to = math.min(pending.length, from + outBatchSize)
-      val batch = buildBatch(pending, from, to, outputSchema, model)
+      val batch = buildBatch(pending, from, to, outputSchema, model, outBytes)
       from = to
       rowsOutCount.addAndGet(batch.rowCount())
       batch
@@ -130,10 +134,12 @@ final class OldAnalysisAdapter(
           // The rows are copied out as text, so the batch is done with once they are fed in;
           // under the Arrow model it holds memory that has to be given back.
           try {
-            var r = 0
-            while (r < b.rowCount()) {
-              head.process(toOldRow(b, r, inSchema, line))
-              r += 1
+            if (!feedLaidOut(b)) {
+              var r = 0
+              while (r < b.rowCount()) {
+                head.process(toOldRow(b, r, inSchema, line, rowBytes))
+                r += 1
+              }
             }
           } finally {
             b.close()
@@ -156,6 +162,43 @@ final class OldAnalysisAdapter(
     }
 
     private def drainSinkInto(buf: mutable.ArrayBuffer[Row]): Unit = sink.drainTo(buf)
+
+    /** The batch's rows as lines, laid out a column at a time; made on first use. */
+    private var laidOut: org.gorpipe.gornew.execution.BatchLines = _
+
+    /**
+     * Feeds a batch's rows to old gorpipe from lines laid out a column at a time, the whole
+     * batch at once: one pass over each column rather than every column asked about every row.
+     * False, having fed nothing, for a batch that already keeps its rows as lines — each of those
+     * is the row's text as it is — or one with a column that cannot be laid out so.
+     */
+    private def feedLaidOut(b: RecordBatch): Boolean = {
+      if (b.rowCount() == 0) return true
+      val n = if (layout == null) inSchema.size() else layout.length
+      if (wholeLine && OldAnalysisAdapter.lineOf(b, 0, n) != null) return false
+      val cols = new Array[ColumnVector](n)
+      var c = 0
+      while (c < n) {
+        val from = if (layout == null) c else layout(c)
+        cols(c) = if (from >= 0) b.column(from) else null
+        c += 1
+      }
+      if (laidOut == null) {
+        laidOut = new org.gorpipe.gornew.execution.BatchLines(
+          model.kernel(classOf[org.gorpipe.gornew.api.kernels.RenderKernel])
+            .orElseGet(() => org.gorpipe.gornew.api.kernels.Kernels.genericRender()))
+      }
+      if (!laidOut.lay(cols, b.rowCount(), if (nor) OldAnalysisAdapter.NorPrefix else null)) return false
+      val bytes = laidOut.bytes()
+      var r = 0
+      while (r < b.rowCount()) {
+        val from = laidOut.rowStart(r)
+        head.process(new RowBase(new String(bytes, from, laidOut.rowEnd(r) - from,
+          java.nio.charset.StandardCharsets.UTF_8)))
+        r += 1
+      }
+      true
+    }
   }
 
   /**
@@ -165,26 +208,42 @@ final class OldAnalysisAdapter(
   private val wholeLine: Boolean = !nor && (layout == null || OldAnalysisAdapter.isIdentity(layout))
 
   /** One row as old gorpipe text, laid out to the header the command was described with. */
-  private def toOldRow(batch: RecordBatch, r: Int, inSchema: Schema, sb: java.lang.StringBuilder): Row = {
+  private def toOldRow(batch: RecordBatch, r: Int, inSchema: Schema, sb: java.lang.StringBuilder,
+                       out: RowBytes): Row = {
     if (wholeLine) {
       val line = OldAnalysisAdapter.lineOf(batch, r, if (layout == null) inSchema.size() else layout.length)
       if (line != null) return new RowBase(line)
     }
-    sb.setLength(0)
+    // The row's cells as bytes, side by side, decoded once: a column holding text hands its
+    // bytes over as they are, where appending it to a builder went a character at a time.
+    var at = 0
     // Old gorpipe takes a NOR row behind two placeholder columns.
-    if (nor) sb.append("chrN\t0\t")
+    if (nor) at = out.putText("chrN\t0\t", at)
     val n = if (layout == null) inSchema.size() else layout.length
     var c = 0
     while (c < n) {
-      if (c > 0) sb.append('\t')
+      if (c > 0) {
+        out.ensure(at + 1)
+        out.bytes(at) = '\t'
+        at += 1
+      }
       val from = if (layout == null) c else layout(c)
       if (from >= 0) {
         val v = batch.column(from)
-        if (!v.isNull(r)) v.appendTo(sb, r)
+        if (!v.isNull(r)) {
+          if (v.holdsText()) {
+            out.ensure(at + v.byteLength(r))
+            at += v.copyBytes(r, out.bytes, at)
+          } else {
+            sb.setLength(0)
+            v.appendTo(sb, r)
+            at = out.putText(sb, at)
+          }
+        }
       }
       c += 1
     }
-    new RowBase(sb.toString)
+    new RowBase(new String(out.bytes, 0, at, java.nio.charset.StandardCharsets.UTF_8))
   }
 
   /**
@@ -196,7 +255,7 @@ final class OldAnalysisAdapter(
    * other cells over as slices of that line, without a String for each.
    */
   private def buildBatch(rows: mutable.ArrayBuffer[Row], from: Int, to: Int, schema: Schema,
-                         model: RowModel): RecordBatch = {
+                         model: RowModel, out: RowBytes): RecordBatch = {
     val n = to - from
     val ncols = schema.size()
     // A NOR row has the two placeholder columns in front.
@@ -206,6 +265,8 @@ final class OldAnalysisAdapter(
       var i = 0
       while (i < n) {
         rows(from + i) match {
+          case row: RowBase if !nor && OldAnalysisAdapter.appendWhole(builder, i, row, ncols, out) =>
+            // Taken as one line.
           case row: RowBase =>
             val text = row.getAllCols
             var col = 0
@@ -242,6 +303,56 @@ final class OldAnalysisAdapter(
 }
 
 object OldAnalysisAdapter {
+
+  /** What old gorpipe takes a NOR row behind: two placeholder columns. */
+  private[scalabridge] val NorPrefix: Array[Byte] = "chrN\t0\t".getBytes(java.nio.charset.StandardCharsets.UTF_8)
+
+  /**
+   * Hands an output row to the builder as one line, when the line is the row exactly: as many
+   * cells as the schema, ASCII, and Chrom and Pos spelled as the row has them — a command may
+   * move a row (PILEUP sets its pos) without rewriting its line. False, having written nothing,
+   * otherwise, and the row is written a cell at a time.
+   */
+  private[scalabridge] def appendWhole(builder: RowModel.BatchBuilder, i: Int, row: RowBase, ncols: Int,
+                                       out: RowBytes): Boolean = {
+    if (ncols < 2 || row.numCols() != ncols) return false
+    val text = row.getAllCols
+    val sa = row.getSplitArray
+    val len = text.length()
+    if (sa(ncols - 1) != len) return false
+    val chr = row.chr
+    if (sa(0) != chr.length) return false
+    out.ensure(len)
+    val bytes = out.bytes
+    var k = 0
+    while (k < len) {
+      val ch = text.charAt(k)
+      if (ch > 0x7f) return false
+      bytes(k) = ch.toByte
+      k += 1
+    }
+    k = 0
+    while (k < sa(0)) {
+      if (bytes(k) != chr.charAt(k)) return false
+      k += 1
+    }
+    // Pos as Integer.toString(row.pos) spells it: digits, no sign, no leading zero.
+    val posFrom = sa(0) + 1
+    val posTo = sa(1)
+    if (posTo <= posFrom || row.pos < 0 || (posTo - posFrom > 1 && bytes(posFrom) == '0')) return false
+    var value = 0L
+    k = posFrom
+    while (k < posTo) {
+      val d = bytes(k) - '0'
+      if (d < 0 || d > 9 || k - posFrom > 10) return false
+      value = value * 10 + d
+      k += 1
+    }
+    if (value != row.pos) return false
+    if (out.ends.length < ncols) out.ends = new Array[Int](ncols)
+    System.arraycopy(sa, 0, out.ends, 0, ncols)
+    builder.appendLine(i, bytes, 0, out.ends, 0)
+  }
 
   /** The header the command sees: the one it was described with, typed from the input. */
   def rowHeaderOf(schema: Schema, oldHeader: util.List[String], layout: Array[Int],
@@ -287,6 +398,10 @@ object OldAnalysisAdapter {
     case b: org.gorpipe.gornew.line.LineRecordBatch if b.schema().size() == width =>
       val from = b.rowStart(r)
       new String(b.block(), from, b.rowEnd(r) - from, java.nio.charset.StandardCharsets.UTF_8)
+    // A heap batch read from text that nothing has rewritten keeps its lines too.
+    case h: org.gorpipe.gornew.api.HeapRecordBatch if h.hasLines() && h.schema().size() == width && width > 0 =>
+      val from = h.rowStarts()(r)
+      new String(h.lines(), from, h.cellEnd(width - 1, r) - from, java.nio.charset.StandardCharsets.UTF_8)
     case _ => null
   }
 
@@ -350,4 +465,20 @@ final class SinkAnalysis extends Analysis {
 @SuppressWarnings(Array("ScalaUnusedSymbol"))
 private object Unused {
   val _ignore: PhysicalExpr = null
+}
+
+/** A growable byte array one row's text is gathered in, owned by one iterator. */
+private[scalabridge] final class RowBytes {
+  var bytes = new Array[Byte](256)
+  /** Cell ends for a whole line handed to a builder. */
+  var ends = new Array[Int](16)
+
+  def ensure(len: Int): Unit =
+    if (len > bytes.length) bytes = java.util.Arrays.copyOf(bytes, math.max(len, bytes.length * 2))
+
+  /** Appends text as UTF-8 at `at`, returning where it ends. */
+  def putText(text: CharSequence, at: Int): Int = {
+    ensure(at + org.gorpipe.gornew.api.Utf8Bytes.maxEncodedLength(text.length()))
+    at + org.gorpipe.gornew.api.Utf8Bytes.encode(text, 0, text.length(), bytes, at)
+  }
 }
