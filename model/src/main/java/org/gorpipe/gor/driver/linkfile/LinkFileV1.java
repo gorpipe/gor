@@ -147,7 +147,7 @@ public class LinkFileV1 extends LinkFile {
 
         // Can clean now we are not going to use the file, and it is managed so we should be able to delete it.
         var deletedUrl = cleanEntryDataIfManaged(newEntry, reader);
-        lastAppend = new AppendResult(true, isSameUrl(existingEntry, newEntry) ? null : existingEntry.url(), deletedUrl);
+        lastAppend = new AppendResult(true, isSameUrl(existingEntry, newEntry) ? null : getDataPath(existingEntry), deletedUrl);
 
         boolean isLatest = existingEntry == latestEntry;
         if (reuseStrategy == LinkReuseStrategy.REUSE_SILENT && isLatest) {
@@ -212,16 +212,19 @@ public class LinkFileV1 extends LinkFile {
      * managed and no entry points at it.
      *
      * @param candiateEntry     entry with the same MD5 as an existing entry, and thus candidate for reuse of the underlying data.
-     * @return the URL deleted, or null if nothing was deleted.
+     * @return the path deleted, or null if nothing was deleted (no file, or the reader refused, e.g. outside the
+     *         project's write locations).
      */
     private String cleanEntryDataIfManaged(LinkFileEntry candiateEntry, FileReader reader) {
         if (getMeta().getPropertyBool(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, false)
                 && findExistingEntryByUrl(candiateEntry) == null) {
             // The file is not used by any existing entry, and the data is managed, we can safely delete it.
-            var url = getUrlFromEntry(candiateEntry);
+            var url = getDataPath(candiateEntry);
             try {
-                reader.delete(url);
-                return url;
+                if (reader.exists(url)) {
+                    reader.delete(url);
+                    return url;
+                }
             } catch (Exception e) {
                 log.warn("Failed to delete data for existing entry with same MD5: " + url, e);
             }

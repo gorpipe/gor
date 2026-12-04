@@ -575,8 +575,35 @@ public class LinkFileTest {
         var setupRes = setupReuseStrategyTest(REUSE, true);
 
         assertFalse(Files.exists(setupRes.newFile));
-        assertEquals(new AppendResult(true, "source/v1/ver2.gorz", setupRes.newFile.toString()),
-                setupRes.linkFile.getLastAppend());
+        assertEquals(new AppendResult(true, workPath.resolve("source/v1/ver2.gorz").toString(),
+                setupRes.newFile.toString()), setupRes.linkFile.getLastAppend());
+    }
+
+    @Test
+    public void testManagedReuseMissingDataNotReportedDeleted() throws IOException {
+        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
+        linkFile.getMeta().setProperty(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, "true");
+
+        linkFile.appendEntry(workPath.resolve("missing.gorz").toString(), "334DEAF13422", "", fileReader);
+
+        assertTrue(linkFile.getLastAppend().dataReused());
+        assertNull(linkFile.getLastAppend().deletedUrl());
+    }
+
+    @Test
+    public void testManagedReuseDeletesDataFileNotLinkSubPath() throws IOException {
+        // A link read with a sub-path (link to a folder) must delete the data file given, not <file><subpath>.
+        var subPathSource = new FileSource(new SourceReference(workPath.resolve("test.link").toString(), null,
+                workPath.toString(), -1, null, "/sub/x.gor", false, false));
+        LinkFile linkFile = LinkFile.create(subPathSource, v1LinkFileContent);
+        linkFile.getMeta().setProperty(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, "true");
+        Path newFile = workPath.resolve("ver3.gor");
+        Files.writeString(newFile, "#Chrom\tPos\nchr1\t100\n");
+
+        linkFile.appendEntry(newFile.toString(), "334DEAF13422", "", fileReader);
+
+        assertFalse(Files.exists(newFile));
+        assertEquals(newFile.toString(), linkFile.getLastAppend().deletedUrl());
     }
 
     @Test

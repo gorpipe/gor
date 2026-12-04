@@ -196,11 +196,7 @@ public abstract class LinkFile {
     }
 
     public String getUrlFromEntry(LinkFileEntry entry) {
-        var linkUrl = entry != null ? entry.url() : null;
-        if (linkUrl != null && !PathUtils.isAbsolutePath(linkUrl) && this.source != null) {
-            // Allow relative links:
-            linkUrl = PathUtils.resolve(PathUtils.getParent(this.source.getFullPath()), linkUrl);
-        }
+        var linkUrl = getDataPath(entry);
 
         // Handle the link sub-path if needed.
         SourceReference sourceReference = source.getSourceReference();
@@ -213,20 +209,33 @@ public abstract class LinkFile {
     }
 
     /**
-     * True if the entries point at the same data: their URLs resolve to the same path (a relative URL is relative to
-     * the link file).
+     * Path of the entry's data: its URL, a relative URL resolved against the link file's folder.  Unlike
+     * {@link #getUrlFromEntry} without the link sub-path of the source reference, so it names the data file itself.
+     */
+    protected String getDataPath(LinkFileEntry entry) {
+        var linkUrl = entry != null ? entry.url() : null;
+        if (linkUrl != null && !PathUtils.isAbsolutePath(linkUrl) && this.source != null) {
+            // Allow relative links:
+            linkUrl = PathUtils.resolve(PathUtils.getParent(this.source.getFullPath()), linkUrl);
+        }
+        return linkUrl;
+    }
+
+    /**
+     * True if the entries point at the same data (see {@link #getDataPath}).
      */
     protected boolean isSameUrl(LinkFileEntry a, LinkFileEntry b) {
-        return getUrlFromEntry(a).equals(getUrlFromEntry(b));
+        return getDataPath(a).equals(getDataPath(b));
     }
 
     /**
      * What the last {@link #appendEntry} did with the data it was given.
      *
      * @param dataReused  the data has the same MD5 as an existing entry, whose data the link uses (see REUSE_STRATEGY).
-     * @param reusedUrl   URL of the existing data the link uses, when not the URL given; otherwise null.
-     * @param deletedUrl  the data given, deleted because the link is DATA_LIFECYCLE_MANAGED and uses the existing data;
-     *                    otherwise null.
+     * @param reusedUrl   path of the existing data the link uses, when not the data given; otherwise null.
+     * @param deletedUrl  path of the data given, deleted because the link is DATA_LIFECYCLE_MANAGED and uses the
+     *                    existing data; otherwise null (also when there was no file to delete).
+     * Both are resolved like {@link #getDataPath}.
      */
     public record AppendResult(boolean dataReused, String reusedUrl, String deletedUrl) {
         public static final AppendResult NEW_DATA = new AppendResult(false, null, null);
@@ -524,7 +533,7 @@ public abstract class LinkFile {
                 var entry = entries.get(i);
                 if (!matchEntryUrls(entry, toIndex + 1, entries.size() - 1)) {
                      // This entry url is not used by newer entries, can be deleted.
-                     dataUrlsToDelete.add(getUrlFromEntry(entry));
+                     dataUrlsToDelete.add(getDataPath(entry));
                 }
             }
 
