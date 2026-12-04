@@ -443,7 +443,9 @@ refined, its entry here is updated rather than a new one added.
    some step reads it as a number; a column only routed, or read as text, stays text. Under the
    Arrow model a text file's lines are held whole and laid into Arrow text vectors a column at a
    time when the batch is built; a numeric column stays that text, keeping the file's spelling,
-   until a step reads it as a number.
+   until a step reads it as a number, which parses that batch's column once and keeps the values
+   (`-Dgornew.arrow.parse=text` parses on every read instead). A cell that spells no number is
+   an error only when it is read.
 3. **Answers match old gorpipe.** Empty cells, number spelling, comparisons and sort order follow
    old gorpipe. Every change is checked by queries run through both engines.
 4. **Batches always.** Every operator — adapter or native — consumes and produces batches of rows,
