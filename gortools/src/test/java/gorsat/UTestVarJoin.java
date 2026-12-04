@@ -311,6 +311,49 @@ public class UTestVarJoin {
     // todo: add test multi-allelic sharing (-as)
 
     @Test
+    public void varjoinAs2JoinsAnIdenticalMultiAllelicRow() {
+        String[] leftLines = {
+                "Chrom\tPos\tRef\tAlt",
+                "chr1\t10\tC\tG,T"};
+        String[] rightLines = {
+                "Chrom\tPos\tRef\tAlt\tTag",
+                "chr1\t10\tC\tA\tnone",
+                "chr1\t10\tC\tG,A\tone",
+                "chr1\t10\tC\tG,T\tsame",
+                "chr1\t10\tC\tT,G\tswapped"};
+
+        String joinQuery = "gor %s | varjoin -as 2 %s";
+
+        String[] expected = {"Chrom\tPos\tRef\tAlt\tPosx\tRefx\tAltx\tTag\n",
+                "chr1\t10\tC\tG,T\t10\tC\tG,T\tsame\n",
+                "chr1\t10\tC\tG,T\t10\tC\tT,G\tswapped\n"};
+
+        TestUtils.assertJoinQuery(leftLines, rightLines, joinQuery, expected);
+    }
+
+    @Test
+    public void varjoinAs1JoinsEveryRowSharingAnAllele() {
+        String[] leftLines = {
+                "Chrom\tPos\tRef\tAlt",
+                "chr1\t10\tC\tG,T"};
+        String[] rightLines = {
+                "Chrom\tPos\tRef\tAlt\tTag",
+                "chr1\t10\tC\tA\tnone",
+                "chr1\t10\tC\tG,A\tone",
+                "chr1\t10\tC\tG,T\tsame",
+                "chr1\t10\tC\tT,G\tswapped"};
+
+        String joinQuery = "gor %s | varjoin -as 1 %s";
+
+        String[] expected = {"Chrom\tPos\tRef\tAlt\tPosx\tRefx\tAltx\tTag\n",
+                "chr1\t10\tC\tG,T\t10\tC\tG,A\tone\n",
+                "chr1\t10\tC\tG,T\t10\tC\tG,T\tsame\n",
+                "chr1\t10\tC\tG,T\t10\tC\tT,G\tswapped\n"};
+
+        TestUtils.assertJoinQuery(leftLines, rightLines, joinQuery, expected);
+    }
+
+    @Test
     public void varjoinCaseMismatchInAlleles() {
         String[] leftLines = {
                 "Chrom\tPos\tRef\tAlt\tData",
