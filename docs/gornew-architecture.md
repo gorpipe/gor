@@ -436,7 +436,15 @@ refined, its entry here is updated rather than a new one added.
 
 1. **Columnar for as long as possible.** Data stays in columns from the source through every step
    that can work on columns; rows are formed only where a step needs them (an old gorpipe command,
-   the final output).
+   the final output), and then a batch at a time: `execution/BatchLines` lays a batch out as
+   lines a column at a time, for the output and for the rows an old command is fed. A step that
+   keeps rows for later — JOIN's right rows, the left row VARJOIN is matching, the extreme row of
+   an ATMAX/ATMIN bin — holds each where it lies, its batch kept open until the row is written,
+   and writes the rows it has noted a column at a time; it does not copy each into a buffer of
+   its own first. A batch is held only while a row of it is still to be written (for ATMAX at
+   most three: the cursor's, the bin's extreme row's, the output's), and closed by the last
+   holder to let it go. VARJOIN's right window is the exception still copied, and copies only
+   intervals that can still match.
 2. **Real types.** The row models (heap, arrow, line) hold typed columns. A source that declares
    its types — Arrow, Parquet, a `##types` line — is taken at its word and never re-inferred. An
    undeclared column is inferred, the way old gorpipe infers it (first 10,000 rows), only when
