@@ -37,15 +37,22 @@ public final class AtExtremaExec implements PhysicalPlan {
         private final int batchRows;
         private final CloseableBatchIterator src;
         private final org.gorpipe.gornew.api.RowModel model;
-        // The current bin's extreme row, and the rows ready to emit. Both are
-        // column buffers: holding them as text rendered every value and parsed it back when the
-        // output batch was built.
-        private final RowBuffer windowBuf;
-        private final RowBuffer outQueue;
-        private int outQueueRead;
+        private final DataType[] types = BatchCopy.typesOf(outSchema);
+        private final org.gorpipe.gornew.api.kernels.CopyKernel copy;
+        // The current bin's extreme row, held where it lies: its batch stays open until the row
+        // is written. Copying it out each time a better one came along, then again into a queue
+        // and again into the output, was three copies of nearly every row.
+        private RecordBatch winBatch;
+        private int winRow;
         private String windowChr = null;
         private int windowBin   = -1;
         private double extremeNum;
+        // Extreme rows of closed bins, noted for the output batch being built and copied into it
+        // a column at a time: their rows in pickBatch, from output row pickFrom on.
+        private RecordBatch pickBatch;
+        private int[] picks;
+        private int pickCount;
+        private int pickFrom;
         private RecordBatch pending = null;
         private boolean exhausted = false;
 
@@ -56,16 +63,25 @@ public final class AtExtremaExec implements PhysicalPlan {
             this.batchRows = batchRows;
             this.src = src;
             this.model = model;
-            this.windowBuf = new RowBuffer(outSchema, 64);
-            this.outQueue = new RowBuffer(outSchema, batchRows);
+            this.copy = model.kernel(org.gorpipe.gornew.api.kernels.CopyKernel.class).orElse(null);
+            this.picks = new int[batchRows];
             loadNextBatch();
         }
 
         private void loadNextBatch() {
-            // Rows are copied into String[] as they are read, so the batch just finished is done.
-            if (curBatch != null) curBatch.close();
+            RecordBatch done = curBatch;
             curBatch = src.hasNext() ? src.next() : null;
             curRow = 0;
+            release(done);
+        }
+
+        /**
+         * Closes a batch nothing holds any more. Called with a batch each time one of the three
+         * that can hold it — the cursor, the bin's extreme row, the noted picks — moves off it,
+         * so it is closed by the last of them to go.
+         */
+        private void release(RecordBatch b) {
+            if (b != null && b != curBatch && b != winBatch && b != pickBatch) b.close();
         }
 
         private void advance() {
@@ -85,9 +101,12 @@ public final class AtExtremaExec implements PhysicalPlan {
         }
 
         @Override public void close() {
-            if (curBatch != null) {
-                curBatch.close();
-                curBatch = null;
+            RecordBatch[] held = {curBatch, winBatch, pickBatch};
+            curBatch = winBatch = pickBatch = null;
+            for (int i = 0; i < held.length; i++) {
+                boolean seen = false;
+                for (int j = 0; j < i; j++) seen |= held[j] == held[i];
+                if (held[i] != null && !seen) held[i].close();
             }
             src.close();
         }
@@ -95,17 +114,12 @@ public final class AtExtremaExec implements PhysicalPlan {
         private void buildIfNeeded() {
             if (pending != null || exhausted) return;
 
-            // Rows are written straight into the query's model rather than buffered as text.
             try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
                          model.newBuilder(outSchema, batchRows)) {
                 int n = 0;
                 while (n < batchRows) {
-                    n = drainQueue(builder, n);
-                    if (n >= batchRows) break;
-
                     if (!hasRow()) {
-                        flushWindow();
-                        n = drainQueue(builder, n);
+                        if (winBatch != null) emitWindow(builder, n++);
                         exhausted = true;
                         break;
                     }
@@ -115,44 +129,70 @@ public final class AtExtremaExec implements PhysicalPlan {
                     // Positions count from 1: a bin of size n holds positions s+1 to s+n.
                     int bin = binSize > 0 ? (pos - 1) / binSize : 0;
 
-                    if (windowChr != null && (!chr.equals(windowChr) || bin != windowBin)) {
-                        flushWindow();
+                    if (winBatch != null && (!chr.equals(windowChr) || bin != windowBin)) {
+                        // The row under the cursor starts the next bin once there is room.
+                        emitWindow(builder, n++);
+                        continue;
                     }
 
                     double value = valueAt();
-                    if (windowChr == null) {
+                    if (winBatch == null) {
                         // The bin's first row holds until a later one is strictly better.
                         windowChr = chr;
                         windowBin = bin;
                         extremeNum = value;
-                        windowBuf.clear();
-                        windowBuf.addRow(curBatch, curRow);
+                        holdWindow();
                     } else if (isMax ? value > extremeNum : value < extremeNum) {
                         // An empty cell is NaN, which is never better and which nothing beats:
                         // a bin whose first row is empty keeps that row, as in old gorpipe.
                         extremeNum = value;
-                        windowBuf.clear();
-                        windowBuf.addRow(curBatch, curRow);
+                        holdWindow();
                     }
                     advance();
                 }
 
+                flushPicks(builder);
+                RecordBatch done = pickBatch;
+                pickBatch = null;
+                release(done);
                 if (n == 0) { exhausted = true; return; }
                 pending = builder.build(n);
             }
         }
 
-        /** Writes as many queued rows as will fit, returning the new row count. */
-        private int drainQueue(org.gorpipe.gornew.api.RowModel.BatchBuilder builder, int n) {
-            while (outQueueRead < outQueue.size() && n < batchRows) {
-                outQueue.writeRow(builder, outQueueRead++, n);
-                n++;
+        /** Makes the row under the cursor the bin's extreme. */
+        private void holdWindow() {
+            RecordBatch before = winBatch;
+            winBatch = curBatch;
+            winRow = curRow;
+            if (before != winBatch) release(before);
+        }
+
+        /** Notes the bin's extreme row for output row {@code n} and closes the bin. */
+        private void emitWindow(org.gorpipe.gornew.api.RowModel.BatchBuilder builder, int n) {
+            if (pickBatch != winBatch) {
+                flushPicks(builder);
+                RecordBatch before = pickBatch;
+                pickBatch = winBatch;
+                release(before);
             }
-            if (outQueueRead == outQueue.size() && outQueue.size() > 0) {
-                outQueue.clear();
-                outQueueRead = 0;
-            }
-            return n;
+            if (pickCount == 0) pickFrom = n;
+            picks[pickCount++] = winRow;
+            RecordBatch held = winBatch;
+            winBatch = null;
+            windowChr = null;
+            windowBin = -1;
+            release(held);
+        }
+
+        /** Copies the noted rows into their output rows, a column at a time. */
+        private void flushPicks(org.gorpipe.gornew.api.RowModel.BatchBuilder builder) {
+            if (pickCount == 0) return;
+            // The same batch is passed as the second so that a model copying a stretch whole,
+            // which wants both sides, takes it.
+            BatchCopy.copyPicked(builder, types, pickBatch, pickBatch, picks, pickCount, pickFrom,
+                    false, copy);
+            pickCount = 0;
         }
 
         /**
@@ -176,15 +216,6 @@ public final class AtExtremaExec implements PhysicalPlan {
                         + "' in column " + curBatch.schema().field(targetCol).name()
                         + " is not a number; use -s to compare as text");
             }
-        }
-
-        private void flushWindow() {
-            for (int r = 0; r < windowBuf.size(); r++) {
-                outQueue.copyRowFrom(windowBuf, r);
-            }
-            windowBuf.clear();
-            windowChr = null;
-            windowBin = -1;
         }
 
     }

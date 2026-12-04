@@ -130,6 +130,12 @@ public class BatchOwnershipTest {
     }
 
     @Test
+    public void atmaxStoppedEarlyReleasesTheBatchesItHolds() {
+        // A bin a row, so the first output batch fills with input still to read.
+        assertNoLeak("gor x.gor | atmax 10 Num | top 3");
+    }
+
+    @Test
     public void multiplePartitionsReleaseEveryBatch() {
         assertNoLeak("pgor " + gor);
     }
