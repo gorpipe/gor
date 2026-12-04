@@ -118,8 +118,8 @@ public final class JoinExec implements PhysicalPlan {
          * at a time once a stretch is complete — as MERGE copies — which is where a model that
          * holds columns, Arrow above all, copies cheaply. The stretch ends before the left cursor
          * leaves its batch, which closes it, and before anything else writes a left cell. Right
-         * cells are still written as each pair is made: the rows they come from go when the
-         * right side moves to the next key, which in a join on position is every row.
+         * cells are deferred the same way ({@link #deferRight}), the right batches held until
+         * their rows are written.
          *
          * Only for a model that does not need a row's cells written together.
          */
@@ -128,6 +128,28 @@ public final class JoinExec implements PhysicalPlan {
         private int pickCount;
         private int pickFrom;
         private RecordBatch pickBatch;
+
+        /**
+         * Right rows kept where they lie rather than copied into {@link #rightBuf}: for each
+         * buffered right row, the batch it is in, or null when it was copied. Their cells are
+         * written a column at a time, as the left's are ({@link #rPicks}), so a model holding
+         * columns moves them vector to vector. Only for a batch without lines, which the line
+         * path above already joins as bytes.
+         */
+        private final boolean deferRight;
+        private RecordBatch[] rightSrc = new RecordBatch[64];
+        private int[] rightSrcRow = new int[64];
+        private final DataType[] rightTypes = BatchCopy.typesOf(rightPlan.schema());
+        /** Right rows whose cells are still to be written: output rows {@code rPickFrom} on. */
+        private int[] rPicks;
+        private int rPickCount;
+        private int rPickFrom;
+        private RecordBatch rPickBatch;
+        /**
+         * Right batches the cursor has moved past that kept rows still point into: closed once
+         * neither the buffered rows nor a stretch waiting to be written refers to them.
+         */
+        private final List<RecordBatch> heldRight = new ArrayList<>();
 
         private final org.gorpipe.gornew.api.RowModel model;
 
@@ -141,10 +163,53 @@ public final class JoinExec implements PhysicalPlan {
             PositionKernel positionKernel = model.kernel(PositionKernel.class)
                     .orElseGet(Kernels::genericPositions);
             RunKernel runKernel = model.kernel(RunKernel.class).orElseGet(Kernels::genericRun);
-            this.left = new Cursor(leftIt, positionKernel, runKernel);
-            this.right = new Cursor(rightIt, positionKernel, runKernel);
+            this.left = new Cursor(leftIt, positionKernel, runKernel, null);
+            this.right = new Cursor(rightIt, positionKernel, runKernel, heldRight);
             this.deferLeft = !model.prefersRowOrder();
             this.picks = deferLeft ? new int[Math.max(1, batchRows)] : null;
+            this.deferRight = deferLeft;
+            this.rPicks = deferRight ? new int[Math.max(1, batchRows)] : null;
+        }
+
+        /** Copies the noted right rows' cells into their output rows, a column at a time. */
+        private void flushRight(org.gorpipe.gornew.api.RowModel.BatchBuilder builder) {
+            if (rPickCount == 0) return;
+            for (int k = 0; k < extra; k++) {
+                ColumnVector v = rPickBatch.column(k + 2);
+                int col = leftWidth + k;
+                if (builder.copyPickedColumn(col, v, v, rPicks, 0, rPickCount, rPickFrom)) continue;
+                for (int i = 0; i < rPickCount; i++) {
+                    BatchCopy.copyCell(builder, col, rPickFrom + i, v, rPicks[i], rightTypes[k + 2], copy);
+                }
+            }
+            rPickCount = 0;
+            rPickBatch = null;
+        }
+
+        /** Notes right row {@code row} of {@code src} for output row {@code n}. */
+        private void pickRight(org.gorpipe.gornew.api.RowModel.BatchBuilder builder, int n,
+                               RecordBatch src, int row) {
+            if (rPickCount > 0 && (rPickBatch != src || rPickFrom + rPickCount != n)) {
+                flushRight(builder);
+            }
+            if (rPickCount == 0) {
+                rPickBatch = src;
+                rPickFrom = n;
+            }
+            rPicks[rPickCount++] = row;
+        }
+
+        /** Closes the right batches nothing points into any more; called with no stretch waiting. */
+        private void releaseHeld() {
+            for (int i = heldRight.size() - 1; i >= 0; i--) {
+                RecordBatch b = heldRight.get(i);
+                boolean used = false;
+                for (int j = 0; j < rightCount && !used; j++) used = rightSrc[j] == b;
+                if (!used) {
+                    heldRight.remove(i);
+                    b.close();
+                }
+            }
         }
 
         /** Copies the noted left rows into their output rows, a column at a time. */
@@ -193,7 +258,10 @@ public final class JoinExec implements PhysicalPlan {
         @Override
         public void close() {
             left.close();
+            // Closing the cursor may hand it one more batch to hold, so the held go last.
             right.close();
+            for (RecordBatch b : heldRight) b.close();
+            heldRight.clear();
         }
 
         private void buildIfNeeded() {
@@ -274,12 +342,16 @@ public final class JoinExec implements PhysicalPlan {
             }
 
             flushLeft(builder);
+            flushRight(builder);
+            releaseHeld();
             if (n == 0) { exhausted = true; return; }
             pending = builder.build(n);
             }
         }
 
         private void clearRight() {
+            // The batches stay held until no waiting stretch points into them either.
+            java.util.Arrays.fill(rightSrc, 0, rightCount, null);
             rightBuf.clear();
             rightCount = 0;
             rightLineCount = 0;
@@ -288,7 +360,20 @@ public final class JoinExec implements PhysicalPlan {
 
         /** Buffers a right row at the current key: as line bytes when its batch has lines. */
         private void addRight(RecordBatch b, int r) {
-            if (rightCount == rightRef.length) rightRef = java.util.Arrays.copyOf(rightRef, rightCount * 2);
+            if (rightCount == rightRef.length) {
+                rightRef = java.util.Arrays.copyOf(rightRef, rightCount * 2);
+                rightSrc = java.util.Arrays.copyOf(rightSrc, rightCount * 2);
+                rightSrcRow = java.util.Arrays.copyOf(rightSrcRow, rightCount * 2);
+            }
+            rightSrc[rightCount] = null;
+            if (deferRight && !LineRows.has(b) && b.schema().size() == extra + 2) {
+                // Kept where it is; the cursor hands the batch over rather than closing it.
+                rightSrc[rightCount] = b;
+                rightSrcRow[rightCount] = r;
+                rightRef[rightCount++] = 0;
+                right.keep = true;
+                return;
+            }
             if (!LineRows.has(b) || b.schema().size() != extra + 2) {
                 rightBuf.addRow(b, r);
                 rightRef[rightCount++] = rightBuf.size() - 1;
@@ -319,6 +404,14 @@ public final class JoinExec implements PhysicalPlan {
         /** Writes the held left row joined to the right row at {@link #rightBufIdx}. */
         private void writePair(org.gorpipe.gornew.api.RowModel.BatchBuilder builder,
                                int n, int leftCols, int extraRight) {
+            RecordBatch src = rightSrc[rightBufIdx];
+            if (src != null) {
+                pickLeft(builder, n);
+                pickRight(builder, n, src, rightSrcRow[rightBufIdx]);
+                return;
+            }
+            // Anything else writes right cells directly, after the stretch waiting to be written.
+            flushRight(builder);
             int ref = rightRef[rightBufIdx];
             if (ref < 0 && linesOut && LineRows.has(left.batch)) {
                 flushLeft(builder);
@@ -394,6 +487,7 @@ public final class JoinExec implements PhysicalPlan {
         private void emitLeftOuter(org.gorpipe.gornew.api.RowModel.BatchBuilder builder,
                                    int dstRow, int leftCols, int extraRight) {
             flushLeft(builder);
+            flushRight(builder);
             Schema leftSchema = leftPlan.schema();
             for (int c = 0; c < leftCols; c++) {
                 BatchCopy.copyCell(builder, c, dstRow, left.batch.column(c), left.row,
@@ -415,11 +509,17 @@ public final class JoinExec implements PhysicalPlan {
         final CloseableBatchIterator it;
         RecordBatch batch;
         int row;
+        /** Where a batch goes instead of being closed when {@link #keep} is set, or null. */
+        private final List<RecordBatch> keeper;
+        /** Set when rows of the current batch are kept: it is handed to {@link #keeper} on release. */
+        boolean keep;
 
-        Cursor(CloseableBatchIterator it, PositionKernel positions, RunKernel runs) {
+        Cursor(CloseableBatchIterator it, PositionKernel positions, RunKernel runs,
+               List<RecordBatch> keeper) {
             this.it = it;
             this.positions = positions;
             this.runs = runs;
+            this.keeper = keeper;
             advance();
         }
 
@@ -461,10 +561,14 @@ public final class JoinExec implements PhysicalPlan {
             }
         }
 
-        /** Rows are copied into String[] before the cursor moves on, so the batch can go. */
+        /**
+         * Lets the current batch go: closed, or handed to the keeper when rows of it are kept.
+         */
         private void release() {
             if (batch != null) {
-                batch.close();
+                if (keep && keeper != null) keeper.add(batch);
+                else batch.close();
+                keep = false;
                 batch = null;
             }
         }
