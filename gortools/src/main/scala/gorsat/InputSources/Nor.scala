@@ -111,8 +111,8 @@ object Nor
           inputSource = gorpipe.getRowSource
         }
       } else if (DataUtil.isParquet(inputUpper)) {
-        var extraFilterArgs: String = if(hasOption(args, "-fs")) " -fs" else ""
-        extraFilterArgs += (if(hasOption(args, "-s")) " " + stringValueOfOption(args, "-s") else "")
+        val extraFilterArgs: String = if(hasOption(args, "-fs")) " -fs" else ""
+        val sourceColumnArgs: String = if(hasOption(args, "-s")) " -s " + stringValueOfOption(args, "-s") else ""
 
         if (CommandParseUtilities.hasOption(args, "-c")) {
           val cols = CommandParseUtilities.stringValueOfOption(args, "-c")
@@ -121,18 +121,18 @@ object Nor
 
         if (hasOption(args, "-f")) {
           val tags = stringValueOfOption(args, "-f")
-          inputSource = new ServerGorSource(inputParams + " -f " + tags + extraFilterArgs,  context, true)
+          inputSource = new ServerGorSource(inputParams + " -f " + tags + extraFilterArgs + sourceColumnArgs,  context, true)
         } else if (hasOption(args, "-ff")) {
           val tags = stringValueOfOption(args, "-ff")
-          inputSource = new ServerGorSource(inputParams + " -ff " + tags + extraFilterArgs,  context, true)
+          inputSource = new ServerGorSource(inputParams + " -ff " + tags + extraFilterArgs + sourceColumnArgs,  context, true)
         } else inputSource = new ServerGorSource(inputParams, context, true)
       } else if (DataUtil.isGor(inputUpper) ||
           DataUtil.isGorz(inputUpper) ||
           (DataUtil.isGord(inputUpper) &&
           !hasOption(args, "-asdict"))) {
 
-        var extraFilterArgs: String = if(hasOption(args, "-fs")) " -fs" else ""
-        extraFilterArgs += (if(hasOption(args, "-s")) " " + stringValueOfOption(args, "-s") else "")
+        val extraFilterArgs: String = if(hasOption(args, "-fs")) " -fs" else ""
+        val sourceColumnArgs: String = if(hasOption(args, "-s")) " -s " + stringValueOfOption(args, "-s") else ""
 
         if (CommandParseUtilities.hasOption(args, "-c")) {
           val cols = CommandParseUtilities.stringValueOfOption(args, "-c")
@@ -141,10 +141,13 @@ object Nor
 
         if (hasOption(args, "-f")) {
           val tags = stringValueOfOption(args, "-f")
-          inputSource = new ServerNorGorSource(inputParams + " -f " + tags + extraFilterArgs,  context, true)
+          inputSource = new ServerNorGorSource(inputParams + " -f " + tags + extraFilterArgs + sourceColumnArgs,  context, true)
         } else if (hasOption(args, "-ff")) {
           val tags = stringValueOfOption(args, "-ff")
-          inputSource = new ServerNorGorSource(inputParams + " -ff " + tags + extraFilterArgs,  context, true)
+          inputSource = new ServerNorGorSource(inputParams + " -ff " + tags + extraFilterArgs + sourceColumnArgs,  context, true)
+        } else if (DataUtil.isGord(inputUpper)) {
+          // Without a filter -s only renames the Source column of a dictionary
+          inputSource = new ServerNorGorSource(inputParams + sourceColumnArgs, context, true)
         } else inputSource = new ServerNorGorSource(inputParams, context, true)
       } else if (DataUtil.isNord(inputUpper) && !hasOption(args, "-asdict")) {
         inputSource = createNordIterator(inputParams, args, context)
@@ -210,7 +213,7 @@ object Nor
         // remove the none existent file paths and -dh (and value) from args
         var updatedArgs = args.filterNot(nonExistentFiles.contains)
         if (hasOption(args, "-dh")){
-          updatedArgs = updatedArgs.patch(args.indexOf("-dh"), Nil, 2)
+          updatedArgs = updatedArgs.patch(updatedArgs.indexOf("-dh"), Nil, 2)
         }
         processNorArguments(context, argString, checkedIargs, updatedArgs)
       }

@@ -16,7 +16,7 @@ Usage
 
 Example
 =======
-The query below formats the number given to 2 decimal places, resulting in an output of 3.14e0.
+The query below formats the number given to 2 decimal places, resulting in an output of 3.14e+00.
 
 .. code-block:: gor
 
