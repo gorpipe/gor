@@ -344,6 +344,12 @@ public final class MergeExec implements PhysicalPlan {
             for (int i = 0; i < n; i++) {
                 ColumnVector va = tieA[i];
                 ColumnVector vb = tieB[i];
+                if (tieText[i] != null) {
+                    // Arrow text on both sides: compared where it lies, by address.
+                    int cmp = tieText[i].compareCell(aRow, tieTextB[i], bRow);
+                    if (cmp != 0) return cmp;
+                    continue;
+                }
                 if (tieInPlace[i]) {
                     // Text of the same kind compares where it lies, or as the Strings it holds.
                     boolean aEmpty = va.isNull(aRow) || isEmpty(va, aRow);
@@ -386,6 +392,11 @@ public final class MergeExec implements PhysicalPlan {
         /** Per tie column: text of one kind compared where it lies; numbers of one type. */
         private boolean[] tieInPlace = new boolean[0];
         private boolean[] tieNumeric = new boolean[0];
+        /** Per tie column, when both sides are Arrow text: their buffers, else null. */
+        private org.gorpipe.gornew.arrow.ArrowColumns.TextCells[] tieText =
+                new org.gorpipe.gornew.arrow.ArrowColumns.TextCells[0];
+        private org.gorpipe.gornew.arrow.ArrowColumns.TextCells[] tieTextB =
+                new org.gorpipe.gornew.arrow.ArrowColumns.TextCells[0];
 
         /**
          * Looks up the tie-breaking columns of a pair of batches and how each compares — once
@@ -398,6 +409,8 @@ public final class MergeExec implements PhysicalPlan {
                 tieB = new ColumnVector[n];
                 tieInPlace = new boolean[n];
                 tieNumeric = new boolean[n];
+                tieText = new org.gorpipe.gornew.arrow.ArrowColumns.TextCells[n];
+                tieTextB = new org.gorpipe.gornew.arrow.ArrowColumns.TextCells[n];
             }
             for (int i = 0; i < n; i++) {
                 ColumnVector va = a.column(leftTie[i]);
@@ -405,6 +418,10 @@ public final class MergeExec implements PhysicalPlan {
                 tieA[i] = va;
                 tieB[i] = vb;
                 tieInPlace[i] = va.getClass() == vb.getClass() && comparesInPlace(va);
+                var ta8 = org.gorpipe.gornew.arrow.ArrowColumns.textCells(va);
+                var tb8 = ta8 == null ? null : org.gorpipe.gornew.arrow.ArrowColumns.textCells(vb);
+                tieText[i] = tb8 == null ? null : ta8;
+                tieTextB[i] = tb8;
                 DataType ta = va.type();
                 tieNumeric[i] = !tieInPlace[i] && ta == vb.type() && !va.holdsText()
                         && !vb.holdsText()

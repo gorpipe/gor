@@ -639,8 +639,11 @@ public final class ArrowColumns {
         private final long validityAt;
         private final long dataAt;
         private final long offsetsAt;
+        /** Whether no value is null, so a copy need not look at the null bits one by one. */
+        final boolean nullFree;
 
         Raw(FieldVector v) {
+            this.nullFree = v.getNullCount() == 0;
             this.validity = view(v.getValidityBuffer());
             this.data = view(v.getDataBuffer());
             boolean variable = v instanceof org.apache.arrow.vector.BaseVariableWidthVector;
@@ -706,6 +709,7 @@ public final class ArrowColumns {
 
         /** Orders {@code data[aFrom, aTo)} against {@code other.data[bFrom, bTo)} byte for byte. */
         int compare(int aFrom, int aTo, Raw other, int bFrom, int bTo) {
+            if (UNCHECKED) return compareUnchecked(dataAt + aFrom, aTo - aFrom, other.dataAt + bFrom, bTo - bFrom);
             long m = java.lang.foreign.MemorySegment.mismatch(data, aFrom, aTo, other.data, bFrom, bTo);
             if (m < 0) return 0;
             int aLen = aTo - aFrom;
@@ -714,5 +718,63 @@ public final class ArrowColumns {
             if (m == bLen) return 1;
             return (data.get(BYTE, aFrom + m) & 0xff) - (other.data.get(BYTE, bFrom + m) & 0xff);
         }
+
+        /**
+         * Unsigned byte order of two spans by address, eight bytes at a time: the first differing
+         * word, read most significant byte first, orders the spans as its first differing byte
+         * would.
+         */
+        static int compareUnchecked(long a, int aLen, long b, int bLen) {
+            int n = Math.min(aLen, bLen);
+            int i = 0;
+            for (; i + 8 <= n; i += 8) {
+                long x = org.apache.arrow.memory.util.MemoryUtil.getLong(a + i);
+                long y = org.apache.arrow.memory.util.MemoryUtil.getLong(b + i);
+                if (x != y) return java.lang.Long.compareUnsigned(java.lang.Long.reverseBytes(x), java.lang.Long.reverseBytes(y));
+            }
+            for (; i < n; i++) {
+                int d = (org.apache.arrow.memory.util.MemoryUtil.getByte(a + i) & 0xff)
+                        - (org.apache.arrow.memory.util.MemoryUtil.getByte(b + i) & 0xff);
+                if (d != 0) return d;
+            }
+            return Integer.compare(aLen, bLen);
+        }
+
+        /** Cell {@code i} against {@code other}'s cell: empty or null before anything else. */
+        int compareCell(int i, Raw other, int j) {
+            int as = start(i);
+            int al = nullFree || !isNull(i) ? end(i) - as : 0;
+            int bs = other.start(j);
+            int bl = other.nullFree || !other.isNull(j) ? other.end(j) - bs : 0;
+            if (al == 0 || bl == 0) return Boolean.compare(al != 0, bl != 0);
+            return compare(as, as + al, other, bs, bs + bl);
+        }
+    }
+
+    /**
+     * The buffers of a column held as Arrow text, for an operator comparing cells of it many
+     * times over — a merge breaking ties — without a lookup through the column per cell.
+     */
+    public static final class TextCells {
+        private final Raw raw;
+
+        private TextCells(Raw raw) {
+            this.raw = raw;
+        }
+
+        /**
+         * Orders cell {@code row} against {@code other}'s {@code otherRow} as text, byte for byte,
+         * with an empty or null cell before any other and two of them equal.
+         */
+        public int compareCell(int row, TextCells other, int otherRow) {
+            return raw.compareCell(row, other.raw, otherRow);
+        }
+    }
+
+    /** A column's {@link TextCells}, or null when it is not held as Arrow text. */
+    public static TextCells textCells(ColumnVector v) {
+        if (v instanceof Str c) return new TextCells(c.raw());
+        if (v instanceof TextTyped c) return new TextCells(c.text.raw());
+        return null;
     }
 }

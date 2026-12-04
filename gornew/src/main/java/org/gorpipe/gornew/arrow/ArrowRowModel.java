@@ -595,14 +595,20 @@ public final class ArrowRowModel implements RowModel {
             // Rows before this stretch that nothing wrote are empty; their offsets are filled in.
             target.fillEmpties(first);
             int start = target.getStartOffset(first);
+            boolean nullFree = ra.nullFree && rb.nullFree;
             long total = 0;
             for (int i = from; i < count; i++) {
                 int pick = picks[i];
                 ArrowColumns.Raw src = pick < 0 ? rb : ra;
                 int row = pick & Integer.MAX_VALUE;
-                if (!src.isNull(row)) total += src.end(row) - src.start(row);
+                // A null's offsets enclose nothing, so it adds nothing either way.
+                if (nullFree || !src.isNull(row)) total += src.end(row) - src.start(row);
             }
             while (target.getDataBuffer().capacity() < start + total) target.reallocDataBuffer();
+            if (ArrowColumns.Raw.UNCHECKED && nullFree) {
+                copyPickedTextNullFree(target, ra, rb, picks, from, count, dstFrom, start);
+                return;
+            }
             if (ArrowColumns.Raw.UNCHECKED) {
                 copyPickedTextUnchecked(target, ra, rb, picks, from, count, dstFrom, start);
                 return;
@@ -675,6 +681,51 @@ public final class ArrowRowModel implements RowModel {
                 i = j + 1;
             }
             target.setLastSet(dstFrom + count - 1);
+        }
+
+        /**
+         * {@link #copyPickedTextUnchecked} when neither side has a null: nothing to look up per
+         * value, and the stretch's null bits are set together at the end. Picks that alternate
+         * between the sides — every row of a merge tying with the other input's — are a copy and
+         * an offset each.
+         */
+        private void copyPickedTextNullFree(VarCharVector target, ArrowColumns.Raw ra,
+                                            ArrowColumns.Raw rb, int[] picks, int from, int count,
+                                            int dstFrom, int start) {
+            long offsets = target.getOffsetBuffer().memoryAddress() + 4L * (dstFrom + 1);
+            long data = target.getDataBuffer().memoryAddress();
+            int at = start;
+            int i = from;
+            while (i < count) {
+                int pick = picks[i];
+                ArrowColumns.Raw src = pick < 0 ? rb : ra;
+                int s = src.start(pick & Integer.MAX_VALUE);
+                // A run of consecutive rows of one side lies end to end: one copy for the run.
+                int j = i;
+                while (j + 1 < count && picks[j + 1] == picks[j] + 1) {
+                    j++;
+                    org.apache.arrow.memory.util.MemoryUtil.putInt(offsets + 4L * (j - 1),
+                            at + src.start(picks[j] & Integer.MAX_VALUE) - s);
+                }
+                int e = src.end(picks[j] & Integer.MAX_VALUE);
+                src.copyTo(s, data + at, e - s);
+                at += e - s;
+                org.apache.arrow.memory.util.MemoryUtil.putInt(offsets + 4L * j, at);
+                i = j + 1;
+            }
+            setBits(target.getValidityBuffer().memoryAddress(), dstFrom + from, dstFrom + count);
+            target.setLastSet(dstFrom + count - 1);
+        }
+
+        /** Sets bits {@code [from, to)}: whole bytes at once, the ragged ends a bit at a time. */
+        private static void setBits(long bits, int from, int to) {
+            int i = from;
+            while (i < to && (i & 7) != 0) putBit(bits, i++, true);
+            while (i + 8 <= to) {
+                org.apache.arrow.memory.util.MemoryUtil.putByte(bits + (i >>> 3), (byte) 0xff);
+                i += 8;
+            }
+            while (i < to) putBit(bits, i++, true);
         }
 
         private static void putBit(long bits, int i, boolean set) {

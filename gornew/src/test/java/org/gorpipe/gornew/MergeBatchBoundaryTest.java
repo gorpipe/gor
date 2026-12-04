@@ -63,6 +63,46 @@ public class MergeBatchBoundaryTest {
     }
 
     @Test
+    public void rowsTiedOnPositionAreOrderedByTheRestOfTheirTextUnderEveryModel() throws IOException {
+        // Same Chrom and Pos throughout, so every comparison goes to the rest of the row: empty
+        // cells, prefixes, values differing past the eighth and sixteenth byte, non-ASCII.
+        List<String> genes = List.of("", "A", "AB", "ABCDEFGHIJ", "ABCDEFGHIK", "ABCDEFGHIJKLMNOPQ",
+                "ABCDEFGHIJKLMNOPR", "ABCDEFHA1", "ABCDEFGZ1", "ABCDEFGHIJKZMNOP", "AACDEFGHIJKLMNOP",
+                "Z", "\u00c9", "a", "\u00c9ABCDEFGH");
+        StringBuilder x = new StringBuilder("##types:S,I,S,I\n#Chrom\tPos\tGene\tCount\n");
+        StringBuilder y = new StringBuilder(x);
+        for (int i = 0; i < genes.size() * 4; i++) {
+            String gene = genes.get(i * 7 % genes.size());
+            String row = "chr1\t500\t" + gene + "\t" + (i % 3 == 0 ? "" : Integer.toString(i % 5)) + "\n";
+            (i % 2 == 0 ? x : y).append(row);
+        }
+        // Each input sorted as old gorpipe has a merge input: by the text of the whole row.
+        Files.writeString(root.resolve("x.gor"), sortedBody(x.toString()));
+        Files.writeString(root.resolve("y.gor"), sortedBody(y.toString()));
+        run("heap", "gor x.gor | write x.arrow");
+        run("heap", "gor y.gor | write y.arrow");
+        String reference = run("line", "gor x.gor | merge y.gor");
+        for (int rows : List.of(1, 3, 1024)) {
+            Batches.setRows(rows);
+            for (String model : RowModels.names()) {
+                for (String ext : List.of("gor", "arrow")) {
+                    String q = "gor x." + ext + " | merge y." + ext;
+                    assertEquals(model + ", " + rows + " rows a batch: " + q, reference, run(model, q));
+                }
+            }
+        }
+    }
+
+    private static String sortedBody(String file) {
+        List<String> lines = new java.util.ArrayList<>(List.of(file.split("\n")));
+        List<String> head = lines.subList(0, 2);
+        List<String> body = new java.util.ArrayList<>(lines.subList(2, lines.size()));
+        body.sort(java.util.Comparator.comparing(l -> l.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                java.util.Arrays::compareUnsigned));
+        return String.join("\n", head) + "\n" + String.join("\n", body) + "\n";
+    }
+
+    @Test
     public void everyBatchSizeAndModelGivesTheSameMerge() {
         for (String query : List.of("gor %s | merge %s", "gor %s | where Count > 100 | merge %s")) {
             Batches.setRows(1024);
