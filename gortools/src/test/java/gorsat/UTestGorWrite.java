@@ -241,7 +241,7 @@ public class UTestGorWrite {
         Assert.assertEquals(1, linkFile.getEntriesCount());
         Assert.assertEquals("T1", linkFile.getMeta().getProperty("TEST1"));
         Assert.assertEquals("NOTFOUND", linkFile.getMeta().getProperty("ENTRY_INFO", "NOTFOUND"));
-        Assert.assertEquals("Some file info", linkFile.getLatestEntry().info());
+        Assert.assertEquals("INFO=Some file info", linkFile.getLatestEntry().info());
     }
 
     @Test

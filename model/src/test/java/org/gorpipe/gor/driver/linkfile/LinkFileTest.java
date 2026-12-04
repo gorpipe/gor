@@ -475,7 +475,7 @@ public class LinkFileTest {
         assertEquals(setupRes.initialCount + 1, setupRes.linkFile.getEntriesCount());
         var latestAfter = setupRes.linkFile.getLatestEntry();
         assertEquals("source/v1/ver2.gorz", latestAfter.url());
-        assertEquals("new entry info", latestAfter.info());
+        assertEquals("new entry info", infoText(latestAfter));
         assertEquals(setupRes.latestBefore.serial() + 1, latestAfter.serial());
         assertTrue(Files.exists(setupRes.newFile)); // Verify the new file is not used and not deleted.
     }
@@ -495,7 +495,7 @@ public class LinkFileTest {
         assertEquals(setupRes.initialCount + 1, setupRes.linkFile.getEntriesCount());
         var latestAfter = setupRes.linkFile.getLatestEntry();
         assertEquals(setupRes.newFile.toString(), latestAfter.url());
-        assertEquals("new entry info", latestAfter.info());
+        assertEquals("new entry info", infoText(latestAfter));
         assertTrue(Files.exists(setupRes.newFile)); // Verify the new file is not used and not deleted.
     }
 
@@ -515,7 +515,7 @@ public class LinkFileTest {
         assertEquals(setupRes.initialCount + 1, setupRes.linkFile.getEntriesCount());
         var latestAfter = setupRes.linkFile.getLatestEntry();
         assertEquals("source/v1/ver2.gorz", latestAfter.url());
-        assertEquals("new entry info", latestAfter.info());
+        assertEquals("new entry info", infoText(latestAfter));
         assertEquals(setupRes.latestBefore.serial() + 1, latestAfter.serial());
         assertFalse(Files.exists(setupRes.newFile)); // Verify the new file is not used and deleted.
     }
@@ -527,7 +527,7 @@ public class LinkFileTest {
         assertEquals(setupRes.initialCount + 1, setupRes.linkFile.getEntriesCount());
         var latestAfter = setupRes.linkFile.getLatestEntry();
         assertEquals(setupRes.newFile.toString(), latestAfter.url());
-        assertEquals("new entry info", latestAfter.info());
+        assertEquals("new entry info", infoText(latestAfter));
         assertTrue(Files.exists(setupRes.newFile)); // Verify the new file is not used and not deleted.
     }
 
@@ -548,7 +548,7 @@ public class LinkFileTest {
 
         assertEquals(initialCount + 1, linkFile.getEntriesCount());
         assertNotEquals(latestBefore, linkFile.getLatestEntry());
-        assertEquals("new entry info", linkFile.getLatestEntry().info());
+        assertEquals("new entry info", infoText(linkFile.getLatestEntry()));
         assertTrue(Files.exists(newFile)); // Verify the new file is not used and deleted.
     }
 
@@ -751,7 +751,7 @@ public class LinkFileTest {
         linkFile.appendEntry(latestBefore.url(), latestBefore.md5(), "", fileReader);
 
         assertEquals(2, linkFile.getEntriesCount());
-        assertLatestSerialBumped(latestBefore, linkFile.getLatestEntry(), latestBefore.info());
+        assertLatestSerialBumped(latestBefore, linkFile.getLatestEntry(), infoText(latestBefore));
     }
 
     @Test
@@ -773,11 +773,10 @@ public class LinkFileTest {
         var latestAfter = linkFile.getLatestEntry();
         assertEquals(latestBefore.url(), latestAfter.url());
         assertEquals(latestBefore.timestamp(), latestAfter.timestamp());
-        assertEquals("A once more", latestAfter.info());  // Latest non-empty INFO kept.
+        assertEquals("A once more", infoText(latestAfter));  // Latest non-empty INFO kept.
         assertEquals(latestBefore.serial() + 2, latestAfter.serial());
-        // Identical updates = latest serial - (previous entry serial + 1).
-        var previous = linkFile.getEntries().get(1);
-        assertEquals(2, latestAfter.serial() - (previous.serial() + 1));
+        // Identical updates = serial - ORIGINAL_SERIAL.
+        assertEquals(2, latestAfter.serial() - Integer.parseInt(originalSerial(latestAfter)));
         assertTrue(linkFile.checkIntegrity().isEmpty());
     }
 
@@ -885,7 +884,7 @@ public class LinkFileTest {
 
         assertEquals(3, linkFile.getEntriesCount());
         assertEquals(oldest.url(), linkFile.getLatestEntry().url());
-        assertEquals("back to ver1", linkFile.getLatestEntry().info());
+        assertEquals("back to ver1", infoText(linkFile.getLatestEntry()));
     }
 
     @Test
@@ -961,15 +960,77 @@ public class LinkFileTest {
     }
 
     @Test
-    public void testRollbackOfOnlyEntryRemovesIt() {
-        // A single entry can not tell identical updates from garbage collected predecessors: rollback removes it.
+    public void testRollbackOfOnlyEntryUndoesIdenticalUpdates() {
+        // a.gor (serial 1), identical rewrites up to serial 8: rollback must not empty the link.
         LinkFile linkFile = LinkFile.createV1(source, "");
-        linkFile.appendEntry("a.gor", "X", "", fileReader);
-        linkFile.appendEntry("a.gor", "X", "", fileReader);
-        assertEquals(2, linkFile.getLatestEntry().serial());
+        linkFile.appendEntry("a.gor", "X", "first", fileReader);
+        for (int i = 0; i < 7; i++) {
+            linkFile.appendEntry("a.gor", "X", "", fileReader);
+        }
+        assertEquals(8, linkFile.getLatestEntry().serial());
+        assertEquals("1", originalSerial(linkFile.getLatestEntry()));
 
-        assertTrue(linkFile.rollbackLatestEntry());
+        assertEquals(new LinkFile.RollbackResult(false, 7), linkFile.rollbackLatest());
+        assertEquals(1, linkFile.getEntriesCount());
+        assertEquals(1, linkFile.getLatestEntry().serial());
+        assertNull(originalSerial(linkFile.getLatestEntry()));
+        assertEquals("first", infoText(linkFile.getLatestEntry()));
+
+        assertEquals(new LinkFile.RollbackResult(true, 0), linkFile.rollbackLatest());
         assertEquals(0, linkFile.getEntriesCount());
+    }
+
+    @Test
+    public void testRollbackWithoutIdenticalUpdatesRemovesEntry() {
+        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
+
+        assertEquals(new LinkFile.RollbackResult(true, 0), linkFile.rollbackLatest());
+        assertEquals(1, linkFile.getEntriesCount());
+    }
+
+    @Test
+    public void testIdenticalUpdatesMergeInfoKeys() {
+        LinkFile linkFile = LinkFile.createV1(source, "");
+        linkFile.appendEntry("a.gor", "X", "RUN=1;INFO=first", fileReader);
+        linkFile.appendEntry("a.gor", "X", "RUN=2", fileReader);
+        linkFile.appendEntry("a.gor", "X", "ORIGINAL_SERIAL=99;INFO=third", fileReader);  // User can't set the marker.
+
+        assertEquals("RUN=2;ORIGINAL_SERIAL=1;INFO=third", linkFile.getLatestEntry().info());
+    }
+
+    @Test
+    public void testInfoWithoutKeyIsReadAsInfo() {
+        assertEquals(java.util.Map.of("INFO", "Some info"), LinkFileEntryInfo.parse("Some info"));
+        assertEquals(java.util.Map.of("INFO", "a=b c;d"), LinkFileEntryInfo.parse("a=b c;d"));
+        assertEquals(java.util.Map.of("K", "v", "INFO", "a;b=c"), LinkFileEntryInfo.parse("K=v;INFO=a;b=c"));
+        assertTrue(LinkFileEntryInfo.parse("").isEmpty());
+    }
+
+    @Test
+    public void testIdenticalUpdateOfOldFreeTextInfo() {
+        // Entries written before the key=value format keep their text, read as INFO.
+        LinkFile linkFile = LinkFile.create(source, """
+                ## VERSION = 1
+                #FILE\tTIMESTAMP\tMD5\tSERIAL\tINFO
+                source/v1/ver1.gorz\t2024-12-15T11:21:30.790Z\tABCDEAF13422\t1\tSome info
+                """);
+        assertEquals("Some info", linkFile.getLatestEntry().info());
+
+        linkFile.appendEntry("source/v1/ver1.gorz", "ABCDEAF13422", "", fileReader);
+
+        assertEquals("ORIGINAL_SERIAL=1;INFO=Some info", linkFile.getLatestEntry().info());
+        assertEquals(new LinkFile.RollbackResult(false, 1), linkFile.rollbackLatest());
+        assertEquals("INFO=Some info", linkFile.getLatestEntry().info());
+    }
+
+    @Test
+    public void testNewEntryInfoIsKeyValue() {
+        LinkFile linkFile = LinkFile.createV1(source, "");
+        linkFile.appendEntry("a.gor", "X", "free text; with = signs", fileReader);
+        linkFile.appendEntry("b.gor", "Y", "K1=v1;K2=v2", fileReader);
+
+        assertEquals("INFO=free text; with = signs", linkFile.getEntries().get(0).info());
+        assertEquals("K1=v1;K2=v2", linkFile.getEntries().get(1).info());
     }
 
     @Test
@@ -1006,7 +1067,7 @@ public class LinkFileTest {
 
         assertEquals(3, linkFile.getEntriesCount());
         assertEquals("a.gor", linkFile.getLatestEntry().url());
-        assertEquals("back", linkFile.getLatestEntry().info());
+        assertEquals("back", infoText(linkFile.getLatestEntry()));
     }
 
     @Test
@@ -1090,11 +1151,49 @@ public class LinkFileTest {
         assertEquals(2, linkFile.getEntriesCount());
     }
 
+    @Test
+    public void testReuseSilentRetriesSaveAfterFailedClose() throws IOException {
+        // Close commits an atomic write: a failed close must leave the content unsaved, so the retry writes.
+        var linkPath = workPath.resolve("close_fails.link");
+        var writes = new java.util.concurrent.atomic.AtomicInteger();
+        var failingSource = new FileSource(linkPath.toString()) {
+            @Override
+            public java.io.OutputStream getOutputStream(boolean append) {
+                var out = super.getOutputStream(append);
+                boolean fail = writes.incrementAndGet() == 1;
+                return new java.io.FilterOutputStream(out) {
+                    @Override
+                    public void close() throws IOException {
+                        super.close();
+                        if (fail) throw new IOException("commit failed");
+                    }
+                };
+            }
+        };
+        var linkFile = LinkFile.create(failingSource, v1LinkFileContent);
+        linkFile.getMeta().setProperty(LinkFileMeta.HEADER_REUSE_STRATEGY_KEY, REUSE_SILENT.name());
+        assertThrows(GorResourceException.class, () -> linkFile.save(fileReader));
+
+        linkFile.appendEntry("source/v1/ver2.gorz", "334DEAF13422", "", fileReader);
+        linkFile.save(fileReader);
+
+        assertEquals(2, writes.get());
+    }
+
+    private static String infoText(LinkFileEntry entry) {
+        return LinkFileEntryInfo.parse(entry.info()).getOrDefault(LinkFileEntryInfo.KEY_INFO, "");
+    }
+
+    private static String originalSerial(LinkFileEntry entry) {
+        return LinkFileEntryInfo.parse(entry.info()).get(LinkFileEntryInfo.KEY_ORIGINAL_SERIAL);
+    }
+
     private static void assertLatestSerialBumped(LinkFileEntry before, LinkFileEntry after, String expectedInfo) {
         assertEquals(before.url(), after.url());
         assertEquals(before.timestamp(), after.timestamp());
         assertEquals(before.md5(), after.md5());
-        assertEquals(expectedInfo, after.info());
+        assertEquals(expectedInfo, infoText(after));
+        assertEquals(Integer.toString(before.serial()), originalSerial(after));
         assertEquals(before.serial() + 1, after.serial());
     }
 

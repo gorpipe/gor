@@ -22,10 +22,11 @@ public class LinkFileV1 extends LinkFile {
 
     enum LinkReuseStrategy {
         REUSE,            // Same MD5 as latest: bump the latest entry's serial.  Older match: new entry, reuse data.
-                          // Data is only reused from an entry with the same URL, unless the link is managed.
         REUSE_SILENT,     // As REUSE, but same MD5 as latest leaves the link file untouched.
         REUSE_DATA,       // Reuse the data, create new entry.
         NO_REUSE          // No reuse, create new entry and data.
+        // Managed links reuse on any MD5 match.  Unmanaged links only reuse an entry with the same URL, so a new URL
+        // behaves as NO_REUSE for every strategy (another URL may have been overwritten or deleted since).
     }
 
     public static LinkReuseStrategy defaultReuseStrategy
@@ -47,7 +48,8 @@ public class LinkFileV1 extends LinkFile {
     @Override
     public LinkFile appendEntry(String link, String md5, String info, FileReader reader) {
         var latestEntry = getLatestEntry();
-        var entry = new LinkFileEntryV1(link, System.currentTimeMillis(), md5, latestEntry != null ? latestEntry.serial() + 1 : 1, info);
+        var entry = new LinkFileEntryV1(link, System.currentTimeMillis(), md5, latestEntry != null ? latestEntry.serial() + 1 : 1,
+                LinkFileEntryInfo.normalizeUserInfo(info));
         validateEntry(entry, latestEntry, reader);
         entry = handleRepeatedEntries(entry, latestEntry, reader);
         if (entry != null) {
@@ -58,18 +60,21 @@ public class LinkFileV1 extends LinkFile {
     }
 
     @Override
-    protected boolean undoIdenticalUpdates() {
-        if (entries.size() < 2) {
-            return false;  // No previous entry: can't tell identical updates from garbage collected entries.
+    protected int undoIdenticalUpdates() {
+        var latest = getLatestEntry();
+        var info = LinkFileEntryInfo.parse(latest.info());
+        var originalSerial = info.remove(LinkFileEntryInfo.KEY_ORIGINAL_SERIAL);
+        if (originalSerial == null) {
+            return 0;
         }
-        var latest = entries.get(entries.size() - 1);
-        var previous = entries.get(entries.size() - 2);
-        if (previous.serial() <= 0 || latest.serial() <= previous.serial() + 1) {
-            return false;
+        int serial = Integer.parseInt(originalSerial.trim());
+        int undone = latest.serial() - serial;
+        if (undone <= 0) {
+            return 0;
         }
         entries.set(entries.size() - 1, new LinkFileEntryV1(latest.url(), latest.timestamp(), latest.md5(),
-                previous.serial() + 1, latest.info()));
-        return true;
+                serial, LinkFileEntryInfo.format(info)));
+        return undone;
     }
 
     /**
@@ -140,9 +145,12 @@ public class LinkFileV1 extends LinkFile {
             return null;
         } else if (reuseStrategy == LinkReuseStrategy.REUSE && isLatest) {
             // Record that the update ran: new serial, but keep the timestamp (time travel picks the entry by it).
-            var info = Strings.isNullOrEmpty(newEntry.info()) ? latestEntry.info() : newEntry.info();
+            // The new info is merged in, and the serial before the first identical update is kept for rollback.
+            var info = LinkFileEntryInfo.parse(latestEntry.info());
+            info.putIfAbsent(LinkFileEntryInfo.KEY_ORIGINAL_SERIAL, Integer.toString(latestEntry.serial()));
+            info.putAll(LinkFileEntryInfo.parse(newEntry.info()));
             entries.set(entries.size() - 1, new LinkFileEntryV1(latestEntry.url(), latestEntry.timestamp(),
-                    latestEntry.md5(), newEntry.serial(), info));
+                    latestEntry.md5(), newEntry.serial(), LinkFileEntryInfo.format(info)));
             markEntriesChanged();
             return null;
         } else {

@@ -75,7 +75,21 @@ public class UTestLinkCommandExec {
         LinkFile link = LinkFile.load(new FileSource(linkFile));
         var latest = link.getLatestEntry();
         assertEquals("abc123", latest.md5());
-        assertEquals("first entry", latest.info());
+        assertEquals("INFO=first entry", latest.info());
+    }
+
+    @Test
+    public void testRollbackUndoesIdenticalUpdatesOfOnlyEntry() throws Exception {
+        Path linkFile = temp.getRoot().toPath().resolve("rollback_identical.gor.link");
+        TestUtils.runGorPipe("exec gor link update " + linkFile + " data/file1.gor -m abc123");
+        TestUtils.runGorPipe("exec gor link update " + linkFile + " data/file1.gor -m abc123");
+        assertEquals(2, LinkFile.load(new FileSource(linkFile)).getLatestEntry().serial());
+
+        TestUtils.runGorPipe("exec gor link rollback " + linkFile);
+
+        LinkFile link = LinkFile.load(new FileSource(linkFile));
+        assertEquals(1, link.getEntriesCount());
+        assertEquals(1, link.getLatestEntry().serial());
     }
 
     @Test
@@ -162,7 +176,7 @@ public class UTestLinkCommandExec {
         String expectedEntry = LinkFile.load(new FileSource(linkFile)).getLatestEntry().format();
         String res = TestUtils.runGorPipe("exec gor link resolve " + linkFile.toString() + " -i");
 
-        assertEquals("ChromNOR\tPosNOR\tResult\nchrN\t0\tinfo more\n", res);
+        assertEquals("ChromNOR\tPosNOR\tResult\nchrN\t0\tINFO=info more\n", res);
     }
 
     private String resolve(Path linkFile, String relative) {

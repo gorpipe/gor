@@ -58,9 +58,8 @@ import static org.gorpipe.gor.driver.linkfile.LinkFileMeta.HEADER_DATA_LIFECYCLE
  *     - REUSE_STRATEGY - what appending an entry whose MD5 matches an existing entry does (V1 only):
  *         REUSE (default, gor.link.versioned.reuse.strategy.default) - same MD5 as the latest entry: no new entry,
  *                the latest entry's serial is bumped (timestamp kept) and the file is saved, showing the update ran.
- *                A non-empty new INFO replaces the entry's INFO.
- *                Identical updates = latest serial - (previous entry serial + 1).  Not known when the latest entry
- *                is the only one (its predecessors may have been garbage collected).
+ *                The new INFO keys are merged into the entry's INFO, and ORIGINAL_SERIAL records the entry's serial
+ *                before its first identical update.  Identical updates = serial - ORIGINAL_SERIAL.
  *                Same MD5 as an older entry: new entry pointing at the existing data.
  *         REUSE_SILENT - as REUSE, but same MD5 as the latest entry leaves the file untouched (not saved), unless
  *                the save has entries to garbage collect.
@@ -69,8 +68,10 @@ import static org.gorpipe.gor.driver.linkfile.LinkFileMeta.HEADER_DATA_LIFECYCLE
  *     An entry's data is only reused when the link is lifecycle managed or the entry has the same URL: an unmanaged
  *     link can not tell whether another URL still holds that data.  MD5 is compared ignoring case.
  * 8. The latest entry is never garbage collected.
- * 9. Rolling back the latest entry first undoes its identical updates (restores its serial to previous serial + 1).
- *    Not possible when it is the only entry, or after REUSE_SILENT (which leaves no trace).
+ * 9. Rolling back the latest entry first undoes its identical updates (restores its serial to ORIGINAL_SERIAL), the
+ *    next rollback removes it.  Not possible after REUSE_SILENT (which leaves no trace).
+ * 10. INFO (V1) is key=value;key2=value2.  Info without a key is read as INFO=info; INFO is written last and takes the
+ *    rest of the field.  See LinkFileEntryInfo.
  *
  */
 public abstract class LinkFile {
@@ -323,23 +324,40 @@ public abstract class LinkFile {
      * @return true if an entry was removed, otherwise false.
      */
     public boolean rollbackLatestEntry() {
+        return rollbackLatest() != RollbackResult.NOTHING;
+    }
+
+    /**
+     * What a rollback of the latest entry did.
+     */
+    public record RollbackResult(boolean entryRemoved, int identicalUpdatesUndone) {
+        public static final RollbackResult NOTHING = new RollbackResult(false, 0);
+    }
+
+    /**
+     * Roll back the latest entry: undo its identical updates if it has any (the data served is unchanged), otherwise
+     * remove it.
+     */
+    public RollbackResult rollbackLatest() {
         if (entries.isEmpty()) {
-            return false;
-        }
-        if (!undoIdenticalUpdates()) {
-            entries.remove(entries.size() - 1);
+            return RollbackResult.NOTHING;
         }
         markEntriesChanged();
-        return true;
+        int undone = undoIdenticalUpdates();
+        if (undone > 0) {
+            return new RollbackResult(false, undone);
+        }
+        entries.remove(entries.size() - 1);
+        return new RollbackResult(true, 0);
     }
 
     /**
      * Undo the identical updates recorded on the latest entry (REUSE), if any.
      *
-     * @return true if the latest entry had identical updates, which are now undone.
+     * @return the number of identical updates undone.
      */
-    protected boolean undoIdenticalUpdates() {
-        return false;
+    protected int undoIdenticalUpdates() {
+        return 0;
     }
 
     /**
@@ -380,6 +398,8 @@ public abstract class LinkFile {
             // content and re-cache it behind us.  In a finally so a failed write drops it too.
             invalidateCachedContent(source);
         }
+        // Only after the stream closed: close commits an atomic (or object store) write.
+        markPersisted();
     }
 
 
@@ -398,7 +418,6 @@ public abstract class LinkFile {
 
         try {
             os.write(content.toString().getBytes());
-            markPersisted();
         } catch (IOException e) {
             throw new GorResourceException("Could not save: " + source.getFullPath(), source.getFullPath(), e);
         }
