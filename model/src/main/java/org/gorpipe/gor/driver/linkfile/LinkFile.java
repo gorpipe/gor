@@ -319,12 +319,12 @@ public abstract class LinkFile {
     }
 
     /**
-     * Remove the latest entry, if any.
+     * Roll back the latest entry, if any: undo its identical updates, or remove it.  See {@link #rollbackLatest()}.
      *
-     * @return true if an entry was removed, otherwise false.
+     * @return true if identical updates were undone or an entry was removed, otherwise false.
      */
     public boolean rollbackLatestEntry() {
-        return rollbackLatest() != RollbackResult.NOTHING;
+        return !RollbackResult.NOTHING.equals(rollbackLatest());
     }
 
     /**
