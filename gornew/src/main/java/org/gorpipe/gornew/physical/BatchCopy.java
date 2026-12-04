@@ -171,6 +171,11 @@ final class BatchCopy {
             builder.setNull(col, row);
             return;
         }
+        // A number kept as the text it was read as goes back in as that text.
+        if (value instanceof String text && type != DataType.STRING) {
+            builder.setFromText(col, row, text);
+            return;
+        }
         switch (type) {
             case STRING -> builder.setString(col, row, value.toString());
             case INT -> builder.setInt(col, row, ((Number) value).intValue());

@@ -422,6 +422,13 @@ public final class SortExec implements PhysicalPlan {
             for (int c = 0; c < ncols; c++) {
                 ColumnVector v = b.column(c);
                 if (v.isNull(r)) continue;
+                // A number still held as the text it was read as keeps that text: it is what is
+                // written out, and what a tie compares, as old gorpipe has it ("0.3010", not
+                // "0.301"). Position stays a number, for the window.
+                if (c >= 2 && v.holdsText()) {
+                    row[c] = v.getString(r);
+                    continue;
+                }
                 row[c] = switch (b.schema().field(c).type()) {
                     case STRING -> v.getString(r);
                     case INT -> v.getInt(r);
