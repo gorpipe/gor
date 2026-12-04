@@ -776,7 +776,7 @@ public class LinkFileTest {
         assertEquals("A once more", infoText(latestAfter));  // Latest non-empty INFO kept.
         assertEquals(latestBefore.serial() + 2, latestAfter.serial());
         // Identical updates = serial - ORIGINAL_SERIAL.
-        assertEquals(2, latestAfter.serial() - Integer.parseInt(originalSerial(latestAfter)));
+        assertEquals(Integer.toString(latestAfter.serial() - 2), originalSerial(latestAfter));
         assertTrue(linkFile.checkIntegrity().isEmpty());
     }
 
@@ -978,6 +978,18 @@ public class LinkFileTest {
 
         assertEquals(new LinkFile.RollbackResult(true, 0), linkFile.rollbackLatest());
         assertEquals(0, linkFile.getEntriesCount());
+    }
+
+    @Test
+    public void testRollbackWithInvalidOriginalSerialFails() {
+        LinkFile linkFile = LinkFile.create(source, """
+                ## VERSION = 1
+                #FILE\tTIMESTAMP\tMD5\tSERIAL\tINFO
+                source/v1/ver1.gorz\t2024-12-15T11:21:30.790Z\tABCDEAF13422\t3\tORIGINAL_SERIAL=x
+                """);
+
+        assertThrows(GorResourceException.class, linkFile::rollbackLatest);
+        assertEquals(1, linkFile.getEntriesCount());
     }
 
     @Test

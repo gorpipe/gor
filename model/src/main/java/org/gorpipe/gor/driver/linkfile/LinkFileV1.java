@@ -1,5 +1,6 @@
 package org.gorpipe.gor.driver.linkfile;
 
+import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.util.Strings;
@@ -67,7 +68,14 @@ public class LinkFileV1 extends LinkFile {
         if (originalSerial == null) {
             return 0;
         }
-        int serial = Integer.parseInt(originalSerial.trim());
+        int serial;
+        try {
+            serial = Integer.parseInt(originalSerial.trim());
+        } catch (NumberFormatException e) {
+            // Don't guess: removing the entry instead would change the data the link serves.
+            throw new GorResourceException("Invalid %s '%s' in latest entry of link file".formatted(
+                    LinkFileEntryInfo.KEY_ORIGINAL_SERIAL, originalSerial), source.getFullPath(), e);
+        }
         int undone = latest.serial() - serial;
         if (undone <= 0) {
             return 0;
