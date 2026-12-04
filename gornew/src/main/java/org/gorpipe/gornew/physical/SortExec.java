@@ -594,7 +594,13 @@ public final class SortExec implements PhysicalPlan {
         private final int batchRows;
         private final CloseableBatchIterator inner;
         private final Comparator<Object[]> cmp;
-        private final List<Object[]> buffer = new ArrayList<>();
+        /**
+         * Rows waiting for the stream to move past them, smallest first. A row's arrival number
+         * breaks ties, so equal rows leave in the order they came, as a stable sort has them.
+         * Re-sorting a list of them at every row made a window as wide as a chromosome quadratic.
+         */
+        private final java.util.PriorityQueue<Waiting> buffer;
+        private long arrivals;
         private final List<Object[]> ready = new ArrayList<>();
         private int readyOffset;
         private String currentChrom;
@@ -609,6 +615,10 @@ public final class SortExec implements PhysicalPlan {
             this.inner = inner;
             this.cmp = cmp;
             this.model = model;
+            this.buffer = new java.util.PriorityQueue<>((x, y) -> {
+                int c = cmp.compare(x.row, y.row);
+                return c != 0 ? c : java.lang.Long.compare(x.arrival, y.arrival);
+            });
         }
 
         @Override
@@ -673,34 +683,34 @@ public final class SortExec implements PhysicalPlan {
                                 + lastReleasedPos + " was already released");
             }
             if (pos != null) maxPos = Math.max(maxPos, p);
-            buffer.add(row);
+            buffer.add(new Waiting(row, arrivals++));
             releaseSettled();
         }
 
-        /** Releases every buffered row that can no longer be overtaken by later input. */
+        /**
+         * Releases, smallest first, every buffered row that can no longer be overtaken by later
+         * input: up to the first that is still within the window of the furthest position seen.
+         */
         private void releaseSettled() {
             if (buffer.isEmpty() || maxPos == Long.MIN_VALUE) return;
             long cutoff = maxPos - window;
-            buffer.sort(cmp);
-            int settled = 0;
-            while (settled < buffer.size()) {
-                Number pos = (Number) buffer.get(settled)[1];
+            while (!buffer.isEmpty()) {
+                Number pos = (Number) buffer.peek().row[1];
                 if (pos != null && pos.longValue() > cutoff) break;
-                settled++;
+                releaseOne();
             }
-            release(settled);
         }
 
+        /** Releases {@code count} rows, smallest first. */
         private void release(int count) {
-            if (count <= 0) return;
-            List<Object[]> head = buffer.subList(0, count);
-            head.sort(cmp);
-            for (Object[] row : head) {
-                Number pos = (Number) row[1];
-                if (pos != null) lastReleasedPos = pos.longValue();
-                ready.add(row);
-            }
-            head.clear();
+            for (int i = 0; i < count && !buffer.isEmpty(); i++) releaseOne();
+        }
+
+        private void releaseOne() {
+            Object[] row = buffer.poll().row;
+            Number pos = (Number) row[1];
+            if (pos != null) lastReleasedPos = pos.longValue();
+            ready.add(row);
         }
 
         @Override
@@ -708,6 +718,9 @@ public final class SortExec implements PhysicalPlan {
             inner.close();
         }
     }
+
+    /** A row in a windowed sort's buffer, with when it arrived. */
+    private record Waiting(Object[] row, long arrival) {}
 
     /** Emits the buffered rows in sorted order, walking the permutation rather than moving rows. */
     private final class BufferedIt implements CloseableBatchIterator {
