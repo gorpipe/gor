@@ -122,8 +122,12 @@ public class PathUtils {
 
         String norm = normalize(path);
         String stripRoot = stripTrailingSlash(root);
-        // Need to help path to do this right.
-        return norm.startsWith(stripRoot) ? norm.substring(Math.min(stripRoot.length() + 1, norm.length())) : norm;
+        // The root must match whole path segments: root "." must not match "../x", nor "/a/b" match "/a/bc".
+        String prefix = stripRoot.endsWith("/") ? stripRoot : stripRoot + "/";
+        if (norm.equals(stripRoot)) {
+            return "";
+        }
+        return norm.startsWith(prefix) ? norm.substring(prefix.length()) : norm;
     }
 
     public static URI relativize(URI root, URI path) {

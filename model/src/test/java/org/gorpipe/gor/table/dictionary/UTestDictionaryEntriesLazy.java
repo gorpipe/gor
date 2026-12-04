@@ -61,7 +61,8 @@ public class UTestDictionaryEntriesLazy {
     }
 
     @Test
-    public void getAllActiveTags_buildsContentMap_andReturnsTags() throws Exception {
+    public void getAllActiveTags_returnsTags_withoutContentMap() throws Exception {
+        // ENGKNOW-4385: reads (the access optimizer) need the active tags, not the content map.
         GorDictionaryTable table = buildTable();
         Object entries = entriesOf(table);
 
@@ -69,7 +70,23 @@ public class UTestDictionaryEntriesLazy {
         Set<String> tags = ((IDictionaryEntries<GorDictionaryEntry>) entries).getAllActiveTags();
         Assert.assertTrue(tags.contains("pn1"));
         Assert.assertTrue(tags.contains("pn2"));
-        Assert.assertTrue("content map should be built once a consumer asks",
+        Assert.assertFalse("content map must not be built for the active tags",
                 boolField(entries, "contentMapLoaded"));
+        Assert.assertNull(refField(entries, "contentHashToLines"));
+    }
+
+    @Test
+    public void findLine_buildsContentMap() throws Exception {
+        GorDictionaryTable table = buildTable();
+        Object entries = entriesOf(table);
+        @SuppressWarnings("unchecked")
+        IDictionaryEntries<GorDictionaryEntry> e = (IDictionaryEntries<GorDictionaryEntry>) entries;
+        e.getAllActiveTags();
+
+        GorDictionaryEntry first = e.getEntries().get(0);
+        Assert.assertSame(first, e.findLine(first));
+        Assert.assertTrue("content map should be built once a writer looks up an entry",
+                boolField(entries, "contentMapLoaded"));
+        Assert.assertTrue(e.getAllActiveTags().contains("pn2"));
     }
 }

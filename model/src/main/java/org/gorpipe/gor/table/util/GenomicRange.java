@@ -57,6 +57,9 @@ public class GenomicRange {
     private final String stopChr;
     private final int stopPos;
     boolean isEmpty;
+    // False when parsed from text with no stop chromosome (the stop chromosome was filled in from the start).  Not
+    // part of equality.
+    private boolean stopChrWritten = true;
 
 
     public GenomicRange() {
@@ -92,6 +95,21 @@ public class GenomicRange {
 
     public int getStopPos() {
         return NOTSET_POS != stopPos ? stopPos : MAX_STOP_POS;
+    }
+
+    /** Start position as written: -1 if not set (no default filled in). */
+    public int getStartPosAsSet() {
+        return startPos;
+    }
+
+    /** Stop chromosome as written: null if not set (an open-ended range, no default filled in). */
+    public String getStopChrAsSet() {
+        return stopChrWritten && !NOTSET_CHR.equals(stopChr) ? stopChr : null;
+    }
+
+    /** Stop position as written: -1 if not set (no default filled in). */
+    public int getStopPosAsSet() {
+        return stopPos;
     }
 
     @Override
@@ -167,6 +185,8 @@ public class GenomicRange {
             throw new GorSystemException("Could not parse genomic range: " + genomicRange, null);
         }
 
+        // No stop chromosome written: an open-ended range (see getStopChrAsSet); the stop defaults to the start.
+        final boolean stopChrWritten = stopLoc[0].length() > 0;
         if (stopLoc[0].length() == 0 && !stopLoc[0].equals("-1")) {
             stopLoc[0] = startLoc[0];
         }
@@ -183,7 +203,9 @@ public class GenomicRange {
         int startLocation =  startLoc[1].length() > 0 ? parseLocationWithError(startLoc[1]) : -1;
         int stopLocation = stopLoc[1].length() > 0 ? parseLocationWithError(stopLoc[1]) : -1;
 
-        return new GenomicRange(startChromosome, startLocation, stopChromosome, stopLocation);
+        GenomicRange range = new GenomicRange(startChromosome, startLocation, stopChromosome, stopLocation);
+        range.stopChrWritten = stopChrWritten;
+        return range;
     }
 
     private static int parseLocationWithError(String location) {

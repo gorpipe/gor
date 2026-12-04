@@ -144,7 +144,10 @@ public class DefaultTableAccessOptimizer implements DictionaryAccessOptimizer<Di
         final List<Set<String>> localBucketTagsList = new ArrayList<>();
 
         if (tags != null) {
-            Set<DictionaryEntry> filesToOptimizeTmp = new LinkedHashSet<>();
+            // Dedupe by identity: an entry selected through several tags counts once, but lines for the same file
+            // (same key, different range or tags) are distinct sources.
+            List<DictionaryEntry> filesToOptimizeTmp = new ArrayList<>();
+            Set<DictionaryEntry> selected = Collections.newSetFromMap(new IdentityHashMap<>());
             newBucketToIdx = new HashMap<>();
             Set<String> goodTags = new HashSet<>();
             for (String tag : tags) {
@@ -156,7 +159,7 @@ public class DefaultTableAccessOptimizer implements DictionaryAccessOptimizer<Di
             }
 
             for (DictionaryEntry entry : tableEntries.getEntries(goodTags.toArray(String[]::new))) {
-                if (!entry.isDeleted()) {
+                if (!entry.isDeleted() && selected.add(entry)) {
                     filesToOptimizeTmp.add(entry);
                     final String bucket = entry.getBucket();
                     if (bucket == null) numberOfFilesWithoutBucket++;

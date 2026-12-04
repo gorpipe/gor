@@ -130,7 +130,8 @@ public class PluggableGorDriver implements GorDriver {
     @Override
     public GenomicIterator createIterator(DataSource source) throws IOException {
         log.debug("Create iterator for datasource {}", source);
-        if (!source.exists()) {
+        // A dictionary may be a folder, which not all sources can check; the dictionary reader checks it instead.
+        if (source.getDataType() != DataType.GORD && !source.exists()) {
             log.debug("Source {} reports it does not exist", source);
             throw new GorResourceException(String.format("Input source does not exist: %s", source.getName()), source.getName());
         }
