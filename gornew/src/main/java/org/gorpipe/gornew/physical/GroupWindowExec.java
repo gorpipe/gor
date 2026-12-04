@@ -148,11 +148,18 @@ public final class GroupWindowExec implements PhysicalPlan {
                 }
                 return;
             }
-            for (int r = 0; r < b.rowCount(); r++) {
+            int rows = b.rowCount();
+            int r = 0;
+            while (r < rows) {
+                // The chromosome once a run, as above, rather than a String a row.
+                int chrEnd = runs.runEnd(chrCol, r, rows);
                 String chr = chrCol.getString(r);
                 String groupChr = mode == BinMode.GENOME ? GENOME_KEY : chr;
-                enter(groupChr, binOf(posCol.getInt(r)), out);
-                group(b, r, posCol).accept(b, r, rowText);
+                for (int i = r; i < chrEnd; i++) {
+                    enter(groupChr, binOf(posCol.getInt(i)), out);
+                    group(b, i, posCol).accept(b, i, rowText);
+                }
+                r = chrEnd;
             }
         }
 
@@ -285,6 +292,11 @@ public final class GroupWindowExec implements PhysicalPlan {
         int stop = stopFor(chr, bin, chromosomeSizes);
         if (groupColIdx.length == 0 || groups.size() < 2) {
             for (Group g : groups.values()) out.add(g.emit(chr, bin, stop));
+        } else if (groupColIdx.length == 1) {
+            // One grouping column: its value is the whole key, with nothing to join.
+            List<Group> sorted = new ArrayList<>(groups.values());
+            sorted.sort((x, y) -> x.key.values[0].compareTo(y.key.values[0]));
+            for (Group g : sorted) out.add(g.emit(chr, bin, stop));
         } else {
             List<Map.Entry<String, Group>> sorted = new ArrayList<>(groups.size());
             for (Map.Entry<GroupKey, Group> e : groups.entrySet()) {
