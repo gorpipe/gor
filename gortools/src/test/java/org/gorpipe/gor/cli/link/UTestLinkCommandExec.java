@@ -22,6 +22,18 @@ public class UTestLinkCommandExec {
     public TemporaryFolder temp = new TemporaryFolder();
 
     @Test
+    public void testDescribeUpdate() {
+        assertEquals("Updated link file x.link with a.gorz",
+                LinkUpdateCommand.describeUpdate("x.link", "a.gorz", LinkFile.AppendResult.NEW_DATA));
+        assertEquals("Updated link file x.link: a.gorz has the same MD5 as existing data",
+                LinkUpdateCommand.describeUpdate("x.link", "a.gorz", new LinkFile.AppendResult(true, null, null)));
+        assertEquals("Updated link file x.link: /p/b.gorz has the same MD5 as existing data, the link points at a.gorz"
+                        + ", deleted /p/b.gorz (DATA_LIFECYCLE_MANAGED link)",
+                LinkUpdateCommand.describeUpdate("x.link", "/p/b.gorz",
+                        new LinkFile.AppendResult(true, "a.gorz", "/p/b.gorz")));
+    }
+
+    @Test
     public void testLinkHelp() throws Exception {
         String res = TestUtils.runGorPipe("exec gor link --help ");
 

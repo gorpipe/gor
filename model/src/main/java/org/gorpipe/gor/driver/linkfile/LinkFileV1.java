@@ -48,6 +48,7 @@ public class LinkFileV1 extends LinkFile {
 
     @Override
     public LinkFile appendEntry(String link, String md5, String info, FileReader reader) {
+        lastAppend = AppendResult.NEW_DATA;
         var latestEntry = getLatestEntry();
         var entry = new LinkFileEntryV1(link, System.currentTimeMillis(), md5, latestEntry != null ? latestEntry.serial() + 1 : 1,
                 LinkFileEntryInfo.normalizeUserInfo(info));
@@ -109,7 +110,7 @@ public class LinkFileV1 extends LinkFile {
         boolean isManaged = meta.getPropertyBool(HEADER_DATA_LIFECYCLE_MANAGED_KEY, false);
         if (!allowOverwriteOfTargets || isManaged) {
             for (LinkFileEntry existingEntry : entries) {
-                if (existingEntry.url().equals(entry.url()) && !canReuseEntryWithSameUrl(existingEntry, entry, reader)) {
+                if (isSameUrl(existingEntry, entry) && !canReuseEntryWithSameUrl(existingEntry, entry, reader)) {
                     throw new IllegalArgumentException("Duplicate entry URL: " + entry.url());
                 }
             }
@@ -145,7 +146,8 @@ public class LinkFileV1 extends LinkFile {
         }
 
         // Can clean now we are not going to use the file, and it is managed so we should be able to delete it.
-        cleanEntryDataIfManaged(newEntry, reader);
+        var deletedUrl = cleanEntryDataIfManaged(newEntry, reader);
+        lastAppend = new AppendResult(true, isSameUrl(existingEntry, newEntry) ? null : existingEntry.url(), deletedUrl);
 
         boolean isLatest = existingEntry == latestEntry;
         if (reuseStrategy == LinkReuseStrategy.REUSE_SILENT && isLatest) {
@@ -193,12 +195,12 @@ public class LinkFileV1 extends LinkFile {
             return false;
         }
         return getMeta().getPropertyBool(HEADER_DATA_LIFECYCLE_MANAGED_KEY, false)
-                || getUrlFromEntry(existingEntry).equals(getUrlFromEntry(newEntry));
+                || isSameUrl(existingEntry, newEntry);
     }
 
     private LinkFileEntry findExistingEntryByUrl(LinkFileEntry entry) {
         for (LinkFileEntry existingEntry : entries) {
-            if (existingEntry.url().equals(entry.url())) {
+            if (isSameUrl(existingEntry, entry)) {
                 return existingEntry;
             }
         }
@@ -206,21 +208,25 @@ public class LinkFileV1 extends LinkFile {
     }
 
     /**
+     * Delete the data of an entry that will not be used (an existing entry has the same MD5), if the link is lifecycle
+     * managed and no entry points at it.
      *
      * @param candiateEntry     entry with the same MD5 as an existing entry, and thus candidate for reuse of the underlying data.
-     * @param reader
+     * @return the URL deleted, or null if nothing was deleted.
      */
-    private void cleanEntryDataIfManaged(LinkFileEntry candiateEntry, FileReader reader) {
-        if (getMeta().getPropertyBool(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, false)) {
-            if (findExistingEntryByUrl(candiateEntry) == null) {
-                // The file is not used by any existing entry, and the data is managed, we can safely delete it.
-                try {
-                    reader.delete(candiateEntry.url());
-                } catch (Exception e) {
-                    log.warn("Failed to delete data for existing entry with same MD5: " + candiateEntry.url(), e);
-                }
+    private String cleanEntryDataIfManaged(LinkFileEntry candiateEntry, FileReader reader) {
+        if (getMeta().getPropertyBool(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, false)
+                && findExistingEntryByUrl(candiateEntry) == null) {
+            // The file is not used by any existing entry, and the data is managed, we can safely delete it.
+            var url = getUrlFromEntry(candiateEntry);
+            try {
+                reader.delete(url);
+                return url;
+            } catch (Exception e) {
+                log.warn("Failed to delete data for existing entry with same MD5: " + url, e);
             }
         }
+        return null;
     }
 
     @Override

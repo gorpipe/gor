@@ -552,6 +552,74 @@ public class LinkFileTest {
         assertTrue(Files.exists(newFile)); // Verify the new file is not used and deleted.
     }
 
+    @Test
+    public void testManagedReuseSameDataAbsoluteUrlKeepsData() throws IOException {
+        // The latest entry is relative, the update gives the same file as an absolute path: it is the data the link
+        // serves and must not be deleted.
+        Path data = workPath.resolve("source/v1/ver2.gorz");
+        Files.createDirectories(data.getParent());
+        Files.writeString(data, "#Chrom\tPos\nchr1\t100\n");
+        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
+        linkFile.getMeta().setProperty(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, "true");
+        var latestBefore = linkFile.getLatestEntry();
+
+        linkFile.appendEntry(data.toString(), "334DEAF13422", "new entry info", fileReader);
+
+        assertTrue(Files.exists(data));
+        assertLatestSerialBumped(latestBefore, linkFile.getLatestEntry(), "new entry info");
+        assertEquals(new AppendResult(true, null, null), linkFile.getLastAppend());
+    }
+
+    @Test
+    public void testManagedReuseReportsDeletedData() throws IOException {
+        var setupRes = setupReuseStrategyTest(REUSE, true);
+
+        assertFalse(Files.exists(setupRes.newFile));
+        assertEquals(new AppendResult(true, "source/v1/ver2.gorz", setupRes.newFile.toString()),
+                setupRes.linkFile.getLastAppend());
+    }
+
+    @Test
+    public void testAppendNewDataReportsNoReuse() throws IOException {
+        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
+        linkFile.appendEntry("source/v1/ver3.gorz", "NEWMD5", "", fileReader);
+
+        assertEquals(AppendResult.NEW_DATA, linkFile.getLastAppend());
+    }
+
+    @Test
+    public void testManagedDuplicateUrlComparedResolved() {
+        // Absolute path of an existing relative entry with other data would overwrite that entry's data.
+        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
+        linkFile.getMeta().setProperty(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, "true");
+
+        var url = workPath.resolve("source/v1/ver1.gorz").toString();
+        assertThrows(IllegalArgumentException.class, () -> linkFile.appendEntry(url, "OTHERMD5", "", fileReader));
+    }
+
+    @Test
+    public void testGarbageCollectionKeepsDataOfNewerEntryWithOtherUrlForm() throws IOException {
+        // The evicted entry is relative, the newer entry points at the same file with an absolute path.
+        var content = """
+                ## SERIAL = 2
+                ## VERSION = 1
+                #FILE\tTIMESTAMP\tMD5\tSERIAL\tINFO
+                source/v1/ver2.gorz\t2024-12-15T11:21:30.790Z\t334DEAF13422\t1\t
+                %s\t2024-12-15T23:25:24.533Z\t334DEAF13422\t2\t
+                """.formatted(workPath.resolve("source/v1/ver2.gorz"));
+        LinkFile linkFile = LinkFile.create(source, content);
+        linkFile.setEntriesCountMax(1);
+        linkFile.setEntriesCountMin(0);
+        linkFile.setEntriesAgeMin(0);
+        linkFile.getMeta().setProperty("DATA_LIFECYCLE_MANAGED", "true");
+        FileReader mockReader = mock(FileReader.class);
+
+        linkFile.save(mockReader);
+
+        assertEquals(1, LinkFile.loadV1(source).getEntriesCount());
+        verify(mockReader, after(500).never()).resolveUrl(anyString());
+    }
+
     // --- MD5 fix: null/empty MD5 handling ---
 
     @Test

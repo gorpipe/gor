@@ -66,7 +66,11 @@ import static org.gorpipe.gor.driver.linkfile.LinkFileMeta.HEADER_DATA_LIFECYCLE
  *         REUSE_DATA - always a new entry, pointing at the existing data on a match.
  *         NO_REUSE - always a new entry with the new data.
  *     An entry's data is only reused when the link is lifecycle managed or the entry has the same URL: an unmanaged
- *     link can not tell whether another URL still holds that data.  MD5 is compared ignoring case.
+ *     link can not tell whether another URL still holds that data.  MD5 is compared ignoring case.  URLs are compared
+ *     resolved (a relative URL is relative to the link file).
+ *     DATA_LIFECYCLE_MANAGED - GOR owns the data of every entry, whoever wrote it, and deletes it when no entry uses
+ *     it: on garbage collection, and when an append reuses existing data (the data given is deleted at once, unless
+ *     an entry points at it).  See getLastAppend().
  * 8. The latest entry is never garbage collected.
  * 9. Rolling back the latest entry first undoes its identical updates (restores its serial to ORIGINAL_SERIAL), the
  *    next rollback removes it.  Not possible after REUSE_SILENT (which leaves no trace).
@@ -158,6 +162,7 @@ public abstract class LinkFile {
     private String persistedHeader;
     private boolean entriesChanged = true;
     protected boolean silentNoOp;
+    protected AppendResult lastAppend = AppendResult.NEW_DATA;
 
 
     protected LinkFile(StreamSource source, LinkFileMeta meta, String content) {
@@ -205,6 +210,30 @@ public abstract class LinkFile {
         }
 
         return linkUrl;
+    }
+
+    /**
+     * True if the entries point at the same data: their URLs resolve to the same path (a relative URL is relative to
+     * the link file).
+     */
+    protected boolean isSameUrl(LinkFileEntry a, LinkFileEntry b) {
+        return getUrlFromEntry(a).equals(getUrlFromEntry(b));
+    }
+
+    /**
+     * What the last {@link #appendEntry} did with the data it was given.
+     *
+     * @param dataReused  the data has the same MD5 as an existing entry, whose data the link uses (see REUSE_STRATEGY).
+     * @param reusedUrl   URL of the existing data the link uses, when not the URL given; otherwise null.
+     * @param deletedUrl  the data given, deleted because the link is DATA_LIFECYCLE_MANAGED and uses the existing data;
+     *                    otherwise null.
+     */
+    public record AppendResult(boolean dataReused, String reusedUrl, String deletedUrl) {
+        public static final AppendResult NEW_DATA = new AppendResult(false, null, null);
+    }
+
+    public AppendResult getLastAppend() {
+        return lastAppend;
     }
 
     protected String getHeader() {
@@ -506,7 +535,7 @@ public abstract class LinkFile {
 
     private boolean matchEntryUrls(LinkFileEntry entry, int fromIndex, int toIndex) {
         for (int i = fromIndex; i <= toIndex; i++) {
-            if (entries.get(i).url().equals(entry.url())) {
+            if (isSameUrl(entries.get(i), entry)) {
                 return true;
             }
         }
