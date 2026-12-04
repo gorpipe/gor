@@ -200,7 +200,7 @@ and `children()`.
 | `Merge` | Interleave two ordered streams |
 | `Join` | Inner snp-snp or snp-seg join |
 | `LeftJoin` | Left outer join; emits left row with empty right columns on no match |
-| `VarJoin` | Variant interval join; right allele length defines interval width |
+| `VarJoin` | Native form, only with `-Dgornew.varjoin=native`: interval join, span from the right Alt's length — not old gorpipe's VARJOIN (see Open items) |
 
 ### Expression tree (`LogicalExpr`)
 
@@ -273,7 +273,7 @@ calls.
 | `AtExtremaExec` | Tracks max/min within a window; emits on window change |
 | `MergeExec` | Two-pointer merge of ordered streams |
 | `JoinExec` | Sliding-window merge-join; `leftOuter` flag for JOIN vs LEFTJOIN |
-| `VarJoinExec` | Interval join; right-side window managed by chromosome + position expiry |
+| `VarJoinExec` | Interval join (native VARJOIN, opt-in); right-side window managed by chromosome + position expiry |
 | `SortExec` | Materialises all batches, sorts, re-emits |
 | `WriteExec` | Materialises to `.gor` file; emits `##types` header line |
 | `PartitionedPlanExec` | Runs N sub-plans in parallel via `ExecutorService`; merges ordered output |
@@ -438,12 +438,12 @@ refined, its entry here is updated rather than a new one added.
    that can work on columns; rows are formed only where a step needs them (an old gorpipe command,
    the final output), and then a batch at a time: `execution/BatchLines` lays a batch out as
    lines a column at a time, for the output and for the rows an old command is fed. A step that
-   keeps rows for later — JOIN's right rows, the left row VARJOIN is matching, the extreme row of
+   keeps rows for later — JOIN's right rows, the left row native VARJOIN is matching, the extreme row of
    an ATMAX/ATMIN bin — holds each where it lies, its batch kept open until the row is written,
    and writes the rows it has noted a column at a time; it does not copy each into a buffer of
    its own first. A batch is held only while a row of it is still to be written (for ATMAX at
    most three: the cursor's, the bin's extreme row's, the output's), and closed by the last
-   holder to let it go. VARJOIN's right window is the exception still copied, and copies only
+   holder to let it go. Native VARJOIN's right window is the exception still copied, and copies only
    intervals that can still match.
 2. **Real types.** The row models (heap, arrow, line) hold typed columns. A source that declares
    its types — Arrow, Parquet, a `##types` line — is taken at its word and never re-inferred. An
@@ -575,6 +575,12 @@ refined, its entry here is updated rather than a new one added.
   builds a String per cell, as no allocation-free decimal writer exists yet.
 - ATMAX/ATMIN with options (-s, -last, -gc, CHROM/GENOME bins) and MERGE with options run on old
   gorpipe; gornew implements the plain forms.
+- VARJOIN runs on old gorpipe. gornew's own form joins a left row to every right row whose span,
+  taken from its Alt's length, covers it, and reads no options; old gorpipe's joins the same
+  variant — spans from the Ref's length, overlapping within `-span` (100), alleles compared — and
+  honours -r, -l, -i, -n, -ic, -ir, -xl/-xr, -norm and the rest. The native form runs only with
+  `-Dgornew.varjoin=native` (gornew's own tests) until it answers the same, with
+  `VarJoinOnOldGorpipeTest`'s cases as its parity check.
 - Old commands other than those above have only the generic adapter: they read every column,
   which stops pruning and inference at them. More group and per-command adapters are added by
   use, each with a pruned parity case against old gorpipe; a wrong description gives wrong

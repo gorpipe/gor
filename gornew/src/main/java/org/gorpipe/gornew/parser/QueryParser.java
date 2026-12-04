@@ -676,7 +676,26 @@ public final class QueryParser {
         return leftOuter ? new LeftJoin(input, right, empty) : new Join(input, right, empty);
     }
 
+    /**
+     * Whether VARJOIN runs natively: only when asked for, with {@code -Dgornew.varjoin=native}.
+     *
+     * gornew's own VARJOIN pairs a left row with every right row whose span, taken from its Alt's
+     * length, covers it, and reads none of old gorpipe's options. Old gorpipe's matches the same
+     * variant — spans from the Ref's length, overlapping within a margin, and the alleles compared —
+     * and honours -r, -l, -i, -n, -ic and the rest. Until the native form answers the same, VARJOIN
+     * runs on old gorpipe; the native form is kept for its own tests and its rewrite.
+     */
+    static final boolean NATIVE_VARJOIN = "native".equalsIgnoreCase(System.getProperty("gornew.varjoin"));
+
     private LogicalPlan parseVarJoin(LogicalPlan input, String args) {
+        if (!NATIVE_VARJOIN) {
+            if (oldCommands == null) {
+                throw new IllegalArgumentException("VARJOIN " + args
+                        + ": runs on old gorpipe, which is not on the classpath; gornew's own VARJOIN"
+                        + " does not answer as old gorpipe's yet (-Dgornew.varjoin=native to use it anyway)");
+            }
+            return oldCommand(input, "varjoin", args);
+        }
         List<String> toks = tokenizeArgs(args);
         String path = null;
         String empty = "";
