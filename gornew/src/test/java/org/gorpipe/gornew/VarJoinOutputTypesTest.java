@@ -38,12 +38,16 @@ public class VarJoinOutputTypesTest {
     private static final Schema LEFT = Schema.ordered(List.of(
             new Field("Chrom", DataType.STRING),
             new Field("Pos", DataType.INT),
+            new Field("Ref", DataType.STRING),
+            new Field("Alt", DataType.STRING),
             new Field("Val", DataType.STRING)));
 
     /** Right side carries a DOUBLE and a LONG column, and a null in each. */
     private static final Schema RIGHT = Schema.ordered(List.of(
             new Field("Chrom", DataType.STRING),
             new Field("Pos", DataType.INT),
+            new Field("Ref", DataType.STRING),
+            new Field("Alt", DataType.STRING),
             new Field("Score", DataType.DOUBLE),
             new Field("Count", DataType.LONG)));
 
@@ -51,6 +55,8 @@ public class VarJoinOutputTypesTest {
         return new MemoryDataSource(LEFT, List.of(RecordBatch.of(LEFT,
                 List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1"}),
                         new IntColumn(new int[]{100, 200}),
+                        new StringColumn(new String[]{"A", "G"}),
+                        new StringColumn(new String[]{"C", "T"}),
                         new StringColumn(new String[]{"A", "B"})),
                 2)));
     }
@@ -63,6 +69,8 @@ public class VarJoinOutputTypesTest {
         return new MemoryDataSource(RIGHT, List.of(RecordBatch.of(RIGHT,
                 List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1"}),
                         new IntColumn(new int[]{100, 200}),
+                        new StringColumn(new String[]{"A", "G"}),
+                        new StringColumn(new String[]{"C", "T"}),
                         new DoubleColumn(new double[]{1.5, 0.0}, scoreNulls),
                         new DoubleColumn(new double[]{42, 0}, countNulls)),
                 2)));
@@ -96,20 +104,18 @@ public class VarJoinOutputTypesTest {
     }
 
     /**
-     * The right side is buffered into a sliding window keyed on the left chromosome. Right rows on
-     * a chromosome the left stream has already passed can never match, so they must be skipped
-     * rather than appended to the window first.
+     * Right rows on a chromosome the left side has already passed can never match: they are
+     * sought past, not kept.
      */
     @Test
     public void rightRowsOnEarlierChromosomesDoNotAffectResults() {
-        Schema left = Schema.ordered(List.of(
-                new Field("Chrom", DataType.STRING),
-                new Field("Pos", DataType.INT),
-                new Field("Val", DataType.STRING)));
+        Schema left = LEFT;
         // Left starts on chr2; every chr1 right row is behind it.
         MemoryDataSource leftS = new MemoryDataSource(left, List.of(RecordBatch.of(left,
                 List.of((ColumnVector) new StringColumn(new String[]{"chr2", "chr2"}),
                         new IntColumn(new int[]{100, 300}),
+                        new StringColumn(new String[]{"T", "G"}),
+                        new StringColumn(new String[]{"C", "A"}),
                         new StringColumn(new String[]{"A", "B"})),
                 2)));
 
@@ -121,7 +127,7 @@ public class VarJoinOutputTypesTest {
         String[] rChrom = {"chr1", "chr1", "chr1", "chr2", "chr2"};
         int[] rPos = {10, 20, 30, 100, 300};
         String[] rRef = {"A", "A", "A", "T", "G"};
-        String[] rAlt = {"A", "A", "A", "T", "G"};
+        String[] rAlt = {"C", "C", "C", "C", "A"};
         MemoryDataSource rightS = new MemoryDataSource(right, List.of(RecordBatch.of(right,
                 List.of((ColumnVector) new StringColumn(rChrom), new IntColumn(rPos),
                         new StringColumn(rRef), new StringColumn(rAlt)),
@@ -139,8 +145,8 @@ public class VarJoinOutputTypesTest {
             }
         }
         assertEquals(2, rows.size());
-        assertEquals("chr2\t100\tA\tT\tT", rows.get(0));
-        assertEquals("chr2\t300\tB\tG\tG", rows.get(1));
+        assertEquals("chr2\t100\tT\tC\tA\t100\tT\tC", rows.get(0));
+        assertEquals("chr2\t300\tG\tA\tB\t300\tG\tA", rows.get(1));
     }
 
     // --- helpers ---

@@ -123,7 +123,8 @@ public class QueryPlanner {
         if (logical instanceof VarJoin vj) {
             PhysicalPlan left = plan(vj.left());
             PhysicalPlan right = plan(vj.right());
-            return new VarJoinExec(left, right, vj.schema(), vj.emptyValue());
+            return new VarJoinExec(left, right, vj.schema(), vj.options(),
+                    vj.rightOutput(vj.right().schema()));
         }
         if (logical instanceof AtExtrema a) {
             PhysicalPlan ch = plan(a.input());

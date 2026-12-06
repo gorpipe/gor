@@ -233,10 +233,11 @@ public class ColumnFlowTest {
     }
 
     @Test
-    public void varJoinAlsoReadsTheRightSidesAlt() throws Exception {
+    public void varJoinReadsBothSidesRefAndAlt() throws Exception {
         StepFlow f = last("gor in.gor | varjoin in.gor");
-        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).used());
-        assertEquals(List.of("Chrom", "Pos", "Alt"), f.inputs().get(1).used());
+        assertEquals(List.of("Chrom", "Pos", "Ref", "Alt"), f.inputs().get(0).used());
+        assertEquals(List.of("Chrom", "Pos", "Ref", "Alt"), f.inputs().get(1).used());
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).numeric());
         assertEquals(List.of("Chrom", "Pos"), f.inputs().get(1).numeric());
     }
 

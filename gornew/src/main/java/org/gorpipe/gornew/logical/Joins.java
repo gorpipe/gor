@@ -29,6 +29,15 @@ final class Joins {
         List<String> names = new ArrayList<>(left.size() + Math.max(0, right.size() - 2));
         for (int i = 0; i < left.size(); i++) names.add(left.field(i).name());
         for (int i = 2; i < right.size(); i++) names.add(right.field(i).name());
+        return validHeader(names);
+    }
+
+    /**
+     * Column names made a valid header as old gorpipe makes one: a character it does not keep in
+     * a name becomes {@code x}, and a name already used, ignoring case, has {@code x} added until
+     * it is not.
+     */
+    static List<String> validHeader(List<String> names) {
         java.util.Set<String> used = new java.util.HashSet<>();
         List<String> out = new ArrayList<>(names.size());
         for (String name : names) {
@@ -65,27 +74,38 @@ final class Joins {
         return new StepFlow(command, step,
                 List.of(new InputFlow(Flows.names(left), Flows.genomicKey(left)),
                         new InputFlow(Flows.names(right), rightUsed, Flows.genomicKey(right))),
-                withNaming(out), RowEffect.PAIRED);
+                withNaming(out, null), RowEffect.PAIRED);
     }
 
     /**
      * Each output column with the earlier ones whose names decide its own: those that, ignoring
      * case, bad symbols and trailing {@code x}s, have the same name. Were the left {@code Count}
      * pruned, the right one would come out as {@code Count} instead of {@code Countx}, so a
-     * needed {@code Countx} keeps the left {@code Count} too.
+     * needed {@code Countx} keeps the left {@code Count} too. The names compared are the ones
+     * the columns have before they are made valid, {@code rawNames}, or their sources' when null.
      */
-    private static List<OutColumn> withNaming(List<OutColumn> out) {
+    static List<OutColumn> withNaming(List<OutColumn> out, List<String> rawNames) {
         List<OutColumn> named = new ArrayList<>(out.size());
         for (int j = 0; j < out.size(); j++) {
-            String key = nameKey(out.get(j).sources().get(0).column());
+            if (out.get(j).sources().isEmpty()) {
+                named.add(out.get(j));
+                continue;
+            }
+            String key = nameKey(rawName(out, rawNames, j));
             List<ColumnRef> before = new ArrayList<>();
             for (int i = 0; i < j; i++) {
+                if (out.get(i).sources().isEmpty()) continue;
                 ColumnRef r = out.get(i).sources().get(0);
-                if (nameKey(r.column()).equals(key)) before.add(r);
+                if (nameKey(rawName(out, rawNames, i)).equals(key)) before.add(r);
             }
             named.add(before.isEmpty() ? out.get(j) : out.get(j).namedBy(before));
         }
         return named;
+    }
+
+    /** The name an output column has before it is made valid: its source's, unless given. */
+    private static String rawName(List<OutColumn> out, List<String> rawNames, int j) {
+        return rawNames != null ? rawNames.get(j) : out.get(j).sources().get(0).column();
     }
 
     private static String nameKey(String name) {

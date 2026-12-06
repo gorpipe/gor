@@ -200,7 +200,7 @@ and `children()`.
 | `Merge` | Interleave two ordered streams |
 | `Join` | Inner snp-snp or snp-seg join |
 | `LeftJoin` | Left outer join; emits left row with empty right columns on no match |
-| `VarJoin` | Native form, only with `-Dgornew.varjoin=native`: interval join, span from the right Alt's length — not old gorpipe's VARJOIN (see Open items) |
+| `VarJoin` | Old gorpipe's VARJOIN: the same variant joined — spans over the Ref, compared within `-span`, alleles making the same sequence — with -r, -l, -e, -i, -n, -ic, -rprefix, -norm/-nonorm, -span, -maxseg, -as and the Ref/Alt column options; any other option runs on old gorpipe |
 
 ### Expression tree (`LogicalExpr`)
 
@@ -273,7 +273,7 @@ calls.
 | `AtExtremaExec` | Tracks max/min within a window; emits on window change |
 | `MergeExec` | Two-pointer merge of ordered streams |
 | `JoinExec` | Sliding-window merge-join; `leftOuter` flag for JOIN vs LEFTJOIN |
-| `VarJoinExec` | Interval join (native VARJOIN, opt-in); right-side window managed by chromosome + position expiry |
+| `VarJoinExec` | Port of old gorpipe's VARJOIN: right rows kept by allele-count key until no later left variant reaches them, the right side read forward by a cursor that answers as old gorpipe's seeking source does (`VariantAlleles` compares the alleles) |
 | `SortExec` | Materialises all batches, sorts, re-emits |
 | `WriteExec` | Materialises to `.gor` file; emits `##types` header line |
 | `PartitionedPlanExec` | Runs N sub-plans in parallel via `ExecutorService`; merges ordered output |
@@ -438,13 +438,13 @@ refined, its entry here is updated rather than a new one added.
    that can work on columns; rows are formed only where a step needs them (an old gorpipe command,
    the final output), and then a batch at a time: `execution/BatchLines` lays a batch out as
    lines a column at a time, for the output and for the rows an old command is fed. A step that
-   keeps rows for later — JOIN's right rows, the left row native VARJOIN is matching, the extreme row of
+   keeps rows for later — JOIN's right rows, the left row VARJOIN is matching, the extreme row of
    an ATMAX/ATMIN bin — holds each where it lies, its batch kept open until the row is written,
    and writes the rows it has noted a column at a time; it does not copy each into a buffer of
    its own first. A batch is held only while a row of it is still to be written (for ATMAX at
    most three: the cursor's, the bin's extreme row's, the output's), and closed by the last
-   holder to let it go. Native VARJOIN's right window is the exception still copied, and copies only
-   intervals that can still match.
+   holder to let it go. VARJOIN's kept right rows are the exception still copied, and only those
+   a later left variant can still be compared with.
 2. **Real types.** The row models (heap, arrow, line) hold typed columns. A source that declares
    its types — Arrow, Parquet, a `##types` line — is taken at its word and never re-inferred. An
    undeclared column is inferred, the way old gorpipe infers it (first 10,000 rows), only when
@@ -575,12 +575,16 @@ refined, its entry here is updated rather than a new one added.
   builds a String per cell, as no allocation-free decimal writer exists yet.
 - ATMAX/ATMIN with options (-s, -last, -gc, CHROM/GENOME bins) and MERGE with options run on old
   gorpipe; gornew implements the plain forms.
-- VARJOIN runs on old gorpipe. gornew's own form joins a left row to every right row whose span,
-  taken from its Alt's length, covers it, and reads no options; old gorpipe's joins the same
-  variant — spans from the Ref's length, overlapping within `-span` (100), alleles compared — and
-  honours -r, -l, -i, -n, -ic, -ir, -xl/-xr, -norm and the rest. The native form runs only with
-  `-Dgornew.varjoin=native` (gornew's own tests) until it answers the same, with
-  `VarJoinOnOldGorpipeTest`'s cases as its parity check.
+- VARJOIN with -ir, -xl/-xr, -xcis, -p, -s or -stdin runs on old gorpipe. The native form keeps
+  old gorpipe's reading rules, quirks included, so it answers the same: a right variant whose Ref
+  reaches back further than `-maxseg` can be passed over as the left side moves on, and
+  chromosomes whose names sort before `chr` never join. Bases neither variant's Ref covers
+  compare as N, as old gorpipe has no reference sequence in the sessions gornew opens for it; one
+  configured with a reference would read them from it. `VarJoinOnOldGorpipeTest` compares the
+  two on random variants under every native option.
+- Native VARJOIN reads its right side forward from the start, where old gorpipe seeks it to each
+  chromosome the left side reaches. Against a large right file, a left side that covers only a
+  small part of the genome reads more of it natively than old gorpipe does.
 - Old commands other than those above have only the generic adapter: they read every column,
   which stops pruning and inference at them. More group and per-command adapters are added by
   use, each with a pruned parity case against old gorpipe; a wrong description gives wrong

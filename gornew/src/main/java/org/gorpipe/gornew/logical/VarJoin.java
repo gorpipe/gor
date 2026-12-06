@@ -1,15 +1,58 @@
 package org.gorpipe.gornew.logical;
 
-import org.gorpipe.gornew.flow.StepFlow;
+import org.gorpipe.gornew.api.DataType;
+import org.gorpipe.gornew.api.Field;
 import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.flow.ColumnRef;
+import org.gorpipe.gornew.flow.Flows;
+import org.gorpipe.gornew.flow.InputFlow;
+import org.gorpipe.gornew.flow.OutColumn;
+import org.gorpipe.gornew.flow.RowEffect;
+import org.gorpipe.gornew.flow.StepFlow;
 
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 
-public record VarJoin(LogicalPlan left, LogicalPlan right, String emptyValue) implements LogicalPlan {
+/**
+ * VARJOIN: each left variant with the right rows that are the same variant, as old gorpipe joins
+ * them. A variant spans its Ref from its position; two are compared when their spans come within
+ * {@code fuzz} bases of each other, and joined when their alleles make the same sequence, or, with
+ * {@code exact}, when they are written the same way.
+ *
+ * What goes out depends on the {@link Mode}: the left row with the right row's columns after its
+ * Chrom — all of them, or with {@code plain} ({@code -r}) those after its Pos other than its Ref
+ * and Alt — the left row alone, or the left row with a count of its matches.
+ */
+public record VarJoin(LogicalPlan left, LogicalPlan right, Options options) implements LogicalPlan {
 
-    public VarJoin(LogicalPlan left, LogicalPlan right) {
-        this(left, right, "");
+    public enum Mode {
+        /** Each match: the left row with the right row's columns. */
+        JOIN,
+        /** As JOIN, and a left row without a match once, its right columns {@code emptyValue}. */
+        LEFT,
+        /** A left row with a match, once: {@code -i}. */
+        INCLUDE,
+        /** A left row without a match: {@code -n}. */
+        EXCLUDE,
+        /** Every left row with its number of matches, as OverlapCount: {@code -ic}. */
+        COUNT
     }
+
+    /**
+     * How the variants are joined.
+     *
+     * @param lRef      the left Ref column, by name — as are the other three
+     * @param exact     the same position, Ref and Alt joins too, and {@code fuzz} is 0
+     * @param fuzz      how far apart, in bases, two spans may be and still be compared
+     * @param maxSeg    how far back from a left variant a right one may start and still reach it
+     * @param allShare  how many alleles two variants must share, or -1: the same variant
+     * @param rightPrefix put before each right column's name, with an underscore, when not empty
+     */
+    public record Options(Mode mode, boolean plain, String lRef, String lAlt, String rRef, String rAlt,
+                          boolean exact, int fuzz, int maxSeg, int allShare, String emptyValue,
+                          String rightPrefix) {}
 
     @Override
     public Schema schema() {
@@ -19,7 +62,49 @@ public record VarJoin(LogicalPlan left, LogicalPlan right, String emptyValue) im
             throw new IllegalArgumentException("VARJOIN left input must be genomically ordered");
         if (!rs.genomicOrdered())
             throw new IllegalArgumentException("VARJOIN right input must be genomically ordered");
-        return LogicalPlanRewriter.joinSchema(ls, rs);
+        List<String> names = outputNames(ls, rs);
+        int[] rightOut = rightOutput(rs);
+        List<Field> fields = new ArrayList<>(names.size());
+        for (int i = 0; i < ls.size(); i++) fields.add(new Field(names.get(i), ls.field(i).type()));
+        for (int k = 0; k < rightOut.length; k++) {
+            fields.add(new Field(names.get(ls.size() + k), rs.field(rightOut[k]).type()));
+        }
+        if (options.mode() == Mode.COUNT) fields.add(new Field(names.get(ls.size()), DataType.INT));
+        return new Schema(fields, true);
+    }
+
+    /** The right columns that go out, by index: none unless the mode joins them. */
+    public int[] rightOutput(Schema rs) {
+        Mode mode = options.mode();
+        if (mode != Mode.JOIN && mode != Mode.LEFT) return new int[0];
+        int rRef = rs.indexOf(options.rRef());
+        int rAlt = rs.indexOf(options.rAlt());
+        List<Integer> out = new ArrayList<>(rs.size());
+        for (int i = 1; i < rs.size(); i++) {
+            if (options.plain() && (i < 2 || i == rRef || i == rAlt)) continue;
+            out.add(i);
+        }
+        int[] a = new int[out.size()];
+        for (int k = 0; k < a.length; k++) a[k] = out.get(k);
+        return a;
+    }
+
+    /** The output's names before old gorpipe makes them a valid header. */
+    private List<String> rawNames(Schema ls, Schema rs) {
+        List<String> names = new ArrayList<>(Flows.names(ls));
+        for (int i : rightOutput(rs)) {
+            String name = rs.field(i).name();
+            names.add(options.rightPrefix().isEmpty() ? name : options.rightPrefix() + "_" + name);
+        }
+        if (options.mode() == Mode.COUNT) names.add("OverlapCount");
+        return names;
+    }
+
+    private List<String> outputNames(Schema ls, Schema rs) {
+        Mode mode = options.mode();
+        // -i and -n hand on the left header as it is.
+        if (mode == Mode.INCLUDE || mode == Mode.EXCLUDE) return Flows.names(ls);
+        return Joins.validHeader(rawNames(ls, rs));
     }
 
     @Override
@@ -28,13 +113,37 @@ public record VarJoin(LogicalPlan left, LogicalPlan right, String emptyValue) im
     @Override
     public String toString() { return "VarJoin"; }
 
-
     /**
-     * VARJOIN: each left row paired with the right rows overlapping it. The left columns go on whole, then the
-     * right side's columns after its Chrom and Pos. The right side's fourth column, its Alt, is read too: its length sets how far a right row reaches.
+     * The left columns whole, then the right ones the mode hands on, or the count. Both sides'
+     * Ref and Alt are read, whatever goes out: they decide what joins.
      */
     @Override
     public StepFlow flow(List<Schema> inputs) {
-        return Joins.flow("varjoin", toString(), inputs, true);
+        Schema ls = inputs.get(0);
+        Schema rs = inputs.get(1);
+        List<String> names = outputNames(ls, rs);
+        int[] rightOut = rightOutput(rs);
+        List<OutColumn> out = new ArrayList<>(names.size());
+        for (int i = 0; i < ls.size(); i++) {
+            out.add(OutColumn.carried(names.get(i), new ColumnRef(0, i, ls.field(i).name())));
+        }
+        for (int k = 0; k < rightOut.length; k++) {
+            int i = rightOut[k];
+            out.add(OutColumn.carried(names.get(ls.size() + k), new ColumnRef(1, i, rs.field(i).name())));
+        }
+        if (options.mode() == Mode.COUNT) out.add(OutColumn.produced(names.get(ls.size())));
+        Mode mode = options.mode();
+        if (mode != Mode.INCLUDE && mode != Mode.EXCLUDE) out = Joins.withNaming(out, rawNames(ls, rs));
+        return new StepFlow("varjoin", toString(),
+                List.of(new InputFlow(Flows.names(ls), used(ls, options.lRef(), options.lAlt()), Flows.genomicKey(ls)),
+                        new InputFlow(Flows.names(rs), used(rs, options.rRef(), options.rAlt()), Flows.genomicKey(rs))),
+                out, RowEffect.PAIRED);
+    }
+
+    private static List<String> used(Schema s, String ref, String alt) {
+        Set<String> used = new LinkedHashSet<>(Flows.genomicKey(s));
+        used.add(s.field(s.indexOf(ref)).name());
+        used.add(s.field(s.indexOf(alt)).name());
+        return Flows.inInputOrder(s, used);
     }
 }

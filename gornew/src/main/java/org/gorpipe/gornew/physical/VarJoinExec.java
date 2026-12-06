@@ -1,23 +1,40 @@
 package org.gorpipe.gornew.physical;
 
 import org.gorpipe.gornew.api.*;
+import org.gorpipe.gornew.logical.VarJoin;
 
 import java.util.*;
 
+/**
+ * VARJOIN, as old gorpipe's {@code SegVarOverlap} runs it, so that it answers the same.
+ *
+ * Right rows are read as the left variants move on and kept, grouped by a key that variants
+ * which can be the same share — how they change the count of each base — until no later left
+ * variant can reach them. A left variant is compared with the rows kept under its own key whose
+ * spans, from position over the Ref, come within {@code fuzz} bases of its own, and joined with
+ * those whose alleles make the same sequence.
+ *
+ * Old gorpipe decides which right rows it reads, and so which it can join, by seeking its right
+ * source and moving it forward; a right row it moves past is never compared. The rules are kept
+ * as they are, their state held as old gorpipe holds it, over a cursor that reads the right side
+ * forward and answers as old gorpipe's source does: see {@link RightCursor}.
+ */
 public final class VarJoinExec implements PhysicalPlan {
-    /** Rows per output batch, as configured when this step was planned. */
 
     private final PhysicalPlan leftPlan;
     private final PhysicalPlan rightPlan;
     private final Schema outSchema;
-    private final String emptyValue;
+    private final VarJoin.Options options;
+    /** The right columns that go out, by index into the right side's schema. */
+    private final int[] rightOut;
 
-    public VarJoinExec(PhysicalPlan leftPlan, PhysicalPlan rightPlan,
-                       Schema outSchema, String emptyValue) {
-        this.leftPlan  = leftPlan;
+    public VarJoinExec(PhysicalPlan leftPlan, PhysicalPlan rightPlan, Schema outSchema,
+                       VarJoin.Options options, int[] rightOut) {
+        this.leftPlan = leftPlan;
         this.rightPlan = rightPlan;
         this.outSchema = outSchema;
-        this.emptyValue = emptyValue;
+        this.options = options;
+        this.rightOut = rightOut.clone();
     }
 
     @Override public Schema schema()                { return outSchema; }
@@ -30,108 +47,235 @@ public final class VarJoinExec implements PhysicalPlan {
         return new VarJoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx), ctx.rowModel(), ctx.defaultBatchSize());
     }
 
-    private int rightDataCols() { return rightPlan.schema().size() - 2; }
+    private static String text(ColumnVector v, int row) {
+        if (v.isNull(row)) return "";
+        String s = v.getString(row);
+        return s == null ? "" : s;
+    }
 
-    // Returns interval end for a right row: right.Pos + len(right.Alt), or right.Pos + 1 if no Alt col.
-    private static int intervalEnd(RecordBatch b, int row) {
-        int pos = b.column(1).getInt(row);
-        if (b.schema().size() <= 3) return pos + 1;
-        ColumnVector altCol = b.column(3);
-        if (altCol.isNull(row)) return pos + 1;
-        return pos + altCol.getString(row).length();
+    /** A right variant kept for comparing: where its row is in the window, its span and alleles. */
+    private static final class Kept {
+        int row;
+        final int start;
+        final int stop;
+        final String ref;
+        final String alt;
+
+        Kept(int row, int start, int stop, String ref, String alt) {
+            this.row = row;
+            this.start = start;
+            this.stop = stop;
+            this.ref = ref;
+            this.alt = alt;
+        }
+    }
+
+    /**
+     * The right side as old gorpipe's VARJOIN reads it: through a source that caches the row
+     * after the last one taken, bounded to the chromosome last sought.
+     *
+     * Old gorpipe seeks its source back as well as forward; this cursor only reads forward. A
+     * seek goes to a chromosome the left side has just reached, from a position that only grows,
+     * so the rows it would read again are those already taken from later chromosomes — they stop
+     * a read — and those taken from the same chromosome and left behind, which a second reading
+     * would leave behind again. The first are kept aside and read again; the second are not.
+     *
+     * Moving to a position, unlike seeking, does not drop the cached row: it is read first, even
+     * if it lies before the position.
+     */
+    private final class RightCursor {
+        private final CloseableBatchIterator it;
+        private RecordBatch batch;
+        private int row;
+        private boolean itDone;
+        /** Rows read from the source but to be read again, before the rest of it. */
+        private final RowBuffer aside = new RowBuffer(rightPlan.schema(), 64);
+        private final ArrayDeque<Integer> front = new ArrayDeque<>();
+        /** Rows taken from chromosomes after the left side's, which a seek reads again. */
+        private final List<Integer> ahead = new ArrayList<>();
+        /** The row at the head has been taken, and goes at the next move. */
+        private boolean taken;
+        /** The row at the head has been fetched, as old gorpipe caches it. */
+        private boolean cached;
+        /** False once a seek has found the next row on a later chromosome. */
+        private boolean nextHasNext = true;
+
+        RightCursor(CloseableBatchIterator it) {
+            this.it = it;
+        }
+
+        private boolean sourceHasRow() {
+            while (true) {
+                if (batch != null && row < batch.rowCount()) return true;
+                if (batch != null) { batch.close(); batch = null; }
+                if (itDone || !it.hasNext()) { itDone = true; return false; }
+                batch = it.next();
+                row = 0;
+            }
+        }
+
+        private boolean exists() { return !front.isEmpty() || sourceHasRow(); }
+
+        private void pop() {
+            if (!front.isEmpty()) front.pollFirst();
+            else row++;
+        }
+
+        private void dropTaken() {
+            if (taken) {
+                pop();
+                taken = false;
+            }
+            if (front.isEmpty() && ahead.isEmpty() && aside.size() > 0) aside.clear();
+        }
+
+        boolean hasNext() {
+            if (!nextHasNext) return false;
+            dropTaken();
+            cached = exists();
+            return cached;
+        }
+
+        /** Takes the head row, which stays readable until the cursor next moves. */
+        void next() {
+            taken = true;
+            cached = false;
+        }
+
+        String chr() {
+            return front.isEmpty() ? batch.column(0).getString(row) : aside.getString(0, front.peekFirst());
+        }
+
+        int pos() {
+            return front.isEmpty() ? batch.column(1).getInt(row) : aside.getInt(1, front.peekFirst());
+        }
+
+        String text(int col) {
+            if (front.isEmpty()) return VarJoinExec.text(batch.column(col), row);
+            int r = front.peekFirst();
+            if (aside.isNull(col, r)) return "";
+            String s = aside.getString(col, r);
+            return s == null ? "" : s;
+        }
+
+        int copyInto(RowBuffer dst) {
+            return front.isEmpty() ? dst.addRow(batch, row) : dst.copyRowFrom(aside, front.peekFirst());
+        }
+
+        /** Keeps the taken row, from a later chromosome than the left side's, for a seek to read again. */
+        void keepAhead() {
+            ahead.add(front.isEmpty() ? aside.addRow(batch, row) : front.peekFirst());
+        }
+
+        void seek(String chr, int pos) {
+            dropTaken();
+            cached = false;
+            for (int k = ahead.size() - 1; k >= 0; k--) front.addFirst(ahead.get(k));
+            ahead.clear();
+            skipBefore(chr, pos);
+            nextHasNext = true;
+            if (!exists()) {
+                nextHasNext = false;
+            } else {
+                cached = true;
+                if (chr().compareTo(chr) > 0) nextHasNext = false;
+            }
+        }
+
+        void moveToPosition(String chr, int pos) {
+            dropTaken();
+            if (cached && exists()) {
+                int head;
+                if (!front.isEmpty()) {
+                    head = front.pollFirst();
+                } else {
+                    head = aside.addRow(batch, row);
+                    row++;
+                }
+                skipBefore(chr, pos);
+                front.addFirst(head);
+            } else {
+                skipBefore(chr, pos);
+            }
+        }
+
+        private void skipBefore(String chr, int pos) {
+            while (exists()) {
+                int c = chr().compareTo(chr);
+                if (c < 0 || (c == 0 && pos() < pos)) pop();
+                else break;
+            }
+        }
+
+        void close() {
+            if (batch != null) { batch.close(); batch = null; }
+            it.close();
+        }
     }
 
     private final class VarJoinIt implements CloseableBatchIterator {
-        /** Rows per output batch: the query's batch size. */
         private final int batchRows;
         private final CloseableBatchIterator leftIt;
-        private final CloseableBatchIterator rightIt;
         private RecordBatch leftBatch;
         private int leftRow;
-        private RecordBatch rightBatch;
-        private int rightRow;
-        private boolean rightConsumed = false;
+        private final RightCursor right;
 
-        // Sliding window of right rows, copied out of their batches at buffer time. Holding
-        // (batch, row) pairs instead would pin whole batches for as long as any one of their rows
-        // is in the window, which under a model with off-heap buffers pins those buffers too.
-        //
-        // The rows live in a column buffer and the window is a list of indexes into it, so nothing
-        // is turned into text on the way in or parsed back on the way out.
+        private final VarJoin.Mode mode = options.mode();
+        private final boolean exact = options.exact();
+        private final int fuzz = options.fuzz();
+        private final int maxSeg = options.maxSeg();
+        private final int allShare = options.allShare();
+        private final int minAllShare = options.allShare() <= 1 ? 1 : options.allShare();
+        private final int lRefCol = leftPlan.schema().indexOf(options.lRef());
+        private final int lAltCol = leftPlan.schema().indexOf(options.lAlt());
+        private final int rRefCol = rightPlan.schema().indexOf(options.rRef());
+        private final int rAltCol = rightPlan.schema().indexOf(options.rAlt());
+        private final int leftCols = leftPlan.schema().size();
+        private final DataType[] leftTypes = BatchCopy.typesOf(leftPlan.schema());
+
+        /** The right rows kept, copied out of their batches so as not to pin them. */
         private RowBuffer window = new RowBuffer(rightPlan.schema(), 1024);
-        private int[] liveRow = new int[64];
-        private int[] liveEnd = new int[64];
-        private int liveCount;
+        private int live;
+        private final HashMap<String, ArrayList<Kept>> groups = new HashMap<>();
 
-        // Whether the left row under the cursor has had its matches found, and which window rows
-        // they are. The cursor stays on the row, and its batch open, until they are all written:
-        // copying the row out first cost a copy of every left row, matched or not.
+        // Old gorpipe's state, under its names.
+        private String lastRightChr = "chr";
+        private int lastRightPos = 0;
+        private int maxLeftStop = -1;
+        private String lastLeftChr = "chr";
+        private String lastSeekChr = "chr";
+        private int groupClean = 0;
+
+        // The left row under the cursor: its matches, and how many of its output rows are written.
+        // The cursor stays on the row, its batch open, until they all are.
         private boolean haveLeft;
         private int[] matches = new int[64];
         private int matchCount;
-        private int matchIdx;
+        private int outCount;
+        private int outIdx;
 
-        private RecordBatch pending = null;
-        private boolean exhausted = false;
+        private RecordBatch pending;
+        private boolean exhausted;
 
-        private final org.gorpipe.gornew.api.RowModel model;
+        private final RowModel model;
         private final org.gorpipe.gornew.api.kernels.CopyKernel copy;
-        private final DataType[] leftTypes = BatchCopy.typesOf(leftPlan.schema());
 
-        VarJoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt,
-                  org.gorpipe.gornew.api.RowModel model, int batchRows) {
+        VarJoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt, RowModel model, int batchRows) {
             this.batchRows = batchRows;
             this.leftIt = leftIt;
-            this.rightIt = rightIt;
+            this.right = new RightCursor(rightIt);
             this.model = model;
             this.copy = model.kernel(org.gorpipe.gornew.api.kernels.CopyKernel.class).orElse(null);
-            // Prime the left and right cursors
             if (leftIt.hasNext()) { leftBatch = leftIt.next(); leftRow = 0; }
-            if (rightIt.hasNext()) { rightBatch = rightIt.next(); rightRow = 0; }
         }
 
-        private boolean hasLeft() { return leftBatch != null && leftRow < leftBatch.rowCount(); }
-        private boolean hasRight() {
-            if (rightConsumed) return false;
-            if (rightBatch != null && rightRow < rightBatch.rowCount()) return true;
-            // Try to load next batch
-            if (rightBatch != null) rightBatch.close();
-            if (rightIt.hasNext()) {
-                rightBatch = rightIt.next();
-                rightRow = 0;
-                return rightRow < rightBatch.rowCount();
+        private boolean hasLeft() {
+            while (leftBatch != null && leftRow >= leftBatch.rowCount()) {
+                leftBatch.close();
+                leftBatch = leftIt.hasNext() ? leftIt.next() : null;
+                leftRow = 0;
             }
-            rightBatch = null;
-            rightConsumed = true;
-            return false;
-        }
-
-        private void advanceLeft() {
-            if (leftBatch != null && leftRow + 1 < leftBatch.rowCount()) {
-                leftRow++;
-            } else {
-                // Every row of the batch has had its matches written, so it is done with.
-                if (leftBatch != null) leftBatch.close();
-                if (leftIt.hasNext()) {
-                    leftBatch = leftIt.next(); leftRow = 0;
-                } else {
-                    leftBatch = null;
-                }
-            }
-        }
-
-        private void advanceRight() {
-            if (rightBatch != null && rightRow + 1 < rightBatch.rowCount()) {
-                rightRow++;
-            } else {
-                // The window holds extracted rows, so the batch just finished is done.
-                if (rightBatch != null) rightBatch.close();
-                if (rightIt.hasNext()) {
-                    rightBatch = rightIt.next(); rightRow = 0;
-                } else {
-                    rightBatch = null; rightConsumed = true;
-                }
-            }
+            return leftBatch != null;
         }
 
         @Override
@@ -145,135 +289,167 @@ public final class VarJoinExec implements PhysicalPlan {
 
         @Override public void close() {
             if (leftBatch != null) { leftBatch.close(); leftBatch = null; }
-            if (rightBatch != null) { rightBatch.close(); rightBatch = null; }
             leftIt.close();
-            rightIt.close();
+            right.close();
         }
 
         private void buildIfNeeded() {
             if (pending != null || exhausted) return;
-            int lCols = leftPlan.schema().size();
-            int rExtra = rightDataCols();
-
-            // Rows are written straight into the query's model. Buffering them as text and letting
-            // the model parse them back turned every number into a String and then back again.
-            try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
-                         model.newBuilder(outSchema, batchRows)) {
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, batchRows)) {
                 int n = 0;
                 while (n < batchRows) {
-                    // Emit pending matches for the current left row.
                     if (haveLeft) {
-                        if (matchIdx < matchCount) {
-                            for (int c = 0; c < lCols; c++) {
-                                BatchCopy.copyCell(builder, c, n, leftBatch.column(c), leftRow,
-                                        leftTypes[c], copy);
-                            }
-                            int wr = matches[matchIdx++];
-                            for (int k = 0; k < rExtra; k++) {
-                                window.writeCell(builder, k + 2, wr, lCols + k, n);
-                            }
-                            n++;
+                        if (outIdx < outCount) {
+                            write(builder, n++);
+                            outIdx++;
                             continue;
                         }
                         haveLeft = false;
-                        advanceLeft();
+                        leftRow++;
                     }
-
                     if (!hasLeft()) { exhausted = true; break; }
-
-                    String lChr = leftBatch.column(0).getString(leftRow);
-                    int lPos = leftBatch.column(1).getInt(leftRow);
-
-                    // Buffer right rows where right.chr <= left.chr AND right.pos <= left.pos.
-                    while (hasRight()) {
-                        String rChr = rightBatch.column(0).getString(rightRow);
-                        int cmp = rChr.compareTo(lChr);
-                        if (cmp > 0) break; // right chr past left chr
-                        if (cmp < 0) {
-                            // Right chr is behind the left stream, which only moves forward, so
-                            // this row can never match. Skip it rather than buffer a chromosome.
-                            advanceRight();
-                            continue;
-                        }
-                        int rPos = rightBatch.column(1).getInt(rightRow);
-                        if (rPos > lPos) break; // right pos past left pos
-                        // An interval over before this left row is over before every later one
-                        // too, the left stream only moving forward: it would be added only to be
-                        // dropped, so it is not copied in at all.
-                        int end = intervalEnd(rightBatch, rightRow);
-                        if (end > lPos) addToWindow(end);
-                        advanceRight();
-                    }
-
-                    expireWindow(lChr, lPos);
-                    collectMatches(lChr, lPos);
-
+                    process();
                     haveLeft = true;
-                    matchIdx = 0;
+                    outIdx = 0;
                 }
-
                 if (n == 0) { exhausted = true; return; }
                 pending = builder.build(n);
             }
         }
 
-        /** Copies the right row under the cursor into the window, with its interval end. */
-        private void addToWindow(int end) {
-            int row = window.addRow(rightBatch, rightRow);
-            if (liveCount == liveRow.length) {
-                liveRow = java.util.Arrays.copyOf(liveRow, liveCount * 2);
-                liveEnd = java.util.Arrays.copyOf(liveEnd, liveCount * 2);
+        /** Output row {@code outIdx} of the left row under the cursor. */
+        private void write(RowModel.BatchBuilder builder, int n) {
+            for (int c = 0; c < leftCols; c++) {
+                BatchCopy.copyCell(builder, c, n, leftBatch.column(c), leftRow, leftTypes[c], copy);
             }
-            liveRow[liveCount] = row;
-            liveEnd[liveCount] = end;
-            liveCount++;
+            switch (mode) {
+                case JOIN, LEFT -> {
+                    if (matchCount == 0) {
+                        for (int k = 0; k < rightOut.length; k++) {
+                            builder.setFromText(leftCols + k, n, options.emptyValue());
+                        }
+                    } else {
+                        int wr = matches[outIdx];
+                        for (int k = 0; k < rightOut.length; k++) {
+                            window.writeCell(builder, rightOut[k], wr, leftCols + k, n);
+                        }
+                    }
+                }
+                case COUNT -> builder.setInt(leftCols, n, matchCount);
+                default -> { }
+            }
         }
 
-        /** Drops window entries whose interval has ended, compacting the index list. */
-        private void expireWindow(String lChr, int lPos) {
-            int write = 0;
-            for (int i = 0; i < liveCount; i++) {
-                int row = liveRow[i];
-                String rChr = window.getString(0, row);
-                // Keep if the chromosome is not yet reached, or the interval still covers ahead.
-                if (rChr.compareTo(lChr) > 0 || (rChr.equals(lChr) && liveEnd[i] > lPos)) {
-                    liveRow[write] = row;
-                    liveEnd[write] = liveEnd[i];
-                    write++;
+        private String key(String ref, String alt, int start) {
+            if (allShare != -1) return "#";
+            if (exact) return ref + '-' + alt + (start % 16);
+            return VariantAlleles.signature(ref, alt);
+        }
+
+        /** Old gorpipe's {@code process} for the left row under the cursor, its output counted. */
+        private void process() {
+            String lChr = leftBatch.column(0).getString(leftRow);
+            int lPos = leftBatch.column(1).getInt(leftRow);
+            if (!lChr.equals(lastLeftChr)) {
+                groups.clear();
+                window.clear();
+                live = 0;
+            } else {
+                compactIfSparse();
+            }
+            String lRef = text(leftBatch.column(lRefCol), leftRow).toUpperCase();
+            String lAlt = text(leftBatch.column(lAltCol), leftRow).toUpperCase();
+            int leftStart = lPos;
+            int leftStop = leftStart + lRef.length();
+
+            // Read more of the right side if the left has moved on past what was read.
+            if (((maxLeftStop < leftStop && lastLeftChr.equals(lChr)) || lastLeftChr.compareTo(lChr) < 0)
+                    && (lastRightChr.compareTo(lChr) < 0
+                        || (lastRightChr.equals(lChr) && lastRightPos <= leftStop + fuzz))) {
+                if (lChr.equals(lastSeekChr) && !right.hasNext()) {
+                    // nothing more on this chromosome
+                } else if (lChr.compareTo(lastRightChr) > 0) {
+                    right.seek(lChr, Math.max(0, lPos - fuzz - maxSeg));
+                    lastSeekChr = lChr;
+                } else if (lChr.equals(lastRightChr) && lPos - fuzz - maxSeg > lastRightPos) {
+                    right.moveToPosition(lChr, lPos - fuzz - maxSeg);
+                    lastSeekChr = lChr;
+                }
+                boolean keepOn = true;
+                while (right.hasNext() && keepOn) {
+                    right.next();
+                    String rChr = right.chr();
+                    int rightStart = right.pos();
+                    String rRef = right.text(rRefCol).toUpperCase();
+                    String rAlt = right.text(rAltCol).toUpperCase();
+                    int rightStop = rightStart + rRef.length();
+                    if (rChr.equals(lChr) && rightStop >= leftStart - fuzz) {
+                        Kept k = new Kept(right.copyInto(window), rightStart, rightStop, rRef, rAlt);
+                        groups.computeIfAbsent(key(rRef, rAlt, rightStart), x -> new ArrayList<>()).add(k);
+                        live++;
+                        lastRightChr = rChr;
+                        lastRightPos = rightStart;
+                    }
+                    int cmp = rChr.compareTo(lChr);
+                    if (cmp > 0 || (cmp == 0 && rightStart > leftStop + fuzz)) {
+                        keepOn = false;
+                        if (cmp > 0) right.keepAhead();
+                    }
                 }
             }
-            liveCount = write;
-            compactWindowIfSparse();
+
+            matchCount = 0;
+            ArrayList<Kept> group = groups.get(key(lRef, lAlt, leftStart));
+            if (group != null) {
+                int w = 0;
+                for (int i = 0; i < group.size(); i++) {
+                    Kept k = group.get(i);
+                    if (leftStart - fuzz < k.stop && leftStop + fuzz > k.start
+                            && ((exact && leftStart == k.start && lRef.equals(k.ref) && lAlt.equals(k.alt))
+                                || VariantAlleles.allelesFound(leftStart, lRef, lAlt, k.start, k.ref, k.alt) >= minAllShare)) {
+                        if (matchCount == matches.length) matches = Arrays.copyOf(matches, matchCount * 2);
+                        matches[matchCount++] = k.row;
+                    }
+                    if (k.stop + fuzz < leftStart) live--;
+                    else group.set(w++, k);
+                }
+                group.subList(w, group.size()).clear();
+            }
+            outCount = switch (mode) {
+                case JOIN -> matchCount;
+                case LEFT -> Math.max(1, matchCount);
+                case INCLUDE -> matchCount > 0 ? 1 : 0;
+                case EXCLUDE -> matchCount == 0 ? 1 : 0;
+                case COUNT -> 1;
+            };
+
+            if (!lChr.equals(lastLeftChr) || maxLeftStop < leftStop) maxLeftStop = leftStop;
+            lastLeftChr = lChr;
+            if (++groupClean == 10000) {
+                // Rows no later left variant can reach, in groups it has not looked at.
+                groupClean = 0;
+                Iterator<ArrayList<Kept>> groupIt = groups.values().iterator();
+                while (groupIt.hasNext()) {
+                    ArrayList<Kept> g = groupIt.next();
+                    int before = g.size();
+                    g.removeIf(k -> k.stop + fuzz < leftStart);
+                    live -= before - g.size();
+                    if (g.isEmpty()) groupIt.remove();
+                }
+            }
         }
 
         /**
-         * Rebuilds the window buffer when most of its rows have expired.
-         *
-         * Expiring only drops indexes, so without this the buffer would grow for the length of the
-         * stream even though the window itself stays small.
+         * Rebuilds the window when most of its rows are no longer kept. Dropping a row only drops
+         * its reference, so without this the window would grow for the length of a chromosome.
          */
-        private void compactWindowIfSparse() {
-            if (window.size() < 4096 || window.size() < liveCount * 4L) return;
-            RowBuffer compacted = new RowBuffer(rightPlan.schema(), Math.max(1024, liveCount * 2));
-            for (int i = 0; i < liveCount; i++) {
-                liveRow[i] = compacted.copyRowFrom(window, liveRow[i]);
+        private void compactIfSparse() {
+            if (window.size() < 4096 || window.size() < live * 4L) return;
+            RowBuffer compacted = new RowBuffer(rightPlan.schema(), Math.max(1024, live * 2));
+            for (ArrayList<Kept> g : groups.values()) {
+                for (Kept k : g) k.row = compacted.copyRowFrom(window, k.row);
             }
             window = compacted;
         }
-
-        private void collectMatches(String lChr, int lPos) {
-            matchCount = 0;
-            for (int i = 0; i < liveCount; i++) {
-                int row = liveRow[i];
-                if (!window.getString(0, row).equals(lChr)) continue;
-                if (window.getInt(1, row) <= lPos && liveEnd[i] > lPos) {
-                    if (matchCount == matches.length) {
-                        matches = java.util.Arrays.copyOf(matches, matchCount * 2);
-                    }
-                    matches[matchCount++] = row;
-                }
-            }
-        }
-
     }
 }

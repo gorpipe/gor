@@ -91,7 +91,9 @@ public class ColumnPruningTest {
         try (SimpleContext ctx = ctx()) {
             String[][] cases = {
                     {"gor in.gor | leftjoin -snpsnp in.gor | select Chrom,Pos,Gene", "Chrom,Pos,Gene"},
-                    {"gor in.gor | varjoin in.gor | select Chrom,Pos,Gene", "Chrom,Pos,Gene"},
+                    // VARJOIN compares Ref and Alt, so they are read whatever goes out.
+                    {"gor in.gor | varjoin in.gor | select Chrom,Pos,Gene", "Chrom,Pos,Ref,Alt,Gene"},
+                    {"gor in.gor | varjoin -r in.gor | select Chrom,Pos,Genex", "Chrom,Pos,Ref,Alt,Gene"},
                     {"gor in.gor | atmax 1000 Count | select Chrom,Pos,Gene", "Chrom,Pos,Gene,Count"}};
             for (String[] c : cases) {
                 assertEquals(c[0], List.of(c[1].split(",")), delivered(ctx, c[0]).get(0));

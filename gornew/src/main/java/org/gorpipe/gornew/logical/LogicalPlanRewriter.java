@@ -80,7 +80,7 @@ public final class LogicalPlanRewriter {
             return new LeftJoin(children.get(0), children.get(1), lj.emptyValue());
         }
         if (plan instanceof VarJoin vj) {
-            return new VarJoin(children.get(0), children.get(1), vj.emptyValue());
+            return new VarJoin(children.get(0), children.get(1), vj.options());
         }
         if (plan instanceof AtExtrema a) {
             return new AtExtrema(children.get(0), a.binSize(), a.column(), a.isMax());

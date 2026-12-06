@@ -48,9 +48,6 @@ project(':gornew') {
 
     tasks.withType(Test).configureEach {
         jvmArgs arrowJvmArgs
-        // Old gorpipe is not on this module's test classpath; VARJOIN's own tests run its native
-        // form, which does not answer as old gorpipe's yet (see QueryParser.NATIVE_VARJOIN).
-        systemProperty 'gornew.varjoin', 'native'
     }
 
     application {

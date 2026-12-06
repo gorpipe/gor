@@ -34,6 +34,9 @@ import org.gorpipe.gornew.parser.Tokenizer.Token;
 import org.gorpipe.gornew.parser.Tokenizer.Type;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -677,40 +680,136 @@ public final class QueryParser {
     }
 
     /**
-     * Whether VARJOIN runs natively: only when asked for, with {@code -Dgornew.varjoin=native}.
-     *
-     * gornew's own VARJOIN pairs a left row with every right row whose span, taken from its Alt's
-     * length, covers it, and reads none of old gorpipe's options. Old gorpipe's matches the same
-     * variant — spans from the Ref's length, overlapping within a margin, and the alleles compared —
-     * and honours -r, -l, -i, -n, -ic and the rest. Until the native form answers the same, VARJOIN
-     * runs on old gorpipe; the native form is kept for its own tests and its rewrite.
+     * VARJOIN. gornew implements old gorpipe's VARJOIN with the options that choose what goes out
+     * (-r, -l, -e, -i, -n, -ic, -rprefix), how variants are compared (-norm, -nonorm, -span,
+     * -maxseg, -as) and which columns are the Ref and Alt (-ref, -alt, -refl, -altl, -refr,
+     * -altr). Any other option — -ir, -xl, -xr, -xcis, -p, -s, -stdin — or a use of these that
+     * old gorpipe rejects or reads in a way gornew does not, runs on old gorpipe through its
+     * adapter, so it answers, or fails, as old gorpipe does.
      */
-    static final boolean NATIVE_VARJOIN = "native".equalsIgnoreCase(System.getProperty("gornew.varjoin"));
-
     private LogicalPlan parseVarJoin(LogicalPlan input, String args) {
-        if (!NATIVE_VARJOIN) {
-            if (oldCommands == null) {
-                throw new IllegalArgumentException("VARJOIN " + args
-                        + ": runs on old gorpipe, which is not on the classpath; gornew's own VARJOIN"
-                        + " does not answer as old gorpipe's yet (-Dgornew.varjoin=native to use it anyway)");
-            }
-            return oldCommand(input, "varjoin", args);
+        LogicalPlan plan = nativeVarJoin(input, args);
+        if (plan != null) return plan;
+        if (oldCommands == null) {
+            throw new IllegalArgumentException("VARJOIN " + args
+                    + ": these options are not implemented natively, and old gorpipe is not on the classpath");
         }
-        List<String> toks = tokenizeArgs(args);
+        return oldCommand(input, "varjoin", args);
+    }
+
+    private static final Set<String> VARJOIN_FLAGS = Set.of("-l", "-i", "-n", "-ic", "-r", "-norm", "-nonorm");
+    private static final Set<String> VARJOIN_VALUES = Set.of("-e", "-rprefix", "-span", "-maxseg", "-as",
+            "-ref", "-alt", "-refl", "-altl", "-refr", "-altr");
+
+    /** VARJOIN as gornew runs it, or null when it is to run on old gorpipe. */
+    private LogicalPlan nativeVarJoin(LogicalPlan input, String args) {
+        Set<String> flags = new HashSet<>();
+        Map<String, String> values = new HashMap<>();
         String path = null;
-        String empty = "";
+        List<String> toks = tokenizeArgs(args);
         for (int i = 0; i < toks.size(); i++) {
-            String t = toks.get(i).toLowerCase();
-            if (t.equals("-e")) {
-                if (i + 1 >= toks.size()) throw new IllegalArgumentException("-e requires a value");
-                empty = toks.get(++i);
+            String t = toks.get(i);
+            if (VARJOIN_FLAGS.contains(t)) {
+                if (!flags.add(t)) return null;
+            } else if (VARJOIN_VALUES.contains(t)) {
+                if (i + 1 >= toks.size() || values.containsKey(t)) return null;
+                values.put(t, toks.get(++i));
+            } else if (t.startsWith("-") || path != null) {
+                return null;
             } else {
-                path = toks.get(i);
+                path = t;
             }
         }
-        if (path == null) throw new IllegalArgumentException("varjoin requires a path");
+        if (path == null || !input.schema().genomicOrdered()) return null;
+        boolean ic = flags.contains("-ic");
+        if (ic && (flags.contains("-l") || flags.contains("-n") || flags.contains("-i"))) return null;
+
+        // Old gorpipe joins on equivalent alleles unless -norm, or gor.varjointype, says to join
+        // only variants written the same way.
+        String type = System.getProperty("gor.varjointype", "nonorm").toLowerCase();
+        boolean exact = flags.contains("-norm") || type.equals("norm");
+        if (flags.contains("-nonorm")) exact = false;
+        int maxSeg = nonNegative(values.getOrDefault("-maxseg", "1000"));
+        int fuzz = nonNegative(values.getOrDefault("-span", "100"));
+        int allShare = values.containsKey("-as") ? nonNegative(values.get("-as")) : -1;
+        if (maxSeg < 0 || fuzz < 0 || fuzz > 1_000_000 || (values.containsKey("-as") && allShare < 0)) return null;
+        if (exact) fuzz = 0;
+        String empty = values.getOrDefault("-e", "");
+        String prefix = values.getOrDefault("-rprefix", "");
+        if (hasQuoting(empty) || hasQuoting(prefix)) return null;
+
         DataSource rightSrc = ctx.open(path);
-        return new VarJoin(input, new Scan(path, rightSrc), empty);
+        LogicalPlan right = new Scan(path, rightSrc);
+        Schema ls = input.schema();
+        Schema rs = right.schema();
+        if (ls.size() < 4 || rs.size() < 4 || !rs.genomicOrdered()) return null;
+        String lRef = variantColumn(ls, values, "-refl", "-ref", "REF", "REFERENCE");
+        String lAlt = variantColumn(ls, values, "-altl", "-alt", "ALT", "CALL", "ALLELE");
+        String rRef = variantColumn(rs, values, "-refr", "-ref", "REF", "REFERENCE");
+        String rAlt = variantColumn(rs, values, "-altr", "-alt", "ALT", "CALL", "ALLELE");
+        if (lRef == null || lAlt == null || rRef == null || rAlt == null) return null;
+
+        VarJoin.Mode mode = flags.contains("-n") ? VarJoin.Mode.EXCLUDE
+                : flags.contains("-i") ? VarJoin.Mode.INCLUDE
+                : ic ? VarJoin.Mode.COUNT
+                : flags.contains("-l") ? VarJoin.Mode.LEFT
+                : VarJoin.Mode.JOIN;
+        VarJoin plan = new VarJoin(input, right, new VarJoin.Options(mode, flags.contains("-r"),
+                lRef, lAlt, rRef, rAlt, exact, fuzz, maxSeg, allShare, empty, prefix));
+        // -r with nothing but Chrom, Pos, Ref and Alt on the right writes an empty column in old
+        // gorpipe; that is left to it.
+        if ((mode == VarJoin.Mode.JOIN || mode == VarJoin.Mode.LEFT) && plan.rightOutput(rs).length == 0) return null;
+        return plan;
+    }
+
+    /** A whole non-negative number, or -1. */
+    private static int nonNegative(String s) {
+        if (!s.matches("\\d{1,9}")) return -1;
+        return Integer.parseInt(s);
+    }
+
+    /** Whether old gorpipe would take quotes or braces off the value. */
+    private static boolean hasQuoting(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            if ("'\"{}".indexOf(s.charAt(i)) >= 0) return true;
+        }
+        return false;
+    }
+
+    /**
+     * A side's Ref or Alt column, by name, as old gorpipe finds it: the one-sided option, else the
+     * two-sided one, else the first column with one of the usual names, else the third (Ref) or
+     * fourth (Alt) column. Null when old gorpipe would refuse the header — two columns with the
+     * usual names — or when the option names a column gornew does not resolve as surely as old
+     * gorpipe does: not exactly one column of that name.
+     */
+    private static String variantColumn(Schema s, Map<String, String> values, String sideOption,
+                                        String bothOption, String... usual) {
+        String named = values.containsKey(sideOption) ? values.get(sideOption) : values.get(bothOption);
+        if (named != null) return uniqueColumn(s, named);
+        int count = 0;
+        for (int i = 0; i < s.size(); i++) {
+            for (String u : usual) if (s.field(i).name().toUpperCase().equals(u)) count++;
+        }
+        if (count > 1) return null;
+        for (String u : usual) {
+            for (int i = 0; i < s.size(); i++) {
+                if (s.field(i).name().toUpperCase().equals(u)) return uniqueColumn(s, s.field(i).name());
+            }
+        }
+        return uniqueColumn(s, s.field(usual[0].equals("REF") ? 2 : 3).name());
+    }
+
+    private static String uniqueColumn(Schema s, String name) {
+        if (name.isEmpty() || name.chars().allMatch(Character::isDigit)) return null;
+        int found = -1;
+        for (int i = 0; i < s.size(); i++) {
+            if (s.field(i).name().equalsIgnoreCase(name)) {
+                if (found >= 0) return null;
+                found = i;
+            }
+        }
+        return found < 0 ? null : s.field(found).name();
     }
 
     /**
