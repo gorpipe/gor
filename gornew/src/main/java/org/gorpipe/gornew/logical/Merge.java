@@ -11,7 +11,25 @@ import org.gorpipe.gornew.api.Schema;
 
 import java.util.List;
 
-public record Merge(LogicalPlan left, LogicalPlan right) implements LogicalPlan {
+/**
+ * MERGE: two inputs interleaved by position.
+ *
+ * Rows at the same position go left first, unless {@code tieCols} ({@code -c}) name columns to
+ * order them by, as SORT's {@code -c} does; when those tie too, left first again. Old gorpipe,
+ * without {@code -c}, orders rows at the same position by the rest of their text — gornew does
+ * not, so that a MERGE reads only the columns it orders by (see docs/gornew-architecture.md).
+ *
+ * @param tieCols the columns {@code -c} names, by name; each is the same column of both sides
+ */
+public record Merge(LogicalPlan left, LogicalPlan right, List<SortCol> tieCols) implements LogicalPlan {
+
+    public Merge {
+        tieCols = List.copyOf(tieCols);
+    }
+
+    public Merge(LogicalPlan left, LogicalPlan right) {
+        this(left, right, List.of());
+    }
 
     /**
      * The left input's columns, then the right's that the left does not have, matched by name
@@ -53,6 +71,15 @@ public record Merge(LogicalPlan left, LogicalPlan right) implements LogicalPlan 
         return -1;
     }
 
+    /** Chrom, Pos and the {@code -c} columns — only the numeric ones with {@code numeric}. */
+    private List<String> read(Schema s, boolean numeric) {
+        java.util.Set<String> cols = new java.util.LinkedHashSet<>(Flows.genomicKey(s));
+        for (SortCol c : tieCols) {
+            if (!numeric || c.numeric()) cols.add(c.name());
+        }
+        return Flows.inInputOrder(s, cols);
+    }
+
     @Override
     public List<LogicalPlan> children() {
         return List.of(left, right);
@@ -66,15 +93,14 @@ public record Merge(LogicalPlan left, LogicalPlan right) implements LogicalPlan 
 
     /**
      * MERGE: two inputs interleaved by position, laid out to the left's columns followed by the
-     * right's extra ones. Each output column comes from whichever input has it. Every column of
-     * both inputs is read — a tie in position is broken on the rest of the rows' text, as old
-     * gorpipe does — but only the position as a number.
+     * right's extra ones. Each output column comes from whichever input has it. What is read is
+     * the position, as a number, and the {@code -c} columns: numbers for those compared as numbers.
      */
     @Override
     public StepFlow flow(List<Schema> inputs) {
         Schema ls = inputs.get(0);
         Schema rs = inputs.get(1);
-        Schema merged = new Merge(left, right).schema();
+        Schema merged = new Merge(left, right, tieCols).schema();
         int[] leftAt = layout(merged, ls);
         int[] rightAt = layout(merged, rs);
         List<OutColumn> out = new ArrayList<>(merged.size());
@@ -85,8 +111,8 @@ public record Merge(LogicalPlan left, LogicalPlan right) implements LogicalPlan 
             out.add(OutColumn.carried(merged.field(j).name(), sources.toArray(new ColumnRef[0])));
         }
         return new StepFlow("merge", toString(),
-                List.of(new InputFlow(Flows.names(ls), Flows.names(ls), Flows.genomicKey(ls)),
-                        new InputFlow(Flows.names(rs), Flows.names(rs), Flows.genomicKey(rs))),
+                List.of(new InputFlow(Flows.names(ls), read(ls, false), read(ls, true)),
+                        new InputFlow(Flows.names(rs), read(rs, false), read(rs, true))),
                 out, RowEffect.COMBINED);
     }
 }

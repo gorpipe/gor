@@ -183,15 +183,24 @@ public class ColumnFlowTest {
     }
 
     @Test
-    public void mergeReadsEveryColumnButOnlyPositionsAsNumbersAndCarriesFromEither() throws Exception {
-        // Rows level in position are ordered by the rest of their text, as old gorpipe does.
+    public void mergeReadsPositionsAndCarriesFromEither() throws Exception {
+        // Rows level in position go left first, so nothing else is read.
         StepFlow f = last("gor in.gor | merge in.gor");
         assertEquals(2, f.inputs().size());
-        assertEquals(f.inputs().get(0).in(), f.inputs().get(0).used());
-        assertEquals(f.inputs().get(1).in(), f.inputs().get(1).used());
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).used());
+        assertEquals(List.of("Chrom", "Pos"), f.inputs().get(1).used());
         assertEquals(List.of("Chrom", "Pos"), f.inputs().get(0).numeric());
         assertEquals(2, f.out().get(4).sources().size());
         assertEquals(RowEffect.COMBINED, f.rows());
+    }
+
+    @Test
+    public void mergeDashCAlsoReadsTheColumnsItOrdersTiesBy() throws Exception {
+        StepFlow f = last("gor in.gor | merge -c Gene,Count:n in.gor");
+        for (int side = 0; side < 2; side++) {
+            assertEquals(List.of("Chrom", "Pos", "Gene", "Count"), f.inputs().get(side).used());
+            assertEquals(List.of("Chrom", "Pos", "Count"), f.inputs().get(side).numeric());
+        }
     }
 
     @Test

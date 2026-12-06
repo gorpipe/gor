@@ -23,7 +23,6 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 /**
@@ -59,27 +58,37 @@ public class ColumnPruningTest {
     }
 
     @Test
-    public void pruningStopsAtAMerge() throws Exception {
-        // MERGE orders rows level in position by the rest of their text, as old gorpipe does,
-        // so it reads every column of both inputs, wanted after it or not.
+    public void pruningGoesThroughAMerge() throws Exception {
+        // MERGE puts rows level in position left first, so it reads only positions.
         try (SimpleContext ctx = ctx()) {
             String q = "gor in.gor | merge in.gor | select Chrom,Pos,Gene";
-            List<String> all = List.of("Chrom", "Pos", "Ref", "Alt", "Gene", "Count", "Val");
-            assertEquals(List.of(all, all), delivered(ctx, q));
+            List<String> wanted = List.of("Chrom", "Pos", "Gene");
+            assertEquals(List.of(wanted, wanted), delivered(ctx, q));
             assertSameAnswer(ctx, q);
         }
     }
 
     @Test
-    public void columnsAfterAMergeArePrunedThere() throws Exception {
-        // Nothing before the MERGE is narrowed — it reads every column — but what follows it is.
+    public void mergeDashCKeepsTheColumnsItOrdersTiesBy() throws Exception {
+        try (SimpleContext ctx = ctx()) {
+            String q = "gor in.gor | merge -c Count:n in.gor | select Chrom,Pos,Gene";
+            List<String> read = List.of("Chrom", "Pos", "Gene", "Count");
+            assertEquals(List.of(read, read), delivered(ctx, q));
+            assertSameAnswer(ctx, q);
+        }
+    }
+
+    @Test
+    public void aMergeIsHandedOnlyWhatItNeeds() throws Exception {
+        // The WHERE before the MERGE reads Count; the MERGE does not need it, so it is dropped
+        // between them, and both inputs reach the MERGE in the same shape.
         try (SimpleContext ctx = ctx()) {
             String q = "gor in.gor | where Count > 500 | merge in.gor | select Chrom,Pos,Gene";
-            List<String> all = List.of("Chrom", "Pos", "Ref", "Alt", "Gene", "Count", "Val");
-            assertEquals(List.of(all, all), delivered(ctx, q));
+            assertEquals(List.of(List.of("Chrom", "Pos", "Gene", "Count"), List.of("Chrom", "Pos", "Gene")),
+                    delivered(ctx, q));
             LogicalPlan optimized = optimize(ctx, q);
             Merge merge = find(optimized, Merge.class);
-            assertFalse(merge.left() instanceof Projection);
+            assertTrue(merge.left() instanceof Projection);
             assertSameAnswer(ctx, q);
         }
     }

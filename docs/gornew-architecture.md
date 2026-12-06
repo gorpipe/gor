@@ -197,7 +197,7 @@ and `children()`.
 
 | Node | Meaning |
 |---|---|
-| `Merge` | Interleave two ordered streams |
+| `Merge` | Interleave two ordered streams; rows level in position go left first, or by `-c` columns |
 | `Join` | Inner snp-snp or snp-seg join |
 | `LeftJoin` | Left outer join; emits left row with empty right columns on no match |
 | `VarJoin` | Old gorpipe's VARJOIN: the same variant joined — spans over the Ref, compared within `-span`, alleles making the same sequence — with -r, -l, -e, -i, -n, -ic, -rprefix, -norm/-nonorm, -span, -maxseg, -as and the Ref/Alt column options; any other option runs on old gorpipe |
@@ -271,7 +271,7 @@ calls.
 | `LimitExec` | Stops after N rows across batches |
 | `GroupWindowExec` | Accumulates rows in a genomic bin; emits aggregate on bin change, the bin's groups sorted by their `-gc` values tab-joined as text, as old gorpipe orders them |
 | `AtExtremaExec` | Tracks max/min within a window; emits on window change |
-| `MergeExec` | Two-pointer merge of ordered streams |
+| `MergeExec` | Two-pointer merge of ordered streams; compares `-c` columns only for rows level in position |
 | `JoinExec` | Sliding-window merge-join; `leftOuter` flag for JOIN vs LEFTJOIN |
 | `VarJoinExec` | Port of old gorpipe's VARJOIN: right rows kept by allele-count key until no later left variant reaches them, the right side read forward by a cursor that answers as old gorpipe's seeking source does (`VariantAlleles` compares the alleles) |
 | `SortExec` | Materialises all batches, sorts, re-emits |
@@ -455,7 +455,21 @@ refined, its entry here is updated rather than a new one added.
    (`-Dgornew.arrow.parse=text` parses on every read instead). A cell that spells no number is
    an error only when it is read.
 3. **Answers match old gorpipe.** Empty cells, number spelling, comparisons and sort order follow
-   old gorpipe. Every change is checked by queries run through both engines.
+   old gorpipe. Every change is checked by queries run through both engines. A departure is made
+   only on purpose, where matching would cost much and the old answer is no more right than the
+   new, and each is listed here:
+   - **MERGE rows level in position go left first.** Old gorpipe orders rows at the same position
+     by the rest of their text, so it reads every column of both inputs and pruning stops at it;
+     gornew puts the left input's rows first, in their own order, then the right's, and reads
+     only Chrom and Pos. A self merge of a wide file kept to three columns
+     (bench case `merge-select`) holds 15 MB against old gorpipe's 190. `merge -c cols` orders
+     such rows by the columns named, as old gorpipe does: as text, `:n` as numbers (an empty cell
+     is NaN, other text not a number is an error), `:r` reversed; rows still level go left
+     first. When both inputs have the same columns, `-c` naming every column after Pos gives old
+     gorpipe's order. MERGE with -s, -i, -u or -e, or a `-c` column the right input holds at
+     another place, runs on old gorpipe and so keeps its order. `NativeVsOldCommandTest`
+     compares `-c` with old gorpipe, at several batch sizes, and lists the queries that differ
+     without it.
 4. **Batches always.** Every operator — adapter or native — consumes and produces batches of rows,
    never single rows, so that columnar work can be added to any step later without changing its
    neighbours, at no cost to the line model. The batch size is one setting per query,
@@ -570,11 +584,10 @@ refined, its entry here is updated rather than a new one added.
 
 ### Open items
 
-- MERGE reads every column of both inputs, since old gorpipe breaks a tie in position on the rest
-  of the rows' text, so pruning stops at a MERGE. A tie on a decimal column an Arrow file types
-  builds a String per cell, as no allocation-free decimal writer exists yet.
-- ATMAX/ATMIN with options (-s, -last, -gc, CHROM/GENOME bins) and MERGE with options run on old
-  gorpipe; gornew implements the plain forms.
+- `merge -c` on a decimal column an Arrow file types, read as text, builds a String per cell
+  for rows level in position, as no allocation-free decimal writer exists yet.
+- ATMAX/ATMIN with options (-s, -last, -gc, CHROM/GENOME bins) and MERGE with -s, -i, -u or -e
+  run on old gorpipe; gornew implements the plain forms and `merge -c`.
 - VARJOIN with -ir, -xl/-xr, -xcis, -p, -s or -stdin runs on old gorpipe. The native form keeps
   old gorpipe's reading rules, quirks included, so it answers the same: a right variant whose Ref
   reaches back further than `-maxseg` can be passed over as the left side moves on, and

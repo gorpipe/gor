@@ -108,7 +108,16 @@ public class QueryPlanner {
             int[] rightAt = Merge.layout(out, rs);
             PhysicalPlan left = aligned(plan(m.left()), leftAt, ls, out);
             PhysicalPlan right = aligned(plan(m.right()), rightAt, rs, out);
-            return new MergeExec(left, right, out, ownColumns(leftAt, ls), ownColumns(rightAt, rs));
+            int n = m.tieCols().size();
+            int[] tieCols = new int[n];
+            boolean[] reverse = new boolean[n];
+            boolean[] number = new boolean[n];
+            for (int i = 0; i < n; i++) {
+                tieCols[i] = out.indexOf(m.tieCols().get(i).name());
+                reverse[i] = m.tieCols().get(i).reverse();
+                number[i] = m.tieCols().get(i).numeric();
+            }
+            return new MergeExec(left, right, out, tieCols, reverse, number);
         }
         if (logical instanceof Join j) {
             PhysicalPlan left = plan(j.left());
@@ -159,18 +168,6 @@ public class QueryPlanner {
         boolean same = own.size() == out.size();
         for (int j = 0; same && j < at.length; j++) same = at[j] == j;
         return same ? side : new org.gorpipe.gornew.physical.AlignExec(side, at, out);
-    }
-
-    /**
-     * Where a side's own columns after Chrom and Pos are in the merged schema, in the side's own
-     * order: the text MERGE breaks a tie in position on, as old gorpipe compares the rows.
-     */
-    private static int[] ownColumns(int[] at, Schema own) {
-        int[] cols = new int[Math.max(0, own.size() - 2)];
-        for (int j = 0; j < at.length; j++) {
-            if (at[j] >= 2) cols[at[j] - 2] = j;
-        }
-        return cols;
     }
 
     public static PhysicalPlan renamed(PhysicalPlan input, Schema out) {

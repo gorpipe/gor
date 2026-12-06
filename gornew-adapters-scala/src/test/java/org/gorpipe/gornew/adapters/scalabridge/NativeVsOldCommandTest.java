@@ -62,8 +62,18 @@ public class NativeVsOldCommandTest {
             {"atmax", "gor at.gor | atmax chrom Val"}, {"atmax", "gor at.gor | atmax 1000 Val -last"},
             {"merge", "gor in.gor | merge other.gor"},
             {"merge", "gor other.gor | merge in.gor"},
-            // Rows level in position, ordered by the rest of their text.
+            // Rows level in position, which old gorpipe orders by the rest of their text.
             {"merge", "gor in.gor | merge in.gor"},
+            // Rows level in position ordered by -c: as text, as numbers with empty cells among
+            // them, reversed, and with columns dropped after the merge.
+            {"merge", "gor in.gor | merge -c Word in.gor"},
+            {"merge", "gor in.gor | merge -c Num in.gor"},
+            {"merge", "gor in.gor | merge -c Num:n in.gor"},
+            {"merge", "gor in.gor | merge -c Num:rn,Word:r in.gor"},
+            {"merge", "gor in.gor | merge -c Frac:n,Word in.gor"},
+            {"merge", "gor in.gor | merge -c Word in.gor | select Chrom,Pos,Word"},
+            // Word is at another place on the right: left to old gorpipe, which compares there.
+            {"merge", "gor in.gor | merge -c Word swapped.gor"},
             {"merge", "gor in.gor | merge -s other.gor"}, {"merge", "gor in.gor | merge -i other.gor"},
             {"join", "gor in.gor | join -snpsnp other.gor"},
             {"leftjoin", "gor in.gor | leftjoin -snpsnp other.gor"},
@@ -77,10 +87,15 @@ public class NativeVsOldCommandTest {
     }
 
     /**
-     * Native commands known to answer differently from old gorpipe, found by this comparison.
-     * Each is a native difference to fix; once fixed, its query comes off this list.
+     * Native commands known to answer differently from old gorpipe, found by this comparison:
+     * differences to fix, which come off this list once fixed, and documented exceptions.
+     *
+     * MERGE without -c puts rows at the same position left first, where old gorpipe orders them
+     * by the rest of their text (a documented exception, docs/gornew-architecture.md). Old
+     * gorpipe's order is had with -c naming the columns, as the -c queries above check.
      */
-    private static final Set<String> NATIVE_DIFFERS = Set.of();
+    private static final Set<String> NATIVE_DIFFERS = Set.of("gor other.gor | merge in.gor",
+            "gor in.gor | merge in.gor");
 
     @Test
     public void theOldOriginalThroughTheAdaptersAnswersAsOldGorpipe() throws IOException {
@@ -129,6 +144,40 @@ public class NativeVsOldCommandTest {
         assertEquals("fixed, so off the list", new java.util.TreeSet<>(NATIVE_DIFFERS), differing);
     }
 
+    /**
+     * MERGE -c naming every column after Pos, in order, puts rows level in position in the order
+     * old gorpipe's MERGE without -c does — the way to have it, documented as such.
+     */
+    @Test
+    public void mergeDashCOnEveryColumnOrdersTiesAsOldGorpipeDoesWithout() throws IOException {
+        Path root = fixture();
+        List<String> old = old(root, "gor in.gor | merge in.gor");
+        for (String model : MODELS) {
+            assertEquals(model, old, gornew(root, "gor in.gor | merge -c Num,Frac,Word in.gor", model, Set.of()));
+        }
+    }
+
+    /**
+     * MERGE answers the same wherever its inputs' batches end: in.gor holds three rows a
+     * position, so at these sizes runs of rows level in position straddle batches on both sides.
+     * Those differing from old gorpipe without -c are compared with gornew's own whole-batch run.
+     */
+    @Test
+    public void mergeAnswersTheSameWhereverBatchesEnd() throws IOException {
+        Path root = fixture();
+        for (String[] q : QUERIES) {
+            if (!q[0].equals("merge")) continue;
+            List<String> expected = NATIVE_DIFFERS.contains(q[1])
+                    ? gornew(root, q[1], "heap", Set.of()) : old(root, q[1]);
+            for (String model : MODELS) {
+                for (int rows : new int[]{2, 3, 7}) {
+                    assertEquals(q[1] + " [" + model + ", " + rows + " rows a batch]", expected,
+                            gornew(root, q[1], model, Set.of(), rows));
+                }
+            }
+        }
+    }
+
     @Test
     public void allRunsEveryNativeCommandOnOldGorpipe() throws IOException {
         Path root = fixture();
@@ -145,9 +194,15 @@ public class NativeVsOldCommandTest {
     }
 
     private static List<String> gornew(Path root, String q, String model, Set<String> asOld) {
+        return gornew(root, q, model, asOld, 0);
+    }
+
+    /** As gornew runs it, {@code batchRows} rows a batch, or the default when 0. */
+    private static List<String> gornew(Path root, String q, String model, Set<String> asOld, int batchRows) {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (SimpleContext ctx = new SimpleContext(root, 1, "asold")) {
             ctx.setRowModel(RowModels.require(model));
+            if (batchRows > 0) ctx.setBatchSize(batchRows);
             ctx.setAsOld(asOld);
             new ScriptExecutor(ctx).run(q, new StdoutSink(new PrintStream(bytes, true, StandardCharsets.UTF_8)));
         }
@@ -185,6 +240,14 @@ public class NativeVsOldCommandTest {
               .append(i % 5 == 0 ? "" : words[i % words.length]).append('\n');
         }
         Files.writeString(root.resolve("in.gor"), sb.toString());
+        StringBuilder swapped = new StringBuilder("#Chrom\tPos\tWord\tNum\tFrac\n");
+        for (String line : sb.toString().split("\n")) {
+            if (line.startsWith("#")) continue;
+            String[] c = line.split("\t", -1);
+            swapped.append(c[0]).append('\t').append(c[1]).append('\t').append(c[4]).append('\t')
+                   .append(c[2]).append('\t').append(c[3]).append('\n');
+        }
+        Files.writeString(root.resolve("swapped.gor"), swapped.toString());
         StringBuilder other = new StringBuilder("#Chrom\tPos\tTag\n");
         for (int i = 0; i < 20; i++) {
             other.append(i < 12 ? "chr1" : "chr2").append('\t').append(100 + i * 10).append('\t')

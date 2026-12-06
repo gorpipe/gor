@@ -61,6 +61,92 @@ public class MergeTest {
         assertEquals("chr2\t150\tB", rows.get(5));
     }
 
+    /**
+     * Rows at the same position go left first — not by the rest of their text, as old gorpipe's
+     * MERGE has them — unless -c names columns to order them by.
+     */
+    @Test
+    public void rowsAtTheSamePositionGoLeftFirstUnlessDashCOrdersThem() {
+        Schema schema = Schema.ordered(List.of(
+                new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT),
+                new Field("Name", DataType.STRING),
+                new Field("Num", DataType.INT)));
+        MemoryDataSource a = new MemoryDataSource(schema, List.of(RecordBatch.of(schema,
+                List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1", "chr1"}),
+                        new IntColumn(new int[]{100, 100, 200}),
+                        new StringColumn(new String[]{"z", "m", "q"}),
+                        new IntColumn(new int[]{9, 30, 1})), 3)));
+        MemoryDataSource b = new MemoryDataSource(schema, List.of(RecordBatch.of(schema,
+                List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1"}),
+                        new IntColumn(new int[]{100, 200}),
+                        new StringColumn(new String[]{"a", "q"}),
+                        new IntColumn(new int[]{10, 1})), 2)));
+        ExecutionContext ctx = new ExecutionContext() {
+            public Path projectRoot() { return Paths.get("."); }
+            public int parallelism() { return 1; }
+            public String queryId() { return "t"; }
+            public DataSource open(String path) { return path.equals("a") ? a : b; }
+        };
+        assertEquals(List.of("chr1\t100\tz\t9", "chr1\t100\tm\t30", "chr1\t100\ta\t10",
+                "chr1\t200\tq\t1", "chr1\t200\tq\t1"), run(ctx, "gor a | merge b"));
+        // By Name as text: a right row goes first only while it is strictly before the left one.
+        assertEquals(List.of("chr1\t100\ta\t10", "chr1\t100\tz\t9", "chr1\t100\tm\t30",
+                "chr1\t200\tq\t1", "chr1\t200\tq\t1"), run(ctx, "gor a | merge -c Name b"));
+        // By Num as text, "10" < "9"; as a number, 9 < 10.
+        assertEquals(List.of("chr1\t100\ta\t10", "chr1\t100\tz\t9", "chr1\t100\tm\t30",
+                "chr1\t200\tq\t1", "chr1\t200\tq\t1"), run(ctx, "gor a | merge -c Num b"));
+        assertEquals(List.of("chr1\t100\tz\t9", "chr1\t100\ta\t10", "chr1\t100\tm\t30",
+                "chr1\t200\tq\t1", "chr1\t200\tq\t1"), run(ctx, "gor a | merge -c Num:n b"));
+        // Reversed, 10 goes before 9, so the right row goes first again.
+        assertEquals(List.of("chr1\t100\ta\t10", "chr1\t100\tz\t9", "chr1\t100\tm\t30",
+                "chr1\t200\tq\t1", "chr1\t200\tq\t1"), run(ctx, "gor a | merge -c Num:rn b"));
+        // Text that is not a number fails, as in old gorpipe.
+        try {
+            run(ctx, "gor a | merge -c Name:n b");
+            org.junit.Assert.fail("compared text as a number");
+        } catch (IllegalArgumentException expected) {
+            org.junit.Assert.assertTrue(expected.getMessage(), expected.getMessage().contains("not a number"));
+        }
+    }
+
+    /**
+     * A MERGE gornew cannot answer as old gorpipe does is left to old gorpipe: other options, a
+     * second -c, -c on Chrom or Pos, a name not in the left input, or one the right input holds
+     * at another place — old gorpipe compares the right row's cell at the left column's place.
+     * Old gorpipe is not here, so they are refused rather than run differently.
+     */
+    @Test
+    public void mergesGornewDoesNotRunAreLeftToOldGorpipe() {
+        Schema ab = Schema.ordered(List.of(new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT), new Field("Name", DataType.STRING),
+                new Field("Num", DataType.INT)));
+        Schema swapped = Schema.ordered(List.of(new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT), new Field("Num", DataType.INT),
+                new Field("Name", DataType.STRING)));
+        MemoryDataSource a = new MemoryDataSource(ab, List.of());
+        MemoryDataSource s = new MemoryDataSource(swapped, List.of());
+        ExecutionContext ctx = new ExecutionContext() {
+            public Path projectRoot() { return Paths.get("."); }
+            public int parallelism() { return 1; }
+            public String queryId() { return "t"; }
+            public DataSource open(String path) { return path.equals("s") ? s : a; }
+        };
+        for (String q : List.of("gor a | merge -s a", "gor a | merge -i a", "gor a | merge -e x a",
+                "gor a | merge -c Name -c Num a", "gor a | merge -c Pos a", "gor a | merge -c Chrom a",
+                "gor a | merge -c Other a", "gor a | merge -c Name s")) {
+            try {
+                run(ctx, q);
+                org.junit.Assert.fail(q + " ran natively");
+            } catch (IllegalArgumentException expected) {
+                org.junit.Assert.assertTrue(q + ": " + expected.getMessage(),
+                        expected.getMessage().contains("implemented natively"));
+            }
+        }
+        // Names are matched as old gorpipe matches them, whatever their case.
+        assertEquals(List.of(), run(ctx, "gor a | merge -c name:n a"));
+    }
+
     private static List<String> run(ExecutionContext ctx, String query) {
         var logical = new QueryParser(ctx).parse(query);
         var optimized = Optimizer.defaults().optimize(logical);

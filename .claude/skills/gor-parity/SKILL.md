@@ -66,6 +66,7 @@ diff -u /tmp/gor-parity-old.tsv /tmp/gor-parity-new.tsv
 - `select` without Chrom/Pos: gornew permits; old gorpipe rejects with "Position is invalid" since ordering is an optional capability in gornew.
 - `pgor` per-partition stateful ops: gornew applies stateful ops globally over the merged stream; old gorpipe applies them per chromosome. Parity holds for stateless filters/projections/calcs after `pgor`; differs for `pgor x | top N`.
 - `sort`: gornew is a global external sort; old gorpipe's `sort <bin>` is a window-local sort. Different operations.
+- `merge`: rows at the same position go left input first; old gorpipe orders them by the rest of the row's text. Use `merge -c <every column after Pos>` (same columns both sides) for old gorpipe's order.
 - `.gorz`: gornew can write/read true BGZF .gorz; old gorpipe uses its proprietary GORZ format. The CLI auto-detects BGZF magic and routes accordingly.
 
 ## Notes

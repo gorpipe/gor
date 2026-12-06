@@ -111,6 +111,23 @@
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
+- id: merge-select
+  behavior: "a merge of which only three columns are kept. Rows level in position go left first,
+    so MERGE reads only positions and the sources deliver just the three columns; old gorpipe
+    orders them by the rest of their text, which reads every column"
+  query: "gor ${DS} | merge ${DS} | select Chrom,Pos,Gene"
+  shapes: [uniform, wide]
+  formats: [gor, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: merge-c
+  behavior: "a merge whose rows level in position are ordered by a column, as text, which every
+    row of a self merge is"
+  query: "gor ${DS} | merge -c Gene ${DS}"
+  shapes: [uniform, wide]
+  formats: [gor, arrow]
+  models: [heap, arrow, line, oldgor]
+
 - id: merge-tail
   behavior: "a short input merged into a long one, which is what merging an annotation file into
     a cohort looks like. Once the short side ends the rest of the long one is already in the

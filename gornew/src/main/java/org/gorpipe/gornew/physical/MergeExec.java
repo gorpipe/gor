@@ -23,38 +23,30 @@ public final class MergeExec implements PhysicalPlan {
     private final PhysicalPlan rightPlan;
     private final Schema outSchema;
     private final boolean ordered;
-    /** Each side's own columns after Chrom and Pos, in its own order: the text a tie is broken on. */
-    private final int[] leftTie;
-    private final int[] rightTie;
-    /** Whether both sides' rest is the output's columns after Chrom and Pos, in order. */
-    private final boolean wholeRest;
+    /**
+     * The {@code -c} columns rows at the same position are ordered by, as output columns — both
+     * inputs arrive laid out as the output — and whether each is compared reversed, and as a
+     * number. None: rows at the same position go left first.
+     */
+    private final int[] tieCols;
+    private final boolean[] tieReverse;
+    private final boolean[] tieAsNumber;
     private final AtomicLong rowsOut = new AtomicLong();
 
-    /** Two inputs of the output's own shape. */
+    /** Two inputs of the output's own shape, rows at the same position left first. */
     public MergeExec(PhysicalPlan leftPlan, PhysicalPlan rightPlan, Schema outSchema) {
-        this(leftPlan, rightPlan, outSchema, rest(outSchema), rest(outSchema));
+        this(leftPlan, rightPlan, outSchema, new int[0], new boolean[0], new boolean[0]);
     }
 
-    /**
-     * @param leftTie  where the left input's own columns after Chrom and Pos are in the output,
-     *                 in the input's order; likewise {@code rightTie}
-     */
     public MergeExec(PhysicalPlan leftPlan, PhysicalPlan rightPlan, Schema outSchema,
-                     int[] leftTie, int[] rightTie) {
+                     int[] tieCols, boolean[] tieReverse, boolean[] tieAsNumber) {
         this.leftPlan = leftPlan;
         this.rightPlan = rightPlan;
         this.outSchema = outSchema;
         this.ordered = outSchema.genomicOrdered();
-        this.leftTie = leftTie.clone();
-        this.rightTie = rightTie.clone();
-        this.wholeRest = java.util.Arrays.equals(this.leftTie, rest(outSchema))
-                && java.util.Arrays.equals(this.rightTie, rest(outSchema));
-    }
-
-    private static int[] rest(Schema s) {
-        int[] cols = new int[Math.max(0, s.size() - 2)];
-        for (int i = 0; i < cols.length; i++) cols[i] = i + 2;
-        return cols;
+        this.tieCols = tieCols.clone();
+        this.tieReverse = tieReverse.clone();
+        this.tieAsNumber = tieAsNumber.clone();
     }
 
     @Override
@@ -246,13 +238,13 @@ public final class MergeExec implements PhysicalPlan {
             boolean haveLeft = leftCur.hasRow();
             boolean haveRight = rightCur.hasRow();
             if (haveLeft && leftCur.row == 0) {
-                // A tie in position is decided by the rows' text, so only a batch that ends
-                // strictly before the right one's row can go whole.
+                // A tie in position goes left, so a batch that ends at the right one's row can go
+                // whole — unless -c columns decide a tie, when it must end strictly before.
                 if (!haveRight) return leftCur;
                 String rightChrom = rightCur.chromosomeAt(rightCur.row);
                 long rightPos = rightCur.positionAt(rightCur.row);
                 if (leftCur.endsAtOrBefore(rightChrom, rightPos)
-                        && !leftCur.endsAt(rightChrom, rightPos)) {
+                        && (tieCols.length == 0 || !leftCur.endsAt(rightChrom, rightPos))) {
                     return leftCur;
                 }
             }
@@ -311,53 +303,49 @@ public final class MergeExec implements PhysicalPlan {
         }
 
         /**
-         * Orders a left row against a right one, as old gorpipe's MERGE does: by chromosome, then
-         * position, then the rest of each row as the text its own input has it.
+         * Orders a left row against a right one: by chromosome, then position, then the
+         * {@code -c} columns, as old gorpipe's MERGE -c does. Rows equal on all of them are equal,
+         * and the left goes first.
          */
         private int compareRows(Cursor a, int aRow, Cursor b, int bRow) {
             int cmp = a.chromosomeAt(aRow).compareTo(b.chromosomeAt(bRow));
             if (cmp != 0) return cmp;
             cmp = java.lang.Long.compare(a.positionAt(aRow), b.positionAt(bRow));
-            if (cmp != 0) return cmp;
-            return compareRest(a.batch, aRow, b.batch, bRow);
+            if (cmp != 0 || tieCols.length == 0) return cmp;
+            return compareTies(a.batch, aRow, b.batch, bRow);
         }
 
         /**
-         * Orders the rest of two rows — each side's own columns after Chrom and Pos, in its own
-         * order — as their tab-separated text would order, a cell at a time and without building
-         * the text: cells compare as text, an empty cell before any other, and a row whose cells
-         * run out first before the other.
+         * Orders two rows at the same position by the {@code -c} columns, as old gorpipe does: a
+         * column compared as text compares as the text it prints as, an empty cell before any
+         * other; one compared as a number compares as a double, an empty cell after every number.
+         * Without building the text where that can be helped.
          */
-        private int compareRest(RecordBatch a, int aRow, RecordBatch b, int bRow) {
-            // Two lines with every column in place: the rest of each row is one span of bytes,
-            // tabs included, which is exactly the text old gorpipe compares.
-            if (wholeRest) {
-                byte[] al = linesOf(a);
-                byte[] bl = linesOf(b);
-                if (al != null && bl != null) {
-                    return java.util.Arrays.compareUnsigned(al, restStart(a, aRow), rowEnd(a, aRow),
-                            bl, restStart(b, bRow), rowEnd(b, bRow));
-                }
-            }
-            int n = Math.min(leftTie.length, rightTie.length);
+        private int compareTies(RecordBatch a, int aRow, RecordBatch b, int bRow) {
+            int n = tieCols.length;
             tieColumns(a, b, n);
             for (int i = 0; i < n; i++) {
-                ColumnVector va = tieA[i];
-                ColumnVector vb = tieB[i];
+                int cmp = compareTie(i, aRow, bRow);
+                if (cmp != 0) return tieReverse[i] ? -cmp : cmp;
+            }
+            return 0;
+        }
+
+        private int compareTie(int i, int aRow, int bRow) {
+            ColumnVector va = tieA[i];
+            ColumnVector vb = tieB[i];
+            if (tieAsNumber[i]) return Double.compare(numberOf(va, aRow), numberOf(vb, bRow));
+            {
                 if (tieText[i] != null) {
                     // Arrow text on both sides: compared where it lies, by address.
-                    int cmp = tieText[i].compareCell(aRow, tieTextB[i], bRow);
-                    if (cmp != 0) return cmp;
-                    continue;
+                    return tieText[i].compareCell(aRow, tieTextB[i], bRow);
                 }
                 if (tieInPlace[i]) {
                     // Text of the same kind compares where it lies, or as the Strings it holds.
                     boolean aEmpty = va.isNull(aRow) || isEmpty(va, aRow);
                     boolean bEmpty = vb.isNull(bRow) || isEmpty(vb, bRow);
-                    int cmp = aEmpty || bEmpty ? Boolean.compare(!aEmpty, !bEmpty)
+                    return aEmpty || bEmpty ? Boolean.compare(!aEmpty, !bEmpty)
                             : va.compareString(aRow, vb, bRow);
-                    if (cmp != 0) return cmp;
-                    continue;
                 }
                 // Numbers held as numbers, the same type on both sides: equal values print alike, so
                 // they compare equal without being written out — which is most of a tie in practice.
@@ -366,21 +354,40 @@ public final class MergeExec implements PhysicalPlan {
                 if (tieNumeric[i]) {
                     boolean an = va.isNull(aRow);
                     boolean bn = vb.isNull(bRow);
-                    if (an && bn) continue;
+                    if (an && bn) return 0;
                     if (!an && !bn && (ta == DataType.DOUBLE
                             ? Double.doubleToLongBits(va.getDouble(aRow)) == Double.doubleToLongBits(vb.getDouble(bRow))
                             : va.getLong(aRow) == vb.getLong(bRow))) {
-                        continue;
+                        return 0;
                     }
                 }
                 int la = va.isNull(aRow) ? 0 : bytesOf(va, aRow, 0);
                 int lb = vb.isNull(bRow) ? 0 : bytesOf(vb, bRow, 1);
-                int cmp = la >= 0 && lb >= 0
+                return la >= 0 && lb >= 0
                         ? java.util.Arrays.compareUnsigned(cell[0], 0, la, cell[1], 0, lb)
                         : textOf(va, aRow).compareTo(textOf(vb, bRow));
-                if (cmp != 0) return cmp;
             }
-            return Integer.compare(leftTie.length, rightTie.length);
+        }
+
+        /**
+         * A cell as old gorpipe reads it for a numeric {@code -c} column: an empty cell is NaN,
+         * which {@link Double#compare} puts after every number. Text that is not a number fails
+         * the query, as it does in old gorpipe.
+         */
+        private static double numberOf(ColumnVector v, int row) {
+            if (v.isNull(row)) return Double.NaN;
+            if (!v.holdsText()) {
+                DataType t = v.type();
+                if (t == DataType.INT || t == DataType.LONG) return v.getLong(row);
+                if (t == DataType.DOUBLE) return v.getDouble(row);
+            }
+            String s = v.getString(row);
+            if (s == null || s.isEmpty()) return Double.NaN;
+            try {
+                return Double.parseDouble(s);
+            } catch (NumberFormatException e) {
+                throw new IllegalArgumentException("MERGE -c: '" + s + "' is not a number", e);
+            }
         }
 
         /** The batches {@link #tieA} and {@link #tieB} were read from. */
@@ -413,8 +420,8 @@ public final class MergeExec implements PhysicalPlan {
                 tieTextB = new org.gorpipe.gornew.arrow.ArrowColumns.TextCells[n];
             }
             for (int i = 0; i < n; i++) {
-                ColumnVector va = a.column(leftTie[i]);
-                ColumnVector vb = b.column(rightTie[i]);
+                ColumnVector va = a.column(tieCols[i]);
+                ColumnVector vb = b.column(tieCols[i]);
                 tieA[i] = va;
                 tieB[i] = vb;
                 tieInPlace[i] = va.getClass() == vb.getClass() && comparesInPlace(va);
@@ -429,28 +436,6 @@ public final class MergeExec implements PhysicalPlan {
             }
             tieFromA = a;
             tieFromB = b;
-        }
-
-        /**
-         * The block a batch keeps its rows in as whole lines, every column in place, or null: line
-         * batches, and heap batches read from text that nothing has rewritten.
-         */
-        private byte[] linesOf(RecordBatch b) {
-            if (b.schema().size() != outSchema.size()) return null;
-            if (b instanceof org.gorpipe.gornew.line.LineRecordBatch l) return l.block();
-            if (b instanceof org.gorpipe.gornew.api.HeapRecordBatch h && h.hasLines()) return h.lines();
-            return null;
-        }
-
-        /** Where row {@code r}'s cells after Chrom and Pos begin, in a batch {@link #linesOf} gave. */
-        private static int restStart(RecordBatch b, int r) {
-            if (b instanceof org.gorpipe.gornew.line.LineRecordBatch l) return l.restStart(r);
-            return ((org.gorpipe.gornew.api.HeapRecordBatch) b).restStart(r);
-        }
-
-        private static int rowEnd(RecordBatch b, int r) {
-            return b instanceof org.gorpipe.gornew.line.LineRecordBatch l ? l.rowEnd(r)
-                    : ((org.gorpipe.gornew.api.HeapRecordBatch) b).rowEnds()[r];
         }
 
         private final org.gorpipe.gornew.api.kernels.RenderKernel render;

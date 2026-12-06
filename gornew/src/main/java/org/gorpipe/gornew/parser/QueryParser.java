@@ -642,21 +642,65 @@ public final class QueryParser {
     }
 
     /**
-     * MERGE. gornew implements the plain form, {@code merge <file>}; any other — options -s, -i,
-     * -u, -e, -c — runs on old gorpipe through its adapter.
+     * MERGE. gornew implements {@code merge <file>} and {@code merge -c <cols> <file>}; any other
+     * option — -s, -i, -u, -e — runs on old gorpipe through its adapter. So does a -c that old
+     * gorpipe reads in a way gornew does not: a column given by number, range or wildcard, or one
+     * the right side does not have at the same place as the left, since old gorpipe compares
+     * whatever the right side has there.
+     *
+     * Rows at the same position go left first, or in the order of the -c columns: unlike old
+     * gorpipe, which orders them by the rest of their text without -c.
      */
     private LogicalPlan parseMerge(LogicalPlan input, String args) {
-        String path = args.trim();
-        if (path.isEmpty()) throw new IllegalArgumentException("merge requires a path");
-        if (tokenizeArgs(path).size() != 1 || !input.schema().genomicOrdered()) {
-            if (oldCommands == null) {
-                throw new IllegalArgumentException("MERGE " + args
-                        + ": only merge <file> is implemented natively, and old gorpipe is not on the classpath");
-            }
-            return oldCommand(input, "merge", args);
+        if (args.trim().isEmpty()) throw new IllegalArgumentException("merge requires a path");
+        LogicalPlan plan = nativeMerge(input, args);
+        if (plan != null) return plan;
+        if (oldCommands == null) {
+            throw new IllegalArgumentException("MERGE " + args
+                    + ": only merge [-c <cols>] <file> is implemented natively, and old gorpipe is not on the classpath");
         }
+        return oldCommand(input, "merge", args);
+    }
+
+    /** MERGE as gornew runs it, or null when it is to run on old gorpipe. */
+    private LogicalPlan nativeMerge(LogicalPlan input, String args) {
+        if (!input.schema().genomicOrdered()) return null;
+        List<String> toks = tokenizeArgs(args.trim());
+        String path = null;
+        String cols = null;
+        for (int i = 0; i < toks.size(); i++) {
+            String t = toks.get(i);
+            if (t.equals("-c")) {
+                if (cols != null || i + 1 >= toks.size()) return null;
+                cols = toks.get(++i);
+            } else if (t.startsWith("-") || path != null) {
+                return null;
+            } else {
+                path = t;
+            }
+        }
+        if (path == null) return null;
         DataSource src = ctx.open(path);
-        return new Merge(input, new Scan(path, src));
+        LogicalPlan right = new Scan(path, src);
+        if (cols == null) return new Merge(input, right);
+        Schema ls = input.schema();
+        Schema rs = right.schema();
+        List<SortCol> tie = new ArrayList<>();
+        for (String spec : cols.split(",", -1)) {
+            SortCol c = SortCol.parse(spec);
+            String name = c.name();
+            if (name.isEmpty() || !name.matches("[A-Za-z_][A-Za-z0-9_]*")) return null;
+            int at = -1;
+            for (int k = 0; k < ls.size(); k++) {
+                if (ls.field(k).name().equalsIgnoreCase(name)) {
+                    if (at >= 0) return null;
+                    at = k;
+                }
+            }
+            if (at < 2 || at >= rs.size() || !rs.field(at).name().equalsIgnoreCase(name)) return null;
+            tie.add(new SortCol(ls.field(at).name(), c.reverse(), c.numeric()));
+        }
+        return new Merge(input, right, tie);
     }
 
     private LogicalPlan parseJoin(LogicalPlan input, String args, boolean leftOuter) {
