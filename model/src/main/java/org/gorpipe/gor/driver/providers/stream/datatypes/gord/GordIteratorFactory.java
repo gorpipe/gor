@@ -58,19 +58,26 @@ public class GordIteratorFactory implements StreamSourceIteratorFactory {
     /**
      * A dictionary is a file, or a folder with the folder dictionary (or its versioned link) in it.  The folder is
      * found by its dictionary: not all sources report folders as existing (object stores only have the keys in it).
+     * The folder is probed through the query's file reader when there is one, so its access rules apply.
      */
     @Override
     public boolean exists(StreamSource source) throws IOException {
         if (source.exists()) {
             return true;
         }
-        String url = source.getSourceReference().getUrl();
-        return childExists(source, PathUtils.resolve(url,
+        DictionarySourceReference dictionary = DictionarySourceReference.find(source.getSourceReference());
+        FileReader reader = dictionary != null && dictionary.getSession() != null
+                ? dictionary.getSession().getProjectContext().getFileReader() : null;
+        String url = reader != null ? dictionary.getUrl() : source.getSourceReference().getUrl();
+        return childExists(source, reader, PathUtils.resolve(url,
                         DataUtil.toFile(GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME, DataType.GORD_INTERNAL_LINK)))
-                || childExists(source, PathUtils.resolve(url, GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME));
+                || childExists(source, reader, PathUtils.resolve(url, GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME));
     }
 
-    private static boolean childExists(StreamSource parent, String url) throws IOException {
+    private static boolean childExists(StreamSource parent, FileReader reader, String url) throws IOException {
+        if (reader != null) {
+            return reader.exists(url);
+        }
         try (DataSource child = GorDriverFactory.fromConfig().getDataSource(new SourceReference(url, parent.getSourceReference()))) {
             return child != null && child.exists();
         }
