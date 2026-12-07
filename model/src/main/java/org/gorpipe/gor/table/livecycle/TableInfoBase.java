@@ -129,6 +129,28 @@ public abstract class TableInfoBase implements TableInfo {
         }
     }
 
+    /**
+     * Commit support: bump the serial.  Under idLock, as getId reads the serial under it.
+     */
+    void incrementSerial() {
+        synchronized (idLock) {
+            String oldSerial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
+            this.header.setProperty(TableHeader.HEADER_SERIAL_KEY,
+                    oldSerial != null ? String.valueOf(Long.parseLong(oldSerial) + 1) : "1");
+            resetId();
+        }
+    }
+
+    /**
+     * Commit support: the commit changed the table content and serial, both part of the id, so compute it again (a
+     * link table also moves path, see {@link #setPath}; a non-link table keeps it).
+     */
+    void resetIdAfterCommit() {
+        synchronized (idLock) {
+            resetId();
+        }
+    }
+
     /** Must hold idLock. */
     private void resetId() {
         this.id = null;

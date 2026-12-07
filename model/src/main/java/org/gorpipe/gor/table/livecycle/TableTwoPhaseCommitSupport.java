@@ -60,7 +60,9 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
                 if (!PathUtils.isAbsolutePath(newVersionPath)) {
                     // Project relative (relative table path).  Link entries that are relative are read relative to the
                     // link file, so store the project form, as a reader loading the table gets it from the link.
-                    newVersionPath = table.fileReader.resolveUrl(newVersionPath).getProjectLinkFileContent();
+                    try (var newVersionSource = table.fileReader.resolveUrl(newVersionPath)) {
+                        newVersionPath = newVersionSource.getProjectLinkFileContent();
+                    }
                 }
                 this.table.setPath(newVersionPath);
 
@@ -80,6 +82,7 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
         } catch (IOException e) {
             throw new GorSystemException("Could not commit " + table.getPath(), e);
         }
+        table.resetIdAfterCommit();
 
         if (table.isUseHistory()) {
             tableLog.commit(table.getFileReader());
@@ -97,8 +100,7 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
     }
 
     protected void updateMetaBeforeSave() {
-        String oldSerial = table.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
-        table.header.setProperty(TableHeader.HEADER_SERIAL_KEY, oldSerial != null ? String.valueOf(Long.parseLong(oldSerial) + 1) : "1");
+        table.incrementSerial();
     }
 
     protected void saveTempMetaFile() {

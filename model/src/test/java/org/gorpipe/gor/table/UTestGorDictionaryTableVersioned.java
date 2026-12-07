@@ -353,7 +353,10 @@ public class UTestGorDictionaryTableVersioned {
                 fresh.getEntries().stream().map(e -> e.getAlias()).collect(Collectors.toSet()));
 
         // The lock file is in the table folder under the project, not under the working directory.
-        Assert.assertFalse(Files.exists(Path.of(table)));
+        try (var lock = new ExclusiveFileTableLock(writer1, writer1.getName())) {
+            Assert.assertEquals(gordFile.resolve(String.format(".%s.%s.excl.lock", writer1.getName(), writer1.getName())),
+                    lock.getLockPath());
+        }
     }
 
     @Test
@@ -373,6 +376,27 @@ public class UTestGorDictionaryTableVersioned {
         Assert.assertEquals(stale.getPath(), other.getPath());
         Assert.assertNotEquals("Id should follow the new serial", staleId, stale.getId());
         Assert.assertEquals(other.getId(), stale.getId());
+    }
+
+    @Test
+    public void testOwnCommitChangesId() throws IOException {
+        // Not a link table: the path stays, but the commit changes the content and the serial (part of the id).
+        Path gordFile = tableWorkDir.resolve("gortable_own_commit_id.gord");
+        Files.write(gordFile, "a.gor\ttagA\n".getBytes());
+        Files.write(tableWorkDir.resolve("b.gor"), "Chrom\tPos\nchr1\t1\n".getBytes());
+        Files.write(tableWorkDir.resolve("c.gor"), "Chrom\tPos\nchr1\t1\n".getBytes());
+
+        GorDictionaryTable writer = new GorDictionaryTable.Builder<>(gordFile).build();
+        writeInTransaction(writer, "b.gor", "tagB");  // Gives a serial.
+        String idBeforeCommit = writer.getId();
+
+        writeInTransaction(writer, "c.gor", "tagC");
+        String id = writer.getId();
+        writer.reload();
+
+        Assert.assertNotEquals("Id should follow the new serial", idBeforeCommit, id);
+        Assert.assertEquals(id, writer.getId());
+        Assert.assertEquals(new GorDictionaryTable.Builder<>(gordFile).build().getId(), id);
     }
 
     @Test
