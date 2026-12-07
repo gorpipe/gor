@@ -198,8 +198,8 @@ and `children()`.
 | Node | Meaning |
 |---|---|
 | `Merge` | Interleave two ordered streams; rows level in position go left first, or by `-c` columns |
-| `Join` | Inner snp-snp or snp-seg join |
-| `LeftJoin` | Left outer join; emits left row with empty right columns on no match |
+| `Join` | JOIN -snpsnp of a file: rows at the same position, inner; any other kind of join or option runs on old gorpipe |
+| `LeftJoin` | LEFTJOIN -snpsnp, or JOIN -snpsnp -l: a left row without a match gets empty right columns, or `-e`'s value |
 | `VarJoin` | Old gorpipe's VARJOIN: the same variant joined — spans over the Ref, compared within `-span`, alleles making the same sequence — with -r, -l, -e, -i, -n, -ic, -rprefix, -norm/-nonorm, -span, -maxseg, -as and the Ref/Alt column options; any other option runs on old gorpipe |
 
 ### Expression tree (`LogicalExpr`)

@@ -89,7 +89,7 @@ public class JoinTest {
             public String queryId() { return "t"; }
             public DataSource open(String path) { return path.equals("L") ? left : right; }
         };
-        List<String> rows = run(ctx, "gor L | join R");
+        List<String> rows = run(ctx, "gor L | join -snpsnp R");
         assertEquals(2, rows.size());
         assertEquals("chr1\t100\tA\t10", rows.get(0));
         assertEquals("chr1\t300\tC\t30", rows.get(1));
@@ -111,7 +111,7 @@ public class JoinTest {
             public String queryId() { return "t"; }
             public DataSource open(String path) { return path.equals("L") ? left : right; }
         };
-        List<String> rows = run(ctx, "gor L | leftjoin R");
+        List<String> rows = run(ctx, "gor L | leftjoin -snpsnp R");
         assertEquals(2, rows.size());
         assertEquals("chr1\t100\tA\t10", rows.get(0));
         assertEquals("chr1\t200\tB\t", rows.get(1));
@@ -133,7 +133,7 @@ public class JoinTest {
             public String queryId() { return "t"; }
             public DataSource open(String path) { return path.equals("L") ? left : right; }
         };
-        List<String> rows = run(ctx, "gor L | join R");
+        List<String> rows = run(ctx, "gor L | join -snpsnp R");
         assertEquals(4, rows.size()); // 2x2 cross-product
     }
 
@@ -156,9 +156,36 @@ public class JoinTest {
             public String queryId() { return "t"; }
             public DataSource open(String path) { return path.equals("L") ? left : right; }
         };
-        List<String> rows = run(ctx, "gor L | join R");
+        List<String> rows = run(ctx, "gor L | join -snpsnp R");
         assertEquals(2, rows.size());
         assertEquals("chr1\t100\tA\tX", rows.get(0));
         assertEquals("chr1\t100\tA\tY", rows.get(1));
+    }
+
+    /**
+     * A JOIN gornew does not run natively is left to old gorpipe, which is not here, so it is
+     * refused rather than run some other way: read natively, its options were taken for the
+     * right file's name, and a -snpseg, -ic or -f join answered as a plain -snpsnp one.
+     */
+    @Test
+    public void joinsGornewDoesNotRunAreLeftToOldGorpipe() {
+        MemoryDataSource src = new MemoryDataSource(schema("A"), List.of());
+        ExecutionContext ctx = new ExecutionContext() {
+            public Path projectRoot() { return Paths.get("."); }
+            public int parallelism() { return 1; }
+            public String queryId() { return "t"; }
+            public DataSource open(String path) { return src; }
+        };
+        for (String q : List.of("gor L | join R", "gor L | join -snpseg R", "gor L | join -snpsnp -ic R",
+                "gor L | join -snpsnp -n R", "gor L | join -snpsnp -f 5 R", "gor L | join -snpsnp -e x R",
+                "gor L | join -snpsnp -xl A -xr A R", "gor L | leftjoin R", "gor L | join -snpsnp R S")) {
+            try {
+                run(ctx, q);
+                org.junit.Assert.fail(q + " ran natively");
+            } catch (IllegalArgumentException expected) {
+                org.junit.Assert.assertTrue(q + ": " + expected.getMessage(),
+                        expected.getMessage().contains("implemented natively"));
+            }
+        }
     }
 }

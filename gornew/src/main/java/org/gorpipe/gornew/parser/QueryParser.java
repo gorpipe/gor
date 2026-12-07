@@ -725,24 +725,57 @@ public final class QueryParser {
         return merge;
     }
 
+    /**
+     * JOIN and LEFTJOIN. gornew implements the point-on-point join, {@code -snpsnp}, of a file:
+     * JOIN's inner form, and its outer form — LEFTJOIN, or JOIN {@code -l} — with {@code -e} for
+     * what a left row without a match is given. Every other form — another kind of join, or any
+     * other option — runs on old gorpipe through its adapter, so it answers, or fails, as old
+     * gorpipe does; read natively, such an option was taken for the file's name.
+     */
     private LogicalPlan parseJoin(LogicalPlan input, String args, boolean leftOuter) {
+        LogicalPlan plan = nativeJoin(input, args, leftOuter);
+        if (plan != null) return plan;
+        String name = leftOuter ? "leftjoin" : "join";
+        if (oldCommands == null) {
+            throw new IllegalArgumentException(name.toUpperCase(java.util.Locale.ROOT) + " " + args
+                    + ": these options are not implemented natively, and old gorpipe is not on the classpath");
+        }
+        return oldCommand(input, name, args);
+    }
+
+    /** The native join, or null if the arguments ask for anything it does not do. */
+    private LogicalPlan nativeJoin(LogicalPlan input, String args, boolean leftOuter) {
         List<String> toks = tokenizeArgs(args);
         String path = null;
-        String empty = "";
+        String empty = null;
+        boolean snpsnp = false;
+        boolean left = leftOuter;
         for (int i = 0; i < toks.size(); i++) {
-            String t = toks.get(i).toLowerCase();
-            if (t.equals("-snpsnp") || t.equals("-l")) continue; // recognised flags, no-op for now
-            if (t.equals("-e")) {
-                if (i + 1 >= toks.size()) throw new IllegalArgumentException("-e requires a value");
+            String raw = toks.get(i);
+            String t = raw.toLowerCase(java.util.Locale.ROOT);
+            if (t.equals("-snpsnp")) {
+                if (snpsnp) return null;
+                snpsnp = true;
+            } else if (t.equals("-l") && !leftOuter) {
+                if (left) return null;
+                left = true;
+            } else if (t.equals("-e")) {
+                if (empty != null || i + 1 >= toks.size()) return null;
                 empty = toks.get(++i);
+                if (empty.startsWith("'") || empty.startsWith("\"")) return null;
+            } else if (t.startsWith("-") || path != null) {
+                return null;
             } else {
-                path = toks.get(i);
+                path = raw;
             }
         }
-        if (path == null) throw new IllegalArgumentException((leftOuter ? "leftjoin" : "join") + " requires a path");
+        // Old gorpipe asks for the kind of join, and -e only fills the rows of an outer join.
+        if (!snpsnp || path == null || (empty != null && !left)) return null;
         DataSource rightSrc = ctx.open(path);
         LogicalPlan right = new Scan(path, rightSrc);
-        return leftOuter ? new LeftJoin(input, right, empty) : new Join(input, right, empty);
+        if (!right.schema().genomicOrdered()) return null;
+        String fill = empty == null ? "" : empty;
+        return left ? new LeftJoin(input, right, fill) : new Join(input, right, fill);
     }
 
     /**

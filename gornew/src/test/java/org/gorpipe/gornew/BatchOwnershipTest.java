@@ -116,7 +116,7 @@ public class BatchOwnershipTest {
 
     @Test
     public void joinReleasesEveryBatch() {
-        assertNoLeak("gor x.gor | join " + gor);
+        assertNoLeak("gor x.gor | join -snpsnp " + gor);
     }
 
     @Test

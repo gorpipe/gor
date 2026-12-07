@@ -127,6 +127,15 @@ public class NativeVsOldCommandTest {
             {"leftjoin", "gor in.gor | leftjoin -snpsnp other.gor"},
             // Columns dropped before a step that says what it reads.
             {"leftjoin", "gor in.gor | leftjoin -snpsnp other.gor | select Chrom,Pos,Word,Tag"},
+            // JOIN's other forms and options run on old gorpipe; -l and -e are the native left join.
+            {"join", "gor in.gor | join -snpsnp -l other.gor"},
+            {"join", "gor in.gor | join -snpsnp -l -e NA other.gor"},
+            {"leftjoin", "gor in.gor | leftjoin -snpsnp -e NA other.gor"},
+            {"join", "gor in.gor | join -snpsnp -ic other.gor"},
+            {"join", "gor in.gor | join -snpsnp -n other.gor"},
+            {"join", "gor in.gor | join -snpsnp -f 15 other.gor"},
+            {"join", "gor in.gor | join -snpsnp -f 15 other.gor | select Chrom,Pos,Num,Tag"},
+            {"join", "gor in.gor | join -snpsnp -i other.gor"},
             {"atmax", "gor in.gor | atmax 100 Num | select Chrom,Pos,Word"}};
 
     @BeforeClass
