@@ -14,6 +14,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * A commit publishes the main file (lines) and the meta file (header, serial) with two separate moves.  These tests
@@ -112,12 +113,73 @@ public class UTestTableCommitOrdering {
         Assert.assertEquals("Reader saw a serial newer than the content", List.of(), violations);
     }
 
+    @Test
+    public void mainFileMoveDoesNotPublishMetaGord() throws IOException {
+        MetaWatchFileReader fileReader = new MetaWatchFileReader(tablePath);
+        assertMainFileMoveLeavesMeta(fileReader,
+                new GorDictionaryTable.Builder<>(tablePath.toUri().toString()).fileReader(fileReader).build());
+    }
+
+    @Test
+    public void mainFileMoveDoesNotPublishMetaNord() throws IOException {
+        Path nordPath = root.resolve("commitorder.nord");
+        MetaWatchFileReader fileReader = new MetaWatchFileReader(nordPath);
+        assertMainFileMoveLeavesMeta(fileReader,
+                new NorDictionaryTable.Builder<>(nordPath.toUri().toString()).fileReader(fileReader).build());
+    }
+
+    /**
+     * The move onto the main file must not also move the meta file: the file reader moves a file's meta along with it
+     * (before the file itself), so the temp meta must not be named as the temp main file's meta.
+     */
+    private void assertMainFileMoveLeavesMeta(MetaWatchFileReader fileReader, DictionaryTable writer) {
+        writer.save();
+        writer.insert("f0.gor\tPN0");
+        writer.save();
+        Assert.assertTrue("Main file should have been moved", fileReader.mainMoves > 0);
+        Assert.assertEquals("Meta file published with the main file", List.of(), fileReader.violations);
+    }
+
     private DictionaryTable createWriter(WindowHookFileReader fileReader) {
         return new GorDictionaryTable.Builder<>(tablePath.toUri().toString()).fileReader(fileReader).build();
     }
 
     private static long serial(DictionaryTable table) {
         return Long.parseLong(table.getProperty(TableHeader.HEADER_SERIAL_KEY));
+    }
+
+    /**
+     * File reader that records a violation when a move onto the table's main file also changes its meta file.
+     */
+    private static class MetaWatchFileReader extends DriverBackedFileReader {
+        private final String mainFileName;
+        private final Path metaPath;
+        private final List<String> violations = new ArrayList<>();
+        private int mainMoves = 0;
+
+        MetaWatchFileReader(Path tablePath) {
+            super("");
+            this.mainFileName = tablePath.getFileName().toString();
+            this.metaPath = tablePath.resolveSibling(mainFileName + ".meta");
+        }
+
+        @Override
+        public String move(String source, String dest) throws IOException {
+            boolean ontoMain = dest.endsWith("/" + mainFileName);
+            String metaBefore = ontoMain ? readMeta() : null;
+            String result = super.move(source, dest);
+            if (ontoMain) {
+                mainMoves++;
+                if (!Objects.equals(metaBefore, readMeta())) {
+                    violations.add("meta changed by the move of " + source);
+                }
+            }
+            return result;
+        }
+
+        private String readMeta() throws IOException {
+            return Files.exists(metaPath) ? Files.readString(metaPath) : null;
+        }
     }
 
     /**
