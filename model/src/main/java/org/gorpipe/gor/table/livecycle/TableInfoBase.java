@@ -7,7 +7,6 @@ import org.gorpipe.exceptions.GorException;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.linkfile.LinkFile;
-import org.gorpipe.gor.driver.meta.SourceReference;
 import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
 import org.gorpipe.gor.driver.meta.DataType;
 import org.gorpipe.gor.model.FileReader;
@@ -45,13 +44,14 @@ public abstract class TableInfoBase implements TableInfo {
     protected static final boolean FORCE_SAME_COLUMN_NAMES = Boolean.parseBoolean(System.getProperty("gor.table.validate.columnNames", "true"));
     public static final String HISTORY_DIR_NAME = "history";
 
-    private String path;                // Path to the tables gord file (currently absolute instead of real for compatibility with older code).
+    private volatile String path;       // Path to the tables gord file (currently absolute instead of real for compatibility with older code).  volatile: reload of a link table moves it (see reloadLink).
     private final String folderPath;    // Path to the table folder.  The table folder is hidden folder that sits next to the
                                         // table and contains various files related to it.
     private final String linkPath;      // Path to the link file.
     private final String rootUri;       // uri to table root (just to improve performance when working with uri's).
     private String name;          // Name of the table.
-    protected volatile String id = null;         // Unique id (based on full path (and possibly timestamp), just so we don't always have to refer to full path).  volatile: lazily computed in getId() without synchronization.
+    protected volatile String id = null;         // Unique id (based on full path (and possibly timestamp), just so we don't always have to refer to full path).  volatile: lazily computed in getId().
+    private final Object idLock = new Object();  // Guards computing id and moving path+id together, so an id is never published for a path it was not computed from.
 
     protected TableHeader header; // Header info.
 
@@ -119,7 +119,9 @@ public abstract class TableInfoBase implements TableInfo {
     }
 
     protected void setPath(String path) {
-        this.path = path;
+        synchronized (idLock) {
+            this.path = path;
+        }
     }
 
     @Override
@@ -169,21 +171,28 @@ public abstract class TableInfoBase implements TableInfo {
      * @return ID for the table.
      */
     public String getId() {
-        // Lazy initialization.
-        if (this.id == null) {
-            if (this.header.getProperty(TableHeader.HEADER_SERIAL_KEY) == null) {
-                loadMeta();
-            }
-            String serial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
-            serial = serial != null ? serial : "";
-            try {
-                this.id = this.fileReader.resolveUrl(path).getSourceMetadata().getUniqueId() + serial;
-            } catch (GorResourceException e) {
-                // Assuming we could not access the source meta.
-                this.id = Util.md5(this.path) + serial;
-            }
+        String current = this.id;
+        if (current != null) {
+            return current;
         }
-        return this.id;
+        // Lazy initialization.  Under idLock so a concurrent reload that moves a link table to a new version can not
+        // interleave: the id is computed from, and published for, the path that is current while it is computed.
+        synchronized (idLock) {
+            if (this.id == null) {
+                if (this.header.getProperty(TableHeader.HEADER_SERIAL_KEY) == null) {
+                    loadMeta();
+                }
+                String serial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
+                serial = serial != null ? serial : "";
+                try {
+                    this.id = this.fileReader.resolveUrl(path).getSourceMetadata().getUniqueId() + serial;
+                } catch (GorResourceException e) {
+                    // Assuming we could not access the source meta.
+                    this.id = Util.md5(this.path) + serial;
+                }
+            }
+            return this.id;
+        }
     }
 
     public String getProjectPath() {
@@ -223,14 +232,23 @@ public abstract class TableInfoBase implements TableInfo {
      * new version since this object was loaded; without this a writer would save over that version and drop its changes.
      */
     protected void reloadLink() {
-        // Not safeCheckExists: if the link can not be read, fail rather than stay on (and save over) an old version.
-        if (linkPath == null || !fileReader.exists(linkPath)) {
-            // Not a link table, or a new one that has not been saved yet.
+        if (linkPath == null) {
             return;
         }
-        // Simple (V0) link files are cached, and the cache does not see a rewrite by another process (other node,
-        // gormanager CLI).  Drop the cached content so the link is read again.
-        try (var linkSource = fileReader.resolveDataSource(new SourceReference(linkPath))) {
+        // Errors propagate (not fileReader.exists, which reports them as "does not exist"): if the link can not be
+        // read, fail rather than stay on, and save over, an old version.
+        // The link file itself (resolveDataSource does not follow links), through the reader's source reference so
+        // the project root, security context and url conversion apply as for any other read.
+        try (var linkSource = fileReader.resolveDataSource(fileReader.createSourceReference(linkPath, false))) {
+            if (linkSource == null) {
+                throw new GorResourceException("No source found for link file " + linkPath, linkPath);
+            }
+            if (!linkSource.exists()) {
+                // A new link table that has not been saved yet.
+                return;
+            }
+            // Simple (V0) link files are cached, and the cache does not see a rewrite by another process (other
+            // node, gormanager CLI).  Drop the cached content so the link is read again.
             if (linkSource instanceof StreamSource streamSource) {
                 LinkFile.invalidateCachedContent(streamSource);
             }
@@ -239,12 +257,17 @@ public abstract class TableInfoBase implements TableInfo {
         }
         String latest;
         try (var linkFileSource = resolveGordUrl(linkPath)) {
-            latest = linkFileSource != null ? linkFileSource.getProjectLinkFileContent() : null;
+            if (linkFileSource == null) {
+                throw new GorResourceException("Could not resolve link file " + linkPath, linkPath);
+            }
+            latest = linkFileSource.getProjectLinkFileContent();
         }
-        if (latest != null && !latest.equals(this.path)) {
-            log.debug("Link table {} moved from {} to {}", getName(), this.path, latest);
-            this.path = latest;
-            this.id = null;  // The id is based on the version path.
+        synchronized (idLock) {
+            if (latest != null && !latest.equals(this.path)) {
+                log.debug("Link table {} moved from {} to {}", getName(), this.path, latest);
+                this.path = latest;
+                this.id = null;  // The id is based on the version path.
+            }
         }
     }
 
@@ -398,7 +421,7 @@ public abstract class TableInfoBase implements TableInfo {
      */
     protected DataSource resolveGordUrl(String path) {
         var source = fileReader.resolveUrl(path);
-        while (source.isDirectory()) {
+        while (source != null && source.isDirectory()) {
             path = source.getPath().resolve(GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME).toString();
             source = fileReader.resolveUrl(path);
         }

@@ -23,6 +23,9 @@
 package org.gorpipe.gor.table;
 
 import org.apache.commons.io.FileUtils;
+import org.gorpipe.exceptions.GorResourceException;
+import org.gorpipe.gor.driver.DataSource;
+import org.gorpipe.gor.driver.meta.SourceReference;
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
 import org.gorpipe.gor.table.lock.ExclusiveFileTableLock;
@@ -215,6 +218,58 @@ public class UTestGorDictionaryTableVersioned {
         Assert.assertEquals("Reload should move to the version the other process wrote",
                 gordFile.resolve("version.v2.gord").toString(), stale.getPath());
         Assert.assertEquals(2, stale.getEntries().size());
+    }
+
+    @Test
+    public void testReloadSeesVersionFromOtherProcessProjectRelativePath() throws IOException {
+        String tableName = "gortable_other_process_relative";
+        Path gordFile = createLinkTable(tableName);
+        Files.write(gordFile.resolve("thedict.gord.link"), "version.v1.gord".getBytes());
+
+        // As the table service: reader rooted at the project, table path relative to it.
+        var reader = new DriverBackedFileReader("", tableWorkDir.toString());
+        GorDictionaryTable stale = new GorDictionaryTable.Builder<>(tableName + ".gord").fileReader(reader).build();
+        Assert.assertEquals(1, stale.getEntries().size());
+
+        Files.write(gordFile.resolve("version.v2.gord"), "a.gor\ttagA\nb.gor\ttagB\n".getBytes());
+        Files.write(gordFile.resolve("thedict.gord.link"), "version.v2.gord".getBytes());
+
+        stale.reload();
+
+        Assert.assertTrue("Reload should move to the version the other process wrote, was " + stale.getPath(),
+                stale.getPath().endsWith("version.v2.gord"));
+        Assert.assertEquals(2, stale.getEntries().size());
+    }
+
+    @Test
+    public void testReloadFailsWhenLinkCanNotBeResolved() throws IOException {
+        Path gordFile = createLinkTable("gortable_link_error");
+        var reader = new FailingLinkReader();
+        GorDictionaryTable table = new GorDictionaryTable.Builder<>(gordFile).fileReader(reader).build();
+        String version = table.getPath();
+
+        reader.failLinks = true;
+
+        // Staying on the loaded version would let a writer save over a newer one.
+        Assert.assertThrows(GorResourceException.class, table::reload);
+        Assert.assertEquals(version, table.getPath());
+    }
+
+    /** Reader whose link file resolution fails on demand (as a storage or permission error would). */
+    private static class FailingLinkReader extends DriverBackedFileReader {
+        volatile boolean failLinks = false;
+
+        FailingLinkReader() {
+            super("");
+        }
+
+        @Override
+        public DataSource resolveUrl(SourceReference sourceReference) {
+            if (failLinks && sourceReference.getUrl().endsWith(".link")) {
+                throw new GorResourceException("Simulated failure", sourceReference.getUrl());
+            }
+            return super.resolveUrl(sourceReference);
+        }
     }
 
     @Test
