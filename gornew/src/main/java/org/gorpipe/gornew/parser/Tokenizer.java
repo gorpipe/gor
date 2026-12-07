@@ -7,7 +7,7 @@ public final class Tokenizer {
 
     public enum Type {
         IDENT, STRING, NUMBER, EQ, NE, LT, LE, GT, GE, LPAREN, RPAREN, COMMA, EOF, AND, OR,
-        PLUS, MINUS, STAR, SLASH, PERCENT
+        PLUS, MINUS, STAR, SLASH, PERCENT, TILDE
     }
 
     public record Token(Type type, String text, int pos) {}
@@ -98,6 +98,9 @@ public final class Tokenizer {
                 i++;
             } else if (c == '/') {
                 out.add(new Token(Type.SLASH, "/", start));
+                i++;
+            } else if (c == '~') {
+                out.add(new Token(Type.TILDE, "~", start));
                 i++;
             } else if (c == '%') {
                 out.add(new Token(Type.PERCENT, "%", start));

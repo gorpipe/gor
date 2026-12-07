@@ -270,7 +270,13 @@ whose batch fails finds the row (`RowsBeforeFailure`), passes on the rows before
 only if more is asked of it, releasing its input batch either way.
 Text is checked for what can start a number before it is parsed, so a column of names costs no
 exception a row (bench case `calc-float`: the same rows as old gorpipe, 30–46 MB allocated
-against its 188–217). Anything else — other functions, `~`, LIKE, `+` joining text, text compared with
+against its 188–217). FORM, GFORM and EFORM are native of a number with a width and precision
+written as whole numbers that make a format: `String.format` in the root locale, NaN written
+bare. Text LIKE, RLIKE or `~` a quoted pattern is native: old gorpipe matches the whole text
+against a Java regular expression, LIKE turning `*` into `.*` and `?` into `.` and leaving every
+other character to the expression, `~` doing so upper-cased; a pattern that does not compile is
+old gorpipe's (bench case `calc-form-like`: the same rows, 117–164 MB against 362–404).
+Anything else — other functions, `~`, LIKE or RLIKE of a column of numbers, `+` joining text, text compared with
 a number, a CALC whose result is a condition, a quoted value with a backslash (an escape to old
 gorpipe) or in double quotes — becomes an `OldCommand` when old gorpipe is on the classpath;
 without it, gornew's own evaluation answers or refuses. The decision is made in two steps: while

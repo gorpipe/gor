@@ -584,6 +584,16 @@ public class ColumnFlowTest {
                     {"gor plain.gor | calc x float(Count, 0)", "OldCommand"},
                     {"gor plain.gor | where isint(Count)", "OldCommand"},
                     {"gor plain.gor | calc x isfloat(Gene)", "OldCommand"},
+                    // FORM with a width and precision that make a format, and text LIKE, RLIKE or
+                    // ~ a pattern that makes a regular expression, are gornew's.
+                    {"gor plain.gor | calc x form(Count, 6, 2)", "Calc"},
+                    {"gor plain.gor | calc x gform(Count / 3, 8, 3)", "Calc"},
+                    {"gor plain.gor | where Gene like 'A*' or Gene ~ 'b?' or Gene rlike '[0-9]+'", "Selection"},
+                    {"gor plain.gor | calc x form(Count, 0, 2)", "OldCommand"},
+                    {"gor plain.gor | calc x form(Count, Count, 2)", "OldCommand"},
+                    {"gor plain.gor | where Gene like '('", "OldCommand"},
+                    {"gor plain.gor | where Count like '5*'", "OldCommand"},
+                    {"gor plain.gor | where Gene like Gene", "OldCommand"},
                     // A negative whole number is an int, as old gorpipe has it, not a long.
                     {"gor plain.gor | calc x if(Count > 500, -1, 0)", "Calc"},
                     {"gor plain.gor | calc x if(Count > 500, Gene, Count)", "OldCommand"},

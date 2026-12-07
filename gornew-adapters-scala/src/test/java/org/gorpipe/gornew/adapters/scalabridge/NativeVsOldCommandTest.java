@@ -87,6 +87,12 @@ public class NativeVsOldCommandTest {
             {"calc", "gor in.gor | calc t if(Num > 2, '7.9', '-2.5') | calc x int(t)"},
             {"where", "gor in.gor | where isfloat(Word) and float(Word) > 1 or Num > 3"},
             {"where", "gor in.gor | where not(isint(Word)) and int(Frac * 3) > 1"},
+            // FORM of a number worked out as a double; LIKE, RLIKE and ~ of text.
+            {"calc", "gor in.gor | calc x form(Frac, 6, 3) | calc y form(Num, 4, 1) | calc z gform(Num / 7, 8, 2)"},
+            {"calc", "gor in.gor | calc x eform(Frac * 1000, 12, 3) + '|' + form(Num, -5, 0)"},
+            {"where", "gor in.gor | where Word like '*an*' or Word ~ 'X' or Word rlike 'ch.*y'"},
+            {"calc", "gor in.gor | calc x if(Word like '?????', 'five', 'other')"},
+            {"where", "gor in.gor | where not(Word like '') and Word ~ '*E*'"},
             {"select", "gor in.gor | select Chrom,Pos,Word"},
             {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
             // Sources old gorpipe reads: dictionaries, several files, and GOR and NOR options.

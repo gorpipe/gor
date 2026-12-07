@@ -2,7 +2,9 @@ package org.gorpipe.gornew.parser;
 
 import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.functions.FormFn;
 import org.gorpipe.gornew.functions.InFn;
+import org.gorpipe.gornew.functions.MatchFn;
 import org.gorpipe.gornew.logical.BinaryExpr;
 import org.gorpipe.gornew.logical.Column;
 import org.gorpipe.gornew.logical.FunctionCall;
@@ -19,7 +21,8 @@ import java.util.Set;
  * numbers or two strings, arithmetic on numbers, UPPER, LOWER and LEN, SUBSTR of text with a
  * start and a stop, IF with two numbers or two texts to choose from, NOT of a condition, text
  * IN a list of quoted values, FLOAT and INT of a number or text, FLOAT of text with a number for
- * a default, and ISINT and ISFLOAT of text. SUBSTR answers alike wherever old gorpipe answers; where old
+ * a default, ISINT and ISFLOAT of text, FORM, GFORM and EFORM of a number with a width and a
+ * precision written out, and text LIKE, RLIKE or ~ a quoted pattern. SUBSTR answers alike wherever old gorpipe answers; where old
  * gorpipe fails — a start past the stop or the end of the text — gornew cuts to what there is.
  * Anything else — another function, '+' joining text, a comparison of text with a number, a
  * quoted value with a backslash, which old gorpipe reads as an escape — is old gorpipe's, which
@@ -33,7 +36,8 @@ import java.util.Set;
 final class NativeExpressions {
 
     private static final Set<String> FUNCTIONS = Set.of("upper", "lower", "len", "substr", "if", "not",
-            InFn.NAME, "float", "int", "isint", "isfloat");
+            InFn.NAME, "float", "int", "isint", "isfloat", "form", "gform", "eform",
+            MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE);
 
     /** Whether the function takes this many arguments, as old gorpipe has it. */
     private static boolean arity(String fn, int n) {
@@ -41,6 +45,8 @@ final class NativeExpressions {
             case "substr", "if" -> n == 3;
             case InFn.NAME -> n >= 2;
             case "float" -> n == 1 || n == 2;
+            case "form", "gform", "eform" -> n == 3;
+            case MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE -> n == 2;
             default -> n == 1;
         };
     }
@@ -62,6 +68,24 @@ final class NativeExpressions {
 
     private static boolean isWhole(DataType t) {
         return t == DataType.INT || t == DataType.LONG;
+    }
+
+    private static boolean formats(String pattern) {
+        try {
+            String.format(Locale.ROOT, pattern, 1.0);
+            return true;
+        } catch (java.util.IllegalFormatException e) {
+            return false;
+        }
+    }
+
+    private static boolean compiles(String regex) {
+        try {
+            java.util.regex.Pattern.compile(regex);
+            return true;
+        } catch (java.util.regex.PatternSyntaxException e) {
+            return false;
+        }
     }
 
     private static boolean numberOrText(DataType t) {
@@ -93,6 +117,16 @@ final class NativeExpressions {
             case "int" -> numberOrText(f.args().get(0).resolveType(in));
             // Old gorpipe tests the text as written, which gornew holds only for text.
             case "isint", "isfloat" -> f.args().get(0).resolveType(in) == DataType.STRING;
+            // A number with a width and a precision written as whole numbers that make a format.
+            case "form", "gform", "eform" -> f.args().get(0).resolveType(in).isNumeric()
+                    && f.args().get(1) instanceof Literal w && w.type() == DataType.INT
+                    && f.args().get(2) instanceof Literal p && p.type() == DataType.INT
+                    && formats(FormFn.pattern((Integer) w.value(), (Integer) p.value(), FormFn.conversionOf(fn)));
+            // Text against a quoted pattern that makes a regular expression; old gorpipe matches a
+            // column of numbers as the text written, which gornew does not hold.
+            case MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE -> f.args().get(0).resolveType(in) == DataType.STRING
+                    && f.args().get(1) instanceof Literal l && l.value() instanceof String pattern
+                    && compiles(MatchFn.regex(fn, pattern));
             default -> f.args().get(0).resolveType(in) == DataType.STRING
                     && f.args().stream().skip(1).allMatch(a -> isWhole(a.resolveType(in)));
         };

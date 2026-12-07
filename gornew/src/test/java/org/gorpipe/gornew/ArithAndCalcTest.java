@@ -163,6 +163,28 @@ public class ArithAndCalcTest {
                 () -> run(ctx, "gor sample.gor | where if(Pos < 300, 1.0, float(Ref)) > 0"));
     }
 
+    @Test
+    public void formWritesANumberAsOldGorpipeDoes() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        assertEquals(List.of("100\t100.00\t 33.3\t1.0e+02\t100   "),
+                run(ctx, "gor sample.gor | calc f form(Pos, 6, 2) | calc g form(Pos / 3, 5, 1) "
+                        + "| calc e eform(Pos, 6, 1) | calc l form(Pos, -6, 0) | top 1 | select Pos,f,g,e,l"));
+        // NaN is written without the width.
+        assertEquals(List.of("NaN"), run(ctx, "gor sample.gor | calc x form(0 / 0.0, 8, 2) | top 1 | select x"));
+    }
+
+    @Test
+    public void likeRlikeAndTildeMatchTheWholeText() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        assertEquals(List.of("100", "150"), run(ctx, "gor sample.gor | where Ref like 'A*' | select Pos"));
+        assertEquals(List.of("100", "150"), run(ctx, "gor sample.gor | where Ref ~ 'a' | select Pos"));
+        assertEquals(List.of(), run(ctx, "gor sample.gor | where Ref like 'a'"));
+        assertEquals(List.of("chr1"), run(ctx, "gor sample.gor | where Chrom rlike 'chr[1]' | top 1 | select Chrom"));
+        // LIKE leaves every character but * and ? to the regular expression, as old gorpipe does.
+        assertEquals(5, run(ctx, "gor sample.gor | where Chrom like 'chr.'").size());
+        assertEquals(List.of(), run(ctx, "gor sample.gor | where Chrom like 'chr'"));
+    }
+
     private static List<String> run(ExecutionContext ctx, String query) {
         var logical = new QueryParser(ctx).parse(query);
         var optimized = Optimizer.defaults().optimize(logical);

@@ -18,6 +18,12 @@ public final class FunctionRegistry {
         register(new IntFn());
         register(IsNumberFn.isInt());
         register(IsNumberFn.isFloat());
+        register(FormFn.form());
+        register(FormFn.gform());
+        register(FormFn.eform());
+        register(MatchFn.like());
+        register(MatchFn.rlike());
+        register(MatchFn.tilde());
     }
 
     private FunctionRegistry() {}

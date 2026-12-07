@@ -99,6 +99,14 @@
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
+- id: calc-form-like
+  behavior: "FORM, the formatting CALC uses most, and LIKE and ~, the pattern matches WHERE uses
+    most"
+  query: "gor ${DS} | calc v form(Val, 6, 3) | calc c form(Count / 3, 8, 1) | where Gene like 'GENE1*' or Gene ~ '*99?'"
+  shapes: [uniform, nullheavy]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
 - id: select-calc
   behavior: "narrow the columns, then add one — the scan should read only what survives"
   query: "gor ${DS} | select Chrom,Pos,Count | calc Twice Count * 2"

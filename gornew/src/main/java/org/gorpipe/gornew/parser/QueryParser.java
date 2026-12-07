@@ -5,6 +5,7 @@ import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.ExecutionContext;
 import org.gorpipe.gornew.sources.NorFileDataSource;
+import org.gorpipe.gornew.functions.MatchFn;
 import org.gorpipe.gornew.logical.AggFn;
 import org.gorpipe.gornew.logical.AggSpec;
 import org.gorpipe.gornew.logical.BinaryExpr;
@@ -1393,6 +1394,21 @@ public final class QueryParser {
             if (peek().type() == Type.IDENT && peek().text().equalsIgnoreCase("in")
                     && pos + 1 < tokens.size() && tokens.get(pos + 1).type() == Type.LPAREN) {
                 return parseIn(left);
+            }
+            String match = peek().type() == Type.TILDE ? MatchFn.TILDE
+                    : peek().type() != Type.IDENT ? null
+                    : peek().text().equalsIgnoreCase("like") ? MatchFn.LIKE
+                    : peek().text().equalsIgnoreCase("rlike") ? MatchFn.RLIKE : null;
+            if (match != null) {
+                // Old gorpipe takes only a quoted pattern; anything else is not parsed here, and the
+                // step is old gorpipe's.
+                advance();
+                Token pattern = advance();
+                if (pattern.type() != Type.STRING) {
+                    throw new IllegalArgumentException("A pattern in quotes expected at " + pattern.pos());
+                }
+                return new org.gorpipe.gornew.logical.FunctionCall(match,
+                        java.util.List.of(left, Literal.ofString(pattern.text())));
             }
             Type t = peek().type();
             BinaryOp op = switch (t) {

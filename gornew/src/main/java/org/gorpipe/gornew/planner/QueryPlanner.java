@@ -283,7 +283,7 @@ public class QueryPlanner {
     private static DataType argContext(String fn, DataType argType) {
         if (!argType.isNumeric()) return null;
         return switch (fn.toLowerCase(java.util.Locale.ROOT)) {
-            case "float" -> DataType.DOUBLE;
+            case "float", "form", "gform", "eform" -> DataType.DOUBLE;
             case "int" -> argType == DataType.DOUBLE ? DataType.DOUBLE : DataType.LONG;
             default -> null;
         };
