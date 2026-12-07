@@ -494,7 +494,10 @@ refined, its entry here is updated rather than a new one added.
        appending computed columns (CALCIFMISSING: read what the expression names); commands
        appending columns from the columns their options name (RANK, GRANNO: read the column
        ranked and those grouped by or aggregated; rows PRESERVED but for RANK -rmax and GRANNO
-       -range);
+       -range; COLSPLIT: reads the column split, rows PRESERVED; MAP, MULTIMAP, INSET: read the
+       `-c` columns — INSET FILTERED, or PRESERVED with -b; MAP PRESERVED with -m and without
+       -not or -l; neither -ordered nor -cartesian is claimed); SPLIT (reads the columns it splits,
+       makes them anew, copies the rest); FIRST, as TOP;
      - **per-command** adapters that describe one command exactly (REPLACE: reads the columns it
        replaces and what the expression names; WHERE, TOP, SORT -c run as old commands over row
        views in `AdapterPlanner`).

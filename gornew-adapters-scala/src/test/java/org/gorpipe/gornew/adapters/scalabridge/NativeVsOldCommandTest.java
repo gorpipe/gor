@@ -68,6 +68,19 @@ public class NativeVsOldCommandTest {
             {"granno", "gor in.gor | granno 30 -count -gc Word"},
             {"granno", "gor in.gor | granno 30 -range -sum -ic Num | select Chrom,Pos,Sum_Num"},
             {"rank", "gor in.gor | rank 30 Num -q -z -c"},
+            {"first", "gor in.gor | first 7 | select Chrom,Pos,Num"},
+            {"colsplit", "gor in.gor | colsplit Frac 2 F -s . | select Chrom,Pos,F_1,F_2"},
+            {"colsplit", "gor list.gor | colsplit List 3 L -o -m NA"},
+            {"map", "gor in.gor | map -c Word words.tsv -m none | select Chrom,Pos,Score"},
+            {"map", "gor in.gor | map -c Word words.tsv -m none"},
+            {"map", "gor in.gor | map -c Word words.tsv | select Chrom,Pos,Kind"},
+            {"map", "gor in.gor | map -c Word -n Kind words.tsv -not -m q"},
+            {"multimap", "gor in.gor | multimap -c Word words.tsv | select Chrom,Pos,Score"},
+            {"inset", "gor in.gor | inset -c Word words.tsv | select Chrom,Pos,Num"},
+            {"inset", "gor in.gor | inset -c Word words.tsv -not | select Chrom,Pos"},
+            {"inset", "gor in.gor | inset -c Word words.tsv -b | select Chrom,Pos,inSet"},
+            {"split", "gor list.gor | split List | select Chrom,Pos,List"},
+            {"split", "gor list.gor | split List"},
             {"rank", "gor in.gor | rank genome Frac -gc Word -o desc -q -c"},
             {"granno", "gor in.gor | granno 30 -count -cdist -sum -avg -max -min -ic Num -fc Frac"},
             {"granno", "gor in.gor | granno 30 -ordered -count -sum -ic Num -gc Word"},
@@ -199,7 +212,8 @@ public class NativeVsOldCommandTest {
     public void rowHoldingCommandsAnswerTheSameWhereverBatchesEnd() throws IOException {
         Path root = fixture();
         for (String[] q : QUERIES) {
-            if (!Set.of("merge", "atmax", "atmin", "rank", "granno").contains(q[0])) continue;
+            if (!Set.of("merge", "atmax", "atmin", "rank", "granno", "first", "colsplit", "map",
+                    "multimap", "inset", "split").contains(q[0])) continue;
             List<String> expected = NATIVE_DIFFERS.contains(q[1])
                     ? gornew(root, q[1], "heap", Set.of()) : old(root, q[1]);
             for (String model : MODELS) {
@@ -300,6 +314,11 @@ public class NativeVsOldCommandTest {
                  .append("t").append(i).append('\n');
         }
         Files.writeString(root.resolve("other.gor"), other.toString());
+        // A lookup by Word, one key twice, and a list to split.
+        Files.writeString(root.resolve("words.tsv"), "#Word\tScore\tKind\n"
+                + "apple\t1\tfruit\n" + "banana\t2\tfruit\n" + "x\t3\tletter\n" + "apple\t4\tagain\n");
+        Files.writeString(root.resolve("list.gor"), "#Chrom\tPos\tList\tOther\n"
+                + "chr1\t10\ta,b,c\to1\n" + "chr1\t20\t\to2\n" + "chr1\t20\tz\to3\n" + "chr2\t5\tp,q\to4\n");
         Files.writeString(root.resolve("at.gor"), "#Chrom\tPos\tVal\tTxt\n"
                 // a tie for the largest, and a tie for the smallest
                 + "chr1\t10\t5\talpha\n" + "chr1\t20\t9\tzeta\n" + "chr1\t30\t9\tbeta\n"

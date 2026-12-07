@@ -144,6 +144,9 @@ public class TracedOldCommandTest {
     public void eachCommandIsPlannedOnThePathItsDescriptionAllows() throws Exception {
         Path root = tmp.getRoot().toPath();
         Files.writeString(root.resolve("in.gor"), "#Chrom\tPos\tNum\tWord\nchr1\t1\t3\tx\n");
+        Files.writeString(root.resolve("w.tsv"), "#Word\tScore\nx\t1\n");
+        // MAP and INSET read their file when parsed, through old gorpipe's iterator factory.
+        gorsat.process.PipeInstance.initialize();
         String[][] cases = {
                 {"replace Word upper(Word)", "TracedOldCommandExec"},
                 {"rownum", "TracedOldCommandExec"},
@@ -152,6 +155,14 @@ public class TracedOldCommandTest {
                 {"rank 10 Num -gc Word", "TracedOldCommandExec"},
                 {"granno chrom -sum -ic Num", "TracedOldCommandExec"},
                 {"rank 10 Num -rmax 1", "OldAnalysisAdapter"},
+                {"first 2", "TracedOldCommandExec"},
+                {"colsplit Word 2 W", "TracedOldCommandExec"},
+                {"split Word", "OldAnalysisAdapter"},
+                {"map -c Word w.tsv -m 0", "TracedOldCommandExec"},
+                {"map -c Word w.tsv", "OldAnalysisAdapter"},
+                {"inset -c Word w.tsv", "TracedOldCommandExec"},
+                {"inset -c Word w.tsv -b", "TracedOldCommandExec"},
+                {"multimap -c Word w.tsv", "OldAnalysisAdapter"},
                 {"granno 10 -range -sum -ic Num", "OldAnalysisAdapter"},
                 {"hide Word", "ProjectionExec"},
                 {"tryselect Chrom,Pos,Word", "ProjectionExec"},

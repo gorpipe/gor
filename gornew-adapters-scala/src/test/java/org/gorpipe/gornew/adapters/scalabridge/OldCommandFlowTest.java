@@ -74,6 +74,9 @@ public class OldCommandFlowTest {
                 {"granno 100 -count | select Chrom,Pos,allCount", "Chrom,Pos"},
                 {"granno chrom -sum -ic Num -gc Word | select Chrom,Pos,Frac", "Chrom,Pos,Num,Frac,Word"},
                 {"granno genome -max -fc Frac -ac 1000G_AF | select Chrom,Pos", "Chrom,Pos,Frac,1000G_AF"},
+                {"first 3 | select Chrom,Pos", "Chrom,Pos"},
+                {"colsplit Word 2 W | select Chrom,Pos,W_1", "Chrom,Pos,Word"},
+                {"split Word | select Chrom,Pos,Num", "Chrom,Pos,Num,Word"},
                 // A command with no adapter of its own reads everything.
                 {"distinct | select Chrom,Pos,Num", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"}};
         try (SimpleContext ctx = new SimpleContext(root, 1, "oldflow")) {

@@ -23,8 +23,11 @@ import java.util
  *    appending the count; nothing read but what ROWNUM groups by;
  *  - appended computed columns (CALC, and CALCIFMISSING when a column is missing): every input
  *    column, then new ones computed from expressions; reads what the expressions name;
- *  - columns appended from columns options name (RANK, GRANNO): every input column, then new
- *    ones; reads the column ranked and those the options group by or aggregate;
+ *  - columns appended from columns options name (RANK, GRANNO, COLSPLIT, MAP, MULTIMAP,
+ *    INSET): every input column, then new ones; reads the column ranked, split or looked up
+ *    by and those the options group by or aggregate;
+ *  - rows made many from their own values (SPLIT): the split columns made anew, the rest
+ *    copied; reads the split columns;
  *  - and per command where nothing is shared: REPLACE, which makes new values for the columns it
  *    names, reading those and what its expression names.
  *
@@ -62,7 +65,7 @@ object OldCommandAdapters {
       case "where" | "trywhere" | "until" | "throwif" if out == in =>
         Some(Description(copies(in), expressionReads(args, in), OldHeader.Rows.FILTERED))
 
-      case "skip" | "top" if out == in =>
+      case "skip" | "top" | "first" if out == in =>
         Some(Description(copies(in), new util.ArrayList(), OldHeader.Rows.FILTERED))
 
       case "rownum" if out.size == in.size + 1 && out.take(in.size) == in =>
@@ -107,6 +110,38 @@ object OldCommandAdapters {
           .map(reads => Description(copies(in ++ Seq.fill(out.size - in.size)(null)), inOrder(in, reads),
             if (hasOption(args, "-range")) OldHeader.Rows.UNKNOWN else OldHeader.Rows.PRESERVED))
 
+      // Each row with the parts of one column added, read from that column.
+      case "colsplit" if out.size > in.size && out.take(in.size) == in =>
+        optionReads("colsplit", args, given, nor, Seq(), Some(0))
+          .map(reads => Description(copies(in ++ Seq.fill(out.size - in.size)(null)), inOrder(in, reads),
+            OldHeader.Rows.PRESERVED))
+
+      // Rows looked up by their -c columns in a file. INSET without -b keeps the rows found (or,
+      // with -not, those not); with -b it marks each. MAP with -m keeps every row, one each,
+      // filling what was not found; without -m, -not, -l, -cartesian or -ordered (and MULTIMAP)
+      // a row can be dropped or made many, which is not claimed.
+      case "map" | "multimap" | "inset" if out.take(in.size) == in =>
+        val split = CommandRegistryAdapter.splitArgs(args)
+        def has(o: String) = CommandParseUtilities.hasOption(split, o)
+        val lowered = command.toLowerCase
+        val rows =
+          if (has("-ordered") || has("-cartesian")) OldHeader.Rows.UNKNOWN
+          else if (lowered == "inset") {
+            if (out.size == in.size && !has("-b")) OldHeader.Rows.FILTERED
+            else if (out.size > in.size && has("-b")) OldHeader.Rows.PRESERVED
+            else OldHeader.Rows.UNKNOWN
+          } else if (lowered == "map" && has("-m") && !has("-not") && !has("-l")) OldHeader.Rows.PRESERVED
+          else OldHeader.Rows.UNKNOWN
+        optionReads(lowered, args, given, nor, Seq("-c"), None)
+          .map(reads => Description(copies(in ++ Seq.fill(out.size - in.size)(null)), inOrder(in, reads), rows))
+
+      // Each row once for each value in its split columns, which take those values; the rest
+      // of the row is copied.
+      case "split" if out == in =>
+        optionReads("split", args, given, nor, Seq(), Some(0)).map { reads =>
+          Description(copies(in.map(n => if (reads.contains(n)) null else n)), inOrder(in, reads))
+        }
+
       case _ => None
     }
 
@@ -124,7 +159,7 @@ object OldCommandAdapters {
       val (iargs, _) = CommandParseUtilities.validateCommandArguments(split, info.commandArguments)
       val header = given.mkString("\t")
       val named = options.flatMap(o => CommandParseUtilities.columnsOfOptionWithNil(split, o, header, nor))
-      val at = positional.map(k => CommandParseUtilities.columnFromHeader(iargs(k), header, nor)).toSeq
+      val at = positional.toSeq.flatMap(k => CommandParseUtilities.columnsFromHeader(iargs(k), header, nor))
       (named ++ at).map(given(_)).toSet
     }.toOption
 
