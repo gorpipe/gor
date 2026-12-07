@@ -35,6 +35,7 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
     @Override
     public void commitRequest() {
         initialize();
+        deleteLegacyTempMetaFile();
         updateMetaBeforeSave();
         saveTempMainFile();
         if (!table.isUseEmbeddedHeader()) {
@@ -115,6 +116,21 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
      */
     protected String getTempMetaFileName() {
         return getTempFileName(table.getMetaPath());
+    }
+
+    /**
+     * Delete a temp meta file left under the old name (x.temp.gord.meta) by an interrupted commit of an older version:
+     * the move of the temp main file would carry it onto the meta file before this commit's meta.
+     */
+    private void deleteLegacyTempMetaFile() {
+        String legacy = getTempMainFileName() + DataType.META.suffix;
+        try {
+            if (table.fileReader.exists(legacy)) {
+                table.fileReader.delete(legacy);
+            }
+        } catch (IOException e) {
+            throw new GorSystemException("Could not delete old temp meta file " + legacy, e);
+        }
     }
 
     protected String getTempFileName(String pathString) {
