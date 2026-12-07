@@ -58,6 +58,11 @@ public class NativeVsOldCommandTest {
             {"atmax", "gor in.gor | atmax chrom Num"}, {"atmin", "gor in.gor | atmin genome Frac"},
             {"atmax", "gor in.gor | atmax 30 Num -gc Word"}, {"atmin", "gor in.gor | atmin 1000 Frac -gc Word,Num"},
             {"atmax", "gor in.gor | atmax genome Num -gc Word -last"},
+            // Not native: old commands whose columns read are described, so pruned around.
+            {"rank", "gor in.gor | rank 1000 Num | select Chrom,Pos,rank_Num"},
+            {"rank", "gor in.gor | rank chrom Frac -gc Word -o asc | select Chrom,Pos,rank_Frac"},
+            {"granno", "gor in.gor | granno chrom -sum -ic Num -gc Word | select Chrom,Pos,Frac,Sum_Num"},
+            {"granno", "gor in.gor | granno genome -max -fc Frac | select Chrom,Pos,Max_Frac"},
             {"atmax", "gor in.gor | atmax chrom Word -s -gc #5"},
             {"atmax", "gor at.gor | atmax 1000 Txt -s"}, {"atmin", "gor at.gor | atmin chrom Val -last"},
             {"atmax", "gor in.gor | atmax 100 Num -gc Word | select Chrom,Pos,Num"},

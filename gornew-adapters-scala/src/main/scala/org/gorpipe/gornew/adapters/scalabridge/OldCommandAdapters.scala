@@ -23,6 +23,8 @@ import java.util
  *    appending the count; nothing read but what ROWNUM groups by;
  *  - appended computed columns (CALC, and CALCIFMISSING when a column is missing): every input
  *    column, then new ones computed from expressions; reads what the expressions name;
+ *  - columns appended from columns options name (RANK, GRANNO): every input column, then new
+ *    ones; reads the column ranked and those the options group by or aggregate;
  *  - and per command where nothing is shared: REPLACE, which makes new values for the columns it
  *    names, reading those and what its expression names.
  *
@@ -90,8 +92,43 @@ object OldCommandAdapters {
         Some(Description(copies(in.map(n => if (targets.contains(n)) null else n)), readsAll,
           OldHeader.Rows.PRESERVED))
 
+      // Each row with columns of its own added, from the column ranked and those grouped by;
+      // -rmax drops rows.
+      case "rank" if out.size > in.size && out.take(in.size) == in =>
+        optionReads("rank", args, given, nor, Seq("-gc"), Some(if (nor) 0 else 1))
+          .map(reads => Description(copies(in ++ Seq.fill(out.size - in.size)(null)), inOrder(in, reads)))
+
+      // Each row with its bin's aggregates added, from the columns aggregated and grouped by.
+      case "granno" if out.size > in.size && out.take(in.size) == in =>
+        optionReads("granno", args, given, nor, Seq("-gc", "-ac", "-sc", "-ic", "-fc"), None)
+          .map(reads => Description(copies(in ++ Seq.fill(out.size - in.size)(null)), inOrder(in, reads)))
+
       case _ => None
     }
+
+  /**
+   * The columns a command's options and one of its positional arguments name, parsed as the
+   * command parses them, or None if they cannot be: then nothing is claimed.
+   */
+  private def optionReads(command: String, args: String, given: Seq[String], nor: Boolean,
+                          options: Seq[String], positional: Option[Int]): Option[Set[String]] =
+    scala.util.Try {
+      val info = CommandRegistryAdapter.lookup(command)
+      val split = CommandRegistryAdapter.splitArgs(args)
+      // The positional arguments, checked as the command checks them; options are read from
+      // the arguments as given, as the command reads them.
+      val (iargs, _) = CommandParseUtilities.validateCommandArguments(split, info.commandArguments)
+      val header = given.mkString("\t")
+      val named = options.flatMap(o => CommandParseUtilities.columnsOfOptionWithNil(split, o, header, nor))
+      val at = positional.map(k => CommandParseUtilities.columnFromHeader(iargs(k), header, nor)).toSeq
+      (named ++ at).map(given(_)).toSet
+    }.toOption
+
+  private def inOrder(in: Seq[String], reads: Set[String]): util.List[String] = {
+    val out = new util.ArrayList[String]()
+    in.foreach(n => if (reads.contains(n)) out.add(n))
+    out
+  }
 
   /**
    * Some of the input's columns, unchanged, in some order, read by nothing.

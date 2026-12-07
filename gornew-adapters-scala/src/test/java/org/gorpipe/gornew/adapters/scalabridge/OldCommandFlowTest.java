@@ -67,6 +67,13 @@ public class OldCommandFlowTest {
                 {"skip 3 | select Chrom,Pos,Num", "Chrom,Pos,Num"},
                 {"rownum | select Chrom,Pos,rownum", "Chrom,Pos"},
                 {"rownum -gc Word | select Chrom,Pos,rownum", "Chrom,Pos,Word"},
+                // RANK and GRANNO read the column ranked or aggregated and those grouped by.
+                {"rank 1000 Num | select Chrom,Pos,rank_Num", "Chrom,Pos,Num"},
+                {"rank chrom Frac -gc Word -o asc | select Chrom,Pos,rank_Frac", "Chrom,Pos,Frac,Word"},
+                {"rank genome #3 | select Chrom,Pos,rank_Num", "Chrom,Pos,Num"},
+                {"granno 100 -count | select Chrom,Pos,allCount", "Chrom,Pos"},
+                {"granno chrom -sum -ic Num -gc Word | select Chrom,Pos,Frac", "Chrom,Pos,Num,Frac,Word"},
+                {"granno genome -max -fc Frac -ac 1000G_AF | select Chrom,Pos", "Chrom,Pos,Frac,1000G_AF"},
                 // A command with no adapter of its own reads everything.
                 {"distinct | select Chrom,Pos,Num", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"}};
         try (SimpleContext ctx = new SimpleContext(root, 1, "oldflow")) {
