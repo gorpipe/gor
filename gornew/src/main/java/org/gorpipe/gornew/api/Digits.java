@@ -44,6 +44,8 @@ public final class Digits {
     public static final int MAX_DOUBLE_BYTES = 26;
 
     /** Powers of ten that a double holds exactly. */
+    /** The most decimals {@link #write(double, byte[], int)} finds without Double.toString. */
+    private static final int FAST_DECIMALS = 6;
     private static final double[] POW10 = {1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9,
             1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16};
     private static final long[] LPOW10 = {1L, 10L, 100L, 1_000L, 10_000L, 100_000L, 1_000_000L,
@@ -65,11 +67,20 @@ public final class Digits {
      * exact, and the nearest integers include every candidate, since the product is off by far
      * less than one. When two candidates of the same length both read back — Double.toString
      * then picks the nearer — and for anything outside that range, Double.toString is asked.
+     *
+     * Only up to {@link #FAST_DECIMALS} decimals are tried that way. A value with more — one
+     * computed rather than read, which needs fifteen or more digits — is told apart with one
+     * multiplication, as one whose millionfold is not near a whole number, and goes straight to
+     * Double.toString, which is quicker for it than trying every length first.
      */
     public static int write(double value, byte[] dst, int at) {
         double abs = Math.abs(value);
         if (abs >= 1e-3 && abs < 1e7) {
-            for (int k = 0; k < POW10.length; k++) {
+            double scaled6 = abs * 1e6;
+            if (Math.abs(scaled6 - Math.rint(scaled6)) > Math.max(1e-6, scaled6 * 1e-15)) {
+                return writeSlow(value, dst, at);
+            }
+            for (int k = 0; k <= FAST_DECIMALS; k++) {
                 double scaled = abs * POW10[k];
                 // Below 2^52, so that n + 1 still converts to a double exactly.
                 if (scaled >= 0x1p52) break;
@@ -106,10 +117,11 @@ public final class Digits {
         return p + k - at;
     }
 
+    @SuppressWarnings("deprecation") // the ASCII copy is what is wanted: Double.toString is ASCII
     private static int writeSlow(double value, byte[] dst, int at) {
         String s = Double.toString(value);
         int n = s.length();
-        for (int i = 0; i < n; i++) dst[at + i] = (byte) s.charAt(i);
+        s.getBytes(0, n, dst, at);
         return n;
     }
 
