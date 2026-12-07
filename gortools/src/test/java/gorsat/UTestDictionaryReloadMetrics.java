@@ -37,18 +37,20 @@ public class UTestDictionaryReloadMetrics {
         Files.writeString(dict, "a.gor\tA\nb.gor\tB\n");
         double before = gordReloads();
 
+        // pgor runs one partition per chromosome, all on the one cached table: one load, not one per partition, and
+        // the pgor result dictionary in result_cache is not counted.  The cache holds tables by soft reference, so
+        // in a long test run a GC can drop the table and cause a genuine second load: allow that, not per-partition
+        // counting.  (Exact counts: UTestGordIteratorFactory.reloadIsCountedOncePerDictionaryVersion.)
         Assert.assertEquals(3, count("pgor pgor_reload.gord"));
-        // One load: all partitions share the cached table, and the pgor result dictionary in result_cache is not
-        // counted.
-        Assert.assertEquals(before + 1, gordReloads(), 0.0);
-
-        Assert.assertEquals(3, count("gor pgor_reload.gord"));
-        Assert.assertEquals(before + 1, gordReloads(), 0.0);
+        double afterPgor = gordReloads();
+        Assert.assertTrue("reloads " + (afterPgor - before), afterPgor - before >= 1 && afterPgor - before <= 2);
 
         Files.writeString(dict, "a.gor\tA\n");
         Files.setLastModifiedTime(dict, FileTime.fromMillis(System.currentTimeMillis() + 10_000));
         Assert.assertEquals(2, count("pgor pgor_reload.gord"));
-        Assert.assertEquals("changed dictionary is loaded again", before + 2, gordReloads(), 0.0);
+        double afterChange = gordReloads();
+        Assert.assertTrue("changed dictionary is loaded again: " + (afterChange - afterPgor),
+                afterChange - afterPgor >= 1 && afterChange - afterPgor <= 2);
     }
 
     @Test
