@@ -49,12 +49,18 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
         // stale lines until the next commit.
         try {
             if (this.table.getLinkPath() != null ||  TableInfoBase.USE_LINKS) {
-                var newVersionPath = PathUtils.resolve(table.getFolderPath(), table.getNewVersionedFileName());
+                // Already under the table folder (resolving it against the folder again doubled a relative folder).
+                var newVersionPath = table.getNewVersionedFileName();
 
                 updateFromTempFile(getTempMainFileName(), newVersionPath);
                 if (!table.isUseEmbeddedHeader()) {
                     updateFromTempFile(getTempMetaFileName(),
                             newVersionPath + DataType.META.suffix);
+                }
+                if (!PathUtils.isAbsolutePath(newVersionPath)) {
+                    // Project relative (relative table path).  Link entries that are relative are read relative to the
+                    // link file, so store the project form, as a reader loading the table gets it from the link.
+                    newVersionPath = table.fileReader.resolveUrl(newVersionPath).getProjectLinkFileContent();
                 }
                 this.table.setPath(newVersionPath);
 

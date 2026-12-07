@@ -305,9 +305,8 @@ public class UTestGorDictionaryTableVersioned {
     public void testStaleWriterKeepsNewerCommitProjectReader() throws IOException {
         String tableName = "gortable_stale_writer_project";
         String table = createLinkTable(tableName).toString();
-        // Reader rooted at the project, as the table service.  Absolute table path: a project-relative one still fails
-        // to commit a link table, independent of this lookup (the new version path gets the table folder twice, and
-        // the link entry is written project-relative but read relative to the link file).
+        // Reader rooted at the project, as the table service, absolute table path (relative: see
+        // testStaleWriterKeepsNewerCommitProjectRelativePath).
         var reader = new DriverBackedFileReader("", tableWorkDir.toString());
 
         GorDictionaryTable writer1 = new GorDictionaryTable.Builder<>(table).fileReader(reader).build();
@@ -324,6 +323,37 @@ public class UTestGorDictionaryTableVersioned {
         Assert.assertEquals("Commit of the other writer was lost",
                 Set.of("tagA", "tagB", "tagC"),
                 fresh.getEntries().stream().map(e -> e.getAlias()).collect(Collectors.toSet()));
+    }
+
+    @Test
+    public void testStaleWriterKeepsNewerCommitProjectRelativePath() throws IOException {
+        String tableName = "gortable_stale_writer_relative";
+        Path gordFile = createLinkTable(tableName);
+        // As the table service: reader rooted at the project, table path relative to it (the process working
+        // directory is not the project).
+        var reader = new DriverBackedFileReader("", tableWorkDir.toString());
+        String table = tableName + ".gord";
+
+        GorDictionaryTable writer1 = new GorDictionaryTable.Builder<>(table).fileReader(reader).build();
+        GorDictionaryTable writer2 = new GorDictionaryTable.Builder<>(table).fileReader(reader).build();
+
+        writeInTransaction(writer2, "b.gor", "tagB");
+        writeInTransaction(writer1, "c.gor", "tagC");
+
+        // The new versions are in the table folder, and the link names them as a reader loading the table gets them.
+        String committed = writer1.getPath();
+        Assert.assertEquals(gordFile.resolve(PathUtils.getFileName(committed)).toString(), committed);
+        Assert.assertTrue(Files.exists(Path.of(committed)));
+        Assert.assertFalse(Files.exists(gordFile.resolve(tableName + ".gord")));
+
+        GorDictionaryTable fresh = new GorDictionaryTable.Builder<>(table).fileReader(reader).build();
+        Assert.assertEquals(committed, fresh.getPath());
+        Assert.assertEquals("Commit of the other writer was lost",
+                Set.of("tagA", "tagB", "tagC"),
+                fresh.getEntries().stream().map(e -> e.getAlias()).collect(Collectors.toSet()));
+
+        // The lock file is in the table folder under the project, not under the working directory.
+        Assert.assertFalse(Files.exists(Path.of(table)));
     }
 
     @Test
