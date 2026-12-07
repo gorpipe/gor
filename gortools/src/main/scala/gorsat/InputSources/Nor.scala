@@ -29,7 +29,7 @@ import gorsat.DynIterator.{DynamicNorGorSource, DynamicNorSource}
 import gorsat.Iterators.{NoValidateNorInputSource, NorInputSource, ServerGorSource, ServerNorGorSource}
 import gorsat.Utilities.{AnalysisUtilities, Utilities}
 import gorsat.process.{NordIterator, PipeOptions}
-import org.gorpipe.gor.driver.meta.{DataType, DictionaryOptions}
+import org.gorpipe.gor.driver.meta.{DataType, DictionaryOptions, DictionarySourceReference}
 import org.gorpipe.gor.model.{DefaultChromoLookup, FileReader, GenomicIterator, GorOptions, SourceRef}
 import org.gorpipe.gor.session.GorContext
 import org.gorpipe.gor.table.NorDictionaryTable
@@ -257,7 +257,8 @@ object Nor
     val fileReader = session.getProjectContext.getFileReader
     val source = new SourceRef(fileName, null, null, null, null, -1, null, -1, null, false,
       fileReader.getSecurityContext, fileReader.getCommonRoot)
-    source.setDictionaryOptions(options)
+    source.setDriverReference((file, securityContext, root, queryTime, lookup, s) =>
+      new DictionarySourceReference(file, securityContext, root, queryTime, lookup, options, s), true)
     val iterator = source.iterate(new DefaultChromoLookup(), session)
     iterator.init(session)
     iterator
