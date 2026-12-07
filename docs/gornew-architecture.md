@@ -620,9 +620,10 @@ refined, its entry here is updated rather than a new one added.
   For a command with a row claim only the cells it reads are made into text and only the
   columns it makes are read back (bench case `old-command`, REPLACE: 74–97 MB against old
   gorpipe's 107 on the uniform data, 114–214 against 351 on the wide; `old-granno`, wide:
-  heap 206→166 MB and Arrow's off-heap 119→60 against the generic path, Arrow 144→83 ms, but
-  heap and line 90→125 and 86→111 ms, as what goes on is columns to write rather than the
-  line old gorpipe made). The generic path, for commands without a claim, still turns every
+  heap 206→166 MB and Arrow's off-heap 119→60 against the generic path, Arrow 144→83 ms; heap
+  and line look slower at that size, 90→125 and 86→111 ms, but on a million wide rows the line
+  model is faster traced, 3.75→3.3 s of CPU, and heap within 7%, 3.85→4.1 s, as what goes on is
+  columns to write rather than the line old gorpipe made). The generic path, for commands without a claim, still turns every
   cell into text and back: a row cannot be traced to the input there, so every cell has to go
   through the command.
 
