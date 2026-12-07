@@ -551,6 +551,29 @@ public class ColumnFlowTest {
         }
     }
 
+    /**
+     * Whether gornew or old gorpipe evaluates a CALC or WHERE is decided once the types of a file
+     * without a types line are known: while parsing, Count is still text, and comparing it with a
+     * number would have sent every such WHERE to old gorpipe.
+     */
+    @Test
+    public void calcAndWhereAreGornewsOnlyIfTheyAnswerAlikeOnceTypesAreKnown() throws Exception {
+        Path root = plain();
+        try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
+            for (String[] q : new String[][] {
+                    {"gor plain.gor | where Count > 500", "Selection"},
+                    {"gor plain.gor | calc x Count*2", "Calc"},
+                    {"gor plain.gor | calc x substr(Gene,0,4)", "Calc"},
+                    {"gor plain.gor | calc x substr(Gene,0)", "OldCommand"},
+                    {"gor plain.gor | where Count = 'a'", "OldCommand"},
+                    {"gor plain.gor | calc x upper(Count)", "OldCommand"},
+                    {"gor plain.gor | calc x float(Count)", "OldCommand"}}) {
+                LogicalPlan plan = new QueryParser(ctx, RENAME).parse(q[0]);
+                assertEquals(q[0], q[1], plan.getClass().getSimpleName());
+            }
+        }
+    }
+
     @Test
     public void columnsOfTheSameNameFromBothSidesOfAJoinAreToldApart() throws Exception {
         // The JOIN's output has a Count from each file. The SELECT picks the first, the left one;

@@ -3,6 +3,7 @@ package org.gorpipe.gornew.adapters.scalabridge
 import gorsat.Commands.Analysis
 import org.gorpipe.gor.session.GorContext
 import org.gorpipe.gornew.api.Schema
+import org.gorpipe.gornew.flow.ColumnFlowAnalyzer
 import org.gorpipe.gornew.logical.{LogicalPlan, OldCommand, OldHeader}
 import org.gorpipe.gornew.physical.{PhysicalPlan, ProjectionExec}
 import org.gorpipe.gornew.planner.QueryPlanner
@@ -79,11 +80,24 @@ class BridgedQueryPlanner(contextOf: () => GorContext) extends QueryPlanner {
       // Columns picked and reordered, each row passed on: nothing for old gorpipe to do.
       if (carriesAll) projection(child, oldHeader, layout, outSchema).foreach(p => return p)
       return new TracedOldCommandExec(child, factory, outSchema, oldHeader, layout,
-        oc.commandName() + " " + argsStr)
+        oc.commandName() + " " + argsStr, inferred(oc, factory, layout, nor))
     }
 
     new OldAnalysisAdapter(child, factory, outSchema, described, layout,
-      OldAnalysisAdapter.QueryBatchSize, nor)
+      OldAnalysisAdapter.QueryBatchSize, nor, inferred(oc, factory, layout, nor))
+  }
+
+  /**
+   * The columns, as positions in the described header, whose types the command is to be given as
+   * old gorpipe would infer them: for a command that needs types, those of the columns it gets
+   * whose type gornew only assumes. Old gorpipe's Chrom and Pos are always typed.
+   */
+  private def inferred(oc: OldCommand, factory: () => Analysis, layout: Array[Int],
+                       nor: Boolean): Array[Int] = {
+    if (!factory().isTypeInformationNeeded) return Array.emptyIntArray
+    val typed = ColumnFlowAnalyzer.analyze(oc).typedIn(oc, 0)
+    layout.indices.filter(k => (nor || k > 1) && layout(k) >= 0 && !typed.get(layout(k)).declared())
+      .toArray
   }
 
   /**

@@ -34,7 +34,8 @@ final class OldAnalysisAdapter(
     oldHeader: util.List[String],
     layout: Array[Int],
     outBatchSize: Int,
-    nor: Boolean = false
+    nor: Boolean = false,
+    infer: Array[Int] = Array.emptyIntArray
 ) extends PhysicalPlan {
 
   /** Fed the input's own header, filling batches of `outBatchSize` rows. */
@@ -60,10 +61,13 @@ final class OldAnalysisAdapter(
     val analysis = analysisFactory()
     val sink = new SinkAnalysis()
     val head = analysis | sink
-    head.setRowHeader(rowHeaderOf(inSchema))
-    head.securedSetup(null)
-
-    val inner = input.execute(ctx)
+    val inner = new OldAnalysisAdapter.Ahead(input.execute(ctx))
+    try {
+      head.setRowHeader(OldAnalysisAdapter.typedHeader(rowHeaderOf(inSchema), inner, layout, nor, infer))
+      head.securedSetup(null)
+    } catch {
+      case e: Throwable => inner.close(); throw e
+    }
     val batchRows = if (outBatchSize > 0) outBatchSize else ctx.defaultBatchSize()
     new BridgeIterator(inner, head, sink, inSchema, ctx.rowModel(), batchRows)
   }
@@ -408,6 +412,77 @@ object OldAnalysisAdapter {
 
   /** As the batch size: the one of the query, asked for when it runs. */
   val QueryBatchSize = 0
+
+  /** How many first rows old gorpipe infers types from, ahead of a command that needs them. */
+  val SampleRows: Int = System.getProperty("gor.gorfiltering.max_rows_buffered", "10000").toInt
+
+  /**
+   * The header a command is set up with, `base`, with the types of the `infer` columns — given
+   * as positions in the described header — worked out as old gorpipe works them out: by the same
+   * code, from the same first rows.
+   *
+   * Old gorpipe infers the types of every column whose type is not known ahead of a command that
+   * needs types, such as CALC; a column gornew only assumes to be text, as one made by an old
+   * command or read from a file with no types line, is given the type old gorpipe would infer,
+   * so a CALC column of numbers is still a number to the CALC after it. The rows read for this
+   * are put back in front of the input.
+   */
+  def typedHeader(base: RowHeader, in: Ahead, layout: Array[Int], nor: Boolean,
+                  infer: Array[Int]): RowHeader = {
+    if (infer.isEmpty) return base
+    val shift = if (nor) 2 else 0
+    val line = new java.lang.StringBuilder()
+    val sample = in.sample(SampleRows, (b, r) => {
+      line.setLength(0)
+      if (nor) line.append("chrN\t0")
+      var k = 0
+      while (k < layout.length) {
+        if (k > 0 || nor) line.append('\t')
+        if (layout(k) >= 0) {
+          val v = b.column(layout(k))
+          if (!v.isNull(r)) v.appendTo(line, r)
+        }
+        k += 1
+      }
+      new RowBase(line.toString)
+    })
+    if (sample.isEmpty) return base
+    val inferral = gorsat.Analysis.InferColumnTypes()
+    inferral.setRowHeader(base)
+    inferral.colsToSet = infer.map(_ + shift)
+    inferral.analyzeColumnTypes(sample.toArray, sample.length)
+    if (inferral.columnTypes == null || inferral.columnTypes.length != base.columnNames.length) base
+    else RowHeader(base.columnNames, inferral.columnTypes)
+  }
+
+  /** An input, with the batches read for a sample of its rows put back in front of it. */
+  final class Ahead(in: CloseableBatchIterator) extends CloseableBatchIterator {
+    private val read = new util.ArrayDeque[RecordBatch]()
+
+    /** Up to `rows` of the first rows, each as `rowOf` makes it from its batch and position. */
+    def sample(rows: Int, rowOf: (RecordBatch, Int) => Row): Array[Row] = {
+      val out = mutable.ArrayBuffer[Row]()
+      while (out.length < rows && in.hasNext) {
+        val b = in.next()
+        read.add(b)
+        var r = 0
+        while (r < b.rowCount() && out.length < rows) {
+          out += rowOf(b, r)
+          r += 1
+        }
+      }
+      out.toArray
+    }
+
+    override def hasNext: Boolean = !read.isEmpty || in.hasNext
+
+    override def next(): RecordBatch = if (!read.isEmpty) read.poll() else in.next()
+
+    override def close(): Unit = {
+      while (!read.isEmpty) read.poll().close()
+      in.close()
+    }
+  }
 
   /**
    * Where each column of `described` is in `input`: its position, or -1 when the column is no

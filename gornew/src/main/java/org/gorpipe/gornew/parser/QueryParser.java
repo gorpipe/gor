@@ -68,7 +68,42 @@ public final class QueryParser {
         for (int i = 1; i < stages.size(); i++) {
             plan = parseStep(plan, stages.get(i));
         }
-        return inferUndeclaredTypes(plan);
+        return oldWhereTypesDiffer(inferUndeclaredTypes(plan));
+    }
+
+    /**
+     * The CALC and WHERE steps built natively while the query was parsed, by their expression,
+     * with the arguments old gorpipe is given if the types show gornew would answer otherwise.
+     */
+    private final Map<LogicalExpr, String[]> provisional = new java.util.IdentityHashMap<>();
+
+    /**
+     * Hands each provisional CALC or WHERE to old gorpipe if, now that the types of every source
+     * are known, gornew would not evaluate its expression as old gorpipe does. Done from the
+     * sources down, so a step sees the types its input finally has.
+     */
+    private LogicalPlan oldWhereTypesDiffer(LogicalPlan plan) {
+        if (provisional.isEmpty()) return plan;
+        List<LogicalPlan> kids = plan.children();
+        List<LogicalPlan> done = new ArrayList<>(kids.size());
+        boolean changed = false;
+        for (LogicalPlan k : kids) {
+            LogicalPlan d = oldWhereTypesDiffer(k);
+            changed |= d != k;
+            done.add(d);
+        }
+        LogicalPlan p = changed ? org.gorpipe.gornew.logical.LogicalPlanRewriter.withChildren(plan, done) : plan;
+        LogicalExpr e = p instanceof Calc c ? c.expr() : p instanceof Selection s ? s.predicate() : null;
+        String[] old = e == null ? null : provisional.get(e);
+        if (old == null) return p;
+        LogicalPlan input = p.children().get(0);
+        boolean same;
+        try {
+            same = NativeExpressions.supported(e, input.schema());
+        } catch (RuntimeException e2) {
+            same = false;
+        }
+        return same ? p : oldCommand(input, old[0], old[1]);
     }
 
     /** How many rows the old engine looks at to infer types, and so how many are looked at here. */
@@ -439,7 +474,7 @@ public final class QueryParser {
         }
         return switch (cmd) {
             case "top" -> new Limit(input, Long.parseLong(args));
-            case "where" -> new Selection(input, parseExpr(args));
+            case "where" -> parseWhere(input, args);
             case "select" -> parseSelect(input, args);
             case "calc" -> parseCalc(input, args);
             case "group" -> parseGroup(input, args);
@@ -493,7 +528,32 @@ public final class QueryParser {
         if (sp < 0) throw new IllegalArgumentException("calc requires <colName> <expr>");
         String col = args.substring(0, sp).trim();
         String exprText = args.substring(sp + 1).trim();
-        return new Calc(input, col, parseExpr(exprText));
+        LogicalExpr e = nativeExpr(exprText, "calc", args);
+        return e != null ? new Calc(input, col, e) : oldCommand(input, "calc", args);
+    }
+
+    private LogicalPlan parseWhere(LogicalPlan input, String args) {
+        LogicalExpr e = nativeExpr(args, "where", args);
+        return e != null ? new Selection(input, e) : oldCommand(input, "where", args);
+    }
+
+    /**
+     * The expression as gornew evaluates it, or null when old gorpipe is here to evaluate what
+     * gornew does not as it does (see {@link NativeExpressions}). Without old gorpipe the
+     * expression is gornew's, or refused as gornew refuses it. One that may be gornew's is so only
+     * provisionally, until the types of the sources are known.
+     */
+    private LogicalExpr nativeExpr(String text, String cmd, String args) {
+        if (oldCommands == null) return parseExpr(text);
+        LogicalExpr e;
+        try {
+            e = parseExpr(text);
+        } catch (RuntimeException notGornews) {
+            return null;
+        }
+        if (!NativeExpressions.shaped(e)) return null;
+        provisional.put(e, new String[] {cmd, args});
+        return e;
     }
 
     /**

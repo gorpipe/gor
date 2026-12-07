@@ -41,8 +41,14 @@ final class TracedOldCommandExec(
     outputSchema: Schema,
     header: OldHeader,
     layout: Array[Int],
-    label: String
+    label: String,
+    infer: Array[Int] = Array.emptyIntArray
 ) extends PhysicalPlan {
+
+  /** Given every column's type as the input declares it. */
+  def this(input: PhysicalPlan, analysisFactory: () => Analysis, outputSchema: Schema, header: OldHeader,
+           layout: Array[Int], label: String) =
+    this(input, analysisFactory, outputSchema, header, layout, label, Array.emptyIntArray)
 
   require(header.described() && header.rows() != OldHeader.Rows.UNKNOWN,
     "A traced command needs a description and a claim about its rows")
@@ -98,9 +104,15 @@ final class TracedOldCommandExec(
     val inSchema = input.schema()
     val sink = new SinkAnalysis()
     val head = analysisFactory() | sink
-    head.setRowHeader(OldAnalysisAdapter.rowHeaderOf(inSchema, described, layout, false))
-    head.securedSetup(null)
-    new TracedIterator(input.execute(ctx), head, sink, ctx.rowModel())
+    val inner = new OldAnalysisAdapter.Ahead(input.execute(ctx))
+    try {
+      head.setRowHeader(OldAnalysisAdapter.typedHeader(
+        OldAnalysisAdapter.rowHeaderOf(inSchema, described, layout, false), inner, layout, false, infer))
+      head.securedSetup(null)
+    } catch {
+      case e: Throwable => inner.close(); throw e
+    }
+    new TracedIterator(inner, head, sink, ctx.rowModel())
   }
 
   private final class TracedIterator(inner: CloseableBatchIterator, head: Analysis,

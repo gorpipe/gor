@@ -43,6 +43,18 @@ public class NativeVsOldCommandTest {
             {"top", "gor in.gor | top 7"},
             {"where", "gor in.gor | where Num > 2"},
             {"where", "gor in.gor | where Word = 'apple' or Frac > 1"},
+            // Expressions gornew does not evaluate as old gorpipe does run on old gorpipe: other
+            // functions, IN, ~, NOT, '+' joining text, and a column an old CALC made, read as the
+            // number old gorpipe infers it to be.
+            {"calc", "gor in.gor | calc x Num*2 | where x > 5"},
+            {"calc", "gor in.gor | calc x float(Num) | where x > 3 | calc y x*2"},
+            {"calc", "gor in.gor | calc x if(Num='',0,int(Num)) | calc y x+1"},
+            {"calc", "gor in.gor | calc x Word + '_' + Num"},
+            {"calc", "gor in.gor | calc x left(Word,2) | calc y len(x)"},
+            {"calc", "gor in.gor | calc x substr(Word,0,4) | calc y substr(x,0,2)"},
+            {"where", "gor in.gor | where Word in ('apple','banana')"},
+            {"where", "gor in.gor | where Word ~ 'a*'"},
+            {"where", "gor in.gor | where not(Word = 'apple')"},
             {"select", "gor in.gor | select Chrom,Pos,Word"},
             {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
             // Sources old gorpipe reads: dictionaries, several files, and GOR and NOR options.

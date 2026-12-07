@@ -238,6 +238,26 @@ QueryParser.parse(query)
 Unknown commands produce `OldCommand` rather than failing — resolved later by
 `BridgedQueryPlanner`. This keeps the Java core ignorant of the old engine.
 
+**CALC and WHERE.** gornew evaluates an expression natively only where it is known to answer as
+old gorpipe does (`NativeExpressions`): columns and literals, AND/OR, comparisons of two numbers
+or two strings, arithmetic on numbers, UPPER, LOWER and LEN, and SUBSTR with start and stop (alike
+wherever old gorpipe answers; where it fails on a start past the stop or the end, gornew cuts to
+what there is). Anything else — other functions,
+IN, `~`, NOT, `+` joining text, text compared with a number — becomes an `OldCommand` when old
+gorpipe is on the classpath; without it, gornew's own evaluation answers or refuses. The decision
+is made in two steps: while parsing, a source without a types line has only text columns, so
+only the expression's shape is checked and the step is built natively provisionally; once
+`inferUndeclaredTypes` has worked out the source types, `oldWhereTypesDiffer` checks the types
+and hands the step to old gorpipe if gornew would answer otherwise. Deciding on parse-time types
+would send every `where Num > 3` on an untyped file to old gorpipe.
+
+An old command that needs types (CALC, WHERE: `isTypeInformationNeeded`) is given, for each
+column gornew only assumes to be text — one made by another old command, or read from an untyped
+source and not inferred — the type old gorpipe would infer: `OldAnalysisAdapter.typedHeader`
+runs old gorpipe's `InferColumnTypes` over the first rows (as many as old gorpipe buffers) and
+puts them back in front of the input. So `calc x float(Num) | calc y x*2` sees `x` as a number,
+as in old gorpipe, rather than failing with "Expression compiled as String".
+
 ---
 
 ## Optimizer (`optimizer/`)
