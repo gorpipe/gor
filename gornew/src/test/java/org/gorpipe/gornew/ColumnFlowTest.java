@@ -579,7 +579,12 @@ public class ColumnFlowTest {
                     {"gor plain.gor | calc x Count > 500", "OldCommand"},
                     {"gor plain.gor | where if(Count > 500, 1, 0)", "OldCommand"},
                     {"gor plain.gor | where Count in ('5')", "OldCommand"},
-                    {"gor plain.gor | where Gene in ('a\\b')", "OldCommand"}}) {
+                    {"gor plain.gor | where Gene in ('a\\b')", "OldCommand"},
+                    // Text passes for a number while parsing, but a column of text against a
+                    // number, which old gorpipe refuses, is old gorpipe's once types are known.
+                    {"gor plain.gor | where Gene > 5", "OldCommand"},
+                    {"gor plain.gor | where Gene = 5", "OldCommand"},
+                    {"gor plain.gor | calc x if(Gene > 5, 1, 0)", "OldCommand"}}) {
                 LogicalPlan plan = new QueryParser(ctx, RENAME).parse(q[0]);
                 assertEquals(q[0], q[1], plan.getClass().getSimpleName());
             }
