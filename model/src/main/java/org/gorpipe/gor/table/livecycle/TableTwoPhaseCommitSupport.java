@@ -109,8 +109,12 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
         return getTempFileName(table.getPath());
     }
 
+    /**
+     * Not named as the temp main file's meta (x.temp.gord.meta): the file reader moves a file's meta along with it,
+     * before the file itself, so the move of the main file would publish the meta first (see commit()).
+     */
     protected String getTempMetaFileName() {
-        return getTempMainFileName() + DataType.META.suffix;
+        return getTempFileName(table.getMetaPath());
     }
 
     protected String getTempFileName(String pathString) {
