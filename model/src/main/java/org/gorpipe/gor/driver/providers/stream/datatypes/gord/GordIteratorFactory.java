@@ -58,7 +58,8 @@ public class GordIteratorFactory implements StreamSourceIteratorFactory {
     /**
      * A dictionary is a file, or a folder with the folder dictionary (or its versioned link) in it.  The folder is
      * found by its dictionary: not all sources report folders as existing (object stores only have the keys in it).
-     * The folder is probed through the query's file reader when there is one, so its access rules apply.
+     * The folder is the resolved source (a link's target), probed through the query's file reader when there is one,
+     * so its access rules apply.
      */
     @Override
     public boolean exists(StreamSource source) throws IOException {
@@ -68,17 +69,19 @@ public class GordIteratorFactory implements StreamSourceIteratorFactory {
         DictionarySourceReference dictionary = DictionarySourceReference.find(source.getSourceReference());
         FileReader reader = dictionary != null && dictionary.getSession() != null
                 ? dictionary.getSession().getProjectContext().getFileReader() : null;
-        String url = reader != null ? dictionary.getUrl() : source.getSourceReference().getUrl();
+        String url = source.getSourceReference().getUrl();
         return childExists(source, reader, PathUtils.resolve(url,
                         DataUtil.toFile(GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME, DataType.GORD_INTERNAL_LINK)))
                 || childExists(source, reader, PathUtils.resolve(url, GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME));
     }
 
     private static boolean childExists(StreamSource parent, FileReader reader, String url) throws IOException {
-        if (reader != null) {
-            return reader.exists(url);
-        }
-        try (DataSource child = GorDriverFactory.fromConfig().getDataSource(new SourceReference(url, parent.getSourceReference()))) {
+        SourceReference parentReference = parent.getSourceReference();
+        SourceReference childReference = new SourceReference(url, parentReference);
+        // Access is checked as for the source itself: a link's target by the link.
+        childReference.setCreatedFromLink(parentReference.isCreatedFromLink());
+        try (DataSource child = reader != null ? reader.resolveDataSource(childReference)
+                : GorDriverFactory.fromConfig().getDataSource(childReference)) {
             return child != null && child.exists();
         }
     }

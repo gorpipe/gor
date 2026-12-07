@@ -1,5 +1,6 @@
 package org.gorpipe.gor.driver.providers.stream.datatypes.gord;
 
+import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.GorDriverFactory;
 import org.gorpipe.gor.driver.linkfile.LinkFile;
 import org.gorpipe.exceptions.GorResourceException;
@@ -107,23 +108,50 @@ public class UTestGordIteratorFactory {
     public void folderIsProbedThroughTheQuerysFileReader() throws IOException {
         Path folder = Files.createDirectories(root.resolve("probed.gord"));
         Files.writeString(folder.resolve("thedict.gord"), "../a.gor\tA\n");
+        withProbingSession(probed -> session -> {
+            var source = new FolderlessSource(new DictionarySourceReference(folder.toString(), null, null, Long.MAX_VALUE,
+                    null, DictionaryOptions.DEFAULT, session));
+            Assert.assertTrue(new GordIteratorFactory().exists(source));
+            Assert.assertTrue(probed.toString(), probed.stream().anyMatch(p -> p.endsWith("probed.gord/thedict.gord")));
+        });
+    }
+
+    @Test
+    public void linkedFolderIsProbedAtTheLinkTarget() throws IOException {
+        // x.gord.link -> target.gord/ (a folder dictionary on a source without folders): the folder is the target.
+        Path folder = Files.createDirectories(root.resolve("target.gord"));
+        Files.writeString(folder.resolve("thedict.gord"), "../a.gor\tA\n");
+        withProbingSession(probed -> session -> {
+            var dictionary = new DictionarySourceReference(root.resolve("x.gord").toString(), null, null, Long.MAX_VALUE,
+                    null, DictionaryOptions.DEFAULT, session);
+            var target = new SourceReference(folder.toString(), dictionary);
+            target.setCreatedFromLink(true);
+            Assert.assertTrue(probed.toString(), new GordIteratorFactory().exists(new FolderlessSource(target)));
+            Assert.assertTrue(probed.toString(), probed.stream().allMatch(p -> p.contains("target.gord/")));
+        });
+    }
+
+    private interface ProbeTest {
+        void run(GorSession session) throws IOException;
+    }
+
+    /** Runs {@code test} with a session whose file reader records the sources it resolves. */
+    private void withProbingSession(java.util.function.Function<List<String>, ProbeTest> test) throws IOException {
         List<String> probed = new ArrayList<>();
         var reader = new DriverBackedFileReader("", root.toString()) {
             @Override
-            public boolean exists(String file) {
-                probed.add(file);
-                return super.exists(file);
+            public DataSource resolveDataSource(SourceReference reference) throws IOException {
+                probed.add(reference.getUrl());
+                return super.resolveDataSource(reference);
             }
         };
         var session = new GorSession("probe");
         session.init(new ProjectContext.Builder().setFileReader(reader).build(), new SystemContext.Builder().build(), null);
         try {
-            var source = new FolderlessSource(new DictionarySourceReference(folder.toString(), null, null, Long.MAX_VALUE,
-                    null, DictionaryOptions.DEFAULT, session));
-            Assert.assertTrue(new GordIteratorFactory().exists(source));
-            Assert.assertTrue(probed.toString(), probed.stream().anyMatch(p -> p.endsWith("probed.gord/thedict.gord")));
+            test.apply(probed).run(session);
         } finally {
             session.close();
+            GorSession.currentSession.remove();  // A session binds itself to the thread; close() does not unbind it.
         }
     }
 
