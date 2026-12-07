@@ -498,7 +498,7 @@ public class GorOptions {
 
         // The entries of a dictionary are bounded by the options that read the dictionary: a second bound here would
         // seek all the entries twice (BoundedIterator seeks when it is created).
-        if (chrname != null && !chrname.equals("") && dictionaryOptions == null) {
+        if (chrname != null && !chrname.isEmpty() && dictionaryOptions == null) {
             theIterator = new BoundedIterator(theIterator, chrname, begin, end);
         }
         return theIterator;
