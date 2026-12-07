@@ -226,6 +226,27 @@ public class UTestGordReadBehaviour {
     }
 
     @Test
+    public void emptyTagsColumnFiltersOnAlias() throws IOException {
+        // Changed with ENGKNOW-4385: a Tags column that is present but empty means no tags, so the alias is the tag.
+        // The legacy reader took the empty column as the tag "" and rejected the alias ("Following are not in
+        // dictionary"; with -fs it returned no rows).  Table writers leave the column empty, e.g. in folder
+        // dictionaries.
+        write("emptytags.gord", "a.gor\tA\tchr1\t0\tchr2\t1000\t\nb.gor\tB\tchr1\t0\tchr2\t1000\t\n");
+        Files.createDirectories(root.resolve("emptytagsfolder.gord"));
+        write("emptytagsfolder.gord/thedict.gord",
+                "## SERIAL = 1\n#File\tSource\tChrStart\tPosStart\tChrStop\tPosStop\tTags\n"
+                        + "../a.gor\tA\tchr1\t0\tchr2\t1000\t\n../b.gor\tB\tchr1\t0\tchr2\t1000\t\n");
+        for (String dictionary : new String[] {"emptytags.gord", "emptytagsfolder.gord"}) {
+            Assert.assertEquals(dictionary, "Chrom\tPos\tval\tSource\nchr1\t1\ta\tA\nchr2\t1\ta2\tA\n",
+                    run("gor -f A " + dictionary));
+            Assert.assertEquals(dictionary, "Chrom\tPos\tval\tSource\nchr1\t2\tb\tB\n",
+                    run("gor -fs -f Z,B " + dictionary));
+            Assert.assertEquals(dictionary, "Chrom\tPos\tval\tSource\nchr1\t1\ta\tA\nchr1\t2\tb\tB\nchr2\t1\ta2\tA\n",
+                    run("gor " + dictionary));
+        }
+    }
+
+    @Test
     public void emptyTagFile() throws IOException {
         // An empty -ff file selects nothing (the legacy reader failed on a dictionary with deleted bucket entries).
         write("empty.txt", "");
