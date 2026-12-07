@@ -78,14 +78,25 @@ public class TracedOldCommandTest {
                 nextProcessor().process(r);
             }
         }, PRESERVED);
-        IllegalStateException e = assertThrows(IllegalStateException.class, () -> drain(twice));
-        assertTrue(e.getMessage(), e.getMessage().contains("more than it was given"));
+        assertThrows(IllegalStateException.class, () -> drain(twice));
 
         PhysicalPlan none = traced(() -> new Analysis() {
             @Override
             public void process(Row r) {}
         }, PRESERVED);
         assertThrows(IllegalStateException.class, () -> drain(none));
+
+        // More rows than went in, each where its input row is: caught by the count.
+        PhysicalPlan extra = traced(() -> new Analysis() {
+            @Override
+            public void process(Row r) { nextProcessor().process(r); }
+            @Override
+            public void finish() {
+                nextProcessor().process(new org.gorpipe.gor.model.RowBase("chr1\t2\ta\tb"));
+            }
+        }, PRESERVED);
+        IllegalStateException more = assertThrows(IllegalStateException.class, () -> drain(extra));
+        assertTrue(more.getMessage(), more.getMessage().contains("more than it was given"));
 
         PhysicalPlan atEnd = traced(() -> new Analysis() {
             private Row held;
@@ -117,6 +128,16 @@ public class TracedOldCommandTest {
             }
         }, PRESERVED);
         assertEquals(List.of("chr1\t1\tya\tb1", "chr1\t2\tyb\tb2"), drain(later));
+
+        PhysicalPlan reversed = traced(() -> new Analysis() {
+            private final List<Row> held = new ArrayList<>();
+            @Override
+            public void process(Row r) { held.add(0, r); }
+            @Override
+            public void finish() { for (Row r : held) nextProcessor().process(r); }
+        }, PRESERVED);
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> drain(reversed));
+        assertTrue(e.getMessage(), e.getMessage().contains("keep the rows' order"));
     }
 
     @Test

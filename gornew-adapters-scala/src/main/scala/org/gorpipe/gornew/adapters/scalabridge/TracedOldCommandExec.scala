@@ -25,7 +25,8 @@ import java.util.concurrent.atomic.AtomicLong
  * The claim about rows is checked as the command runs, so that values are never paired with the
  * wrong rows. A command passing every row on may do so later than it took it: the rows it hands
  * out are paired with the input rows in order, an input batch going on once all its rows have
- * been answered, and the query fails if more rows come out than went in, or fewer by the end. A
+ * been answered, and the query fails if more rows come out than went in, fewer by the end, or
+ * one at another position than the row it is paired with. A
  * command keeping some rows must answer each row as it takes it.
  *
  * A batch of the line model holds each row as a line already; when the command sees every input
@@ -190,7 +191,14 @@ final class TracedOldCommandExec(
           throw new IllegalStateException(s"$label handed out $extra rows more than it was given; " +
             "it was taken to give exactly one for each")
         }
-        if (w.outRows != null) w.outRows(w.got) = sink(i)
+        val out = sink(i)
+        // Rows are paired by order alone; one at another position shows that order was not kept.
+        if (out.pos != w.batch.column(1).getInt(w.got)) {
+          sink.clear()
+          throw new IllegalStateException(s"$label handed out a row at position ${out.pos} for " +
+            s"one at ${w.batch.column(1).getInt(w.got)}; it was taken to keep the rows' order")
+        }
+        if (w.outRows != null) w.outRows(w.got) = out
         w.got += 1
         i += 1
       }

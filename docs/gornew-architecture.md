@@ -491,7 +491,10 @@ refined, its entry here is updated rather than a new one added.
        only while every output column is an input column by name and the position stays first);
        row filters on one expression (TRYWHERE, UNTIL, THROWIF: read what the expression names);
        rows skipped or counted (SKIP, ROWNUM: read nothing but ROWNUM's `-gc` columns); commands
-       appending computed columns (CALCIFMISSING: read what the expression names);
+       appending computed columns (CALCIFMISSING: read what the expression names); commands
+       appending columns from the columns their options name (RANK, GRANNO: read the column
+       ranked and those grouped by or aggregated; rows PRESERVED but for RANK -rmax and GRANNO
+       -range);
      - **per-command** adapters that describe one command exactly (REPLACE: reads the columns it
        replaces and what the expression names; WHERE, TOP, SORT -c run as old commands over row
        views in `AdapterPlanner`).
@@ -509,7 +512,8 @@ refined, its entry here is updated rather than a new one added.
        the input rows in order, so one that hands a bin's rows on when the bin closes (RANK
        without -rmax, GRANNO without -range) is traced too, its input batches held until every
        row of them is answered. The claim is checked as rows come — more out than in, fewer by
-       the end, or a FILTERED command answering a row late — and a breach fails the query;
+       the end, a row paired with one at another position, or a FILTERED command answering a
+       row late — and a breach fails the query;
      - anything else: `OldAnalysisAdapter`, whole rows as text both ways.
 
      The line model holds each batch's rows as one byte block, a row's cells side by side, so
