@@ -218,8 +218,8 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
         private int nextBlock;
 
         /**
-         * The range, as UTF-8, when its rows are to be cut out of each batch before converting
-         * them; null to convert whole batches. See {@link #trim}.
+         * The range's chromosome, as UTF-8, when each batch is looked at for where the range ends;
+         * null to read whole batches. See {@link #trim}.
          */
         private final byte[] trimChrom;
         private final int trimStart;
@@ -268,7 +268,10 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
             if (rangeChrom != null) this.blocks = blocksFor(rangeChrom, rangeStart, rangeStop);
             // Arrow hands its vectors over whole, for nothing; every other model copies each
             // cell, and a range that touches one row of a batch would pay for all of them.
-            boolean trim = rangeChrom != null && !(model instanceof ArrowRowModel)
+            // Either way the range's end is looked for: the batches recorded as crossing
+            // chromosomes are all wanted, and a range would otherwise read on through every one
+            // of them to the end of the file.
+            boolean trim = rangeChrom != null
                     && fileSchema.size() >= 2
                     && root.getVector(0) instanceof VarCharVector
                     && root.getVector(1) instanceof IntVector;
@@ -363,6 +366,7 @@ public final class ArrowFileDataSource implements DataSource, SupportsRangePushd
                     lo = 0;
                     hi = root.getRowCount();
                     if (trimChrom != null) trim();
+                    // The Arrow model takes the batch whole, but not one without a row in range.
                     if (hi > lo) return true;
                 }
                 return false;

@@ -49,7 +49,7 @@ public final class DatasetGenerator {
 
     /** The shapes the corpus can ask for. */
     public static final List<String> SHAPES =
-            List.of("uniform", "wide", "nullheavy", "unicode", "longstrings", "skewed");
+            List.of("uniform", "wide", "nullheavy", "unicode", "longstrings", "skewed", "segments");
 
     /** The formats a shape is materialized in. */
     public static final List<String> FORMATS = List.of("gor", "gorz", "arrow");
@@ -157,6 +157,14 @@ public final class DatasetGenerator {
     private void appendRow(StringBuilder line, String shape, String chrom, int pos, int row, Random rnd) {
         boolean nulls = shape.equals("nullheavy");
         line.append(chrom).append('\t').append(pos);
+        if (shape.equals("segments")) {
+            // A segment from after Pos to Stop, up to a thousand bases: with rows about a hundred
+            // bases apart, each position lies in a handful of them.
+            line.append('\t').append(pos + 1 + rnd.nextInt(1000));
+            line.append('\t').append("GENE").append(rnd.nextInt(50));
+            line.append('\t').append(rnd.nextInt(1000));
+            return;
+        }
 
         // Ref, Alt
         cell(line, nulls, rnd, () -> BASES[rnd.nextInt(4)]);
@@ -217,6 +225,7 @@ public final class DatasetGenerator {
     }
 
     private static List<String> columnNames(String shape) {
+        if (shape.equals("segments")) return List.of("Chrom", "Pos", "Stop", "Gene", "Count");
         List<String> names = new ArrayList<>(
                 List.of("Chrom", "Pos", "Ref", "Alt", "Gene", "Count", "Val"));
         switch (shape) {
@@ -230,6 +239,7 @@ public final class DatasetGenerator {
     }
 
     private static String typeCodes(String shape) {
+        if (shape.equals("segments")) return "S,I,I,S,I";
         StringBuilder sb = new StringBuilder("S,I,S,S,S,I,D");
         switch (shape) {
             case "unicode", "longstrings" -> sb.append(",S");

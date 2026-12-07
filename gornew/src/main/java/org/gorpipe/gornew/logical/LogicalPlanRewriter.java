@@ -80,6 +80,9 @@ public final class LogicalPlanRewriter {
         if (plan instanceof LeftJoin lj) {
             return new LeftJoin(children.get(0), children.get(1), lj.emptyValue());
         }
+        if (plan instanceof SegJoin sj) {
+            return new SegJoin(children.get(0), children.get(1), sj.options());
+        }
         if (plan instanceof VarJoin vj) {
             return new VarJoin(children.get(0), children.get(1), vj.options());
         }

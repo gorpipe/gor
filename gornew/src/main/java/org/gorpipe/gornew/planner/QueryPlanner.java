@@ -130,6 +130,12 @@ public class QueryPlanner {
             PhysicalPlan right = plan(lj.right());
             return new JoinExec(left, right, lj.schema(), true, lj.emptyValue());
         }
+        if (logical instanceof org.gorpipe.gornew.logical.SegJoin sj) {
+            PhysicalPlan left = plan(sj.left());
+            PhysicalPlan right = plan(sj.right());
+            return new org.gorpipe.gornew.physical.SegJoinExec(left, right, sj.schema(), sj.options(),
+                    sj.rightOutput(sj.right().schema()));
+        }
         if (logical instanceof VarJoin vj) {
             PhysicalPlan left = plan(vj.left());
             PhysicalPlan right = plan(vj.right());

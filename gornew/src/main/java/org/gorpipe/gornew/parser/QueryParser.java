@@ -22,6 +22,7 @@ import org.gorpipe.gornew.logical.Join;
 import org.gorpipe.gornew.logical.LeftJoin;
 import org.gorpipe.gornew.logical.AtExtrema;
 import org.gorpipe.gornew.logical.VarJoin;
+import org.gorpipe.gornew.logical.SegJoin;
 import org.gorpipe.gornew.logical.Merge;
 import org.gorpipe.gornew.logical.Projection;
 import org.gorpipe.gornew.logical.Scan;
@@ -914,6 +915,7 @@ public final class QueryParser {
 
     private LogicalPlan parseJoin(LogicalPlan input, String args, boolean leftOuter) {
         LogicalPlan plan = nativeJoin(input, args, leftOuter);
+        if (plan == null) plan = nativeSegJoin(input, args, leftOuter);
         if (plan != null) return plan;
         String name = leftOuter ? "leftjoin" : "join";
         if (oldCommands == null) {
@@ -956,6 +958,101 @@ public final class QueryParser {
         if (!right.schema().genomicOrdered()) return null;
         String fill = empty == null ? "" : empty;
         return left ? new LeftJoin(input, right, fill) : new Join(input, right, fill);
+    }
+
+    private static final Set<String> SEGJOIN_TYPES = Set.of("-snpsnp", "-snpseg", "-segseg", "-segsnp", "-varseg");
+    private static final Set<String> SEGJOIN_FLAGS = Set.of("-r", "-l", "-i", "-ic", "-n", "-xcis");
+    private static final Set<String> SEGJOIN_VALUES = Set.of("-f", "-e", "-xl", "-xr", "-maxseg", "-rprefix",
+            "-ref", "-refl");
+    /** A nested query, which old gorpipe reads as a source rather than a file. */
+    private static final java.util.regex.Pattern NESTED = java.util.regex.Pattern.compile("\\[__anon\\d+__]");
+
+    /**
+     * JOIN of positions, segments and variants as gornew runs it ({@link SegJoin}), or null when
+     * it is to run on old gorpipe: options gornew does not implement — -ir, -t, -c, -m, -o, -s,
+     * -p, -lstop, -rstop, -segvar, -refr, -stdin — and any use of these that old gorpipe rejects,
+     * so that it says why.
+     */
+    private LogicalPlan nativeSegJoin(LogicalPlan input, String args, boolean leftOuter) {
+        Set<String> flags = new HashSet<>();
+        Map<String, String> values = new HashMap<>();
+        String type = null;
+        String path = null;
+        List<String> toks = tokenizeArgs(args);
+        for (int i = 0; i < toks.size(); i++) {
+            String t = toks.get(i);
+            if (SEGJOIN_TYPES.contains(t)) {
+                if (type != null) return null;
+                type = t;
+            } else if (SEGJOIN_FLAGS.contains(t)) {
+                if (!flags.add(t)) return null;
+            } else if (SEGJOIN_VALUES.contains(t)) {
+                if (i + 1 >= toks.size() || values.containsKey(t)) return null;
+                values.put(t, toks.get(++i));
+            } else if (t.startsWith("-") || path != null) {
+                return null;
+            } else {
+                path = t;
+            }
+        }
+        if (leftOuter && !flags.add("-l")) return null;
+        // A nested query not made a CREATE, as outside a script, is old gorpipe's to read.
+        if (type == null || path == null || path.startsWith("<(") || !input.schema().genomicOrdered()) return null;
+        boolean l = flags.contains("-l");
+        boolean i = flags.contains("-i");
+        boolean n = flags.contains("-n");
+        boolean ic = flags.contains("-ic");
+        if ((i && (l || n)) || (n && l) || (ic && (l || i || n))) return null;
+        if (values.containsKey("-xl") != values.containsKey("-xr")) return null;
+        if (!type.equals("-varseg") && (values.containsKey("-ref") || values.containsKey("-refl"))) return null;
+
+        SegJoin.Kind leftKind = switch (type) {
+            case "-snpsnp", "-snpseg" -> SegJoin.Kind.SNP;
+            case "-varseg" -> SegJoin.Kind.VAR;
+            default -> SegJoin.Kind.SEG;
+        };
+        SegJoin.Kind rightKind = type.equals("-snpsnp") || type.equals("-segsnp") ? SegJoin.Kind.SNP : SegJoin.Kind.SEG;
+        int fuzz = nonNegative(values.getOrDefault("-f", "0"));
+        // Without -maxseg old gorpipe reads a segment file through to find its longest segment,
+        // so none is missed; a nested query it takes to have none longer than three million.
+        int maxSeg = values.containsKey("-maxseg") ? nonNegative(values.get("-maxseg"))
+                : rightKind == SegJoin.Kind.SNP ? 1
+                : NESTED.matcher(path).matches() ? 3_000_000 : 1_000_000_000;
+        if (fuzz < 0 || maxSeg < 0) return null;
+        String empty = values.getOrDefault("-e", "");
+        String prefix = values.getOrDefault("-rprefix", "");
+        if (hasQuoting(empty) || hasQuoting(prefix)) return null;
+
+        DataSource rightSrc = ctx.open(path);
+        LogicalPlan right = new Scan(path, rightSrc);
+        Schema ls = input.schema();
+        Schema rs = right.schema();
+        if (!rs.genomicOrdered()) return null;
+        if ((leftKind != SegJoin.Kind.SNP && ls.size() < 3) || (rightKind == SegJoin.Kind.SEG && rs.size() < 3)) return null;
+        String lRef = null;
+        if (leftKind == SegJoin.Kind.VAR) {
+            lRef = variantColumn(ls, values, "-refl", "-ref", "REF", "REFERENCE");
+            if (lRef == null) return null;
+        }
+        List<String> leftEq = List.of();
+        List<String> rightEq = List.of();
+        if (values.containsKey("-xl")) {
+            if (hasQuoting(values.get("-xl")) || hasQuoting(values.get("-xr"))) return null;
+            leftEq = org.gorpipe.gornew.logical.ColumnSpecs.resolve(values.get("-xl"), ls);
+            rightEq = org.gorpipe.gornew.logical.ColumnSpecs.resolve(values.get("-xr"), rs);
+            if (leftEq.size() != rightEq.size()) return null;
+        }
+        VarJoin.Mode mode = n ? VarJoin.Mode.EXCLUDE
+                : i ? VarJoin.Mode.INCLUDE
+                : ic ? VarJoin.Mode.COUNT
+                : l ? VarJoin.Mode.LEFT
+                : VarJoin.Mode.JOIN;
+        SegJoin plan = new SegJoin(input, right, new SegJoin.Options(leftKind, rightKind, mode,
+                flags.contains("-r"), lRef, fuzz, maxSeg, empty, prefix, leftEq, rightEq,
+                flags.contains("-xcis")));
+        // -r leaving no right column to write is old gorpipe's to answer.
+        if ((mode == VarJoin.Mode.JOIN || mode == VarJoin.Mode.LEFT) && plan.schema().size() == ls.size()) return null;
+        return plan;
     }
 
     /**

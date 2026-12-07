@@ -165,7 +165,8 @@ public class JoinTest {
     /**
      * A JOIN gornew does not run natively is left to old gorpipe, which is not here, so it is
      * refused rather than run some other way: read natively, its options were taken for the
-     * right file's name, and a -snpseg, -ic or -f join answered as a plain -snpsnp one.
+     * right file's name, and a -snpseg, -ic or -f join answered as a plain -snpsnp one. The
+     * options of segment joins gornew runs are in {@code SegJoinTest}.
      */
     @Test
     public void joinsGornewDoesNotRunAreLeftToOldGorpipe() {
@@ -176,9 +177,10 @@ public class JoinTest {
             public String queryId() { return "t"; }
             public DataSource open(String path) { return src; }
         };
-        for (String q : List.of("gor L | join R", "gor L | join -snpseg R", "gor L | join -snpsnp -ic R",
-                "gor L | join -snpsnp -n R", "gor L | join -snpsnp -f 5 R", "gor L | join -snpsnp -e x R",
-                "gor L | join -snpsnp -xl A -xr A R", "gor L | leftjoin R", "gor L | join -snpsnp R S")) {
+        for (String q : List.of("gor L | join R", "gor L | join -snpseg -ir R", "gor L | join -snpseg -t R",
+                "gor L | join -snpseg -p chr1 R", "gor L | join -segvar R", "gor L | join -segseg -lstop 3 R",
+                "gor L | join -snpseg -i -l R", "gor L | join -snpsnp -xl A R", "gor L | leftjoin R",
+                "gor L | join -snpsnp R S")) {
             try {
                 run(ctx, q);
                 org.junit.Assert.fail(q + " ran natively");

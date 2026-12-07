@@ -209,8 +209,9 @@ and `children()`.
 | Node | Meaning |
 |---|---|
 | `Merge` | Interleave two ordered streams; rows level in position go left first, or by `-c` columns |
-| `Join` | JOIN -snpsnp of a file: rows at the same position, inner; any other kind of join or option runs on old gorpipe |
+| `Join` | JOIN -snpsnp of a file: rows at the same position, inner |
 | `LeftJoin` | LEFTJOIN -snpsnp, or JOIN -snpsnp -l: a left row without a match gets empty right columns, or `-e`'s value |
+| `SegJoin` | JOIN of positions, segments and variants as old gorpipe's `SegOverlap` answers it: -snpsnp with the options `Join` does not take, -snpseg, -segseg, -segsnp and -varseg, with -r, -l, -e, -i, -n, -ic, -f, -maxseg, -xl/-xr, -xcis, -rprefix and -ref/-refl; any other option, -ir included, runs on old gorpipe |
 | `VarJoin` | Old gorpipe's VARJOIN: the same variant joined — spans over the Ref, compared within `-span`, alleles making the same sequence — with -r, -l, -e, -i, -n, -ic, -rprefix, -norm/-nonorm, -span, -maxseg, -as and the Ref/Alt column options; any other option runs on old gorpipe |
 
 ### Expression tree (`LogicalExpr`)
@@ -305,6 +306,7 @@ calls.
 | `MergeExec` | Two-pointer merge of ordered streams; compares `-c` columns only for rows level in position |
 | `JoinExec` | Sliding-window merge-join; `leftOuter` flag for JOIN vs LEFTJOIN |
 | `VarJoinExec` | Port of old gorpipe's VARJOIN: right rows kept by allele-count key until no later left variant reaches them, the right side read forward by a cursor that answers as old gorpipe's seeking source does (`VariantAlleles` compares the alleles) |
+| `SegJoinExec` | Port of old gorpipe's `SegOverlap`: right spans kept, by `-xl`/`-xr` text, until no later left row reaches them, read forward by the same cursor as VARJOIN's (`OldRightCursor`) |
 | `SortExec` | Materialises all batches, sorts, re-emits |
 | `WriteExec` | Materialises to `.gor` file; emits `##types` header line |
 | `PartitionedPlanExec` | Runs N sub-plans in parallel via `ExecutorService`; merges ordered output |
@@ -640,9 +642,24 @@ refined, its entry here is updated rather than a new one added.
   compare as N, as old gorpipe has no reference sequence in the sessions gornew opens for it; one
   configured with a reference would read them from it. `VarJoinOnOldGorpipeTest` compares the
   two on random variants under every native option.
-- Native VARJOIN opens a right file again at each chromosome the left side reaches, as old
-  gorpipe seeks it (`PhysicalPlan.executeFrom`, bench case `varjoin-chrom`); a right side that
-  is a query rather than a file is read forward from its start.
+- Native VARJOIN and JOIN open a right file again at each chromosome the left side reaches, as
+  old gorpipe seeks it (`PhysicalPlan.executeFrom`, bench case `varjoin-chrom`); a right side
+  that is a query rather than a file is read forward from its start. The cursor ends what it
+  reopened at that chromosome itself: a source need not stop exactly at a range's end — an
+  Arrow file under the Arrow model hands out a batch whole, the next chromosome's first rows with
+  it — and such a row would otherwise stand in for the next chromosome's seek. A range on an
+  Arrow file stops at the first batch past it under every model; the batches recorded as
+  crossing chromosomes are all candidates, and it used to read on through every one of them.
+- Native JOIN of segments keeps old gorpipe's reading rules, as VARJOIN does: the right side is
+  read from `-maxseg` before a left row, so a longer right segment that starts before that is
+  not joined. Without `-maxseg` old gorpipe reads a right file's longest segment from its first
+  10 million rows; gornew reads a file as if no segment were too long, which answers the same
+  unless a longer one comes after those rows, where gornew joins it and old gorpipe can miss it.
+  A right side that is a nested query is read 3,000,000 bases back, as old gorpipe does. JOIN
+  -ir, and options gornew does not know (-t, -p, -lstop, -segvar, ...), run on old gorpipe
+  (bench cases `join-snpseg`, `join-snpseg-incl`, `join-segseg-count`: the same rows as old
+  gorpipe; heap allocation for `join-snpseg` 298→93 MB, time level with old gorpipe within
+  the bench's spread).
 - Old commands other than those above have only the generic adapter: they read every column,
   which stops pruning and inference at them. More group and per-command adapters are added by
   use, each with a pruned parity case against old gorpipe; a wrong description gives wrong

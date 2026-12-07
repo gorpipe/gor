@@ -328,6 +328,88 @@ public class MultipleSeeksTest {
         }
     }
 
+    @Test
+    public void aRangeOnAnArrowFileEndsWithItsChromosomeUnderEveryModel() throws IOException {
+        // Every batch crosses from one chromosome to the next, so the footer describes none of
+        // them and all are candidates for a range. A JOIN reopens its right side at a chromosome
+        // and reads it on, without a range filter after it, until a later chromosome: the read
+        // has to end there, under the Arrow model too, rather than go on through every later
+        // batch and skip the rows between them.
+        Path crossing = root.resolve("crossing.arrow");
+        org.gorpipe.gornew.api.Schema schema = org.gorpipe.gornew.api.Schema.of(List.of(
+                new org.gorpipe.gornew.api.Field("Chrom", org.gorpipe.gornew.api.DataType.STRING),
+                new org.gorpipe.gornew.api.Field("Pos", org.gorpipe.gornew.api.DataType.INT)));
+        try (org.gorpipe.gornew.arrow.ArrowFileSink sink =
+                     new org.gorpipe.gornew.arrow.ArrowFileSink(crossing, schema)) {
+            for (int b = 1; b <= 6; b++) {
+                String[] chroms = new String[100];
+                int[] pos = new int[100];
+                for (int r = 0; r < 100; r++) {
+                    chroms[r] = "chr" + (r < 50 ? b : b + 1);
+                    pos[r] = r < 50 ? 1000 + r : r;
+                }
+                sink.write(org.gorpipe.gornew.api.RecordBatch.of(schema,
+                        List.of((org.gorpipe.gornew.api.ColumnVector)
+                                        new org.gorpipe.gornew.api.StringColumn(chroms),
+                                new org.gorpipe.gornew.api.IntColumn(pos)),
+                        100));
+            }
+        }
+        org.gorpipe.gornew.api.DataSource ranged =
+                new ArrowFileDataSource(crossing).withRange("chr2", 0, Integer.MAX_VALUE);
+        for (String model : RowModels.names()) {
+            ArrowFileDataSource.resetBatchesLoaded();
+            List<String> chroms = new ArrayList<>();
+            try (CloseableBatchIterator it = ranged.partitions().get(0)
+                    .scan(List.of(), RowModels.require(model))) {
+                while (it.hasNext()) {
+                    try (RecordBatch b = it.next()) {
+                        for (int r = 0; r < b.rowCount(); r++) chroms.add(b.column(0).getString(r));
+                    }
+                }
+            }
+            assertTrue(model + " read on to " + chroms.get(chroms.size() - 1),
+                    chroms.stream().allMatch(c -> c.compareTo("chr3") <= 0));
+            assertTrue(model + " read chr2", chroms.contains("chr2"));
+            assertTrue(model + " loaded " + ArrowFileDataSource.batchesLoaded() + " of 6 batches",
+                    ArrowFileDataSource.batchesLoaded() <= 2);
+        }
+    }
+
+    @Test
+    public void aJoinReadsAnArrowRightSideChromosomeByChromosomeUnderEveryModel() throws IOException {
+        // 1500 rows a chromosome, so the file's batches cross from one chromosome to the next.
+        // A JOIN opens its right side again at each chromosome; under the Arrow model a batch is
+        // handed out whole, the next chromosome's first rows with it, and those must not stand
+        // in for the next chromosome's own reading.
+        StringBuilder gor = new StringBuilder("##types:S,I,I,S\n#Chrom\tPos\tStop\tName\n");
+        for (String chrom : List.of("chr1", "chr2", "chr3", "chr4")) {
+            for (int i = 0; i < 1500; i++) {
+                int pos = 1000 + i * 37;
+                gor.append(chrom).append('\t').append(pos).append('\t').append(pos + 1 + i % 90)
+                        .append("\tn").append(i % 5).append('\n');
+            }
+        }
+        Files.writeString(root.resolve("segs.gor"), gor.toString());
+        try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+            run(ctx, "gor segs.gor | write segs.arrow");
+        }
+        for (String query : List.of("gor segs.gor | join -snpseg %s", "gor segs.gor | join -ic -segseg %s")) {
+            List<String> expected;
+            try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+                expected = collect(ctx, String.format(query, "segs.gor"));
+            }
+            assertTrue(query, expected.size() > 1000);
+            for (String model : RowModels.names()) {
+                try (SimpleContext ctx = new SimpleContext(root, 1, "seeks")) {
+                    ctx.setRowModel(RowModels.require(model));
+                    assertEquals(query + " under " + model, expected,
+                            collect(ctx, String.format(query, "segs.arrow")));
+                }
+            }
+        }
+    }
+
     /** The rows of a range, by filtering every row. */
     private static List<String> within(List<String> all, String range) {
         String chrom = range.substring(0, range.indexOf(':'));

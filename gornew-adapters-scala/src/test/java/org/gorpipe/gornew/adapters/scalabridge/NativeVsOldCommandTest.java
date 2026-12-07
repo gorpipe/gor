@@ -180,7 +180,22 @@ public class NativeVsOldCommandTest {
             {"join", "gor in.gor | join -snpsnp -f 15 other.gor"},
             {"join", "gor in.gor | join -snpsnp -f 15 other.gor | select Chrom,Pos,Num,Tag"},
             {"join", "gor in.gor | join -snpsnp -i other.gor"},
-            {"atmax", "gor in.gor | atmax 100 Num | select Chrom,Pos,Word"}};
+            {"atmax", "gor in.gor | atmax 100 Num | select Chrom,Pos,Word"},
+            // Segment joins, with the options production uses most.
+            {"join", "gor vars.gor | join -snpseg segs.gor"},
+            {"join", "gor vars.gor | join -i -snpseg segs.gor"},
+            {"join", "gor vars.gor | join -ic -maxseg 100 -snpseg -xl Gene -xr Gene segs.gor"},
+            {"join", "gor vars.gor | join -e NA -l -r -snpseg -f 5 -xl Gene -xr Gene segs.gor"},
+            {"join", "gor vars.gor | join -n -snpseg -xcis -xl Gene -xr Gene segs.gor"},
+            {"join", "gor vars.gor | join -f 10 -varseg -xl Gene -xr Gene segs.gor"},
+            {"join", "gor vars.gor | join -ic -varseg segs.gor"},
+            {"join", "gor vars.gor | join -e NA -l -maxseg 50 -varseg segs.gor"},
+            {"join", "gor segs.gor | join -segseg -rprefix R segs.gor"},
+            {"join", "gor segs.gor | join -e NA -l -maxseg 100 -segseg segs.gor | select Chrom,Pos,Stop,distance"},
+            {"join", "gor segs.gor | join -segsnp vars.gor"},
+            {"join", "gor vars.gor | join -f 20 -snpsnp vars.gor"},
+            {"join", "gor vars.gor | join -i -snpsnp -xl Gene -xr Gene vars.gor"},
+            {"join", "gor vars.gor | join -snpseg <(gor segs.gor | where Stop - Pos > 10)"}};
 
     @BeforeClass
     public static void oldEngine() {
@@ -260,7 +275,7 @@ public class NativeVsOldCommandTest {
     }
 
     /**
-     * MERGE, ATMAX and ATMIN, and the old RANK and GRANNO, which hold rows across batches, answer the same wherever their
+     * MERGE, ATMAX and ATMIN, JOIN, which looks a row ahead, and the old RANK and GRANNO, which hold rows across batches, answer the same wherever their
      * inputs' batches end: in.gor holds three rows a position, so at these sizes runs of rows
      * level in position, and bins, straddle batches. Those differing from old gorpipe are
      * compared with gornew's own whole-batch run.
@@ -270,7 +285,7 @@ public class NativeVsOldCommandTest {
         Path root = fixture();
         for (String[] q : QUERIES) {
             if (!Set.of("merge", "atmax", "atmin", "rank", "granno", "first", "colsplit", "map",
-                    "multimap", "inset", "split").contains(q[0])) continue;
+                    "multimap", "inset", "split", "join").contains(q[0])) continue;
             List<String> expected = NATIVE_DIFFERS.contains(q[1])
                     ? gornew(root, q[1], "heap", Set.of()) : old(root, q[1]);
             for (String model : MODELS) {
@@ -430,6 +445,36 @@ public class NativeVsOldCommandTest {
                 + "chr1\t2010\t3\tx\n" + "chr1\t2020\t\t\n" + "chr1\t2030\t7\ty\n"
                 // a bin boundary: 1000 belongs to the first bin, 3000 to the third
                 + "chr1\t3000\t2\tq\n" + "chr1\t3001\t4\tr\n");
+        // Variants and segments for the segment joins: segments of many lengths, some long
+        // enough to start before -maxseg reaches back, on chromosomes the other side lacks.
+        java.util.Random rnd = new java.util.Random(7);
+        String[] genes = {"g1", "g2", "G1"};
+        StringBuilder vars = new StringBuilder("#Chrom\tPos\tRef\tAlt\tGene\n");
+        for (String c : new String[] {"chr1", "chr2", "chr3"}) {
+            int p = 50;
+            for (int k = 0; k < 60; k++) {
+                p += rnd.nextInt(60);
+                vars.append(c).append('\t').append(p).append('\t')
+                    .append(new String[] {"A", "GT", "TTA"}[rnd.nextInt(3)]).append("\tC\t")
+                    .append(genes[rnd.nextInt(3)]).append('\n');
+            }
+        }
+        Files.writeString(root.resolve("vars.gor"), vars.toString());
+        List<int[]> segs = new ArrayList<>();
+        for (int c = 0; c < 4; c++) {
+            for (int k = 0; k < 40; k++) {
+                int p = rnd.nextInt(3600);
+                segs.add(new int[] {c, p, p + new int[] {1, 5, 40, 300, 2000}[rnd.nextInt(5)], rnd.nextInt(3)});
+            }
+        }
+        segs.sort((a, b) -> a[0] != b[0] ? Integer.compare(a[0], b[0]) : Integer.compare(a[1], b[1]));
+        String[] segChroms = {"chr1", "chr2", "chr4", "chr5"};
+        StringBuilder seg = new StringBuilder("#Chrom\tPos\tStop\tGene\n");
+        for (int[] g : segs) {
+            seg.append(segChroms[g[0]]).append('\t').append(g[1]).append('\t').append(g[2]).append('\t')
+               .append(genes[g[3]]).append('\n');
+        }
+        Files.writeString(root.resolve("segs.gor"), seg.toString());
         return root;
     }
 }
