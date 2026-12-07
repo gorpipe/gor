@@ -79,7 +79,7 @@ public class TracedOldCommandTest {
             }
         }, PRESERVED);
         IllegalStateException e = assertThrows(IllegalStateException.class, () -> drain(twice));
-        assertTrue(e.getMessage(), e.getMessage().contains("gave 2 rows"));
+        assertTrue(e.getMessage(), e.getMessage().contains("more than it was given"));
 
         PhysicalPlan none = traced(() -> new Analysis() {
             @Override
@@ -98,6 +98,27 @@ public class TracedOldCommandTest {
         assertThrows(IllegalStateException.class, () -> drain(atEnd));
     }
 
+    /**
+     * A command passing every row on may hand rows out later than it took them, as RANK and GRANNO
+     * hand a bin's rows on when it closes: they are paired with the input rows in order.
+     */
+    @Test
+    public void rowsHandedOutLaterArePairedWithTheInputRowsInOrder() {
+        PhysicalPlan later = traced(() -> new Analysis() {
+            private final List<Row> held = new ArrayList<>();
+            @Override
+            public void process(Row r) { held.add(r); }
+            @Override
+            public void finish() {
+                for (Row r : held) {
+                    nextProcessor().process(new org.gorpipe.gor.model.RowBase(
+                            r.chr + "\t" + r.pos + "\ty" + r.colAsString(2) + "\t"));
+                }
+            }
+        }, PRESERVED);
+        assertEquals(List.of("chr1\t1\tya\tb1", "chr1\t2\tyb\tb2"), drain(later));
+    }
+
     @Test
     public void eachCommandIsPlannedOnThePathItsDescriptionAllows() throws Exception {
         Path root = tmp.getRoot().toPath();
@@ -107,6 +128,10 @@ public class TracedOldCommandTest {
                 {"rownum", "TracedOldCommandExec"},
                 {"trywhere Num > 2", "TracedOldCommandExec"},
                 {"skip 1", "TracedOldCommandExec"},
+                {"rank 10 Num -gc Word", "TracedOldCommandExec"},
+                {"granno chrom -sum -ic Num", "TracedOldCommandExec"},
+                {"rank 10 Num -rmax 1", "OldAnalysisAdapter"},
+                {"granno 10 -range -sum -ic Num", "OldAnalysisAdapter"},
                 {"hide Word", "ProjectionExec"},
                 {"tryselect Chrom,Pos,Word", "ProjectionExec"},
                 {"rename Num N", "ProjectionExec"},

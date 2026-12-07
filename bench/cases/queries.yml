@@ -200,6 +200,14 @@
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
+- id: old-granno
+  behavior: "an old command that hands a bin's rows on when it closes, each with the bin's
+    aggregates: shown only the column it sums, its rows paired back with the input's in order"
+  query: "gor ${DS} | granno 1000 -sum -ic Count"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
 - id: scan-native
   behavior: "read every row and column with each model reading the format it holds data in
     natively — GORZ for old gorpipe and the line model, the Arrow file for Arrow and heap — so no

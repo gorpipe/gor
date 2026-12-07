@@ -12,7 +12,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * An old gorpipe command whose rows can be traced back to the input rows they came from: one
- * output row for each input row (REPLACE, ROWNUM), or one or none (TRYWHERE, SKIP), in order.
+ * output row for each input row, in order (REPLACE, ROWNUM; RANK and GRANNO, which hand a bin's
+ * rows on when the bin closes), or one or none for each as it comes (TRYWHERE, SKIP).
  *
  * Such a command is shown only what it reads. It is set up against the full header it was
  * described with — so an argument naming columns by number or by range means what it meant — but
@@ -21,9 +22,11 @@ import java.util.concurrent.atomic.AtomicLong
  * unchanged is the input's own vector, or a selection over it when rows were dropped, and only
  * the columns it makes are taken from the text it wrote.
  *
- * The claim about rows is checked as the command runs: an input row that gives more rows than
- * claimed, or rows handed out at the end, fail the query rather than pairing values with the
- * wrong rows.
+ * The claim about rows is checked as the command runs, so that values are never paired with the
+ * wrong rows. A command passing every row on may do so later than it took it: the rows it hands
+ * out are paired with the input rows in order, an input batch going on once all its rows have
+ * been answered, and the query fails if more rows come out than went in, or fewer by the end. A
+ * command keeping some rows must answer each row as it takes it.
  *
  * A batch of the line model holds each row as a line already; when the command sees every input
  * column in place, that line is handed over as it is, which is cheaper than leaving cells out.
@@ -105,13 +108,21 @@ final class TracedOldCommandExec(
 
     private val line = new java.lang.StringBuilder()
     private var pending: RecordBatch = _
+    /** Input batches whose rows the command has taken, oldest first, not all answered yet. */
+    private val waiting = new util.ArrayDeque[Waiting]()
     private var finished = false
     private var closed = false
 
     override def hasNext: Boolean = {
       if (closed) return false
-      while (pending == null && !finished) {
-        if (inner.hasNext) pending = traced(inner.next())
+      while (pending == null && (!finished || !waiting.isEmpty)) {
+        if (!waiting.isEmpty && waiting.peekFirst().done) pending = answered(waiting.pollFirst())
+        else if (finished) throw new IllegalStateException(s"$label handed out " +
+          s"${waiting.peekFirst().got} rows for an input batch of ${waiting.peekFirst().rows} by the end")
+        else if (inner.hasNext) {
+          val b = inner.next()
+          pending = if (preserved) { take(b); null } else traced(b)
+        }
         else finish()
       }
       pending != null
@@ -130,6 +141,7 @@ final class TracedOldCommandExec(
       closed = true
       try {
         if (pending != null) pending.close()
+        while (!waiting.isEmpty) waiting.pollFirst().batch.close()
         if (!finished) {
           finished = true
           head.securedFinish(null)
@@ -140,7 +152,8 @@ final class TracedOldCommandExec(
     private def finish(): Unit = {
       finished = true
       head.securedFinish(null)
-      if (sink.size > 0) {
+      if (preserved) pair()
+      else if (sink.size > 0) {
         val n = sink.size
         sink.clear()
         throw new IllegalStateException(s"$label handed out $n rows at the end; it was taken to " +
@@ -148,24 +161,68 @@ final class TracedOldCommandExec(
       }
     }
 
-    /** Runs one input batch through the command; null when no row of it went on. */
+    /** Feeds a batch to a command that passes every row on, whenever it does. */
+    private def take(b: RecordBatch): Unit = {
+      if (b.rowCount() == 0) {
+        b.close()
+        return
+      }
+      val w = new Waiting(b, if (anyFromCommand) new Array[Row](b.rowCount()) else null)
+      waiting.addLast(w)
+      var r = 0
+      while (r < w.rows) {
+        head.process(rowOf(b, r))
+        r += 1
+      }
+      pair()
+    }
+
+    /** Pairs the rows the command has handed out with the input rows not yet answered, in order. */
+    private def pair(): Unit = {
+      var i = 0
+      val it = waiting.iterator()
+      var w: Waiting = null
+      while (i < sink.size) {
+        while ((w == null || w.done) && it.hasNext) w = it.next()
+        if (w == null || w.done) {
+          val extra = sink.size - i
+          sink.clear()
+          throw new IllegalStateException(s"$label handed out $extra rows more than it was given; " +
+            "it was taken to give exactly one for each")
+        }
+        if (w.outRows != null) w.outRows(w.got) = sink(i)
+        w.got += 1
+        i += 1
+      }
+      sink.clear()
+    }
+
+    /** A batch all of whose rows have been answered, put together. */
+    private def answered(w: Waiting): RecordBatch = {
+      var ok = false
+      try {
+        val result = assemble(w.batch, w.outRows, w.rows)
+        ok = true
+        result
+      } finally if (!ok) w.batch.close()
+    }
+
+    /** Runs one input batch through a command that keeps rows; null when no row of it went on. */
     private def traced(b: RecordBatch): RecordBatch = {
       var ok = false
       try {
         val n = b.rowCount()
         val selection = new Array[Int](n)
-        val outRows = if (anyFromCommand) new Array[Row](n) else null
         var kept = 0
         var r = 0
         while (r < n) {
           head.process(rowOf(b, r))
           val got = sink.size
-          if (got > 1 || (preserved && got == 0)) {
+          if (got > 1) {
             throw new IllegalStateException(s"$label gave $got rows for one input row; it was " +
-              s"taken to give ${if (preserved) "exactly one" else "one or none"}")
+              "taken to give one or none")
           }
           if (got == 1) {
-            if (outRows != null) outRows(kept) = sink(0)
             selection(kept) = r
             kept += 1
             sink.clear()
@@ -178,7 +235,7 @@ final class TracedOldCommandExec(
           return null
         }
         val base = if (kept == n) b else SelectionVectorBatch.of(b, selection, kept)
-        val result = assemble(base, outRows, kept)
+        val result = assemble(base, null, kept)
         ok = true
         result
       } finally if (!ok) b.close()
@@ -248,5 +305,12 @@ final class TracedOldCommandExec(
       }
       new RowBase(line.toString)
     }
+  }
+
+  /** An input batch held until the command has answered each of its rows. */
+  private final class Waiting(val batch: RecordBatch, val outRows: Array[Row]) {
+    val rows: Int = batch.rowCount()
+    var got = 0
+    def done: Boolean = got == rows
   }
 }

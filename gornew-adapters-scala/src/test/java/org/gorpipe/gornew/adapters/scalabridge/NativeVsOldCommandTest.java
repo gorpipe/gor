@@ -63,6 +63,10 @@ public class NativeVsOldCommandTest {
             {"rank", "gor in.gor | rank chrom Frac -gc Word -o asc | select Chrom,Pos,rank_Frac"},
             {"granno", "gor in.gor | granno chrom -sum -ic Num -gc Word | select Chrom,Pos,Frac,Sum_Num"},
             {"granno", "gor in.gor | granno genome -max -fc Frac | select Chrom,Pos,Max_Frac"},
+            {"rank", "gor in.gor | rank 30 Num -gc Word"},
+            {"rank", "gor in.gor | rank 100 Frac -rmax 2 | select Chrom,Pos,rank_Frac"},
+            {"granno", "gor in.gor | granno 30 -count -gc Word"},
+            {"granno", "gor in.gor | granno 30 -range -sum -ic Num | select Chrom,Pos,Sum_Num"},
             {"atmax", "gor in.gor | atmax chrom Word -s -gc #5"},
             {"atmax", "gor at.gor | atmax 1000 Txt -s"}, {"atmin", "gor at.gor | atmin chrom Val -last"},
             {"atmax", "gor in.gor | atmax 100 Num -gc Word | select Chrom,Pos,Num"},
@@ -181,7 +185,7 @@ public class NativeVsOldCommandTest {
     }
 
     /**
-     * MERGE, ATMAX and ATMIN, which hold rows across batches, answer the same wherever their
+     * MERGE, ATMAX and ATMIN, and the old RANK and GRANNO, which hold rows across batches, answer the same wherever their
      * inputs' batches end: in.gor holds three rows a position, so at these sizes runs of rows
      * level in position, and bins, straddle batches. Those differing from old gorpipe are
      * compared with gornew's own whole-batch run.
@@ -190,7 +194,7 @@ public class NativeVsOldCommandTest {
     public void rowHoldingCommandsAnswerTheSameWhereverBatchesEnd() throws IOException {
         Path root = fixture();
         for (String[] q : QUERIES) {
-            if (!Set.of("merge", "atmax", "atmin").contains(q[0])) continue;
+            if (!Set.of("merge", "atmax", "atmin", "rank", "granno").contains(q[0])) continue;
             List<String> expected = NATIVE_DIFFERS.contains(q[1])
                     ? gornew(root, q[1], "heap", Set.of()) : old(root, q[1]);
             for (String model : MODELS) {

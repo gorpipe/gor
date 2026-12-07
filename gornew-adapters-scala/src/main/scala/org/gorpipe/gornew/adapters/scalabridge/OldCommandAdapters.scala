@@ -92,16 +92,20 @@ object OldCommandAdapters {
         Some(Description(copies(in.map(n => if (targets.contains(n)) null else n)), readsAll,
           OldHeader.Rows.PRESERVED))
 
-      // Each row with columns of its own added, from the column ranked and those grouped by;
-      // -rmax drops rows.
+      // Each row with columns of its own added, from the column ranked and those grouped by.
+      // A bin's rows go on in the order they came when the bin closes; -rmax drops some.
       case "rank" if out.size > in.size && out.take(in.size) == in =>
         optionReads("rank", args, given, nor, Seq("-gc"), Some(if (nor) 0 else 1))
-          .map(reads => Description(copies(in ++ Seq.fill(out.size - in.size)(null)), inOrder(in, reads)))
+          .map(reads => Description(copies(in ++ Seq.fill(out.size - in.size)(null)), inOrder(in, reads),
+            if (hasOption(args, "-rmax")) OldHeader.Rows.UNKNOWN else OldHeader.Rows.PRESERVED))
 
       // Each row with its bin's aggregates added, from the columns aggregated and grouped by.
+      // A bin's rows go on in the order they came when the bin closes; with -range, rows go on
+      // as a window around each passes, which is not claimed.
       case "granno" if out.size > in.size && out.take(in.size) == in =>
         optionReads("granno", args, given, nor, Seq("-gc", "-ac", "-sc", "-ic", "-fc"), None)
-          .map(reads => Description(copies(in ++ Seq.fill(out.size - in.size)(null)), inOrder(in, reads)))
+          .map(reads => Description(copies(in ++ Seq.fill(out.size - in.size)(null)), inOrder(in, reads),
+            if (hasOption(args, "-range")) OldHeader.Rows.UNKNOWN else OldHeader.Rows.PRESERVED))
 
       case _ => None
     }
@@ -123,6 +127,9 @@ object OldCommandAdapters {
       val at = positional.map(k => CommandParseUtilities.columnFromHeader(iargs(k), header, nor)).toSeq
       (named ++ at).map(given(_)).toSet
     }.toOption
+
+  private def hasOption(args: String, option: String): Boolean =
+    CommandParseUtilities.hasOption(CommandRegistryAdapter.splitArgs(args), option)
 
   private def inOrder(in: Seq[String], reads: Set[String]): util.List[String] = {
     val out = new util.ArrayList[String]()

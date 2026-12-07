@@ -499,13 +499,17 @@ refined, its entry here is updated rather than a new one added.
      How an old command runs follows from how much is known of it:
      - columns picked and ordered, each row passed on (HIDE, TRYSELECT, ...): a `ProjectionExec`
        over the input; old gorpipe is not run at all;
-     - a claim about rows (`OldHeader.Rows`: PRESERVED — one row out per row in, in order — or
-       FILTERED — one or none): `TracedOldCommandExec`. The command is set up against the full
+     - a claim about rows (`OldHeader.Rows`: PRESERVED — one row out per row in, in order,
+       whenever the command hands it out — or FILTERED — one or none, as each row comes):
+       `TracedOldCommandExec`. The command is set up against the full
        header it was described with, so columns named by number or range mean what they meant,
        but is shown only the cells it reads, the rest empty. Its output takes every carried
        column from the input's own vectors (a selection over them when rows were dropped) and
-       only the columns it makes from the text it wrote. The claim is checked per row; a breach
-       fails the query;
+       only the columns it makes from the text it wrote. A PRESERVED command's rows are paired with
+       the input rows in order, so one that hands a bin's rows on when the bin closes (RANK
+       without -rmax, GRANNO without -range) is traced too, its input batches held until every
+       row of them is answered. The claim is checked as rows come — more out than in, fewer by
+       the end, or a FILTERED command answering a row late — and a breach fails the query;
      - anything else: `OldAnalysisAdapter`, whole rows as text both ways.
 
      The line model holds each batch's rows as one byte block, a row's cells side by side, so
@@ -610,8 +614,12 @@ refined, its entry here is updated rather than a new one added.
   commands run unchanged and take rows one by one; that stays until a command is re-implemented.
   For a command with a row claim only the cells it reads are made into text and only the
   columns it makes are read back (bench case `old-command`, REPLACE: 74–97 MB against old
-  gorpipe's 107 on the uniform data, 114–214 against 351 on the wide). The generic path still
-  turns every cell into text and back.
+  gorpipe's 107 on the uniform data, 114–214 against 351 on the wide; `old-granno`, wide:
+  heap 206→166 MB and Arrow's off-heap 119→60 against the generic path, Arrow 144→83 ms, but
+  heap and line 90→125 and 86→111 ms, as what goes on is columns to write rather than the
+  line old gorpipe made). The generic path, for commands without a claim, still turns every
+  cell into text and back: a row cannot be traced to the input there, so every cell has to go
+  through the command.
 
 ---
 
