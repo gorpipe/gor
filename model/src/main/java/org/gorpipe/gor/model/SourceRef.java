@@ -435,8 +435,9 @@ public class SourceRef {
             }
             if (!isMem && referenceFactory != null) {
                 // Only the driver framework reads such a source (e.g. a dictionary's entries); never its lines as rows.
-                throw new GorResourceException("Source can only be read with the driver framework, which is disabled: "
-                        + file, file);
+                throw new GorResourceException(driverEnabled
+                        ? "No driver can read source: " + file
+                        : "Source can only be read with the driver framework, which is disabled: " + file, file);
             }
 
             // Issue SM-48  Named in memory table iterator

@@ -24,6 +24,7 @@ import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 /**
  * ENGKNOW-4385: .gord is a data type of the driver framework.
@@ -160,6 +161,20 @@ public class UTestGordIteratorFactory {
     }
 
     @Test
+    public void loadAfterFailedFirstSelectionIsCounted() throws IOException {
+        Path dict = root.resolve("failfirst.gord");
+        Files.writeString(dict, "a.gor\tA\n");
+        double before = DictionaryReloadMetrics.reloads("", DictionaryReloadMetrics.GORD);
+
+        var unknownTag = new DictionaryOptions(Set.of("NOPE"), false, false, true, null, null, 0, Integer.MAX_VALUE,
+                false, null, null, false);
+        Assert.assertThrows(RuntimeException.class, () -> read(dict, unknownTag));
+        Assert.assertEquals(1, read(dict, DictionaryOptions.DEFAULT).size());
+        Assert.assertEquals("load after a failed selection is counted", before + 1,
+                DictionaryReloadMetrics.reloads("", DictionaryReloadMetrics.GORD), 0.0);
+    }
+
+    @Test
     public void sharedTableIsCountedOnce() {
         // pgor partitions open the same cached table at once: one load, one count.
         Object table = new Object();
@@ -169,9 +184,13 @@ public class UTestGordIteratorFactory {
     }
 
     private List<String> read(Path dict) throws IOException {
+        return read(dict, DictionaryOptions.DEFAULT);
+    }
+
+    private List<String> read(Path dict, DictionaryOptions options) throws IOException {
         List<String> rows = new ArrayList<>();
         var reference = new DictionarySourceReference(dict.toString(), null, null, Long.MAX_VALUE,
-                null, DictionaryOptions.DEFAULT, null);
+                null, options, null);
         try (GenomicIterator it = GorDriverFactory.fromConfig().createIterator(reference)) {
             while (it.hasNext()) rows.add(it.next().toString());
         }

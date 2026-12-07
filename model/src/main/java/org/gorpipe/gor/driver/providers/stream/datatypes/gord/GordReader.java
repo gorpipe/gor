@@ -99,18 +99,18 @@ public final class GordReader {
     private static Selection select(String path, DictionaryOptions options, FileReader fileReader, GorSession session) {
         GorDictionaryTable table = GorDictionaryCache.dictCache.getTable(path, fileReader);
         if (!fileReader.exists(table.getPath())) {
-            throw new GorResourceException(String.format("Dictionary file '%s' was not found", path), path);
+            // Same message as for a missing dictionary (the driver checks that it exists before it is read).
+            throw new GorResourceException("Input source does not exist: " + path, path);
         }
-        // A new table instance (first use, or its file changed) is loaded by the selection below.  Dictionaries in the
-        // query cache (pgor / partgor results) are query output, not reloads.
-        boolean reload = !DictionaryReloadMetrics.inQueryCache(session, table.getPath())
-                && DictionaryReloadMetrics.firstUse(table);
         long start = System.nanoTime();
 
         boolean noLineFilter = options.noLineFilter() || !table.getLineFilter();
         Set<String> tags = options.tags() != null ? new HashSet<>(options.tags()) : null;
         List<? extends DictionaryEntry> selected = table.getOptimizedLines(tags, options.allowBucketAccess(), options.silentTagFilter());
-        if (reload) {
+        // A new table instance (first use, or its file changed) was loaded by the selection.  Counted once it succeeded,
+        // so a failed first selection does not hide the load of a later one.  Dictionaries in the query cache (pgor /
+        // partgor results) are query output, not reloads.
+        if (!DictionaryReloadMetrics.inQueryCache(session, table.getPath()) && DictionaryReloadMetrics.firstUse(table)) {
             DictionaryReloadMetrics.reload(session, DictionaryReloadMetrics.GORD, System.nanoTime() - start);
         }
 

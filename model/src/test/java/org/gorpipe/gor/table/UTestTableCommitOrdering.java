@@ -128,6 +128,22 @@ public class UTestTableCommitOrdering {
                 new NorDictionaryTable.Builder<>(nordPath.toUri().toString()).fileReader(fileReader).build());
     }
 
+    @Test
+    public void staleLegacyTempMetaIsNotPublished() throws IOException {
+        // An interrupted commit of an older version left its temp meta as the temp main file's meta.
+        MetaWatchFileReader fileReader = new MetaWatchFileReader(tablePath);
+        DictionaryTable writer = new GorDictionaryTable.Builder<>(tablePath.toUri().toString()).fileReader(fileReader).build();
+        writer.save();
+        // Temp files are in the table folder.
+        Path legacy = Files.createDirectories(root.resolve(".commitorder")).resolve("commitorder.temp.gord.meta");
+        Files.writeString(legacy, "## SERIAL = 999\n");
+
+        writer.insert("f0.gor\tPN0");
+        writer.save();
+        Assert.assertEquals("Meta file published with the main file", List.of(), fileReader.violations);
+        Assert.assertFalse("Old temp meta left behind", Files.exists(legacy));
+    }
+
     /**
      * The move onto the main file must not also move the meta file: the file reader moves a file's meta along with it
      * (before the file itself), so the temp meta must not be named as the temp main file's meta.
