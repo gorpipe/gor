@@ -25,6 +25,7 @@ import org.gorpipe.exceptions.ExceptionUtilities;
 import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.GorDriverFactory;
 import org.gorpipe.gor.driver.meta.DictionarySourceReference;
+import org.gorpipe.gor.driver.providers.stream.datatypes.gord.GordReader;
 import org.gorpipe.gor.driver.meta.IndexableSourceReference;
 import org.gorpipe.gor.driver.meta.DictionaryOptions;
 import org.gorpipe.gor.driver.meta.SourceReference;
@@ -399,15 +400,16 @@ public class SourceRef {
             return new StdInGenomicIterator(lookup);
         }
 
-        return iterateFile(file, indexFile, referenceFile, securityContext, commonRoot, lookup, session, dictionaryOptions);
+        return iterateFile(file, indexFile, referenceFile, securityContext, commonRoot, lookup, session, dictionaryOptions,
+                GorDriverFactory.fromConfig().config().enabled());
     }
 
-    private static GenomicIterator iterateFile(String file, String index, String reference, String securityContext,
-                                               String commonRoot, ChromoLookup lookup, GorSession session,
-                                               DictionaryOptions dictionaryOptions) throws IOException {
+    static GenomicIterator iterateFile(String file, String index, String reference, String securityContext,
+                                       String commonRoot, ChromoLookup lookup, GorSession session,
+                                       DictionaryOptions dictionaryOptions, boolean driverEnabled) throws IOException {
         try {
             var isMem = file.startsWith("mem:");
-            if (!isMem && GorDriverFactory.fromConfig().config().enabled()) {
+            if (!isMem && driverEnabled) {
                 long queryTime = session != null ? session.getProjectContext().getFileReader().getQueryTime() : Long.MAX_VALUE;
                 SourceReference sourceReference = dictionaryOptions != null
                         ? new DictionarySourceReference(file, securityContext, commonRoot, queryTime, lookup, dictionaryOptions, session)
@@ -423,6 +425,13 @@ public class SourceRef {
                 if (newIt != null) {
                     return newIt;
                 }
+            }
+            if (!isMem && dictionaryOptions != null) {
+                // A dictionary is read as a dictionary (its entries selected and merged), also without the driver
+                // framework; never its lines as rows.
+                long queryTime = session != null ? session.getProjectContext().getFileReader().getQueryTime() : Long.MAX_VALUE;
+                return GordReader.iterator(new DictionarySourceReference(file, securityContext, commonRoot, queryTime,
+                        lookup, dictionaryOptions, session));
             }
 
             // Issue SM-48  Named in memory table iterator
