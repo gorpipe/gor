@@ -127,11 +127,17 @@ public class PluggableGorDriver implements GorDriver {
         return null;
     }
 
+    /** The source exists as its data type (its provider decides, e.g. a folder dictionary). */
+    @Override
+    public boolean exists(DataSource source) throws IOException {
+        SourceProvider provider = sourceTypeToSourceProvider.get(source.getSourceType());
+        return provider != null ? provider.exists(source) : source.exists();
+    }
+
     @Override
     public GenomicIterator createIterator(DataSource source) throws IOException {
         log.debug("Create iterator for datasource {}", source);
-        // A dictionary may be a folder, which not all sources can check; the dictionary reader checks it instead.
-        if (source.getDataType() != DataType.GORD && !source.exists()) {
+        if (!exists(source)) {
             log.debug("Source {} reports it does not exist", source);
             throw new GorResourceException(String.format("Input source does not exist: %s", source.getName()), source.getName());
         }
@@ -148,7 +154,7 @@ public class PluggableGorDriver implements GorDriver {
     @Override
     public GenomicIteratorBase createMetaIterator(DataSource source, FileReader reader) throws IOException {
         log.debug("Create meta iterator for datasource {}", source);
-        if (!source.exists()) {
+        if (!exists(source)) {
             log.debug("Source {} reports it does not exist", source);
             throw new GorResourceException(String.format("Input source does not exist: %s", source.getName()), source.getName());
         }

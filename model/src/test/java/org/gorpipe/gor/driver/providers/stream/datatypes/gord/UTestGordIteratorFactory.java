@@ -61,6 +61,62 @@ public class UTestGordIteratorFactory {
                 () -> GorDriverFactory.fromConfig().createIterator(new SourceReference(root.resolve("t.gord").toString())));
     }
 
+    /** A file source that, like object stores (S3, OCI), does not report folders as existing. */
+    private static class FolderlessSource extends FileSource {
+        FolderlessSource(SourceReference reference) {
+            super(reference);
+        }
+
+        @Override
+        public boolean exists() {
+            return super.exists() && !Files.isDirectory(Path.of(getFullPath()));
+        }
+    }
+
+    private static FolderlessSource folderless(Path path) {
+        return new FolderlessSource(new DictionarySourceReference(path.toString(), null, null, Long.MAX_VALUE,
+                null, DictionaryOptions.DEFAULT, null));
+    }
+
+    @Test
+    public void dictionaryExistsAsFileOrFolder() throws IOException {
+        Path folder = Files.createDirectories(root.resolve("folder.gord"));
+        Files.writeString(folder.resolve("thedict.gord"), "../a.gor\tA\n");
+        Path versioned = Files.createDirectories(root.resolve("versioned.gord").resolve("v1"));
+        Files.writeString(versioned.resolve("thedict.gord"), "../../a.gor\tA\n");
+        versioned = versioned.getParent();
+        var reader = new DriverBackedFileReader("");
+        LinkFile.createV1(new FileSource(versioned.resolve("thedict.gord.link").toString()), "")
+                .appendEntry("v1/thedict.gord", "", null, reader)
+                .save(reader);
+        Path empty = Files.createDirectories(root.resolve("empty.gord"));
+
+        GordIteratorFactory factory = new GordIteratorFactory();
+        Assert.assertTrue("file", factory.exists(folderless(root.resolve("t.gord"))));
+        Assert.assertTrue("folder", factory.exists(folderless(folder)));
+        Assert.assertTrue("versioned folder", factory.exists(folderless(versioned)));
+        Assert.assertFalse("folder without a dictionary", factory.exists(folderless(empty)));
+        Assert.assertFalse("missing", factory.exists(folderless(root.resolve("missing.gord"))));
+    }
+
+    @Test
+    public void driverReadsFolderDictionaryOnSourceWithoutFolders() throws IOException {
+        Path folder = Files.createDirectories(root.resolve("folder.gord"));
+        Files.writeString(folder.resolve("thedict.gord"), "## SOURCE_COLUMN=PN\n../a.gor\tA\n");
+        List<String> rows = new ArrayList<>();
+        try (GenomicIterator it = GorDriverFactory.fromConfig().createIterator(folderless(folder))) {
+            while (it.hasNext()) rows.add(it.next().toString());
+        }
+        Assert.assertEquals(List.of("chr1\t1\ta\tA"), rows);
+    }
+
+    @Test
+    public void driverRefusesMissingDictionary() {
+        var e = Assert.assertThrows(GorResourceException.class,
+                () -> GorDriverFactory.fromConfig().createIterator(folderless(root.resolve("missing.gord"))));
+        Assert.assertTrue(e.getMessage(), e.getMessage().contains("Input source does not exist"));
+    }
+
     @Test
     public void contentRootOfPlainDictionaryIsItsFolder() {
         GorDictionaryTable table = new GorDictionaryTable(root.resolve("t.gord").toString());

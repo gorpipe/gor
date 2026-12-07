@@ -145,7 +145,11 @@ public final class TableProviders {
         return Optional.empty();
     }
 
-    private static boolean isActive(String path) {
+    /**
+     * A provider may be asked for the table at {@code path}: providers are enabled and registered, and the path is
+     * not excluded.
+     */
+    public static boolean isActive(String path) {
         return isEnabled() && path != null && !isExcludedPath(path) && !getProviders().isEmpty();
     }
 
