@@ -91,7 +91,8 @@ public final class GordReader {
                          Set<String> tags, Collection<String> deletedTags, boolean sourceInserted) {}
 
     /**
-     * @param headerOnly nothing was selected and the line filter is off: the entries are read for their header only.
+     * @param headerOnly nothing was selected and the line filter is off or the tag set is empty: the entries are read
+     *                   for their header only.
      */
     private record Selection(List<Entry> entries, Set<String> tags, boolean noLineFilter,
                              boolean insertSource, String sourceColumnName, String tableHeader, boolean headerOnly) {}
@@ -121,8 +122,8 @@ public final class GordReader {
         }
 
         // Nothing selected (silent or empty tag filter): read the first active entry for its header.  The line filter
-        // decides which of its rows the tag filter keeps; without the line filter, none.
-        boolean headerOnly = selected.isEmpty() && noLineFilter;
+        // decides which of its rows the tag filter keeps; without the line filter, or with no tags to keep, none.
+        boolean headerOnly = selected.isEmpty() && (noLineFilter || (tags != null && tags.isEmpty()));
         if (selected.isEmpty()) {
             DictionaryEntry first = firstActive(table);
             selected = first != null ? List.of(first) : List.of();
