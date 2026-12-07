@@ -1,5 +1,6 @@
 package org.gorpipe.gor.table.files;
 
+import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.model.Row;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryEntry;
 import org.junit.*;
@@ -8,11 +9,14 @@ import org.junit.rules.TemporaryFolder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
@@ -117,6 +121,57 @@ public class UTestGorTable {
                 "## FILE_FORMAT = 2.0\n" +
                 "## VALIDATE_FILES = false\n" +
                 "## COLUMNS = chrom,pos,ref\n", Files.readString(metaFile));
+    }
+
+    @Test
+    public void testMainFileMoveDoesNotPublishWriteOutputMeta() throws Exception {
+        // The insert writes the new content with its own meta; the commit must publish the table's meta, never that one.
+        Path gorzFile = workDirPath.resolve("movemeta.gorz");
+        MetaWatchFileReader reader = new MetaWatchFileReader(gorzFile);
+        GorTable<Row> table = new GorTable<>(gorzFile.toString(), reader);
+        table.setColumns("chrom", "pos", "ref");
+        table.save();
+
+        table.insert("chr1\t2\tC");
+        table.save();
+
+        Assert.assertTrue("Main file should have been moved", reader.mainMoves > 0);
+        Assert.assertEquals("Meta file changed by the move of the main file", List.of(), reader.violations);
+        Assert.assertTrue(Files.readString(Path.of(gorzFile + ".meta")).contains("## SERIAL = 2"));
+    }
+
+    /**
+     * File reader that records a violation when a move onto the table's main file also changes its meta file.
+     */
+    private static class MetaWatchFileReader extends DriverBackedFileReader {
+        private final String mainFileName;
+        private final Path metaPath;
+        private final List<String> violations = new ArrayList<>();
+        private int mainMoves = 0;
+
+        MetaWatchFileReader(Path tablePath) {
+            super("");
+            this.mainFileName = tablePath.getFileName().toString();
+            this.metaPath = tablePath.resolveSibling(mainFileName + ".meta");
+        }
+
+        @Override
+        public String move(String source, String dest) throws IOException {
+            boolean ontoMain = dest.endsWith("/" + mainFileName);
+            String metaBefore = ontoMain ? readMeta() : null;
+            String result = super.move(source, dest);
+            if (ontoMain) {
+                mainMoves++;
+                if (!Objects.equals(metaBefore, readMeta())) {
+                    violations.add("meta changed by the move of " + source);
+                }
+            }
+            return result;
+        }
+
+        private String readMeta() throws IOException {
+            return Files.exists(metaPath) ? Files.readString(metaPath) : null;
+        }
     }
 
     @Test

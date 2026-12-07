@@ -10,6 +10,9 @@ import org.gorpipe.gor.driver.providers.stream.datatypes.DictionaryReloadMetrics
 import org.gorpipe.gor.driver.providers.stream.sources.file.FileSource;
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.model.GenomicIterator;
+import org.gorpipe.gor.session.GorSession;
+import org.gorpipe.gor.session.ProjectContext;
+import org.gorpipe.gor.session.SystemContext;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
 import org.gorpipe.gor.table.util.PathUtils;
 import org.junit.Assert;
@@ -98,6 +101,30 @@ public class UTestGordIteratorFactory {
         Assert.assertTrue("versioned folder", factory.exists(folderless(versioned)));
         Assert.assertFalse("folder without a dictionary", factory.exists(folderless(empty)));
         Assert.assertFalse("missing", factory.exists(folderless(root.resolve("missing.gord"))));
+    }
+
+    @Test
+    public void folderIsProbedThroughTheQuerysFileReader() throws IOException {
+        Path folder = Files.createDirectories(root.resolve("probed.gord"));
+        Files.writeString(folder.resolve("thedict.gord"), "../a.gor\tA\n");
+        List<String> probed = new ArrayList<>();
+        var reader = new DriverBackedFileReader("", root.toString()) {
+            @Override
+            public boolean exists(String file) {
+                probed.add(file);
+                return super.exists(file);
+            }
+        };
+        var session = new GorSession("probe");
+        session.init(new ProjectContext.Builder().setFileReader(reader).build(), new SystemContext.Builder().build(), null);
+        try {
+            var source = new FolderlessSource(new DictionarySourceReference(folder.toString(), null, null, Long.MAX_VALUE,
+                    null, DictionaryOptions.DEFAULT, session));
+            Assert.assertTrue(new GordIteratorFactory().exists(source));
+            Assert.assertTrue(probed.toString(), probed.stream().anyMatch(p -> p.endsWith("probed.gord/thedict.gord")));
+        } finally {
+            session.close();
+        }
     }
 
     @Test

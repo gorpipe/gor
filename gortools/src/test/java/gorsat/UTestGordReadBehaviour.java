@@ -234,6 +234,14 @@ public class UTestGordReadBehaviour {
     }
 
     @Test
+    public void emptyTagFileOnUntaggedDictionary() throws IOException {
+        // Changed with ENGKNOW-4385: the legacy reader returned all rows of the first entry (it has no tag to filter
+        // on); an empty tag set selects nothing.
+        write("empty.txt", "");
+        Assert.assertEquals("Chrom\tPos\tval\tSource\n", run("gor -ff empty.txt untagged.gord"));
+    }
+
+    @Test
     public void sameDictionaryFromTwoProjectRoots() throws IOException {
         // The table read in one project must not be reused with that project's paths in another.
         Path sub = Files.createDirectories(root.resolve("sub"));
