@@ -4,6 +4,7 @@ import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.exceptions.GorSystemException;
 import org.gorpipe.gor.driver.meta.DictionarySourceReference;
 import org.gorpipe.gor.driver.meta.DictionaryOptions;
+import org.gorpipe.gor.driver.providers.stream.datatypes.DictionaryReloadMetrics;
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GenomicIterator;
@@ -53,7 +54,7 @@ public final class GordReader {
         DictionaryOptions options = reference.getOptions();
 
         // Loading and selecting may wait on table locks and storage: let the seek pool add a thread meanwhile.
-        Selection selection = blocking(() -> select(path, options, fileReader));
+        Selection selection = blocking(() -> select(path, options, fileReader, session));
 
         GorOptions entryOptions = GorOptions.forTableEntries(session, path, options, selection.entries, selection.tags,
                 selection.noLineFilter, selection.insertSource, selection.sourceColumnName, selection.tableHeader,
@@ -66,15 +67,23 @@ public final class GordReader {
     private record Selection(List<GorOptions.TableEntry> entries, Set<String> tags, boolean noLineFilter,
                              boolean insertSource, String sourceColumnName, String tableHeader) {}
 
-    private static Selection select(String path, DictionaryOptions options, FileReader fileReader) {
+    private static Selection select(String path, DictionaryOptions options, FileReader fileReader, GorSession session) {
         GorDictionaryTable table = GorDictionaryCache.dictCache.getTable(path, fileReader);
         if (!fileReader.exists(table.getPath())) {
             throw new GorResourceException(String.format("Dictionary file '%s' was not found", path), path);
         }
+        // A new table instance (first use, or its file changed) is loaded by the selection below.  Dictionaries in the
+        // query cache (pgor / partgor results) are query output, not reloads.
+        boolean reload = !DictionaryReloadMetrics.inQueryCache(session, table.getPath())
+                && DictionaryReloadMetrics.firstUse(table);
+        long start = System.nanoTime();
 
         boolean noLineFilter = options.noLineFilter() || !table.getLineFilter();
         Set<String> tags = options.tags() != null ? new HashSet<>(options.tags()) : null;
         List<? extends DictionaryEntry> selected = table.getOptimizedLines(tags, options.allowBucketAccess(), options.silentTagFilter());
+        if (reload) {
+            DictionaryReloadMetrics.reload(session, DictionaryReloadMetrics.GORD, System.nanoTime() - start);
+        }
 
         Set<String> activeTags = table.getAllActiveTags();
         if (tags == null && table.hasDeletedEntries()) {
