@@ -305,8 +305,9 @@ public class UTestGorDictionaryTableVersioned {
     public void testStaleWriterKeepsNewerCommitProjectReader() throws IOException {
         String tableName = "gortable_stale_writer_project";
         String table = createLinkTable(tableName).toString();
-        // Reader rooted at the project, as the table service.  (A project-relative table path fails to commit a link
-        // table on main already, so absolute here.)
+        // Reader rooted at the project, as the table service.  Absolute table path: a project-relative one still fails
+        // to commit a link table, independent of this lookup (the new version path gets the table folder twice, and
+        // the link entry is written project-relative but read relative to the link file).
         var reader = new DriverBackedFileReader("", tableWorkDir.toString());
 
         GorDictionaryTable writer1 = new GorDictionaryTable.Builder<>(table).fileReader(reader).build();
@@ -323,6 +324,39 @@ public class UTestGorDictionaryTableVersioned {
         Assert.assertEquals("Commit of the other writer was lost",
                 Set.of("tagA", "tagB", "tagC"),
                 fresh.getEntries().stream().map(e -> e.getAlias()).collect(Collectors.toSet()));
+    }
+
+    @Test
+    public void testReloadAfterOtherCommitChangesId() throws IOException {
+        // Not a link table: the path stays, but the serial (part of the id) changes when another writer commits.
+        Path gordFile = tableWorkDir.resolve("gortable_serial_id.gord");
+        Files.write(gordFile, "a.gor\ttagA\n".getBytes());
+        Files.write(tableWorkDir.resolve("b.gor"), "Chrom\tPos\nchr1\t1\n".getBytes());
+
+        GorDictionaryTable stale = new GorDictionaryTable.Builder<>(gordFile).build();
+        GorDictionaryTable other = new GorDictionaryTable.Builder<>(gordFile).build();
+        String staleId = stale.getId();
+
+        writeInTransaction(other, "b.gor", "tagB");
+        stale.reload();
+
+        Assert.assertEquals(stale.getPath(), other.getPath());
+        Assert.assertNotEquals("Id should follow the new serial", staleId, stale.getId());
+        Assert.assertEquals(other.getId(), stale.getId());
+    }
+
+    @Test
+    public void testFirstTransactionKeepsInMemoryEntries() throws IOException {
+        Path gordFile = createLinkTable("gortable_in_memory");
+        writeInTransaction(new GorDictionaryTable.Builder<>(gordFile).build(), "b.gor", "tagB");  // Gives a serial.
+
+        GorDictionaryTable table = new GorDictionaryTable.Builder<>(gordFile).build();
+        table.insert("c.gor\ttagC");
+
+        try (TableTransaction trans = TableTransaction.openReadTransaction(ExclusiveFileTableLock.class, table,
+                table.getName(), Duration.ofSeconds(10))) {
+            Assert.assertEquals("First reload should not drop entries of an unmoved table", 3, table.getEntries().size());
+        }
     }
 
     private Path createLinkTable(String tableName) throws IOException {

@@ -290,7 +290,10 @@ public class DictionaryTableReader<T extends DictionaryEntry> extends TableInfoB
         // but we definitely need it for getRawLines.
         super.reload();
 
-        if (this.tableEntries == null) this.tableEntries = createTableEntries();
+        if (this.tableEntries == null) {
+            this.tableEntries = createTableEntries();
+            entriesPath = getPath();  // So only a real move (not the first reload) clears the entries.
+        }
 
         // Note, we are lazy loading the table so loading here only means clearing the data.  The actual load will happen
         // when we need the data.

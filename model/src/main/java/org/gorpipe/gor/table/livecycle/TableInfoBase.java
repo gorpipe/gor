@@ -21,6 +21,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import static org.gorpipe.gor.table.util.PathUtils.*;
@@ -121,7 +122,7 @@ public abstract class TableInfoBase implements TableInfo {
 
     protected void setPath(String path) {
         synchronized (idLock) {
-            if (!path.equals(this.path)) {
+            if (!Objects.equals(path, this.path)) {
                 this.path = path;
                 resetId();  // The id is based on the path.
             }
@@ -252,7 +253,11 @@ public abstract class TableInfoBase implements TableInfo {
     public void reload() {
         log.debug("Loading table {}", getName());
         synchronized (idLock) {
+            String prevSerial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
             loadMeta();
+            if (!Objects.equals(prevSerial, this.header.getProperty(TableHeader.HEADER_SERIAL_KEY))) {
+                resetId();  // The id is based on the serial too (another process may have committed).
+            }
         }
     }
 
