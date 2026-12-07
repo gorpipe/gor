@@ -25,6 +25,7 @@ package gorsat.process;
 import gorsat.Iterators.NorInputSource;
 import org.gorpipe.exceptions.GorDataException;
 import org.gorpipe.exceptions.GorSystemException;
+import org.gorpipe.gor.driver.providers.stream.datatypes.DictionaryReloadMetrics;
 import org.gorpipe.gor.model.*;
 import org.gorpipe.gor.session.GorSession;
 import org.gorpipe.gor.table.dictionary.DictionaryEntry;
@@ -161,9 +162,14 @@ public class NordIterator extends GenomicIteratorBase {
             this.sourceColumnName = nordDict.getSourceColumn();
         }
 
+        // The table is built per query, so selecting from it loads it: every .nord read is a reload (ENGKNOW-4386).
+        long start = System.nanoTime();
         var entries = nordDict.getOptimizedLines(
                 filterEntries != null ? new HashSet<>(Arrays.asList(filterEntries)) : null,
                 false, ignoreMissingEntries);
+        if (!DictionaryReloadMetrics.inQueryCache(session, nordDict.getPath())) {
+            DictionaryReloadMetrics.reload(session, DictionaryReloadMetrics.NORD, System.nanoTime() - start);
+        }
 
         if (nordDict.getColumns() != null && nordDict.getColumns().length > 0) {
             setHeader(addOptionalSourceColumn("ChromNOR\tPosNOR\t" +  String.join("\t", nordDict.getColumns())));
