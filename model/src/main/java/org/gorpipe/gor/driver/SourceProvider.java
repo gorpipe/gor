@@ -68,6 +68,13 @@ public interface SourceProvider {
     GenomicIterator createIterator(DataSource source) throws IOException;
 
     /**
+     * Whether the source exists as its data type.  Default: the source itself exists.
+     */
+    default boolean exists(DataSource source) throws IOException {
+        return source.exists();
+    }
+
+    /**
      * Create a meta iterator from a source.
      */
     default GenomicIteratorBase createMetaIterator(DataSource source, FileReader reader) throws IOException {
