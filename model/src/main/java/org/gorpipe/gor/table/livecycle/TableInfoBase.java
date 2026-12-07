@@ -337,7 +337,7 @@ public abstract class TableInfoBase implements TableInfo {
     /**
      * The link gives the version as the source resolves it, while after a commit path is formed from the folder path
      * (can be project relative): compare them resolved against the project, so the same file is not taken as a move
-     * (which would clear the entries and the id on every transaction).
+     * (which would reset the id on every transaction).
      */
     private boolean isSamePath(String a, String b) {
         if (a.equals(b)) {
