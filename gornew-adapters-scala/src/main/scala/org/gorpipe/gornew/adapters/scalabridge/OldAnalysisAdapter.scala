@@ -129,14 +129,15 @@ final class OldAnalysisAdapter(
         from = 0
       }
       while (pending.length - from < outBatchSize && !upstreamDone) {
-        if (inner.hasNext) {
+        // A command with all the rows it wants (FIRST, UNTIL) is asked for no more.
+        if (!head.wantsNoMore && inner.hasNext) {
           val b = inner.next()
           // The rows are copied out as text, so the batch is done with once they are fed in;
           // under the Arrow model it holds memory that has to be given back.
           try {
             if (!feedLaidOut(b)) {
               var r = 0
-              while (r < b.rowCount()) {
+              while (r < b.rowCount() && !head.wantsNoMore) {
                 head.process(toOldRow(b, r, inSchema, line, rowBytes))
                 r += 1
               }
@@ -191,7 +192,7 @@ final class OldAnalysisAdapter(
       if (!laidOut.lay(cols, b.rowCount(), if (nor) OldAnalysisAdapter.NorPrefix else null)) return false
       val bytes = laidOut.bytes()
       var r = 0
-      while (r < b.rowCount()) {
+      while (r < b.rowCount() && !head.wantsNoMore) {
         val from = laidOut.rowStart(r)
         head.process(new RowBase(new String(bytes, from, laidOut.rowEnd(r) - from,
           java.nio.charset.StandardCharsets.UTF_8)))

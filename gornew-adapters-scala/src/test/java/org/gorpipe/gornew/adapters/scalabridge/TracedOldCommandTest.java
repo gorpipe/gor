@@ -140,6 +140,23 @@ public class TracedOldCommandTest {
         assertTrue(e.getMessage(), e.getMessage().contains("keep the rows' order"));
     }
 
+    /** A command with all the rows it wants is not fed the rest of the input. */
+    @Test
+    public void aCommandWantingNoMoreIsFedNoMore() {
+        int[] fed = {0};
+        PhysicalPlan first = traced(() -> new Analysis() {
+            @Override
+            public void process(Row r) {
+                fed[0]++;
+                nextProcessor().process(r);
+                reportWantsNoMore();
+            }
+        }, new OldHeader(PRESERVED.in(), PRESERVED.in(), false, PRESERVED.in(), List.of(),
+                OldHeader.Rows.FILTERED));
+        assertEquals(List.of("chr1\t1\ta\tb1"), drain(first));
+        assertEquals(1, fed[0]);
+    }
+
     @Test
     public void eachCommandIsPlannedOnThePathItsDescriptionAllows() throws Exception {
         Path root = tmp.getRoot().toPath();

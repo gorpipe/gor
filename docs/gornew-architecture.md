@@ -600,7 +600,7 @@ refined, its entry here is updated rather than a new one added.
   at the same position go out in the order of the rest of their text, as old gorpipe has them.
   A row's group is looked up where its values lie, as GROUP does, and that text is made once a
   row, when its bin is sorted; the chromosome is compared only for a whole-genome bin (bench
-  case `atmax-gc`, wide: the Arrow model 72→33 MB and faster than old gorpipe).
+  case `atmax-gc`, wide: the Arrow model 65→33 MB allocated, and faster than old gorpipe).
 - VARJOIN with -stdin, -p (which only bounds -stdin) or -s (a right file's source column) runs on
   old gorpipe; -ir, -xl/-xr and -xcis are native, -ir sorted over a thousand positions after, as
   old gorpipe does. The native form keeps old gorpipe's reading rules, quirks included, so it answers the same: a right variant whose Ref
@@ -626,7 +626,16 @@ refined, its entry here is updated rather than a new one added.
   model is faster traced, 3.75→3.3 s of CPU, and heap within 7%, 3.85→4.1 s, as what goes on is
   columns to write rather than the line old gorpipe made). The generic path, for commands without a claim, still turns every
   cell into text and back: a row cannot be traced to the input there, so every cell has to go
-  through the command.
+  through the command. Either path stops reading its input once the command wants no more
+  rows, as FIRST and UNTIL do.
+- MERGE copies each output row once its order is known, where old gorpipe passes the row
+  object on. On wide data interleaved row by row (bench case `merge-c`, heap) that is about
+  95 MB allocated for the output on top of 87 MB for reading both inputs, against old
+  gorpipe's 117 — short-lived allocation, not memory held. Batches one side passes whole are
+  handed over uncopied (`merge-tail`), and a merge followed by SELECT copies only what is kept
+  (`merge-select`). Output batches viewing the two inputs' batches through the order would
+  avoid the copy, but every step after would read through that view a cell at a time, and one
+  holding batches would hold both inputs' with them.
 
 ---
 

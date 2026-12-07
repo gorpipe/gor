@@ -120,7 +120,8 @@ final class TracedOldCommandExec(
         if (!waiting.isEmpty && waiting.peekFirst().done) pending = answered(waiting.pollFirst())
         else if (finished) throw new IllegalStateException(s"$label handed out " +
           s"${waiting.peekFirst().got} rows for an input batch of ${waiting.peekFirst().rows} by the end")
-        else if (inner.hasNext) {
+        // A command with all the rows it wants (FIRST, UNTIL) is asked for no more.
+        else if (!head.wantsNoMore && inner.hasNext) {
           val b = inner.next()
           pending = if (preserved) { take(b); null } else traced(b)
         }
@@ -176,6 +177,8 @@ final class TracedOldCommandExec(
         r += 1
       }
       pair()
+      // A row-preserving command answers every row it is given: one that stops wanting rows
+      // part way through a batch would leave rows of it unanswered, and fails at the end.
     }
 
     /** Pairs the rows the command has handed out with the input rows not yet answered, in order. */
@@ -223,7 +226,7 @@ final class TracedOldCommandExec(
         val selection = new Array[Int](n)
         var kept = 0
         var r = 0
-        while (r < n) {
+        while (r < n && !head.wantsNoMore) {
           head.process(rowOf(b, r))
           val got = sink.size
           if (got > 1) {
