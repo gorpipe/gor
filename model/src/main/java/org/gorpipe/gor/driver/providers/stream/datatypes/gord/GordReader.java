@@ -99,7 +99,8 @@ public final class GordReader {
                          Set<String> tags, Collection<String> deletedTags, boolean sourceInserted) {}
 
     /**
-     * @param headerOnly nothing was selected and the line filter is off: the entries are read for their header only.
+     * @param headerOnly nothing was selected and the line filter is off or the tag set is empty: the entries are read
+     *                   for their header only.
      */
     private record Selection(List<Entry> entries, Set<String> tags, boolean noLineFilter,
                              boolean insertSource, String sourceColumnName, String tableHeader, boolean headerOnly) {}
@@ -129,8 +130,8 @@ public final class GordReader {
         }
 
         // Nothing selected (silent or empty tag filter): read the first active entry for its header.  The line filter
-        // decides which of its rows the tag filter keeps; without the line filter, none.
-        boolean headerOnly = selected.isEmpty() && noLineFilter;
+        // decides which of its rows the tag filter keeps; without the line filter, or with no tags to keep, none.
+        boolean headerOnly = selected.isEmpty() && (noLineFilter || (tags != null && tags.isEmpty()));
         if (selected.isEmpty()) {
             DictionaryEntry first = firstActive(table);
             selected = first != null ? List.of(first) : List.of();
@@ -249,8 +250,9 @@ public final class GordReader {
                 : served.getProperty(GorDictionaryTableMeta.HEADER_SOURCE_COLUMN_KEY);
         String columns = served.getProperty(TableHeader.HEADER_COLUMNS_KEY);
 
-        // Nothing selected: the provider returns the first active entry (see TableReadProvider), read for its header.
-        boolean headerOnly = noLineFilter && options.tags() != null
+        // Nothing selected: the provider returns the first active entry (see TableReadProvider), read for its header
+        // when the line filter is off or there are no tags to keep (as for the file path).
+        boolean headerOnly = options.tags() != null && (noLineFilter || options.tags().isEmpty())
                 && served.sources().stream().noneMatch(source -> selectedBy(source, options.tags()));
 
         String projectPath = fileReader.getCommonRoot() != null ? fileReader.getCommonRoot() : PathUtils.getCurrentAbsolutePath();
