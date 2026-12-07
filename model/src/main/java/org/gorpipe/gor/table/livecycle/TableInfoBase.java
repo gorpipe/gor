@@ -265,6 +265,12 @@ public abstract class TableInfoBase implements TableInfo {
         }
     }
 
+    @Override
+    public void reloadMeta() {
+        loadMeta();
+        this.id = null;
+    }
+
     /**
      * Parse/load the table header.
      */

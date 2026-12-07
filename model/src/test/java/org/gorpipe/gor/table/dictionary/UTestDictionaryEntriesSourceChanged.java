@@ -7,6 +7,7 @@ import org.gorpipe.gor.driver.providers.stream.sources.wrappers.UTestRetrySource
 import org.gorpipe.gor.driver.providers.stream.sources.wrappers.UTestRetrySourceChanged.StreamSourceWithStale;
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
+import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTableMeta;
 import org.junit.Assert;
 import org.junit.Rule;
 import org.junit.Test;
@@ -78,6 +79,22 @@ public class UTestDictionaryEntriesSourceChanged {
 
         Assert.assertEquals(tags(500, 2000), table.getAllActiveTags());
         Assert.assertEquals("the dictionary must be read again from the start", 2, reader.opens.get());
+    }
+
+    @Test
+    public void headerOfReplacedDictionaryIsReadAgain() throws IOException {
+        Path p = workDir.getRoot().toPath().resolve("var.gord");
+        Files.writeString(p, "## SOURCE_COLUMN=Old\n" + UTestRetrySourceChanged.lines(0, 2000), StandardCharsets.UTF_8);
+        var reader = new StaleReader(open -> new StreamSourceWithStale(p, open == 1 ? 2 : Integer.MAX_VALUE,
+                () -> UTestRetrySourceChanged.replace(p, "## SOURCE_COLUMN=New\n" + UTestRetrySourceChanged.lines(500, 2000))));
+        GorDictionaryTable table = new GorDictionaryTable(p.toString(), reader);
+        String oldId = table.getId();
+        reader.armed = true;
+
+        Assert.assertEquals(tags(500, 2000), table.getAllActiveTags());
+        Assert.assertEquals("the header must come from the new dictionary", "New",
+                table.getProperty(GorDictionaryTableMeta.HEADER_SOURCE_COLUMN_KEY));
+        Assert.assertNotEquals("the id must be of the new dictionary", oldId, table.getId());
     }
 
     @Test
