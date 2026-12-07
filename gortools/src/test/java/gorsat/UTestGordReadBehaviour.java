@@ -150,6 +150,25 @@ public class UTestGordReadBehaviour {
     }
 
     @Test
+    public void untaggedOuterWithTaggedNestedNamesEntriesUniquely() throws IOException {
+        // The nested dictionary brings a source column: the outer entries with the same file name get distinct sources.
+        Files.createDirectories(root.resolve("x1"));
+        Files.createDirectories(root.resolve("x2"));
+        write("x1/x.gor", "Chrom\tPos\tval\nchr1\t5\tx1\n");
+        write("x2/x.gor", "Chrom\tPos\tval\nchr1\t6\tx2\n");
+        write("outer2.gord", "x1/x.gor\nx2/x.gor\nt.gord\n");
+        String[] lines = run("gor outer2.gord").split("\n");
+        String x1 = null, x2 = null;
+        for (String line : lines) {
+            String[] cols = line.split("\t");
+            if (cols[2].equals("x1")) x1 = cols[3];
+            if (cols[2].equals("x2")) x2 = cols[3];
+        }
+        Assert.assertNotNull(String.join("\n", lines), x1);
+        Assert.assertNotEquals(String.join("\n", lines), x1, x2);
+    }
+
+    @Test
     public void bucketHidesDeletedEntry() {
         Assert.assertEquals("Chrom\tPos\tval\tPN\nchr1\t1\ta\tA\nchr1\t2\tb\tB\nchr2\t1\ta2\tA\n", run("gor bucketed.gord"));
     }

@@ -506,7 +506,8 @@ public class GorOptions {
     }
 
     List<GenomicIterator> getIterators() {
-        if (insertSource && !sourceNamesUnique) {
+        // A dictionary source may bring a source column (its tags) that the merge then adds to the other sources too.
+        if (!sourceNamesUnique && (insertSource || files.stream().anyMatch(SourceRef::filtersOwnTags))) {
             setUniqueSourceNames();
         }
         Stream<SourceRef> inRange = files.stream().filter(ref -> chrname == null || ref.isInRange(chrname, begin, end));
