@@ -2,6 +2,7 @@ package org.gorpipe.gornew.parser;
 
 import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.Schema;
+import org.gorpipe.gornew.functions.InFn;
 import org.gorpipe.gornew.logical.BinaryExpr;
 import org.gorpipe.gornew.logical.Column;
 import org.gorpipe.gornew.logical.FunctionCall;
@@ -15,11 +16,13 @@ import java.util.Set;
  * Whether gornew evaluates an expression as old gorpipe does.
  *
  * Only what is known to answer alike is: columns and literals, AND and OR, comparisons of two
- * numbers or two strings, arithmetic on numbers, UPPER, LOWER and LEN, and SUBSTR of text with
- * a start and a stop. SUBSTR answers alike wherever old gorpipe answers; where old gorpipe fails —
- * a start past the stop or the end of the text — gornew cuts to what there is. Anything else —
- * another function, '+' joining text, a comparison of text with a number — is old gorpipe's,
- * which runs the CALC or WHERE when it is on the classpath.
+ * numbers or two strings, arithmetic on numbers, UPPER, LOWER and LEN, SUBSTR of text with a
+ * start and a stop, IF with two numbers or two texts to choose from, NOT of a condition, and text
+ * IN a list of quoted values. SUBSTR answers alike wherever old gorpipe answers; where old
+ * gorpipe fails — a start past the stop or the end of the text — gornew cuts to what there is.
+ * Anything else — another function, '+' joining text, a comparison of text with a number, a
+ * quoted value with a backslash, which old gorpipe reads as an escape — is old gorpipe's, which
+ * runs the CALC or WHERE when it is on the classpath.
  *
  * The choice is made in two steps. While the query is parsed the types of a source without a
  * types line are not known yet, and a column of numbers is still text, so only the expression's
@@ -28,11 +31,16 @@ import java.util.Set;
  */
 final class NativeExpressions {
 
-    private static final Set<String> FUNCTIONS = Set.of("upper", "lower", "len", "substr");
+    private static final Set<String> FUNCTIONS = Set.of("upper", "lower", "len", "substr", "if", "not",
+            InFn.NAME);
 
-    /** The number of arguments each function takes, as old gorpipe has it. */
-    private static int arity(String fn) {
-        return fn.equals("substr") ? 3 : 1;
+    /** Whether the function takes this many arguments, as old gorpipe has it. */
+    private static boolean arity(String fn, int n) {
+        return switch (fn) {
+            case "substr", "if" -> n == 3;
+            case InFn.NAME -> n >= 2;
+            default -> n == 1;
+        };
     }
 
     private NativeExpressions() {}
@@ -41,9 +49,9 @@ final class NativeExpressions {
     static boolean shaped(LogicalExpr e) {
         return switch (e) {
             case Column c -> true;
-            case Literal l -> true;
+            case Literal l -> !(l.value() instanceof String text && text.indexOf('\\') >= 0);
             case FunctionCall f -> FUNCTIONS.contains(f.name().toLowerCase(Locale.ROOT))
-                    && f.args().size() == arity(f.name().toLowerCase(Locale.ROOT))
+                    && arity(f.name().toLowerCase(Locale.ROOT), f.args().size())
                     && f.args().stream().allMatch(NativeExpressions::shaped);
             case BinaryExpr b -> shaped(b.left()) && shaped(b.right());
             default -> false;
@@ -54,16 +62,65 @@ final class NativeExpressions {
         return t == DataType.INT || t == DataType.LONG;
     }
 
+    /** Whether a function's arguments have the types old gorpipe takes it with, as gornew does. */
+    private static boolean typedAlike(FunctionCall f, Schema in) {
+        String fn = f.name().toLowerCase(Locale.ROOT);
+        return switch (fn) {
+            case "len" -> true;
+            case "not" -> f.args().get(0).resolveType(in) == DataType.BOOLEAN;
+            // Two numbers or two texts to choose from; old gorpipe refuses a number and text.
+            case "if" -> {
+                DataType a = f.args().get(1).resolveType(in);
+                DataType b = f.args().get(2).resolveType(in);
+                yield f.args().get(0).resolveType(in) == DataType.BOOLEAN
+                        && (a == DataType.STRING ? b == DataType.STRING : b != DataType.STRING && a.isNumeric() && b.isNumeric());
+            }
+            // Only text is compared: gornew holds a column of numbers as the number, not the text
+            // old gorpipe compares.
+            case InFn.NAME -> f.args().get(0).resolveType(in) == DataType.STRING
+                    && f.args().stream().skip(1).allMatch(a -> a instanceof Literal);
+            default -> f.args().get(0).resolveType(in) == DataType.STRING
+                    && f.args().stream().skip(1).allMatch(a -> isWhole(a.resolveType(in)));
+        };
+    }
+
     /** Whether gornew evaluates the expression as old gorpipe does, given the columns' types. */
     static boolean supported(LogicalExpr e, Schema in) {
+        // Old gorpipe has no IF of longs: an expression with an IF in it is worked out as a double
+        // wherever it has a long, where gornew would keep the long.
+        if (has(e, x -> x instanceof FunctionCall f && f.name().equalsIgnoreCase("if"))
+                && has(e, x -> typeOf(x, in) == DataType.LONG)) {
+            return false;
+        }
+        return supportedPart(e, in);
+    }
+
+    /** Whether the expression or any part of it is such. */
+    private static boolean has(LogicalExpr e, java.util.function.Predicate<LogicalExpr> such) {
+        if (such.test(e)) return true;
+        return switch (e) {
+            case FunctionCall f -> f.args().stream().anyMatch(a -> has(a, such));
+            case BinaryExpr b -> has(b.left(), such) || has(b.right(), such);
+            default -> false;
+        };
+    }
+
+    private static DataType typeOf(LogicalExpr e, Schema in) {
+        try {
+            return e.resolveType(in);
+        } catch (RuntimeException unresolved) {
+            return null;
+        }
+    }
+
+    private static boolean supportedPart(LogicalExpr e, Schema in) {
         try {
             return switch (e) {
                 case Column c -> in.indexOf(c.name()) >= 0;
-                case Literal l -> true;
-                case FunctionCall f -> shaped(f) && f.args().stream().allMatch(a -> supported(a, in))
-                        && (f.name().equalsIgnoreCase("len") || f.args().get(0).resolveType(in) == DataType.STRING)
-                        && f.args().stream().skip(1).allMatch(a -> isWhole(a.resolveType(in)));
-                case BinaryExpr b -> supported(b.left(), in) && supported(b.right(), in) && switch (b.op()) {
+                case Literal l -> shaped(l);
+                case FunctionCall f -> shaped(f) && f.args().stream().allMatch(a -> supportedPart(a, in))
+                        && typedAlike(f, in);
+                case BinaryExpr b -> supportedPart(b.left(), in) && supportedPart(b.right(), in) && switch (b.op()) {
                     case AND, OR -> true;
                     case ADD, SUB, MUL, DIV, MOD -> b.left().resolveType(in).isNumeric() && b.right().resolveType(in).isNumeric();
                     case EQ, NE, LT, LE, GT, GE -> b.left().resolveType(in).isNumeric() == b.right().resolveType(in).isNumeric();

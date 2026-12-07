@@ -567,7 +567,19 @@ public class ColumnFlowTest {
                     {"gor plain.gor | calc x substr(Gene,0)", "OldCommand"},
                     {"gor plain.gor | where Count = 'a'", "OldCommand"},
                     {"gor plain.gor | calc x upper(Count)", "OldCommand"},
-                    {"gor plain.gor | calc x float(Count)", "OldCommand"}}) {
+                    {"gor plain.gor | calc x float(Count)", "OldCommand"},
+                    // IF of two numbers or two texts, NOT, and text IN quoted values are gornew's;
+                    // IF of a number and text, and of longs, a CALC of a condition, a column of
+                    // numbers IN a list, and a backslash in a quoted value are old gorpipe's.
+                    {"gor plain.gor | calc x if(Count > 500, Count, 0)", "Calc"},
+                    {"gor plain.gor | calc x if(Gene in ('A','B'), Gene, 'no')", "Calc"},
+                    {"gor plain.gor | where not(Gene in ('A','B'))", "Selection"},
+                    {"gor plain.gor | calc x if(Count > 500, Gene, Count)", "OldCommand"},
+                    {"gor plain.gor | calc x if(Count > 500, Count, 0) + 3000000000", "OldCommand"},
+                    {"gor plain.gor | calc x Count > 500", "OldCommand"},
+                    {"gor plain.gor | where if(Count > 500, 1, 0)", "OldCommand"},
+                    {"gor plain.gor | where Count in ('5')", "OldCommand"},
+                    {"gor plain.gor | where Gene in ('a\\b')", "OldCommand"}}) {
                 LogicalPlan plan = new QueryParser(ctx, RENAME).parse(q[0]);
                 assertEquals(q[0], q[1], plan.getClass().getSimpleName());
             }

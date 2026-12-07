@@ -100,7 +100,10 @@ public final class QueryParser {
         LogicalPlan input = p.children().get(0);
         boolean same;
         try {
-            same = NativeExpressions.supported(e, input.schema());
+            // Old gorpipe works a CALC out as a number or text, never as a condition, and a WHERE
+            // only as a condition.
+            boolean condition = e.resolveType(input.schema()) == org.gorpipe.gornew.api.DataType.BOOLEAN;
+            same = NativeExpressions.supported(e, input.schema()) && condition == (p instanceof Selection);
         } catch (RuntimeException e2) {
             same = false;
         }
@@ -1387,6 +1390,10 @@ public final class QueryParser {
 
         LogicalExpr parseCompare() {
             LogicalExpr left = parseAddSub();
+            if (peek().type() == Type.IDENT && peek().text().equalsIgnoreCase("in")
+                    && pos + 1 < tokens.size() && tokens.get(pos + 1).type() == Type.LPAREN) {
+                return parseIn(left);
+            }
             Type t = peek().type();
             BinaryOp op = switch (t) {
                 case EQ -> BinaryOp.EQ;
@@ -1401,6 +1408,23 @@ public final class QueryParser {
             advance();
             LogicalExpr right = parseAddSub();
             return new BinaryExpr(left, op, right);
+        }
+
+        /**
+         * {@code x IN ('a', 'b', ...)}: old gorpipe takes only quoted values in the list, so
+         * anything else is not parsed here, and the step is old gorpipe's.
+         */
+        LogicalExpr parseIn(LogicalExpr left) {
+            advance();
+            expect(Type.LPAREN);
+            java.util.List<LogicalExpr> args = new java.util.ArrayList<>();
+            args.add(left);
+            do {
+                args.add(Literal.ofString(expect(Type.STRING).text()));
+            } while (match(Type.COMMA));
+            expect(Type.RPAREN);
+            return new org.gorpipe.gornew.logical.FunctionCall(
+                    org.gorpipe.gornew.functions.InFn.NAME, args);
         }
 
         LogicalExpr parseAddSub() {

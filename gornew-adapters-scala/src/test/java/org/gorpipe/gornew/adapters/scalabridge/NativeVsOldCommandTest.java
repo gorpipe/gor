@@ -44,8 +44,8 @@ public class NativeVsOldCommandTest {
             {"where", "gor in.gor | where Num > 2"},
             {"where", "gor in.gor | where Word = 'apple' or Frac > 1"},
             // Expressions gornew does not evaluate as old gorpipe does run on old gorpipe: other
-            // functions, IN, ~, NOT, '+' joining text, and a column an old CALC made, read as the
-            // number old gorpipe infers it to be.
+            // functions, ~, '+' joining text, and a column an old CALC made, read as the number
+            // old gorpipe infers it to be.
             {"calc", "gor in.gor | calc x Num*2 | where x > 5"},
             {"calc", "gor in.gor | calc x float(Num) | where x > 3 | calc y x*2"},
             {"calc", "gor in.gor | calc x if(Num='',0,int(Num)) | calc y x+1"},
@@ -55,6 +55,16 @@ public class NativeVsOldCommandTest {
             {"where", "gor in.gor | where Word in ('apple','banana')"},
             {"where", "gor in.gor | where Word ~ 'a*'"},
             {"where", "gor in.gor | where not(Word = 'apple')"},
+            // IF, IN and NOT, with empty cells read as old gorpipe reads them.
+            {"calc", "gor in.gor | calc x if(Num > 2, Num, 0)"},
+            {"calc", "gor in.gor | calc x if(Frac > 1, Frac, Num) + 1"},
+            {"calc", "gor in.gor | calc x if(Word in ('apple','x'), upper(Word), Word)"},
+            {"calc", "gor in.gor | calc x if(not(Num = 0) or Word = 'x', 1, 2.5)"},
+            {"calc", "gor in.gor | calc x if(Word = 'apple', 1, 0) * if(Num > 3, 2, 3) | where x > 0"},
+            {"calc", "gor in.gor | calc x if(len(Word) > 4, substr(Word,0,3), 'short')"},
+            {"calc", "gor in.gor | calc x if(Num > 0, Word, 'none') | where x in ('apple','none')"},
+            {"where", "gor in.gor | where not(Word in ('apple','')) and Num > 0"},
+            {"where", "gor in.gor | where if(Frac > 1, Frac, 0) < 1.5"},
             {"select", "gor in.gor | select Chrom,Pos,Word"},
             {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
             // Sources old gorpipe reads: dictionaries, several files, and GOR and NOR options.

@@ -69,6 +69,33 @@ public class ArithAndCalcTest {
         assertEquals("chr1\tchr", rows.get(0));
     }
 
+    @Test
+    public void ifChoosesPerRowAndIsTypedAsOldGorpipeTypesIt() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        // Two ints give an int; an int and a double, a double, written as old gorpipe writes one.
+        assertEquals(List.of("100\t1", "200\t0", "300\t0", "50\t1", "150\t1"),
+                run(ctx, "gor sample.gor | calc x if(Ref = 'A' or Pos < 100, 1, 0) | select Pos,x"));
+        assertEquals(List.of("100\t1.0", "200\t2.5"),
+                run(ctx, "gor sample.gor | calc x if(Pos = 100, 1, 2.5) | top 2 | select Pos,x"));
+        assertEquals(List.of("A\tA", "C\tc", "G\tg"),
+                run(ctx, "gor sample.gor | calc x if(Ref = 'A', Ref, lower(Ref)) | top 3 | select Ref,x"));
+        // Nested, and in arithmetic.
+        assertEquals(List.of("100\t20", "200\t3"),
+                run(ctx, "gor sample.gor | calc x if(if(Pos > 150, 1, 0) = 1, 3, 2) * if(Pos = 100, 10, 1) "
+                        + "| top 2 | select Pos,x"));
+    }
+
+    @Test
+    public void inAndNotAreConditions() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        assertEquals(List.of("chr1\t100\tA\tG", "chr2\t50\tT\tC", "chr2\t150\tA\tG"),
+                run(ctx, "gor sample.gor | where Ref in ('A', 'T')"));
+        assertEquals(List.of("chr1\t200\tC\tT", "chr1\t300\tG\tA"),
+                run(ctx, "gor sample.gor | where NOT(Ref IN ('A','T'))"));
+        assertEquals(List.of("100\tyes", "200\tno"),
+                run(ctx, "gor sample.gor | calc x if(not(Alt in ('T')), 'yes', 'no') | top 2 | select Pos,x"));
+    }
+
     private static List<String> run(ExecutionContext ctx, String query) {
         var logical = new QueryParser(ctx).parse(query);
         var optimized = Optimizer.defaults().optimize(logical);

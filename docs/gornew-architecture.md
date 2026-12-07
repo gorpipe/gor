@@ -241,16 +241,25 @@ Unknown commands produce `OldCommand` rather than failing — resolved later by
 
 **CALC and WHERE.** gornew evaluates an expression natively only where it is known to answer as
 old gorpipe does (`NativeExpressions`): columns and literals, AND/OR, comparisons of two numbers
-or two strings, arithmetic on numbers, UPPER, LOWER and LEN, and SUBSTR with start and stop (alike
+or two strings, arithmetic on numbers, UPPER, LOWER and LEN, SUBSTR with start and stop (alike
 wherever old gorpipe answers; where it fails on a start past the stop or the end, gornew cuts to
-what there is). Anything else — other functions,
-IN, `~`, NOT, `+` joining text, text compared with a number — becomes an `OldCommand` when old
-gorpipe is on the classpath; without it, gornew's own evaluation answers or refuses. The decision
-is made in two steps: while parsing, a source without a types line has only text columns, so
-only the expression's shape is checked and the step is built natively provisionally; once
+what there is), IF, NOT and IN. Old gorpipe types an expression by the first of int, long,
+double and string its whole parses as, and has an IF of ints, doubles or strings only: so IF is
+native with two ints (an int), two numbers (a double) or two texts to choose from, and not where
+the expression has a long anywhere, which old gorpipe would work out as a double. NOT takes a
+condition in brackets, and IN text and a list of quoted values only, as old gorpipe does. Old
+gorpipe reads an empty number as 0 (NaN for a double) and empty text as the empty text, and so
+does gornew. Anything else — other functions, `~`, LIKE, `+` joining text, text compared with
+a number, a CALC whose result is a condition, a quoted value with a backslash (an escape to old
+gorpipe) or in double quotes — becomes an `OldCommand` when old gorpipe is on the classpath;
+without it, gornew's own evaluation answers or refuses. The decision is made in two steps: while
+parsing, a source without a types line has only text columns, so only the expression's shape is
+checked and the step is built natively provisionally; text then stands in for a number, in a
+comparison and an IF as in arithmetic, so that a CALC can be typed before its input is. Once
 `inferUndeclaredTypes` has worked out the source types, `oldWhereTypesDiffer` checks the types
 and hands the step to old gorpipe if gornew would answer otherwise. Deciding on parse-time types
-would send every `where Num > 3` on an untyped file to old gorpipe.
+would send every `where Num > 3` on an untyped file to old gorpipe (bench case `calc-if`: the same
+rows as old gorpipe, 12–18 MB allocated against its 78–86).
 
 An old command that needs types (CALC, WHERE: `isTypeInformationNeeded`) is given, for each
 column gornew only assumes to be text — one made by another old command, or read from an untyped

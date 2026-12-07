@@ -42,7 +42,9 @@ public record BinaryExpr(LogicalExpr left, BinaryOp op, LogicalExpr right) imple
 
     private static boolean compatible(DataType a, DataType b) {
         if (a == b) return true;
-        return a.isNumeric() && b.isNumeric();
+        // Text against a number is a column of numbers from a source with no types, as for
+        // arithmetic: the comparison parses the text side (see CompareExpr).
+        return (a.isNumeric() || a == DataType.STRING) && (b.isNumeric() || b == DataType.STRING);
     }
 
     private static DataType promoteNumeric(DataType a, DataType b) {

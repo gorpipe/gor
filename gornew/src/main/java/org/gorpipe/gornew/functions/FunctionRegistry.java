@@ -11,6 +11,9 @@ public final class FunctionRegistry {
         register(new LowerFn());
         register(new LenFn());
         register(new SubstrFn());
+        register(new IfFn());
+        register(new NotFn());
+        register(new InFn());
     }
 
     private FunctionRegistry() {}
