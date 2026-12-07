@@ -512,6 +512,44 @@ public class UTestDriverBackedSecureFileReader {
         Assert.assertEquals("somedata", new String(Files.readAllBytes(cf1)));
     }
 
+    @Test
+    public void testCopyGordWithMeta() throws IOException {
+        System.setProperty("gor.filereader.dependents", "true");
+        reader = getReader();
+
+        Path f1 = workDirPath.resolve("test.gord");
+        Files.write(f1, "a.gor\tA\n".getBytes());
+        Path m1 = workDirPath.resolve("test.gord.meta");
+        Files.write(m1, "## SERIAL = 1\n".getBytes());
+
+        Path c1 = workDirPath.resolve("copy.gord");
+        reader.copy(f1.toString(), c1.toString());
+
+        Assert.assertTrue(Files.exists(f1));
+        Assert.assertTrue(Files.exists(m1));
+        Assert.assertEquals("a.gor\tA\n", Files.readString(c1));
+        Assert.assertEquals("## SERIAL = 1\n", Files.readString(workDirPath.resolve("copy.gord.meta")));
+    }
+
+    @Test
+    public void testMoveGordWithMeta() throws IOException {
+        System.setProperty("gor.filereader.dependents", "true");
+        reader = getReader();
+
+        Path f1 = workDirPath.resolve("test.gord");
+        Files.write(f1, "a.gor\tA\n".getBytes());
+        Path m1 = workDirPath.resolve("test.gord.meta");
+        Files.write(m1, "## SERIAL = 1\n".getBytes());
+
+        Path c1 = workDirPath.resolve("moved.gord");
+        reader.move(f1.toString(), c1.toString());
+
+        Assert.assertFalse(Files.exists(f1));
+        Assert.assertFalse(Files.exists(m1));
+        Assert.assertEquals("a.gor\tA\n", Files.readString(c1));
+        Assert.assertEquals("## SERIAL = 1\n", Files.readString(workDirPath.resolve("moved.gord.meta")));
+    }
+
 
     @Test
     public void testReadingDbDataDirect() throws Exception {
