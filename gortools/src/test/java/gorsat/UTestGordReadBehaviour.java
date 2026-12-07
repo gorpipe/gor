@@ -92,6 +92,14 @@ public class UTestGordReadBehaviour {
     }
 
     @Test
+    public void silentTagFilterNoMatchWithoutLineFilter() {
+        // The first entry is read for its header only: without the line filter nothing else drops its rows.
+        Assert.assertEquals("Chrom\tPos\tval\n", run("gor -fs -f Z nolinefilter.gord"));
+        Assert.assertEquals("Chrom\tPos\tval\n", run("gor -nf -fs -f Z t.gord"));
+        Assert.assertEquals("Chrom\tPos\tval\n", run("pgor -nf -fs -f Z t.gord"));
+    }
+
+    @Test
     public void tagFilterNoMatch() {
         Assert.assertTrue(error("gor -f Z t.gord"), error("gor -f Z t.gord").contains("Following are not in dictionary Z"));
     }
