@@ -402,7 +402,7 @@ public final class QueryParser {
         return switch (cmd) {
             case "top" -> new Limit(input, Long.parseLong(args));
             case "where" -> new Selection(input, parseExpr(args));
-            case "select" -> new Projection(input, parseSelectCols(args, input.schema()));
+            case "select" -> parseSelect(input, args);
             case "calc" -> parseCalc(input, args);
             case "group" -> parseGroup(input, args);
             case "merge" -> parseMerge(input, args);
@@ -1039,6 +1039,18 @@ public final class QueryParser {
      * SELECT's columns: names, 1-based numbers, {@code from-to} ranges of either (an open
      * {@code 3-} runs to the last column) and {@code prefix*} wildcards, as old gorpipe takes them.
      */
+    /** SELECT of columns runs natively; its options (-s, -t, -sort, -append) are old gorpipe's. */
+    private LogicalPlan parseSelect(LogicalPlan input, String args) {
+        boolean options = false;
+        for (String t : args.trim().split("[,\\s]+")) options |= t.startsWith("-");
+        if (!options) return new Projection(input, parseSelectCols(args, input.schema()));
+        if (oldCommands == null) {
+            throw new IllegalArgumentException("SELECT " + args
+                    + ": these options are not implemented natively, and old gorpipe is not on the classpath");
+        }
+        return oldCommand(input, "select", args);
+    }
+
     private static List<String> parseSelectCols(String args, org.gorpipe.gornew.api.Schema schema) {
         List<String> entries = new ArrayList<>();
         for (String c : args.split("[,\\s]+")) {

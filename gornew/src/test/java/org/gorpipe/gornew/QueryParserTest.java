@@ -357,4 +357,14 @@ public class QueryParserTest {
         }
         return out;
     }
+
+    /** SELECT's options are old gorpipe's, which is not here; read natively they were taken for columns. */
+    @Test
+    public void selectWithOptionsIsLeftToOldGorpipe() {
+        assertTrue(new QueryParser(ctx).parse("gor sample.gor | select 1-2,Ref").explainTree().contains("Projection"));
+        for (String q : List.of("gor sample.gor | select Chrom,Pos -s", "gor sample.gor | select Chrom,Pos,Ref -sort")) {
+            IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> new QueryParser(ctx).parse(q));
+            assertTrue(q + ": " + e.getMessage(), e.getMessage().contains("implemented natively"));
+        }
+    }
 }

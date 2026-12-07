@@ -45,6 +45,11 @@ public class NativeVsOldCommandTest {
             {"where", "gor in.gor | where Word = 'apple' or Frac > 1"},
             {"select", "gor in.gor | select Chrom,Pos,Word"},
             {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
+            // Run on old gorpipe: SELECT's options.
+            {"select", "gor in.gor | select Chrom,Pos,Word,Num -s"},
+            {"select", "gor in.gor | select Chrom,Pos,Word -sort"},
+            {"select", "gor in.gor | select Chrom,Pos,Word -t"},
+            {"select", "gor in.gor | select Chrom,Pos,Word -append | where Num > 1"},
             {"calc", "gor in.gor | calc X Num*2"},
             {"calc", "gor in.gor | calc X Num*2 | where X > 4"},
             {"sort", "gor in.gor | sort genome -c Word"},

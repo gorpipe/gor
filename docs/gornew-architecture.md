@@ -184,10 +184,10 @@ and `children()`.
 | Node | Meaning |
 |---|---|
 | `Selection` | Filter rows by a `LogicalExpr` predicate |
-| `Projection` | Keep named columns |
+| `Projection` | Keep named columns; SELECT with an option (`-s`, `-t`, `-sort`, `-append`) runs on old gorpipe |
 | `Calc` | Append a computed column |
 | `Limit` | Stop after N rows |
-| `GroupWindow` | Aggregate within a genomic bin window, as old gorpipe does: numbers pass an empty cell over, text counts it as the empty string, a list keeps each cell as written and a list or set longer than `-len` is cut there and marked `...`; `-ordered`, `-steps` other than 1, `-notruncate` and a `-len` old gorpipe would refuse run on old gorpipe |
+| `GroupWindow` | Aggregate within a genomic bin window, as old gorpipe does: numbers pass an empty cell over, text counts it as the empty string, a list keeps each cell as written and a list or set longer than `-len` is cut there and marked `...`; `-ordered`, `-steps` other than 1, `-notruncate` and a `-len` old gorpipe would refuse run on old gorpipe. `-h` is passed over: old gorpipe writes the input's header over the group rows, which no adapter can carry. A grouping column also aggregated is answered, where old gorpipe refuses it |
 | `AtExtrema` | Emit row(s) with max/min column value within a window |
 | `Sort` | Global external sort |
 | `Write` | Materialise output to one file named alone; WRITE with any option (`-c`, `-link`, `-f`, `-r`, ...) runs on old gorpipe |
