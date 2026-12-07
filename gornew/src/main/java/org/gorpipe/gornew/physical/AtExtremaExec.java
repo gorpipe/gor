@@ -4,21 +4,51 @@ import org.gorpipe.gornew.api.*;
 
 import java.util.*;
 
+/**
+ * ATMAX and ATMIN: of each bin's rows, the one whose target column is greatest or least, whole —
+ * or with group columns, one for each group in the bin. See {@code logical/AtExtrema}.
+ *
+ * The rows kept are held where they lie: a batch stays open while the cursor is on it, a group's
+ * extreme row is in it, or a row of it is waiting to be written, and is closed when the last of
+ * those lets it go. Rows are written into the output a column at a time, a run from one batch at
+ * a time.
+ */
 public final class AtExtremaExec implements PhysicalPlan {
-    /** Rows per output batch, as configured when this step was planned. */
 
     private final PhysicalPlan child;
+    /** Positions a bin spans; 0 for a bin a chromosome. */
     private final int binSize;
+    /** One bin for the whole input, whatever its chromosomes. */
+    private final boolean wholeGenome;
     private final int targetCol;
     private final boolean isMax;
+    /** A later row as good as the extreme one takes its place: {@code -last}. */
+    private final boolean last;
+    /** The target compared as text: {@code -s}. */
+    private final boolean asText;
+    private final int[] groupCols;
     private final Schema outSchema;
 
     public AtExtremaExec(PhysicalPlan child, int binSize, int targetCol,
                          boolean isMax, Schema outSchema) {
-        this.child     = child;
-        this.binSize   = binSize;
+        this(child, binSize, false, targetCol, isMax, false, false, new int[0], outSchema);
+    }
+
+    /**
+     * @param binSize     positions a bin spans, or 0 for a bin a chromosome
+     * @param wholeGenome one bin for the whole input; {@code binSize} is then ignored
+     * @param groupCols   the {@code -gc} columns, or none
+     */
+    public AtExtremaExec(PhysicalPlan child, int binSize, boolean wholeGenome, int targetCol,
+                         boolean isMax, boolean last, boolean asText, int[] groupCols, Schema outSchema) {
+        this.child = child;
+        this.binSize = binSize;
+        this.wholeGenome = wholeGenome;
         this.targetCol = targetCol;
-        this.isMax     = isMax;
+        this.isMax = isMax;
+        this.last = last;
+        this.asText = asText;
+        this.groupCols = groupCols.clone();
         this.outSchema = outSchema;
     }
 
@@ -32,34 +62,38 @@ public final class AtExtremaExec implements PhysicalPlan {
         return new AtIt(child.execute(ctx), ctx.rowModel(), ctx.defaultBatchSize());
     }
 
+    /** A row kept: where it lies, and its target value. */
+    private static final class Held {
+        RecordBatch batch;
+        int row;
+        double number;
+        String text;
+    }
+
     private final class AtIt implements CloseableBatchIterator {
         /** Rows per output batch: the query's batch size. */
         private final int batchRows;
         private final CloseableBatchIterator src;
-        private final org.gorpipe.gornew.api.RowModel model;
+        private final RowModel model;
         private final DataType[] types = BatchCopy.typesOf(outSchema);
         private final org.gorpipe.gornew.api.kernels.CopyKernel copy;
-        // The current bin's extreme row, held where it lies: its batch stays open until the row
-        // is written. Copying it out each time a better one came along, then again into a queue
-        // and again into the output, was three copies of nearly every row.
-        private RecordBatch winBatch;
-        private int winRow;
-        private String windowChr = null;
-        private int windowBin   = -1;
-        private double extremeNum;
-        // Extreme rows of closed bins, noted for the output batch being built and copied into it
-        // a column at a time: their rows in pickBatch, from output row pickFrom on.
-        private RecordBatch pickBatch;
-        private int[] picks;
-        private int pickCount;
-        private int pickFrom;
-        private RecordBatch pending = null;
-        private boolean exhausted = false;
+        /** How many holders each open batch has; closed when that drops to none. */
+        private final IdentityHashMap<RecordBatch, int[]> holders = new IdentityHashMap<>();
 
-        private RecordBatch curBatch = null;
-        private int curRow = 0;
+        private RecordBatch curBatch;
+        private int curRow;
+        /** The bin being read: its chromosome and number, and its extreme row per group. */
+        private boolean inBin;
+        private String binChr;
+        private int bin;
+        private final Map<String, Held> groups = new HashMap<>();
+        /** Extreme rows of closed bins, in output order, waiting to be written. */
+        private final ArrayDeque<Held> toWrite = new ArrayDeque<>();
+        private final int[] picks;
+        private RecordBatch pending;
+        private boolean srcDone;
 
-        AtIt(CloseableBatchIterator src, org.gorpipe.gornew.api.RowModel model, int batchRows) {
+        AtIt(CloseableBatchIterator src, RowModel model, int batchRows) {
             this.batchRows = batchRows;
             this.src = src;
             this.model = model;
@@ -68,20 +102,25 @@ public final class AtExtremaExec implements PhysicalPlan {
             loadNextBatch();
         }
 
+        private void hold(RecordBatch b) {
+            holders.computeIfAbsent(b, k -> new int[1])[0]++;
+        }
+
+        private void release(RecordBatch b) {
+            if (b == null) return;
+            int[] n = holders.get(b);
+            if (n != null && --n[0] == 0) {
+                holders.remove(b);
+                b.close();
+            }
+        }
+
         private void loadNextBatch() {
             RecordBatch done = curBatch;
             curBatch = src.hasNext() ? src.next() : null;
             curRow = 0;
+            if (curBatch != null) hold(curBatch);
             release(done);
-        }
-
-        /**
-         * Closes a batch nothing holds any more. Called with a batch each time one of the three
-         * that can hold it — the cursor, the bin's extreme row, the noted picks — moves off it,
-         * so it is closed by the last of them to go.
-         */
-        private void release(RecordBatch b) {
-            if (b != null && b != curBatch && b != winBatch && b != pickBatch) b.close();
         }
 
         private void advance() {
@@ -100,107 +139,158 @@ public final class AtExtremaExec implements PhysicalPlan {
             RecordBatch b = pending; pending = null; return b;
         }
 
-        @Override public void close() {
-            RecordBatch[] held = {curBatch, winBatch, pickBatch};
-            curBatch = winBatch = pickBatch = null;
-            for (int i = 0; i < held.length; i++) {
-                boolean seen = false;
-                for (int j = 0; j < i; j++) seen |= held[j] == held[i];
-                if (held[i] != null && !seen) held[i].close();
-            }
+        @Override
+        public void close() {
+            curBatch = null;
+            groups.clear();
+            toWrite.clear();
+            for (RecordBatch b : holders.keySet()) b.close();
+            holders.clear();
             src.close();
         }
 
         private void buildIfNeeded() {
-            if (pending != null || exhausted) return;
-
-            try (org.gorpipe.gornew.api.RowModel.BatchBuilder builder =
-                         model.newBuilder(outSchema, batchRows)) {
-                int n = 0;
-                while (n < batchRows) {
-                    if (!hasRow()) {
-                        if (winBatch != null) emitWindow(builder, n++);
-                        exhausted = true;
-                        break;
-                    }
-
-                    String chr = curBatch.column(0).getString(curRow);
-                    int pos = curBatch.column(1).getInt(curRow);
-                    // Positions count from 1: a bin of size n holds positions s+1 to s+n.
-                    int bin = binSize > 0 ? (pos - 1) / binSize : 0;
-
-                    if (winBatch != null && (!chr.equals(windowChr) || bin != windowBin)) {
-                        // The row under the cursor starts the next bin once there is room.
-                        emitWindow(builder, n++);
-                        continue;
-                    }
-
-                    double value = valueAt();
-                    if (winBatch == null) {
-                        // The bin's first row holds until a later one is strictly better.
-                        windowChr = chr;
-                        windowBin = bin;
-                        extremeNum = value;
-                        holdWindow();
-                    } else if (isMax ? value > extremeNum : value < extremeNum) {
-                        // An empty cell is NaN, which is never better and which nothing beats:
-                        // a bin whose first row is empty keeps that row, as in old gorpipe.
-                        extremeNum = value;
-                        holdWindow();
-                    }
-                    advance();
+            if (pending != null) return;
+            while (toWrite.size() < batchRows && !srcDone) {
+                if (!hasRow()) {
+                    closeBin();
+                    srcDone = true;
+                    break;
                 }
+                String chr = curBatch.column(0).getString(curRow);
+                int pos = curBatch.column(1).getInt(curRow);
+                // Positions count from 1: a bin of size n holds positions s+1 to s+n.
+                int rowBin = binSize > 0 ? (pos - 1) / binSize : 0;
+                if (inBin && !wholeGenome && (rowBin != bin || !chr.equals(binChr))) {
+                    closeBin();
+                    continue;
+                }
+                if (!inBin) {
+                    inBin = true;
+                    binChr = chr;
+                    bin = rowBin;
+                }
+                take(groupCols.length == 0 ? "" : groupKey());
+                advance();
+            }
+            if (toWrite.isEmpty()) return;
+            write();
+        }
 
-                flushPicks(builder);
-                RecordBatch done = pickBatch;
-                pickBatch = null;
-                release(done);
-                if (n == 0) { exhausted = true; return; }
+        /** Makes the row under the cursor its group's extreme, if it is the first or better. */
+        private void take(String key) {
+            Held h = groups.get(key);
+            if (h == null) {
+                h = new Held();
+                groups.put(key, h);
+                keep(h);
+                return;
+            }
+            if (asText) {
+                int c = textAt().compareTo(h.text);
+                if (isMax ? (last ? c >= 0 : c > 0) : (last ? c <= 0 : c < 0)) keep(h);
+            } else {
+                double v = numberAt();
+                // An empty cell is NaN, which is never better and which nothing beats: a group
+                // whose first row is empty keeps that row, as in old gorpipe.
+                if (isMax ? (last ? v >= h.number : v > h.number) : (last ? v <= h.number : v < h.number)) {
+                    keep(h);
+                }
+            }
+        }
+
+        private void keep(Held h) {
+            RecordBatch before = h.batch;
+            h.batch = curBatch;
+            h.row = curRow;
+            hold(curBatch);
+            release(before);
+            if (asText) h.text = textAt();
+            else h.number = numberAt();
+        }
+
+        /** Hands the bin's extreme rows on to be written, in order, and starts afresh. */
+        private void closeBin() {
+            if (!inBin) return;
+            inBin = false;
+            if (groups.size() == 1) {
+                toWrite.add(groups.values().iterator().next());
+            } else {
+                List<Held> rows = new ArrayList<>(groups.values());
+                rows.sort(AtIt::compareRows);
+                toWrite.addAll(rows);
+            }
+            groups.clear();
+        }
+
+        /** Writes up to a batch of the rows waiting, a run from one input batch at a time. */
+        private void write() {
+            int n = Math.min(batchRows, toWrite.size());
+            try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, batchRows)) {
+                int done = 0;
+                while (done < n) {
+                    RecordBatch from = toWrite.peek().batch;
+                    int count = 0;
+                    while (done + count < n && toWrite.peek().batch == from) {
+                        picks[count++] = toWrite.poll().row;
+                    }
+                    // The same batch is passed as the second so that a model copying a stretch
+                    // whole, which wants both sides, takes it.
+                    BatchCopy.copyPicked(builder, types, from, from, picks, count, done, false, copy);
+                    for (int i = 0; i < count; i++) release(from);
+                    done += count;
+                }
                 pending = builder.build(n);
             }
         }
 
-        /** Makes the row under the cursor the bin's extreme. */
-        private void holdWindow() {
-            RecordBatch before = winBatch;
-            winBatch = curBatch;
-            winRow = curRow;
-            if (before != winBatch) release(before);
-        }
-
-        /** Notes the bin's extreme row for output row {@code n} and closes the bin. */
-        private void emitWindow(org.gorpipe.gornew.api.RowModel.BatchBuilder builder, int n) {
-            if (pickBatch != winBatch) {
-                flushPicks(builder);
-                RecordBatch before = pickBatch;
-                pickBatch = winBatch;
-                release(before);
+        /** The group the row under the cursor is in: its group columns' text. */
+        private String groupKey() {
+            if (groupCols.length == 1) return text(curBatch, groupCols[0], curRow);
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < groupCols.length; i++) {
+                if (i > 0) sb.append('\t');
+                sb.append(text(curBatch, groupCols[i], curRow));
             }
-            if (pickCount == 0) pickFrom = n;
-            picks[pickCount++] = winRow;
-            RecordBatch held = winBatch;
-            winBatch = null;
-            windowChr = null;
-            windowBin = -1;
-            release(held);
+            return sb.toString();
         }
 
-        /** Copies the noted rows into their output rows, a column at a time. */
-        private void flushPicks(org.gorpipe.gornew.api.RowModel.BatchBuilder builder) {
-            if (pickCount == 0) return;
-            // The same batch is passed as the second so that a model copying a stretch whole,
-            // which wants both sides, takes it.
-            BatchCopy.copyPicked(builder, types, pickBatch, pickBatch, picks, pickCount, pickFrom,
-                    false, copy);
-            pickCount = 0;
+        /** Old gorpipe's row order: chromosome, position, then the rest of the row as text. */
+        private static int compareRows(Held a, Held b) {
+            int c = a.batch.column(0).getString(a.row).compareTo(b.batch.column(0).getString(b.row));
+            if (c != 0) return c;
+            c = Integer.compare(a.batch.column(1).getInt(a.row), b.batch.column(1).getInt(b.row));
+            if (c != 0) return c;
+            return rest(a).compareTo(rest(b));
+        }
+
+        private static String rest(Held h) {
+            StringBuilder sb = new StringBuilder();
+            int n = h.batch.schema().size();
+            for (int c = 2; c < n; c++) {
+                if (c > 2) sb.append('\t');
+                sb.append(text(h.batch, c, h.row));
+            }
+            return sb.toString();
+        }
+
+        private static String text(RecordBatch b, int col, int row) {
+            ColumnVector v = b.column(col);
+            if (v.isNull(row)) return "";
+            String s = v.getString(row);
+            return s == null ? "" : s;
+        }
+
+        private String textAt() {
+            return text(curBatch, targetCol, curRow);
         }
 
         /**
          * The target value of the row under the cursor, as old gorpipe's ATMAX and ATMIN read it:
          * a number, NaN for an empty cell, and an error for text that is not a number — old
-         * gorpipe compares text only when told to with -s, which runs on old gorpipe.
+         * gorpipe compares text only when told to with -s.
          */
-        private double valueAt() {
+        private double numberAt() {
             ColumnVector v = curBatch.column(targetCol);
             if (v.isNull(curRow)) return Double.NaN;
             DataType type = curBatch.schema().field(targetCol).type();
@@ -217,6 +307,5 @@ public final class AtExtremaExec implements PhysicalPlan {
                         + " is not a number; use -s to compare as text");
             }
         }
-
     }
 }

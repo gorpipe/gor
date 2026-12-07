@@ -441,9 +441,9 @@ refined, its entry here is updated rather than a new one added.
    keeps rows for later — JOIN's right rows, the left row VARJOIN is matching, the extreme row of
    an ATMAX/ATMIN bin — holds each where it lies, its batch kept open until the row is written,
    and writes the rows it has noted a column at a time; it does not copy each into a buffer of
-   its own first. A batch is held only while a row of it is still to be written (for ATMAX at
-   most three: the cursor's, the bin's extreme row's, the output's), and closed by the last
-   holder to let it go. VARJOIN's kept right rows are the exception still copied, and only those
+   its own first. A batch is held only while a row of it is still to be written (for ATMAX without
+   -gc at most three: the cursor's, the bin's extreme row's, the output's; with -gc one more for
+   each group's extreme row in a different batch), and closed by the last holder to let it go. VARJOIN's kept right rows are the exception still copied, and only those
    a later left variant can still be compared with.
 2. **Real types.** The row models (heap, arrow, line) hold typed columns. A source that declares
    its types — Arrow, Parquet, a `##types` line — is taken at its word and never re-inferred. An
@@ -587,8 +587,10 @@ refined, its entry here is updated rather than a new one added.
 
 - `merge -c` on a decimal column an Arrow file types, read as text, builds a String per cell
   for rows level in position, as no allocation-free decimal writer exists yet.
-- ATMAX/ATMIN with options (-s, -last, -gc, CHROM/GENOME bins) run on old gorpipe; gornew
-  implements the plain forms.
+- ATMAX/ATMIN with -ordered runs on old gorpipe. With -gc they read every column: a bin's rows
+  at the same position go out in the order of the rest of their text, as old gorpipe has them.
+  Group keys and that text are made as Strings, so where nearly every row is its own group
+  (bench case `atmax-gc`, wide data) the Arrow model is slower than old gorpipe.
 - VARJOIN with -ir, -xl/-xr, -xcis, -p, -s or -stdin runs on old gorpipe. The native form keeps
   old gorpipe's reading rules, quirks included, so it answers the same: a right variant whose Ref
   reaches back further than `-maxseg` can be passed over as the left side moves on, and

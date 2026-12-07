@@ -879,23 +879,70 @@ public final class QueryParser {
     }
 
     /**
-     * ATMAX and ATMIN. gornew implements the plain form — a numeric bin and one column — and
-     * hands any other to old gorpipe through its adapter: options (-s to compare text, -last,
-     * -gc, -ordered), a CHROM or GENOME bin, or NOR input.
+     * ATMAX and ATMIN. gornew implements a numeric, CHROM or GENOME bin with -last, -s and -gc,
+     * and hands -ordered and NOR input to old gorpipe through its adapter.
      */
     private LogicalPlan parseAtExtrema(LogicalPlan input, String args, boolean isMax) {
         String cmd = isMax ? "atmax" : "atmin";
-        String[] parts = args.trim().split("\\s+");
-        boolean plain = parts.length == 2 && parts[0].matches("\\d+") && !parts[1].startsWith("-")
-                && input.schema().genomicOrdered();
-        if (!plain) {
-            if (oldCommands == null) {
-                throw new IllegalArgumentException(cmd.toUpperCase() + " " + args
-                        + ": only <binSize> <column> is implemented natively, and old gorpipe is not on the classpath");
-            }
-            return oldCommand(input, cmd, args);
+        LogicalPlan plan = nativeAtExtrema(input, args, isMax);
+        if (plan != null) return plan;
+        if (oldCommands == null) {
+            throw new IllegalArgumentException(cmd.toUpperCase() + " " + args
+                    + ": this form is not implemented natively, and old gorpipe is not on the classpath");
         }
-        return new AtExtrema(input, Integer.parseInt(parts[0]), parts[1], isMax);
+        return oldCommand(input, cmd, args);
+    }
+
+    /**
+     * ATMAX/ATMIN {@code <binSize>|CHROM|GENOME <column> [-last] [-s] [-gc cols]} as gornew runs
+     * it, or null when it is to run on old gorpipe: with -ordered, on input that is not
+     * genomically ordered (NOR), or with a column old gorpipe would read otherwise.
+     */
+    private LogicalPlan nativeAtExtrema(LogicalPlan input, String args, boolean isMax) {
+        Schema in = input.schema();
+        if (!in.genomicOrdered()) return null;
+        List<String> toks = tokenizeArgs(args.trim());
+        List<String> positional = new ArrayList<>();
+        Set<String> flags = new HashSet<>();
+        String gc = null;
+        for (int i = 0; i < toks.size(); i++) {
+            String t = toks.get(i);
+            if (t.equals("-last") || t.equals("-s")) {
+                if (!flags.add(t)) return null;
+            } else if (t.equals("-gc")) {
+                if (gc != null || i + 1 >= toks.size()) return null;
+                gc = toks.get(++i);
+            } else if (t.startsWith("-")) {
+                return null;
+            } else {
+                positional.add(t);
+            }
+        }
+        if (positional.size() != 2) return null;
+        String bins = positional.get(0).toUpperCase(java.util.Locale.ROOT);
+        BinMode mode;
+        int binSize = 0;
+        if (bins.startsWith("CHR")) {
+            mode = BinMode.CHROM;
+        } else if (bins.startsWith("GEN")) {
+            mode = BinMode.GENOME;
+        } else if (bins.matches("\\d{1,9}") && Integer.parseInt(bins) >= 1) {
+            mode = BinMode.NUMERIC;
+            binSize = Integer.parseInt(bins);
+        } else {
+            return null;
+        }
+        String column = positional.get(1);
+        if (!column.matches("[A-Za-z_][A-Za-z0-9_]*") || in.indexOf(column) < 0) return null;
+        List<String> groupCols = new ArrayList<>();
+        if (gc != null) {
+            if (hasQuoting(gc)) return null;
+            for (String g : org.gorpipe.gornew.logical.ColumnSpecs.resolve(gc, in)) {
+                if (!groupCols.contains(g)) groupCols.add(g);
+            }
+        }
+        return new AtExtrema(input, mode, binSize, in.field(in.indexOf(column)).name(), isMax,
+                flags.contains("-last"), flags.contains("-s"), groupCols);
     }
 
     /**

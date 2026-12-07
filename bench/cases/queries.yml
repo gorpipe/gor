@@ -104,6 +104,21 @@
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
+- id: atmax
+  behavior: "the row of each bin of a thousand positions whose count is greatest, held where it
+    lies until the bin ends"
+  query: "gor ${DS} | atmax 1000 Count"
+  shapes: [uniform, wide]
+  formats: [gor, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: atmax-gc
+  behavior: "the same for each gene in a bin, the bin's rows written in position order"
+  query: "gor ${DS} | atmax 1000 Count -gc Gene"
+  shapes: [uniform, wide]
+  formats: [gor, arrow]
+  models: [heap, arrow, line, oldgor]
+
 - id: merge
   behavior: "two inputs interleaved in genomic order, which compares keys on every row of both"
   query: "gor ${DS} | merge ${DS}"

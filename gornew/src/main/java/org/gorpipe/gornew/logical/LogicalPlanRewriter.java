@@ -84,7 +84,8 @@ public final class LogicalPlanRewriter {
             return new VarJoin(children.get(0), children.get(1), vj.options());
         }
         if (plan instanceof AtExtrema a) {
-            return new AtExtrema(children.get(0), a.binSize(), a.column(), a.isMax());
+            return new AtExtrema(children.get(0), a.mode(), a.binSize(), a.column(), a.isMax(),
+                    a.last(), a.asText(), a.groupCols());
         }
         if (plan instanceof OldCommand oc) {
             return new OldCommand(children.get(0), oc.commandName(), oc.args(), oc.header());

@@ -138,9 +138,14 @@ public class QueryPlanner {
         }
         if (logical instanceof AtExtrema a) {
             PhysicalPlan ch = plan(a.input());
-            int col = a.input().schema().indexOf(a.column());
+            Schema in = a.input().schema();
+            int col = in.indexOf(a.column());
             if (col < 0) throw new IllegalArgumentException("ATMAX/ATMIN: column not found: " + a.column());
-            return new AtExtremaExec(ch, a.binSize(), col, a.isMax(), a.schema());
+            int[] groups = new int[a.groupCols().size()];
+            for (int i = 0; i < groups.length; i++) groups[i] = in.indexOf(a.groupCols().get(i));
+            int bins = a.mode() == org.gorpipe.gornew.logical.BinMode.NUMERIC ? a.binSize() : 0;
+            return new AtExtremaExec(ch, bins, a.mode() == org.gorpipe.gornew.logical.BinMode.GENOME,
+                    col, a.isMax(), a.last(), a.asText(), groups, a.schema());
         }
         if (logical instanceof Write w) {
             return new WriteExec(plan(w.input()), w.path());
