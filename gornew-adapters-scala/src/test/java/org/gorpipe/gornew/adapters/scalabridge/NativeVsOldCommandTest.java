@@ -65,6 +65,17 @@ public class NativeVsOldCommandTest {
             {"calc", "gor in.gor | calc x if(Num > 0, Word, 'none') | where x in ('apple','none')"},
             {"where", "gor in.gor | where not(Word in ('apple','')) and Num > 0"},
             {"where", "gor in.gor | where if(Frac > 1, Frac, 0) < 1.5"},
+            // Every number in an expression is read as the expression's type: an empty Num is NaN
+            // in a double, and whole numbers in a long are multiplied as longs. Negation of 0.0 is
+            // -0.0.
+            {"calc", "gor in.gor | calc x (Num + 1) / 2"},
+            {"where", "gor in.gor | where Num + 1 > 0.5"},
+            {"calc", "gor in.gor | calc x Num * 1000000000 + 3000000000"},
+            {"where", "gor in.gor | where Num * 1000000000 > 3000000000"},
+            {"calc", "gor in.gor | calc x if(Num > 0, Num, 1) + 0.5"},
+            {"calc", "gor in.gor | calc x -Frac"},
+            {"calc", "gor in.gor | calc x -Num / 2"},
+            {"calc", "gor in.gor | calc x if(Num > 0, -1, 0)"},
             {"select", "gor in.gor | select Chrom,Pos,Word"},
             {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
             // Sources old gorpipe reads: dictionaries, several files, and GOR and NOR options.

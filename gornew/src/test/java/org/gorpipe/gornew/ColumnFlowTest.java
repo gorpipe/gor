@@ -574,6 +574,8 @@ public class ColumnFlowTest {
                     {"gor plain.gor | calc x if(Count > 500, Count, 0)", "Calc"},
                     {"gor plain.gor | calc x if(Gene in ('A','B'), Gene, 'no')", "Calc"},
                     {"gor plain.gor | where not(Gene in ('A','B'))", "Selection"},
+                    // A negative whole number is an int, as old gorpipe has it, not a long.
+                    {"gor plain.gor | calc x if(Count > 500, -1, 0)", "Calc"},
                     {"gor plain.gor | calc x if(Count > 500, Gene, Count)", "OldCommand"},
                     {"gor plain.gor | calc x if(Count > 500, Count, 0) + 3000000000", "OldCommand"},
                     {"gor plain.gor | calc x Count > 500", "OldCommand"},

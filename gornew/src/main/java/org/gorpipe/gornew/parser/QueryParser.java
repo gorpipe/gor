@@ -1455,7 +1455,17 @@ public final class QueryParser {
             if (peek().type() == Type.MINUS) {
                 advance();
                 LogicalExpr operand = parsePrimary();
-                return new BinaryExpr(Literal.ofLong(0), BinaryOp.SUB, operand);
+                // Negation, as old gorpipe's: -0.0 for 0.0, which 0 - x is not, and of the
+                // operand's own type, a whole number staying an int.
+                if (operand instanceof Literal l && l.value() instanceof Number v) {
+                    switch (l.type()) {
+                        case INT -> { return Literal.ofInt(-v.intValue()); }
+                        case LONG -> { return Literal.ofLong(-v.longValue()); }
+                        case DOUBLE -> { return Literal.ofDouble(-v.doubleValue()); }
+                        default -> { }
+                    }
+                }
+                return new BinaryExpr(Literal.ofInt(-1), BinaryOp.MUL, operand);
             }
             return parsePrimary();
         }

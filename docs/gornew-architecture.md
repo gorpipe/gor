@@ -248,8 +248,14 @@ double and string its whole parses as, and has an IF of ints, doubles or strings
 native with two ints (an int), two numbers (a double) or two texts to choose from, and not where
 the expression has a long anywhere, which old gorpipe would work out as a double. NOT takes a
 condition in brackets, and IN text and a list of quoted values only, as old gorpipe does. Old
-gorpipe reads an empty number as 0 (NaN for a double) and empty text as the empty text, and so
-does gornew. Anything else — other functions, `~`, LIKE, `+` joining text, text compared with
+gorpipe reads every number in an expression as the expression's type, and an empty cell as that
+type reads it: 0 as a whole number, NaN as a double, the empty text as text. So in
+`(Num + 1) / 2`, a double, an empty Num is NaN and the sum NaN, and in `Num * 1000000 + Big`, a
+long, the product is a long. gornew compiles arithmetic at the widest of its own type and the
+type of the expression around it, a comparison of numbers at the wider of its sides, and an
+IF's branches at the IF's (`QueryPlanner.compileExpr`); a function's arguments and an IF's
+condition are expressions of their own. A minus before a number negates it, -0.0 for 0.0 and an
+int for an int, as old gorpipe's does. Anything else — other functions, `~`, LIKE, `+` joining text, text compared with
 a number, a CALC whose result is a condition, a quoted value with a backslash (an escape to old
 gorpipe) or in double quotes — becomes an `OldCommand` when old gorpipe is on the classpath;
 without it, gornew's own evaluation answers or refuses. The decision is made in two steps: while

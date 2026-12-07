@@ -44,6 +44,7 @@ import org.gorpipe.gornew.physical.expr.AndExpr;
 import org.gorpipe.gornew.physical.expr.ArithExpr;
 import org.gorpipe.gornew.physical.expr.ColumnExpr;
 import org.gorpipe.gornew.physical.expr.CompareExpr;
+import org.gorpipe.gornew.physical.expr.DoubleCastExpr;
 import org.gorpipe.gornew.physical.expr.FunctionCallExpr;
 import org.gorpipe.gornew.physical.expr.LiteralExpr;
 import org.gorpipe.gornew.physical.expr.OrExpr;
@@ -201,6 +202,22 @@ public class QueryPlanner {
     }
 
     PhysicalExpr compileExpr(LogicalExpr e, Schema input) {
+        return compileExpr(e, input, null);
+    }
+
+    /**
+     * Compiles the expression as part of one worked out as {@code context}, a type of number, or
+     * null where it stands on its own.
+     *
+     * Old gorpipe types an expression as a whole, and reads every number in it as that type: in
+     * {@code (Count + 1) / 2}, a double, Count is a double, NaN where its cell is empty, and
+     * {@code Count + 1} is added as doubles; in {@code Count * 1000000 + Big}, a long, the
+     * multiplication is done in longs. So arithmetic is worked out in the widest of its own type
+     * and the type of the expression it is part of; a comparison of numbers reads both sides as
+     * the wider of the two; an IF's branches are worked out as the IF is. A function's arguments,
+     * and an IF's condition, are expressions of their own.
+     */
+    private PhysicalExpr compileExpr(LogicalExpr e, Schema input, DataType context) {
         if (e instanceof Column c) {
             int idx = input.indexOf(c.name());
             if (idx < 0) {
@@ -214,25 +231,47 @@ public class QueryPlanner {
             return new LiteralExpr(l.value(), l.type());
         }
         if (e instanceof BinaryExpr b) {
-            PhysicalExpr left = compileExpr(b.left(), input);
-            PhysicalExpr right = compileExpr(b.right(), input);
-            if (b.op() == BinaryOp.AND) return new AndExpr(left, right);
-            if (b.op() == BinaryOp.OR) return new OrExpr(left, right);
-            if (b.op().isArithmetic()) {
-                DataType type = b.resolveType(input);
-                return new ArithExpr(left, b.op(), right, type);
+            if (b.op() == BinaryOp.AND || b.op() == BinaryOp.OR) {
+                PhysicalExpr left = compileExpr(b.left(), input, null);
+                PhysicalExpr right = compileExpr(b.right(), input, null);
+                return b.op() == BinaryOp.AND ? new AndExpr(left, right) : new OrExpr(left, right);
             }
-            return new CompareExpr(left, b.op(), right);
+            if (b.op().isArithmetic()) {
+                DataType type = wider(b.resolveType(input), context);
+                return new ArithExpr(compileExpr(b.left(), input, type), b.op(),
+                        compileExpr(b.right(), input, type), type);
+            }
+            DataType lt = b.left().resolveType(input);
+            DataType rt = b.right().resolveType(input);
+            DataType both = lt.isNumeric() && rt.isNumeric() ? wider(lt, rt) : null;
+            return new CompareExpr(compileExpr(b.left(), input, both), b.op(),
+                    compileExpr(b.right(), input, both));
         }
         if (e instanceof FunctionCall fc) {
             GorFunction fn = FunctionRegistry.get(fc.name());
             if (fn == null) throw new IllegalArgumentException("Unknown function: " + fc.name());
-            List<PhysicalExpr> pArgs = new ArrayList<>(fc.args().size());
-            for (LogicalExpr a : fc.args()) pArgs.add(compileExpr(a, input));
             DataType type = fc.resolveType(input);
-            return new FunctionCallExpr(fn, pArgs, type);
+            boolean isIf = fc.name().equalsIgnoreCase("if");
+            // An IF of whole numbers in a double is a double; it has no long form to widen to.
+            DataType branches = isIf && type.isNumeric()
+                    && wider(type, context) == DataType.DOUBLE ? DataType.DOUBLE : null;
+            List<PhysicalExpr> pArgs = new ArrayList<>(fc.args().size());
+            for (int i = 0; i < fc.args().size(); i++) {
+                PhysicalExpr a = compileExpr(fc.args().get(i), input, isIf && i > 0 ? branches : null);
+                if (branches != null && i > 0 && a.type() != DataType.DOUBLE) a = new DoubleCastExpr(a);
+                pArgs.add(a);
+            }
+            return new FunctionCallExpr(fn, pArgs, branches != null ? branches : type);
         }
         throw new IllegalStateException("Unknown expression: " + e);
+    }
+
+    /** The wider of two types of number; a type that is not a number, or no context, keeps the type. */
+    private static DataType wider(DataType own, DataType context) {
+        if (context == null || !own.isNumeric() || !context.isNumeric()) return own;
+        if (own == DataType.DOUBLE || context == DataType.DOUBLE) return DataType.DOUBLE;
+        if (own == DataType.LONG || context == DataType.LONG) return DataType.LONG;
+        return DataType.INT;
     }
 
     @SuppressWarnings("unused")
