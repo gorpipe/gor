@@ -190,10 +190,11 @@ public class UTestGorWrite {
             LinkFile linkFile = LinkFile.load(new FileSource(workDirPath.resolve("dbsnp3.gor.link").toString()));
             Assert.assertEquals(1, linkFile.getEntriesCount());
 
-            // Test with same file.
+            // Test with same file: same MD5 as the latest entry, so no new entry, only a serial bump (REUSE).
             TestUtils.runGorPipe("gor dbsnp.gor | write dbsnp2.gor -link dbsnp3.gor", "-gorroot", workDirPath.toString());
             linkFile = LinkFile.load(new FileSource(workDirPath.resolve("dbsnp3.gor.link").toString()));
-            Assert.assertEquals(2, linkFile.getEntriesCount());
+            Assert.assertEquals(1, linkFile.getEntriesCount());
+            Assert.assertEquals(2, linkFile.getLatestEntry().serial());
 
             // Test with different file
             Assert.assertThrows("Overwriting link with same path, throws exception",
@@ -240,7 +241,7 @@ public class UTestGorWrite {
         Assert.assertEquals(1, linkFile.getEntriesCount());
         Assert.assertEquals("T1", linkFile.getMeta().getProperty("TEST1"));
         Assert.assertEquals("NOTFOUND", linkFile.getMeta().getProperty("ENTRY_INFO", "NOTFOUND"));
-        Assert.assertEquals("Some file info", linkFile.getLatestEntry().info());
+        Assert.assertEquals("INFO=Some file info", linkFile.getLatestEntry().info());
     }
 
     @Test

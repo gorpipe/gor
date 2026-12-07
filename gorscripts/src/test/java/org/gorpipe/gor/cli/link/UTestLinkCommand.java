@@ -48,7 +48,7 @@ public class UTestLinkCommand {
         LinkFile link = LinkFile.load(new FileSource(linkFile));
         var latest = link.getLatestEntry();
         assertEquals("abc123", latest.md5());
-        assertEquals("first entry", latest.info());
+        assertEquals("INFO=first entry", latest.info());
     }
 
     @Test

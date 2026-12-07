@@ -1,5 +1,6 @@
 package org.gorpipe.gor.driver.linkfile;
 
+import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.util.Strings;
@@ -21,13 +22,16 @@ public class LinkFileV1 extends LinkFile {
     public static final String DEFAULT_TABLE_HEADER = "#File\tTimestamp\tMD5\tSerial\tInfo";
 
     enum LinkReuseStrategy {
-        REUSE,            // Reuse previous entru.
+        REUSE,            // Same MD5 as latest: bump the latest entry's serial.  Older match: new entry, reuse data.
+        REUSE_SILENT,     // As REUSE, but same MD5 as latest leaves the link file untouched.
         REUSE_DATA,       // Reuse the data, create new entry.
         NO_REUSE          // No reuse, create new entry and data.
+        // Managed links reuse on any MD5 match.  Unmanaged links only reuse an entry with the same URL, so a new URL
+        // behaves as NO_REUSE for every strategy (another URL may have been overwritten or deleted since).
     }
 
     public static LinkReuseStrategy defaultReuseStrategy
-            = LinkReuseStrategy.valueOf(System.getProperty("gor.link.versioned.reuse.strategy.default", "NO_REUSE"));
+            = LinkReuseStrategy.valueOf(System.getProperty("gor.link.versioned.reuse.strategy.default", "REUSE"));
 
     public static boolean allowOverwriteOfTargets
             = Boolean.parseBoolean(System.getProperty("gor.link.versioned.allow.overwrite", "true"));
@@ -44,14 +48,42 @@ public class LinkFileV1 extends LinkFile {
 
     @Override
     public LinkFile appendEntry(String link, String md5, String info, FileReader reader) {
+        lastAppend = AppendResult.NEW_DATA;
         var latestEntry = getLatestEntry();
-        var entry = new LinkFileEntryV1(link, System.currentTimeMillis(), md5, latestEntry != null ? latestEntry.serial() + 1 : 1, info);
+        var entry = new LinkFileEntryV1(link, System.currentTimeMillis(), md5, latestEntry != null ? latestEntry.serial() + 1 : 1,
+                LinkFileEntryInfo.normalizeUserInfo(info));
         validateEntry(entry, latestEntry, reader);
-        entry = handleRepeatedEntries(entry, reader);
+        entry = handleRepeatedEntries(entry, latestEntry, reader);
         if (entry != null) {
             entries.add(entry);
+            markEntriesChanged();
         }
         return this;
+    }
+
+    @Override
+    protected int undoIdenticalUpdates() {
+        var latest = getLatestEntry();
+        var info = LinkFileEntryInfo.parse(latest.info());
+        var originalSerial = info.remove(LinkFileEntryInfo.KEY_ORIGINAL_SERIAL);
+        if (originalSerial == null) {
+            return 0;
+        }
+        int serial;
+        try {
+            serial = Integer.parseInt(originalSerial.trim());
+        } catch (NumberFormatException e) {
+            // Don't guess: removing the entry instead would change the data the link serves.
+            throw new GorResourceException("Invalid %s '%s' in latest entry of link file".formatted(
+                    LinkFileEntryInfo.KEY_ORIGINAL_SERIAL, originalSerial), source.getFullPath(), e);
+        }
+        int undone = latest.serial() - serial;
+        if (undone <= 0) {
+            return 0;
+        }
+        entries.set(entries.size() - 1, new LinkFileEntryV1(latest.url(), latest.timestamp(), latest.md5(),
+                serial, LinkFileEntryInfo.format(info)));
+        return undone;
     }
 
     /**
@@ -78,7 +110,7 @@ public class LinkFileV1 extends LinkFile {
         boolean isManaged = meta.getPropertyBool(HEADER_DATA_LIFECYCLE_MANAGED_KEY, false);
         if (!allowOverwriteOfTargets || isManaged) {
             for (LinkFileEntry existingEntry : entries) {
-                if (existingEntry.url().equals(entry.url()) && !canReuseEntryWithSameUrl(existingEntry, entry, reader)) {
+                if (isSameUrl(existingEntry, entry) && !canReuseEntryWithSameUrl(existingEntry, entry, reader)) {
                     throw new IllegalArgumentException("Duplicate entry URL: " + entry.url());
                 }
             }
@@ -93,7 +125,7 @@ public class LinkFileV1 extends LinkFile {
 
         if (!Strings.isNullOrEmpty(oldEntry.md5()) && !Strings.isNullOrEmpty(newEntry.md5())) {
             // Use md5 if available.
-            return oldEntry.md5().equals(newEntry.md5());
+            return oldEntry.md5().equalsIgnoreCase(newEntry.md5());
         } else {
             // The old entry timestamp should be newer than the old file (as the file existed before the entry was added).
             // If the new file as timestamp larger the old entry timestamp, we assume it is a different underlying file.
@@ -101,46 +133,74 @@ public class LinkFileV1 extends LinkFile {
         }
     }
 
-    private LinkFileEntryV1 handleRepeatedEntries(LinkFileEntryV1 newEntry, FileReader reader) {
+    private LinkFileEntryV1 handleRepeatedEntries(LinkFileEntryV1 newEntry, LinkFileEntry latestEntry, FileReader reader) {
         var reuseStrategy = LinkReuseStrategy.valueOf(getMeta().getProperty(LinkFileMeta.HEADER_REUSE_STRATEGY_KEY, defaultReuseStrategy.name()));
 
         if (reuseStrategy == LinkFileV1.LinkReuseStrategy.NO_REUSE) {
             return newEntry; // No reuse, always create new entry and data.
         }
 
-        var existingEntry = findExistingEntryByMD5(newEntry);
+        var existingEntry = findReusableEntryByMD5(newEntry, latestEntry);
         if (existingEntry == null) {
-            return newEntry; // No existing entry with same MD5, create new entry and data.
+            return newEntry; // No reusable entry with same MD5, create new entry and data.
         }
 
         // Can clean now we are not going to use the file, and it is managed so we should be able to delete it.
-        cleanEntryDataIfManaged(newEntry, reader);
+        var deletedUrl = cleanEntryDataIfManaged(newEntry, reader);
+        lastAppend = new AppendResult(true, isSameUrl(existingEntry, newEntry) ? null : getDataPath(existingEntry), deletedUrl);
 
-        var isExistingEntryLatestEntry = existingEntry.equals(getLatestEntry());
-        if (reuseStrategy == LinkReuseStrategy.REUSE && isExistingEntryLatestEntry) {
-            // Existing matching entry is the latest entry, do nothing.
+        boolean isLatest = existingEntry == latestEntry;
+        if (reuseStrategy == LinkReuseStrategy.REUSE_SILENT && isLatest) {
+            silentNoOp = true;
             return null;
-        } else if (reuseStrategy == LinkReuseStrategy.REUSE_DATA || reuseStrategy == LinkReuseStrategy.REUSE) {
+        } else if (reuseStrategy == LinkReuseStrategy.REUSE && isLatest) {
+            // Record that the update ran: new serial, but keep the timestamp (time travel picks the entry by it).
+            // The new info is merged in, and the serial before the first identical update is kept for rollback.
+            var info = LinkFileEntryInfo.parse(latestEntry.info());
+            info.putIfAbsent(LinkFileEntryInfo.KEY_ORIGINAL_SERIAL, Integer.toString(latestEntry.serial()));
+            info.putAll(LinkFileEntryInfo.parse(newEntry.info()));
+            entries.set(entries.size() - 1, new LinkFileEntryV1(latestEntry.url(), latestEntry.timestamp(),
+                    latestEntry.md5(), newEntry.serial(), LinkFileEntryInfo.format(info)));
+            markEntriesChanged();
+            return null;
+        } else {
             // Reuse the data, create new entry with same URL but new timestamp, serial and info.
             return new LinkFileEntryV1(existingEntry.url(), newEntry.timestamp(), existingEntry.md5(), newEntry.serial(), newEntry.info());
-        } else {
-            throw new IllegalArgumentException("Unsupported reuse strategy: " + getMeta().getProperty(LinkFileMeta.HEADER_REUSE_STRATEGY_KEY));
         }
     }
 
-    private LinkFileEntry findExistingEntryByMD5(LinkFileEntry entry) {
+    /**
+     * Find an entry with the same MD5 whose data can be reused, preferring the latest entry.
+     */
+    private LinkFileEntry findReusableEntryByMD5(LinkFileEntry entry, LinkFileEntry latestEntry) {
         if (Strings.isNullOrEmpty(entry.md5())) return null;
-        for (LinkFileEntry existingEntry : entries) {
-            if (!Strings.isNullOrEmpty(existingEntry.md5()) && existingEntry.md5().equals(entry.md5())) {
-                return existingEntry;
+        if (latestEntry != null && isReusable(latestEntry, entry)) {
+            return latestEntry;
+        }
+        for (int i = entries.size() - 1; i >= 0; i--) {
+            if (isReusable(entries.get(i), entry)) {
+                return entries.get(i);
             }
         }
         return null;
     }
 
+    /**
+     * The existing entry's data can be reused for the new entry if it has the same MD5 and either the link is
+     * lifecycle managed (it owns its data, nothing else rewrites it) or the entry has the same URL (the new data was
+     * written there).  Another URL of an unmanaged link may have been overwritten or deleted since.
+     */
+    private boolean isReusable(LinkFileEntry existingEntry, LinkFileEntry newEntry) {
+        if (Strings.isNullOrEmpty(existingEntry.md5()) || !existingEntry.md5().equalsIgnoreCase(newEntry.md5())) {
+            return false;
+        }
+        return getMeta().getPropertyBool(HEADER_DATA_LIFECYCLE_MANAGED_KEY, false)
+                || isSameUrl(existingEntry, newEntry);
+    }
+
     private LinkFileEntry findExistingEntryByUrl(LinkFileEntry entry) {
         for (LinkFileEntry existingEntry : entries) {
-            if (existingEntry.url().equals(entry.url())) {
+            if (isSameUrl(existingEntry, entry)) {
                 return existingEntry;
             }
         }
@@ -148,21 +208,28 @@ public class LinkFileV1 extends LinkFile {
     }
 
     /**
+     * Delete the data of an entry that will not be used (an existing entry has the same MD5), if the link is lifecycle
+     * managed and no entry points at it.
      *
      * @param candiateEntry     entry with the same MD5 as an existing entry, and thus candidate for reuse of the underlying data.
-     * @param reader
+     * @return the path deleted, or null if nothing was deleted (no file, or the reader refused, e.g. outside the
+     *         project's write locations).
      */
-    private void cleanEntryDataIfManaged(LinkFileEntry candiateEntry, FileReader reader) {
-        if (getMeta().getPropertyBool(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, false)) {
-            if (findExistingEntryByUrl(candiateEntry) == null) {
-                // The file is not used by any existing entry, and the data is managed, we can safely delete it.
-                try {
-                    reader.delete(candiateEntry.url());
-                } catch (Exception e) {
-                    log.warn("Failed to delete data for existing entry with same MD5: " + candiateEntry.url(), e);
+    private String cleanEntryDataIfManaged(LinkFileEntry candiateEntry, FileReader reader) {
+        if (getMeta().getPropertyBool(LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY, false)
+                && findExistingEntryByUrl(candiateEntry) == null) {
+            // The file is not used by any existing entry, and the data is managed, we can safely delete it.
+            var url = getDataPath(candiateEntry);
+            try {
+                if (reader.exists(url)) {
+                    reader.delete(url);
+                    return url;
                 }
+            } catch (Exception e) {
+                log.warn("Failed to delete data for existing entry with same MD5: " + url, e);
             }
         }
+        return null;
     }
 
     @Override
