@@ -1,0 +1,62 @@
+package gorsat;
+
+import org.gorpipe.gor.driver.providers.stream.datatypes.DictionaryReloadMetrics;
+import org.junit.Assert;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+
+/**
+ * ENGKNOW-4386: dictionary reloads counted in the dictionary drivers, through real queries.
+ */
+public class UTestDictionaryReloadMetrics {
+
+    @Rule
+    public TemporaryFolder workDir = new TemporaryFolder();
+    private Path root;
+
+    @Before
+    public void setUp() throws IOException {
+        root = workDir.getRoot().toPath();
+        Files.writeString(root.resolve("a.gor"), "Chrom\tPos\tval\nchr1\t1\ta\nchr2\t1\ta2\n");
+        Files.writeString(root.resolve("b.gor"), "Chrom\tPos\tval\nchr1\t2\tb\n");
+        // As on the servers: the query cache is a folder in the project (the default, java.io.tmpdir, holds the
+        // test project itself).
+        Files.createDirectories(root.resolve("result_cache"));
+    }
+
+    @Test
+    public void pgorPartitionsShareOneGordLoad() throws IOException {
+        Path dict = root.resolve("pgor_reload.gord");
+        Files.writeString(dict, "a.gor\tA\nb.gor\tB\n");
+        double before = gordReloads();
+
+        Assert.assertEquals(3, count("pgor pgor_reload.gord"));
+        // One load: all partitions share the cached table, and the pgor result dictionary in result_cache is not
+        // counted.
+        Assert.assertEquals(before + 1, gordReloads(), 0.0);
+
+        Assert.assertEquals(3, count("gor pgor_reload.gord"));
+        Assert.assertEquals(before + 1, gordReloads(), 0.0);
+
+        Files.writeString(dict, "a.gor\tA\n");
+        Files.setLastModifiedTime(dict, FileTime.fromMillis(System.currentTimeMillis() + 10_000));
+        Assert.assertEquals(2, count("pgor pgor_reload.gord"));
+        Assert.assertEquals("changed dictionary is loaded again", before + 2, gordReloads(), 0.0);
+    }
+
+    private int count(String query) {
+        return TestUtils.runGorPipeCount(query, "-gorroot", root.toString(), "-cachedir", "result_cache");
+    }
+
+    private static double gordReloads() {
+        // TestSessionFactory sessions are in project_10004.
+        return DictionaryReloadMetrics.reloads("project_10004", DictionaryReloadMetrics.GORD);
+    }
+}
