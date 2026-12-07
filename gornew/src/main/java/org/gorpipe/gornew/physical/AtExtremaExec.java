@@ -68,6 +68,58 @@ public final class AtExtremaExec implements PhysicalPlan {
         int row;
         double number;
         String text;
+        /** The row's text after Pos, made once when the bin's rows are sorted. */
+        String rest;
+    }
+
+    /**
+     * A group's identity, as GROUP keeps it (see {@code GroupWindowExec}): a probe points at a
+     * row and is hashed and compared where its values lie, and a key owning its values is built
+     * only when the group is new — which, where most rows are a group of their own, is still once
+     * per row rather than once per row and lookup.
+     */
+    private static final class Key {
+        final String[] values;
+        private int hash;
+        private RecordBatch batch;
+        private int row;
+        private int[] cols;
+        private org.gorpipe.gornew.api.kernels.KeyKernel kernel;
+
+        Key(int n) {
+            this.values = new String[n];
+        }
+
+        void probe(RecordBatch batch, int row, int[] cols, org.gorpipe.gornew.api.kernels.KeyKernel kernel) {
+            this.batch = batch;
+            this.row = row;
+            this.cols = cols;
+            this.kernel = kernel;
+            this.hash = kernel.hashRow(batch, row, cols);
+        }
+
+        Key materialize() {
+            Key k = new Key(values.length);
+            for (int i = 0; i < cols.length; i++) {
+                ColumnVector v = batch.column(cols[i]);
+                k.values[i] = v.isNull(row) ? "" : v.getString(row);
+            }
+            k.hash = hash;
+            return k;
+        }
+
+        @Override
+        public boolean equals(Object o) {
+            if (!(o instanceof Key k)) return false;
+            if (batch != null) return kernel.rowMatches(batch, row, cols, k.values);
+            if (k.batch != null) return k.kernel.rowMatches(k.batch, k.row, k.cols, values);
+            return Arrays.equals(values, k.values);
+        }
+
+        @Override
+        public int hashCode() {
+            return hash;
+        }
     }
 
     private final class AtIt implements CloseableBatchIterator {
@@ -86,7 +138,12 @@ public final class AtExtremaExec implements PhysicalPlan {
         private boolean inBin;
         private String binChr;
         private int bin;
-        private final Map<String, Held> groups = new HashMap<>();
+        private final Map<Key, Held> groups = new HashMap<>();
+        /** Points at the row under the cursor, to look its group up without building its key. */
+        private final Key probe = new Key(groupCols.length);
+        /** The key of a run without group columns: every row is in the one group. */
+        private final Key whole = new Key(0);
+        private final org.gorpipe.gornew.api.kernels.KeyKernel keys;
         /** Extreme rows of closed bins, in output order, waiting to be written. */
         private final ArrayDeque<Held> toWrite = new ArrayDeque<>();
         private final int[] picks;
@@ -98,6 +155,8 @@ public final class AtExtremaExec implements PhysicalPlan {
             this.src = src;
             this.model = model;
             this.copy = model.kernel(org.gorpipe.gornew.api.kernels.CopyKernel.class).orElse(null);
+            this.keys = model.kernel(org.gorpipe.gornew.api.kernels.KeyKernel.class)
+                    .orElseGet(org.gorpipe.gornew.api.kernels.Kernels::genericKeys);
             this.picks = new int[batchRows];
             loadNextBatch();
         }
@@ -157,7 +216,7 @@ public final class AtExtremaExec implements PhysicalPlan {
                     srcDone = true;
                     break;
                 }
-                String chr = curBatch.column(0).getString(curRow);
+                String chr = chrAt();
                 int pos = curBatch.column(1).getInt(curRow);
                 // Positions count from 1: a bin of size n holds positions s+1 to s+n.
                 int rowBin = binSize > 0 ? (pos - 1) / binSize : 0;
@@ -170,7 +229,7 @@ public final class AtExtremaExec implements PhysicalPlan {
                     binChr = chr;
                     bin = rowBin;
                 }
-                take(groupCols.length == 0 ? "" : groupKey());
+                take();
                 advance();
             }
             if (toWrite.isEmpty()) return;
@@ -178,11 +237,16 @@ public final class AtExtremaExec implements PhysicalPlan {
         }
 
         /** Makes the row under the cursor its group's extreme, if it is the first or better. */
-        private void take(String key) {
+        private void take() {
+            Key key = whole;
+            if (groupCols.length > 0) {
+                probe.probe(curBatch, curRow, groupCols, keys);
+                key = probe;
+            }
             Held h = groups.get(key);
             if (h == null) {
                 h = new Held();
-                groups.put(key, h);
+                groups.put(key == probe ? probe.materialize() : whole, h);
                 keep(h);
                 return;
             }
@@ -217,7 +281,7 @@ public final class AtExtremaExec implements PhysicalPlan {
                 toWrite.add(groups.values().iterator().next());
             } else {
                 List<Held> rows = new ArrayList<>(groups.values());
-                rows.sort(AtIt::compareRows);
+                rows.sort(this::compareRows);
                 toWrite.addAll(rows);
             }
             groups.clear();
@@ -244,20 +308,27 @@ public final class AtExtremaExec implements PhysicalPlan {
             }
         }
 
-        /** The group the row under the cursor is in: its group columns' text. */
-        private String groupKey() {
-            if (groupCols.length == 1) return text(curBatch, groupCols[0], curRow);
-            StringBuilder sb = new StringBuilder();
-            for (int i = 0; i < groupCols.length; i++) {
-                if (i > 0) sb.append('\t');
-                sb.append(text(curBatch, groupCols[i], curRow));
+        /** The chromosome of the row under the cursor, read again only where it changes. */
+        private String lastChr;
+        private RecordBatch lastChrBatch;
+
+        private String chrAt() {
+            ColumnVector chrs = curBatch.column(0);
+            if (curBatch != lastChrBatch || curRow == 0
+                    || chrs.compareString(curRow, chrs, curRow - 1) != 0) {
+                lastChr = chrs.getString(curRow);
+                lastChrBatch = curBatch;
             }
-            return sb.toString();
+            return lastChr;
         }
 
-        /** Old gorpipe's row order: chromosome, position, then the rest of the row as text. */
-        private static int compareRows(Held a, Held b) {
-            int c = a.batch.column(0).getString(a.row).compareTo(b.batch.column(0).getString(b.row));
+        /**
+         * Old gorpipe's row order: chromosome, position, then the rest of the row as text. A bin
+         * other than the whole genome's is on one chromosome, so that is compared only there.
+         */
+        private int compareRows(Held a, Held b) {
+            int c = wholeGenome
+                    ? a.batch.column(0).getString(a.row).compareTo(b.batch.column(0).getString(b.row)) : 0;
             if (c != 0) return c;
             c = Integer.compare(a.batch.column(1).getInt(a.row), b.batch.column(1).getInt(b.row));
             if (c != 0) return c;
@@ -265,13 +336,14 @@ public final class AtExtremaExec implements PhysicalPlan {
         }
 
         private static String rest(Held h) {
+            if (h.rest != null) return h.rest;
             StringBuilder sb = new StringBuilder();
             int n = h.batch.schema().size();
             for (int c = 2; c < n; c++) {
                 if (c > 2) sb.append('\t');
                 sb.append(text(h.batch, c, h.row));
             }
-            return sb.toString();
+            return h.rest = sb.toString();
         }
 
         private static String text(RecordBatch b, int col, int row) {

@@ -598,8 +598,9 @@ refined, its entry here is updated rather than a new one added.
 
 - ATMAX/ATMIN with -ordered runs on old gorpipe. With -gc they read every column: a bin's rows
   at the same position go out in the order of the rest of their text, as old gorpipe has them.
-  Group keys and that text are made as Strings, so where nearly every row is its own group
-  (bench case `atmax-gc`, wide data) the Arrow model is slower than old gorpipe.
+  A row's group is looked up where its values lie, as GROUP does, and that text is made once a
+  row, when its bin is sorted; the chromosome is compared only for a whole-genome bin (bench
+  case `atmax-gc`, wide: the Arrow model 72→33 MB and faster than old gorpipe).
 - VARJOIN with -stdin, -p (which only bounds -stdin) or -s (a right file's source column) runs on
   old gorpipe; -ir, -xl/-xr and -xcis are native, -ir sorted over a thousand positions after, as
   old gorpipe does. The native form keeps old gorpipe's reading rules, quirks included, so it answers the same: a right variant whose Ref
