@@ -6,6 +6,7 @@ import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.meta.DictionarySourceReference;
 import org.gorpipe.gor.driver.meta.SourceReference;
 import org.gorpipe.gor.driver.meta.DictionaryOptions;
+import org.gorpipe.gor.driver.providers.stream.datatypes.DictionaryReloadMetrics;
 import org.gorpipe.gor.driver.providers.stream.sources.file.FileSource;
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.model.GenomicIterator;
@@ -20,6 +21,7 @@ import org.junit.rules.TemporaryFolder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -78,5 +80,45 @@ public class UTestGordIteratorFactory {
         GorDictionaryTable table = new GorDictionaryTable(folder.toString());
         Assert.assertEquals(PathUtils.normalize(folder.resolve("v1").toString()),
                 PathUtils.normalize(PathUtils.stripTrailingSlash(table.getContentRootPath())));
+    }
+
+    @Test
+    public void reloadIsCountedOncePerDictionaryVersion() throws IOException {
+        Path dict = root.resolve("reload.gord");
+        Files.writeString(dict, "a.gor\tA\n");
+        double before = DictionaryReloadMetrics.reloads("", DictionaryReloadMetrics.GORD);
+
+        Assert.assertEquals(1, read(dict).size());
+        Assert.assertEquals("first read loads the table", before + 1,
+                DictionaryReloadMetrics.reloads("", DictionaryReloadMetrics.GORD), 0.0);
+
+        Assert.assertEquals(1, read(dict).size());
+        Assert.assertEquals("cached table is not loaded again", before + 1,
+                DictionaryReloadMetrics.reloads("", DictionaryReloadMetrics.GORD), 0.0);
+
+        Files.writeString(dict, "a.gor\tA\nb.gor\tB\n");
+        Files.setLastModifiedTime(dict, FileTime.fromMillis(System.currentTimeMillis() + 10_000));
+        Assert.assertEquals(2, read(dict).size());
+        Assert.assertEquals("changed dictionary is loaded again", before + 2,
+                DictionaryReloadMetrics.reloads("", DictionaryReloadMetrics.GORD), 0.0);
+    }
+
+    @Test
+    public void sharedTableIsCountedOnce() {
+        // pgor partitions open the same cached table at once: one load, one count.
+        Object table = new Object();
+        Assert.assertTrue(DictionaryReloadMetrics.firstUse(table));
+        Assert.assertFalse(DictionaryReloadMetrics.firstUse(table));
+        Assert.assertTrue(DictionaryReloadMetrics.firstUse(new Object()));
+    }
+
+    private List<String> read(Path dict) throws IOException {
+        List<String> rows = new ArrayList<>();
+        var reference = new DictionarySourceReference(dict.toString(), null, null, Long.MAX_VALUE,
+                null, DictionaryOptions.DEFAULT, null);
+        try (GenomicIterator it = GorDriverFactory.fromConfig().createIterator(reference)) {
+            while (it.hasNext()) rows.add(it.next().toString());
+        }
+        return rows;
     }
 }
