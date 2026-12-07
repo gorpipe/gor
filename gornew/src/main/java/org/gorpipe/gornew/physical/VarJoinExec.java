@@ -47,6 +47,12 @@ public final class VarJoinExec implements PhysicalPlan {
         return new VarJoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx), ctx, ctx.rowModel(), ctx.defaultBatchSize());
     }
 
+    private static int[] indexes(Schema s, List<String> names) {
+        int[] at = new int[names.size()];
+        for (int i = 0; i < at.length; i++) at[i] = s.indexOf(names.get(i));
+        return at;
+    }
+
     private static String text(ColumnVector v, int row) {
         if (v.isNull(row)) return "";
         String s = v.getString(row);
@@ -251,7 +257,10 @@ public final class VarJoinExec implements PhysicalPlan {
         private final int lAltCol = leftPlan.schema().indexOf(options.lAlt());
         private final int rRefCol = rightPlan.schema().indexOf(options.rRef());
         private final int rAltCol = rightPlan.schema().indexOf(options.rAlt());
+        private final int[] lEqCols = indexes(leftPlan.schema(), options.leftEq());
+        private final int[] rEqCols = indexes(rightPlan.schema(), options.rightEq());
         private final int leftCols = leftPlan.schema().size();
+        private final int rightCols = rightPlan.schema().size();
         private final DataType[] leftTypes = BatchCopy.typesOf(leftPlan.schema());
 
         /** The right rows kept, copied out of their batches so as not to pin them. */
@@ -341,6 +350,11 @@ public final class VarJoinExec implements PhysicalPlan {
 
         /** Output row {@code outIdx} of the left row under the cursor. */
         private void write(RowModel.BatchBuilder builder, int n) {
+            if (mode == VarJoin.Mode.INVERSE) {
+                int wr = matches[outIdx];
+                for (int c = 0; c < rightCols; c++) window.writeCell(builder, c, wr, c, n);
+                return;
+            }
             for (int c = 0; c < leftCols; c++) {
                 BatchCopy.copyCell(builder, c, n, leftBatch.column(c), leftRow, leftTypes[c], copy);
             }
@@ -366,6 +380,20 @@ public final class VarJoinExec implements PhysicalPlan {
             if (allShare != -1) return "#";
             if (exact) return ref + '-' + alt + (start % 16);
             return VariantAlleles.signature(ref, alt);
+        }
+
+        /**
+         * What a row's {@code -xl}/{@code -xr} columns say, put before its key, as old gorpipe
+         * does: their text, tab-separated, upper case with {@code -xcis}; empty without them.
+         */
+        private String eqPrefix(int[] cols, java.util.function.IntFunction<String> textOf) {
+            if (cols.length == 0) return "";
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < cols.length; i++) {
+                if (i > 0) sb.append('\t');
+                sb.append(textOf.apply(cols[i]));
+            }
+            return options.eqIgnoreCase() ? sb.toString().toUpperCase() : sb.toString();
         }
 
         /** Old gorpipe's {@code process} for the left row under the cursor, its output counted. */
@@ -406,8 +434,9 @@ public final class VarJoinExec implements PhysicalPlan {
                     String rAlt = right.text(rAltCol).toUpperCase();
                     int rightStop = rightStart + rRef.length();
                     if (rChr.equals(lChr) && rightStop >= leftStart - fuzz) {
+                        String rKey = eqPrefix(rEqCols, right::text) + key(rRef, rAlt, rightStart);
                         Kept k = new Kept(right.copyInto(window), rightStart, rightStop, rRef, rAlt);
-                        groups.computeIfAbsent(key(rRef, rAlt, rightStart), x -> new ArrayList<>()).add(k);
+                        groups.computeIfAbsent(rKey, x -> new ArrayList<>()).add(k);
                         live++;
                         lastRightChr = rChr;
                         lastRightPos = rightStart;
@@ -421,24 +450,28 @@ public final class VarJoinExec implements PhysicalPlan {
             }
 
             matchCount = 0;
-            ArrayList<Kept> group = groups.get(key(lRef, lAlt, leftStart));
+            String lKey = eqPrefix(lEqCols, c -> text(leftBatch.column(c), leftRow)) + key(lRef, lAlt, leftStart);
+            ArrayList<Kept> group = groups.get(lKey);
             if (group != null) {
                 int w = 0;
                 for (int i = 0; i < group.size(); i++) {
                     Kept k = group.get(i);
+                    boolean matched = false;
                     if (leftStart - fuzz < k.stop && leftStop + fuzz > k.start
                             && ((exact && leftStart == k.start && lRef.equals(k.ref) && lAlt.equals(k.alt))
                                 || VariantAlleles.allelesFound(leftStart, lRef, lAlt, k.start, k.ref, k.alt) >= minAllShare)) {
                         if (matchCount == matches.length) matches = Arrays.copyOf(matches, matchCount * 2);
                         matches[matchCount++] = k.row;
+                        matched = true;
                     }
-                    if (k.stop + fuzz < leftStart) live--;
+                    // -ir writes a right row once: matched, it is not kept for a later left row.
+                    if (k.stop + fuzz < leftStart || (matched && mode == VarJoin.Mode.INVERSE)) live--;
                     else group.set(w++, k);
                 }
                 group.subList(w, group.size()).clear();
             }
             outCount = switch (mode) {
-                case JOIN -> matchCount;
+                case JOIN, INVERSE -> matchCount;
                 case LEFT -> Math.max(1, matchCount);
                 case INCLUDE -> matchCount > 0 ? 1 : 0;
                 case EXCLUDE -> matchCount == 0 ? 1 : 0;

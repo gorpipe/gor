@@ -763,9 +763,10 @@ public final class QueryParser {
         return oldCommand(input, "varjoin", args);
     }
 
-    private static final Set<String> VARJOIN_FLAGS = Set.of("-l", "-i", "-n", "-ic", "-r", "-norm", "-nonorm");
+    private static final Set<String> VARJOIN_FLAGS = Set.of("-l", "-i", "-n", "-ic", "-ir", "-r", "-norm",
+            "-nonorm", "-xcis");
     private static final Set<String> VARJOIN_VALUES = Set.of("-e", "-rprefix", "-span", "-maxseg", "-as",
-            "-ref", "-alt", "-refl", "-altl", "-refr", "-altr");
+            "-ref", "-alt", "-refl", "-altl", "-refr", "-altr", "-xl", "-xr");
 
     /** VARJOIN as gornew runs it, or null when it is to run on old gorpipe. */
     private LogicalPlan nativeVarJoin(LogicalPlan input, String args) {
@@ -788,7 +789,11 @@ public final class QueryParser {
         }
         if (path == null || !input.schema().genomicOrdered()) return null;
         boolean ic = flags.contains("-ic");
+        boolean ir = flags.contains("-ir");
         if (ic && (flags.contains("-l") || flags.contains("-n") || flags.contains("-i"))) return null;
+        if (ir && (ic || flags.contains("-l") || flags.contains("-n") || flags.contains("-i"))) return null;
+        // -xl and -xr come together, or old gorpipe says why not.
+        if (values.containsKey("-xl") != values.containsKey("-xr")) return null;
 
         // Old gorpipe joins on equivalent alleles unless -norm, or gor.varjointype, says to join
         // only variants written the same way.
@@ -815,16 +820,29 @@ public final class QueryParser {
         String rAlt = variantColumn(rs, values, "-altr", "-alt", "ALT", "CALL", "ALLELE");
         if (lRef == null || lAlt == null || rRef == null || rAlt == null) return null;
 
+        List<String> leftEq = List.of();
+        List<String> rightEq = List.of();
+        if (values.containsKey("-xl")) {
+            if (hasQuoting(values.get("-xl")) || hasQuoting(values.get("-xr"))) return null;
+            leftEq = org.gorpipe.gornew.logical.ColumnSpecs.resolve(values.get("-xl"), ls);
+            rightEq = org.gorpipe.gornew.logical.ColumnSpecs.resolve(values.get("-xr"), rs);
+        }
+
         VarJoin.Mode mode = flags.contains("-n") ? VarJoin.Mode.EXCLUDE
                 : flags.contains("-i") ? VarJoin.Mode.INCLUDE
                 : ic ? VarJoin.Mode.COUNT
+                : ir ? VarJoin.Mode.INVERSE
                 : flags.contains("-l") ? VarJoin.Mode.LEFT
                 : VarJoin.Mode.JOIN;
         VarJoin plan = new VarJoin(input, right, new VarJoin.Options(mode, flags.contains("-r"),
-                lRef, lAlt, rRef, rAlt, exact, fuzz, maxSeg, allShare, empty, prefix));
+                lRef, lAlt, rRef, rAlt, exact, fuzz, maxSeg, allShare, empty, prefix, leftEq, rightEq,
+                flags.contains("-xcis")));
         // -r with nothing but Chrom, Pos, Ref and Alt on the right writes an empty column in old
         // gorpipe; that is left to it.
         if ((mode == VarJoin.Mode.JOIN || mode == VarJoin.Mode.LEFT) && plan.rightOutput(rs).length == 0) return null;
+        // The right rows -ir writes come in the order the left rows find them, which old gorpipe
+        // puts right by sorting them over a thousand positions — unless they are joined exactly.
+        if (ir && !exact) return new Sort(plan, BinMode.NUMERIC, 1000, List.of());
         return plan;
     }
 

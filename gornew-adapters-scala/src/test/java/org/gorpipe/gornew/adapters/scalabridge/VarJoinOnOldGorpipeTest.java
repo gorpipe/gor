@@ -36,7 +36,8 @@ public class VarJoinOnOldGorpipeTest {
     private static final List<String> NATIVE_OPTIONS = List.of("", "-r ", "-l ", "-l -e NA ", "-r -l -e 0 ",
             "-i ", "-n ", "-ic ", "-rprefix X ", "-r -rprefix X ", "-span 0 ", "-span 7 ", "-maxseg 10 ",
             "-maxseg 0 -span 0 ", "-norm ", "-norm -nonorm ", "-as 1 ", "-as 2 ", "-l -i ", "-n -r ",
-            "-refl Ref -altr Alt ");
+            "-refl Ref -altr Alt ", "-ir ", "-ir -norm ", "-ir -rprefix X ", "-xl Ref -xr Ref ",
+            "-xl Ref -xr Ref -xcis ", "-l -r -xl Ref,Alt -xr Ref,Alt -xcis ", "-ic -xl Ref -xr Ref ");
 
     @Rule
     public TemporaryFolder tmp = new TemporaryFolder();
@@ -63,9 +64,7 @@ public class VarJoinOnOldGorpipeTest {
                 + "chr1\t400\tACGT\tA\tr_del\n"
                 + "chr1\t600\tAT\tA\tr_delsame\n");
         List<String> differences = new ArrayList<>();
-        List<String> options = new ArrayList<>(NATIVE_OPTIONS);
-        options.add("-ir "); // runs on old gorpipe
-        for (String option : options) {
+        for (String option : NATIVE_OPTIONS) {
             compare(root, "gor l.gor | varjoin " + option + "r.gor", List.of(1024), differences);
         }
         // Pruned: only some columns go on, so the sources deliver fewer, and the answer is the same.
@@ -243,6 +242,8 @@ public class VarJoinOnOldGorpipeTest {
     private static void assertNative(Path root, String q) {
         try (SimpleContext ctx = new SimpleContext(root, 1, "varjoin-native")) {
             LogicalPlan plan = new QueryParser(ctx).parse(q);
+            // -ir's rows are sorted after, as old gorpipe sorts them.
+            if (plan instanceof org.gorpipe.gornew.logical.Sort sort) plan = sort.input();
             assertTrue(q + " runs natively: " + plan, plan instanceof VarJoin);
         }
     }

@@ -591,8 +591,9 @@ refined, its entry here is updated rather than a new one added.
   at the same position go out in the order of the rest of their text, as old gorpipe has them.
   Group keys and that text are made as Strings, so where nearly every row is its own group
   (bench case `atmax-gc`, wide data) the Arrow model is slower than old gorpipe.
-- VARJOIN with -ir, -xl/-xr, -xcis, -p, -s or -stdin runs on old gorpipe. The native form keeps
-  old gorpipe's reading rules, quirks included, so it answers the same: a right variant whose Ref
+- VARJOIN with -stdin, -p (which only bounds -stdin) or -s (a right file's source column) runs on
+  old gorpipe; -ir, -xl/-xr and -xcis are native, -ir sorted over a thousand positions after, as
+  old gorpipe does. The native form keeps old gorpipe's reading rules, quirks included, so it answers the same: a right variant whose Ref
   reaches back further than `-maxseg` can be passed over as the left side moves on, and
   chromosomes whose names sort before `chr` never join. Bases neither variant's Ref covers
   compare as N, as old gorpipe has no reference sequence in the sessions gornew opens for it; one

@@ -23,7 +23,8 @@ import java.util.Set;
  *
  * What goes out depends on the {@link Mode}: the left row with the right row's columns after its
  * Chrom — all of them, or with {@code plain} ({@code -r}) those after its Pos other than its Ref
- * and Alt — the left row alone, or the left row with a count of its matches.
+ * and Alt — the left row alone, the left row with a count of its matches, or the right row alone.
+ * With {@code -xl}/{@code -xr} a right row must also share the text of the columns named.
  */
 public record VarJoin(LogicalPlan left, LogicalPlan right, Options options) implements LogicalPlan {
 
@@ -37,7 +38,9 @@ public record VarJoin(LogicalPlan left, LogicalPlan right, Options options) impl
         /** A left row without a match: {@code -n}. */
         EXCLUDE,
         /** Every left row with its number of matches, as OverlapCount: {@code -ic}. */
-        COUNT
+        COUNT,
+        /** Each right row a left row matches, once, as it is: {@code -ir}. */
+        INVERSE
     }
 
     /**
@@ -49,10 +52,26 @@ public record VarJoin(LogicalPlan left, LogicalPlan right, Options options) impl
      * @param maxSeg    how far back from a left variant a right one may start and still reach it
      * @param allShare  how many alleles two variants must share, or -1: the same variant
      * @param rightPrefix put before each right column's name, with an underscore, when not empty
+     * @param leftEq    the left columns ({@code -xl}) whose text a right row must share as well,
+     *                  in {@code rightEq} ({@code -xr}); none for none
+     * @param eqIgnoreCase the shared text compared regardless of case: {@code -xcis}
      */
     public record Options(Mode mode, boolean plain, String lRef, String lAlt, String rRef, String rAlt,
                           boolean exact, int fuzz, int maxSeg, int allShare, String emptyValue,
-                          String rightPrefix) {}
+                          String rightPrefix, List<String> leftEq, List<String> rightEq,
+                          boolean eqIgnoreCase) {
+        public Options {
+            leftEq = List.copyOf(leftEq);
+            rightEq = List.copyOf(rightEq);
+        }
+
+        public Options(Mode mode, boolean plain, String lRef, String lAlt, String rRef, String rAlt,
+                       boolean exact, int fuzz, int maxSeg, int allShare, String emptyValue,
+                       String rightPrefix) {
+            this(mode, plain, lRef, lAlt, rRef, rAlt, exact, fuzz, maxSeg, allShare, emptyValue,
+                    rightPrefix, List.of(), List.of(), false);
+        }
+    }
 
     @Override
     public Schema schema() {
@@ -63,6 +82,11 @@ public record VarJoin(LogicalPlan left, LogicalPlan right, Options options) impl
         if (!rs.genomicOrdered())
             throw new IllegalArgumentException("VARJOIN right input must be genomically ordered");
         List<String> names = outputNames(ls, rs);
+        if (options.mode() == Mode.INVERSE) {
+            List<Field> fields = new ArrayList<>(rs.size());
+            for (int i = 0; i < rs.size(); i++) fields.add(new Field(names.get(i), rs.field(i).type()));
+            return new Schema(fields, true);
+        }
         int[] rightOut = rightOutput(rs);
         List<Field> fields = new ArrayList<>(names.size());
         for (int i = 0; i < ls.size(); i++) fields.add(new Field(names.get(i), ls.field(i).type()));
@@ -102,6 +126,15 @@ public record VarJoin(LogicalPlan left, LogicalPlan right, Options options) impl
 
     private List<String> outputNames(Schema ls, Schema rs) {
         Mode mode = options.mode();
+        // -ir hands on the right header as it is, each name prefixed with -rprefix.
+        if (mode == Mode.INVERSE) {
+            List<String> names = new ArrayList<>(rs.size());
+            for (int i = 0; i < rs.size(); i++) {
+                String name = rs.field(i).name();
+                names.add(options.rightPrefix().isEmpty() ? name : options.rightPrefix() + "_" + name);
+            }
+            return names;
+        }
         // -i and -n hand on the left header as it is.
         if (mode == Mode.INCLUDE || mode == Mode.EXCLUDE) return Flows.names(ls);
         return Joins.validHeader(rawNames(ls, rs));
@@ -122,6 +155,16 @@ public record VarJoin(LogicalPlan left, LogicalPlan right, Options options) impl
         Schema ls = inputs.get(0);
         Schema rs = inputs.get(1);
         List<String> names = outputNames(ls, rs);
+        List<InputFlow> ins = List.of(
+                new InputFlow(Flows.names(ls), used(ls, options.lRef(), options.lAlt(), options.leftEq()), Flows.genomicKey(ls)),
+                new InputFlow(Flows.names(rs), used(rs, options.rRef(), options.rAlt(), options.rightEq()), Flows.genomicKey(rs)));
+        if (options.mode() == Mode.INVERSE) {
+            List<OutColumn> out = new ArrayList<>(rs.size());
+            for (int i = 0; i < rs.size(); i++) {
+                out.add(OutColumn.carried(names.get(i), new ColumnRef(1, i, rs.field(i).name())));
+            }
+            return new StepFlow("varjoin", toString(), ins, out, RowEffect.PAIRED);
+        }
         int[] rightOut = rightOutput(rs);
         List<OutColumn> out = new ArrayList<>(names.size());
         for (int i = 0; i < ls.size(); i++) {
@@ -134,16 +177,14 @@ public record VarJoin(LogicalPlan left, LogicalPlan right, Options options) impl
         if (options.mode() == Mode.COUNT) out.add(OutColumn.produced(names.get(ls.size())));
         Mode mode = options.mode();
         if (mode != Mode.INCLUDE && mode != Mode.EXCLUDE) out = Joins.withNaming(out, rawNames(ls, rs));
-        return new StepFlow("varjoin", toString(),
-                List.of(new InputFlow(Flows.names(ls), used(ls, options.lRef(), options.lAlt()), Flows.genomicKey(ls)),
-                        new InputFlow(Flows.names(rs), used(rs, options.rRef(), options.rAlt()), Flows.genomicKey(rs))),
-                out, RowEffect.PAIRED);
+        return new StepFlow("varjoin", toString(), ins, out, RowEffect.PAIRED);
     }
 
-    private static List<String> used(Schema s, String ref, String alt) {
+    private static List<String> used(Schema s, String ref, String alt, List<String> eq) {
         Set<String> used = new LinkedHashSet<>(Flows.genomicKey(s));
         used.add(s.field(s.indexOf(ref)).name());
         used.add(s.field(s.indexOf(alt)).name());
+        for (String c : eq) used.add(s.field(s.indexOf(c)).name());
         return Flows.inInputOrder(s, used);
     }
 }

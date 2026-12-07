@@ -109,10 +109,31 @@ public class VarJoinTest {
     }
 
     @Test
+    public void inverseWritesEachMatchedRightRowOnce() {
+        assertEquals(List.of("Chrom\tPos\tRef\tAlt\tR",
+                "chr1\t100\tA\tC\tr_same",
+                "chr1\t599\tGAT\tGA\tr_delShifted",
+                "chr1\t700\tC\tT\tr_lowerCase"), run("gor L | varjoin -ir R"));
+        assertEquals("X_Chrom\tX_Pos\tX_Ref\tX_Alt\tX_R", run("gor L | varjoin -ir -rprefix X R").get(0));
+    }
+
+    @Test
+    public void equiJoinColumnsMustShareTheirTextAsWell() {
+        // The left Ref of the last variant is lower case, the right's upper.
+        assertEquals(List.of("Chrom\tPos\tRef\tAlt\tL\tR",
+                "chr1\t100\tA\tC\tsame\tr_same"), run("gor L | varjoin -r -xl Ref,Alt -xr Ref,Alt R"));
+        assertEquals(List.of("Chrom\tPos\tRef\tAlt\tL\tR",
+                "chr1\t100\tA\tC\tsame\tr_same",
+                "chr1\t700\tc\tt\tlowerCase\tr_lowerCase"),
+                run("gor L | varjoin -r -xl Ref,Alt -xr Ref,Alt -xcis R"));
+    }
+
+    @Test
     public void optionsGornewDoesNotRunAreLeftToOldGorpipe() {
         // Old gorpipe is not here, so they are refused rather than run differently.
-        for (String q : List.of("gor L | varjoin -ir R", "gor L | varjoin -xl L -xr R R",
-                "gor L | varjoin -ic -l R", "gor L | varjoin -span x R")) {
+        for (String q : List.of("gor L | varjoin -ir -l R", "gor L | varjoin -xl L R",
+                "gor L | varjoin -ic -l R", "gor L | varjoin -span x R", "gor L | varjoin -s R R",
+                "gor L | varjoin -stdin R", "gor L | varjoin -p chr1 R")) {
             try {
                 run(q);
                 fail(q + " ran natively");
