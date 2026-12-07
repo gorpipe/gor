@@ -249,6 +249,20 @@ public class NativeVsOldCommandTest {
         }
     }
 
+    /** A WRITE with options runs on old gorpipe, and writes the file old gorpipe writes. */
+    @Test
+    public void writeWithOptionsWritesWhatOldGorpipeWrites() throws IOException {
+        Path root = fixture();
+        old(root, "gor in.gor | write -c old.gor");
+        for (String model : MODELS) {
+            gornew(root, "gor in.gor | write -c " + model + ".gor", model, Set.of());
+            assertEquals(model, Files.readAllLines(root.resolve("old.gor")), Files.readAllLines(root.resolve(model + ".gor")));
+            assertTrue(model, Files.exists(root.resolve(model + ".gor.meta")));
+        }
+        gornew(root, "gor in.gor | write -link l.gor.link linked.gorz", "heap", Set.of());
+        assertTrue(Files.readString(root.resolve("l.gor.link")).contains("linked.gorz"));
+    }
+
     @Test
     public void allRunsEveryNativeCommandOnOldGorpipe() throws IOException {
         Path root = fixture();

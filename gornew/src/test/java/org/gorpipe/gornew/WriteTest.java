@@ -76,6 +76,36 @@ public class WriteTest {
         }
     }
 
+    /**
+     * A WRITE with options is old gorpipe's, which is not here, so it is refused: read
+     * natively, the options were taken for part of the file's name, and "-c out.gor" was written.
+     */
+    @Test
+    public void writeWithOptionsIsLeftToOldGorpipe() throws IOException {
+        Path dir = Files.createTempDirectory("gornew-write-");
+        try {
+            var ctx = ctxFor(TestSources.sampleGor(), dir);
+            for (String q : List.of("gor sample.gor | write -c out.gor", "gor sample.gor | write -link l.gor out.gorz",
+                    "gor sample.gor | write out.gor -r", "gor sample.gor | write a.gor b.gor")) {
+                try {
+                    run(ctx, q);
+                    org.junit.Assert.fail(q + " ran natively");
+                } catch (IllegalArgumentException expected) {
+                    org.junit.Assert.assertTrue(q + ": " + expected.getMessage(),
+                            expected.getMessage().contains("implemented natively"));
+                }
+            }
+            try (var files = Files.list(dir)) {
+                assertEquals(List.of(), files.toList());
+            }
+        } finally {
+            try (var files = Files.list(dir)) {
+                for (Path f : files.toList()) Files.deleteIfExists(f);
+            }
+            Files.deleteIfExists(dir);
+        }
+    }
+
     private static List<String> run(ExecutionContext ctx, String query) {
         var logical = new QueryParser(ctx).parse(query);
         var optimized = Optimizer.defaults().optimize(logical);

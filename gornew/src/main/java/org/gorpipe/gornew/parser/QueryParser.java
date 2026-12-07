@@ -411,7 +411,7 @@ public final class QueryParser {
             case "varjoin" -> parseVarJoin(input, args);
             case "atmax" -> parseAtExtrema(input, args, true);
             case "atmin" -> parseAtExtrema(input, args, false);
-            case "write" -> new Write(input, args.trim());
+            case "write" -> parseWrite(input, args);
             case "sort" -> parseSort(input, args);
             default -> oldCommand(input, cmd, args);
         };
@@ -757,6 +757,20 @@ public final class QueryParser {
      * other option — runs on old gorpipe through its adapter, so it answers, or fails, as old
      * gorpipe does; read natively, such an option was taken for the file's name.
      */
+    /**
+     * WRITE of one file runs natively; any option (-c, -link, -f, -r, -prefix, ...) is old
+     * gorpipe's. Read natively, the options were taken for part of the file's name.
+     */
+    private LogicalPlan parseWrite(LogicalPlan input, String args) {
+        List<String> toks = tokenizeArgs(args.trim());
+        if (toks.size() == 1 && !toks.get(0).startsWith("-")) return new Write(input, stripQuotes(toks.get(0)));
+        if (oldCommands == null) {
+            throw new IllegalArgumentException("WRITE " + args
+                    + ": these options are not implemented natively, and old gorpipe is not on the classpath");
+        }
+        return oldCommand(input, "write", args);
+    }
+
     private LogicalPlan parseJoin(LogicalPlan input, String args, boolean leftOuter) {
         LogicalPlan plan = nativeJoin(input, args, leftOuter);
         if (plan != null) return plan;
