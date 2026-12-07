@@ -37,11 +37,15 @@ public class PartGorCompatTest {
     @Before
     public void setUp() throws Exception {
         dir = Files.createTempDirectory("partgor-");
-        // Four data files, two buckets, one tag each.
+        // Four data files, two buckets, one tag each. A dictionary's rows carry their tag in a
+        // Source column, as old gorpipe reads them; a bucket holds its files' rows so tagged, and
+        // is read in their place when all its tags are asked for.
         write("a.gor", "chr1\t100\ta");
         write("b.gor", "chr1\t200\tb");
         write("c.gor", "chr2\t100\tc");
         write("d.gor", "chr2\t200\td");
+        Files.writeString(dir.resolve("bucket1"), "#Chrom\tPos\tTag\tSource\nchr1\t100\ta\tpn1\nchr1\t200\tb\tpn2\n");
+        Files.writeString(dir.resolve("bucket2"), "#Chrom\tPos\tTag\tSource\nchr2\t100\tc\tpn3\nchr2\t200\td\tpn4\n");
         gord = dir.resolve("d.gord");
         Files.writeString(gord, String.join("\n",
                 "a.gor|bucket1\tpn1",
@@ -68,10 +72,10 @@ public class PartGorCompatTest {
     public void partgorCoversEveryTagExactlyOnce() {
         List<String> rows = run("partgor -dict " + gord + " <(gor " + gord + " -f #{tags})");
         assertEquals(4, rows.size());
-        assertTrue(rows.contains("chr1\t100\ta"));
-        assertTrue(rows.contains("chr1\t200\tb"));
-        assertTrue(rows.contains("chr2\t100\tc"));
-        assertTrue(rows.contains("chr2\t200\td"));
+        assertTrue(rows.contains("chr1\t100\ta\tpn1"));
+        assertTrue(rows.contains("chr1\t200\tb\tpn2"));
+        assertTrue(rows.contains("chr2\t100\tc\tpn3"));
+        assertTrue(rows.contains("chr2\t200\td\tpn4"));
     }
 
     @Test
@@ -93,8 +97,8 @@ public class PartGorCompatTest {
     public void tagFilterRestrictsToTheSelectedTags() {
         List<String> rows = run("partgor -dict " + gord + " -f pn1,pn3 <(gor " + gord + " -f #{tags})");
         assertEquals(2, rows.size());
-        assertTrue(rows.contains("chr1\t100\ta"));
-        assertTrue(rows.contains("chr2\t100\tc"));
+        assertTrue(rows.contains("chr1\t100\ta\tpn1"));
+        assertTrue(rows.contains("chr2\t100\tc\tpn3"));
     }
 
     @Test
@@ -157,12 +161,12 @@ public class PartGorCompatTest {
     public void deletedDictionaryEntriesAreSkipped() throws Exception {
         Files.writeString(gord, String.join("\n",
                 "a.gor|bucket1\tpn1",
-                "D|bucket1\tpn2",
+                "b.gor|D|bucket1\tpn2",
                 "c.gor|bucket2\tpn3") + "\n");
         List<String> rows = run("partgor -dict " + gord + " <(gor " + gord + " -f #{tags})");
         assertEquals(2, rows.size());
-        assertTrue(rows.contains("chr1\t100\ta"));
-        assertTrue(rows.contains("chr2\t100\tc"));
+        assertTrue(rows.contains("chr1\t100\ta\tpn1"));
+        assertTrue(rows.contains("chr2\t100\tc\tpn3"));
     }
 
     // --- helpers ---

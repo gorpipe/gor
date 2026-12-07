@@ -53,6 +53,9 @@ public final class TsvFileDataSource implements DataSource {
     private final Schema schema;
     private final int headerLines;
 
+    /** The file read, or null when the rows come from a stream. */
+    public Path file() { return file; }
+
     public TsvFileDataSource(Path file, Schema schema) {
         this(file, schema, 1);
     }

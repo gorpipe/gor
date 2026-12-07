@@ -1,7 +1,7 @@
 package org.gorpipe.gornew.adapters.scalabridge
 
 import gorsat.Commands.{Analysis, CommandInfo}
-import gorsat.process.{GenericSessionFactory, GorPipeCommands, GorInputSources}
+import gorsat.process.{GenericSessionFactory, GorPipeCommands}
 import org.gorpipe.gor.session.{GorContext, GorSession}
 
 /**
@@ -30,8 +30,10 @@ object CommandRegistryAdapter {
 
   def ensureRegistered(): Unit = synchronized {
     if (!registered) {
-      GorPipeCommands.register()
-      GorInputSources.register()
+      // PipeInstance also points DynIterator at the query builder, which MAP, MULTIMAP, INSET
+      // and every other command reading a file or a nested query open it with; without it they
+      // failed with a NullPointerException outside the tests, which set it up themselves.
+      gorsat.process.PipeInstance.initialize()
       registered = true
     }
   }

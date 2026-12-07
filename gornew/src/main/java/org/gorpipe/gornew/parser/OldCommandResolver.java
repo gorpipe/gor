@@ -23,4 +23,13 @@ public interface OldCommandResolver {
      *                                  is not valid for that header
      */
     OldHeader resolve(String command, List<String> inputHeader, boolean genomic, String args);
+
+    /**
+     * The rows of a source old gorpipe reads, as {@code gor -s Src x.gord} or {@code nor -h x.tsv},
+     * or null if old gorpipe cannot be asked for them here. A NOR source's rows are without old
+     * gorpipe's ChromNOR and PosNOR.
+     */
+    default org.gorpipe.gornew.api.DataSource openSource(String source, boolean nor) {
+        return null;
+    }
 }

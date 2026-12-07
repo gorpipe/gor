@@ -45,6 +45,22 @@ public class NativeVsOldCommandTest {
             {"where", "gor in.gor | where Word = 'apple' or Frac > 1"},
             {"select", "gor in.gor | select Chrom,Pos,Word"},
             {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
+            // Sources old gorpipe reads: dictionaries, several files, and GOR and NOR options.
+            {"source", "gor halves.gord"},
+            {"source", "gor halves.gord | where Num > 2"},
+            {"source", "gor -s Src halves.gord | group chrom -count -gc Src"},
+            {"source", "gor -f B halves.gord"},
+            {"source", "gor -ff tags.txt halves.gord"},
+            {"source", "gor -fs -f A,Z halves.gord"},
+            {"source", "gor -p chr2 halves.gord"},
+            {"source", "gor -s Src h1.gor h2.gor"},
+            {"source", "nor nohead.tsv"},
+            {"source", "nor nohead.tsv | select col2"},
+            {"source", "nor -h nohead.tsv | where V = 2"},
+            // A nested query handed to a command old gorpipe runs.
+            {"join", "gor in.gor | join -snpseg <(gor in.gor | where Num > 2 | calc stop pos+5)"},
+            {"inset", "gor in.gor | inset -c Word <(nor words.tsv | where Score > 1)"},
+            {"map", "gor in.gor | map -c Word -m x <(nor -h nohead.tsv)"},
             // Run on old gorpipe: SELECT's options.
             {"select", "gor in.gor | select Chrom,Pos,Word,Num -s"},
             {"select", "gor in.gor | select Chrom,Pos,Word -sort"},
@@ -299,8 +315,13 @@ public class NativeVsOldCommandTest {
         return lines(bytes.toString(StandardCharsets.UTF_8));
     }
 
+    /** Old gorpipe's answer, without the ChromNOR and PosNOR its NOR rows lead with, as its CLI writes it. */
     private static List<String> old(Path root, String q) {
-        return lines(gorsat.TestUtils.runGorPipe(q, root.toString(), false, ""));
+        List<String> out = lines(gorsat.TestUtils.runGorPipe(q, root.toString(), false, ""));
+        if (out.isEmpty() || !out.get(0).startsWith("ChromNOR\tPosNOR\t")) return out;
+        List<String> nor = new ArrayList<>(out.size());
+        for (String line : out) nor.add(line.split("\t", 3)[2]);
+        return nor;
     }
 
     private static List<String> lines(String text) {
@@ -361,6 +382,19 @@ public class NativeVsOldCommandTest {
         Files.writeString(root.resolve("words.tsv"), "#Word\tScore\tKind\n"
                 + "apple\t1\tfruit\n" + "banana\t2\tfruit\n" + "x\t3\tletter\n" + "apple\t4\tagain\n"
                 + "cherry\t\t\n");
+        // in.gor split in two by chromosome, a dictionary of the halves, a tag file, and a NOR
+        // file whose first line is no header.
+        StringBuilder half1 = new StringBuilder("#Chrom\tPos\tNum\tFrac\tWord\n");
+        StringBuilder half2 = new StringBuilder("#Chrom\tPos\tNum\tFrac\tWord\n");
+        for (String line : sb.toString().split("\n")) {
+            if (line.startsWith("chr1\t")) half1.append(line).append('\n');
+            else if (line.startsWith("chr2\t")) half2.append(line).append('\n');
+        }
+        Files.writeString(root.resolve("h1.gor"), half1.toString());
+        Files.writeString(root.resolve("h2.gor"), half2.toString());
+        Files.writeString(root.resolve("halves.gord"), "h1.gor\tA\nh2.gor\tB\n");
+        Files.writeString(root.resolve("tags.txt"), "B\n");
+        Files.writeString(root.resolve("nohead.tsv"), "Word\tV\napple\t1\nx\t2\n");
         Files.writeString(root.resolve("list.gor"), "#Chrom\tPos\tList\tOther\n"
                 + "chr1\t10\ta,b,c\to1\n" + "chr1\t20\t\to2\n" + "chr1\t20\tz\to3\n" + "chr2\t5\tp,q\to4\n");
         Files.writeString(root.resolve("at.gor"), "#Chrom\tPos\tVal\tTxt\n"

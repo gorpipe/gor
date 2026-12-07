@@ -44,6 +44,11 @@ object BridgedOldEngine {
       override def resolve(command: String, inputHeader: java.util.List[String], genomic: Boolean,
                            args: String) =
         new OldCommandHeaderResolver(gorContext()).resolve(command, inputHeader, genomic, args)
+
+      override def openSource(source: String, nor: Boolean): org.gorpipe.gornew.api.DataSource = {
+        new org.gorpipe.gornew.adapters.OldQueryDataSource(source,
+          () => gorsat.process.PipeInstance.createGorIterator(gorContext()).init(source), nor)
+      }
     }
 
     override def resolver(): OldCommandResolver = headers

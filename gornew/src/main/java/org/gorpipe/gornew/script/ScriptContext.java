@@ -27,6 +27,12 @@ public final class ScriptContext implements ExecutionContext {
         namedTables.put(name, source);
     }
 
+    /** The file a CREATE was written to, if {@code name} is one written to a file. */
+    public java.util.Optional<Path> namedFile(String name) {
+        return namedTables.get(name) instanceof org.gorpipe.gornew.sources.TsvFileDataSource t && t.file() != null
+                ? java.util.Optional.of(t.file()) : java.util.Optional.empty();
+    }
+
     /**
      * Forwards the row model, so a script runs under the model the query selected.
      *

@@ -15,7 +15,8 @@ import java.util.Set;
  * A parsed {@code .gord} dictionary.
  *
  * Each line is {@code <file>[|<bucket>]\t<tag>[,<tag>...]} plus optional further columns. A line
- * whose file part is {@code D|...} is a deletion marker and is skipped, as in old gorpipe. Entries
+ * whose file part is {@code <file>|D|<bucket>} marks the file deleted and is skipped, as in old
+ * gorpipe ({@code GorDictionaryEntry.parseEntry}). Entries
  * with no bucket belong to the unbucketed group, spelled as the empty bucket name.
  */
 public final class GordDictionary {
@@ -50,11 +51,12 @@ public final class GordDictionary {
                 String bucket = "";
                 int sep = filePart.indexOf('|');
                 if (sep >= 0) {
-                    bucket = filePart.substring(sep + 1);
+                    // "<file>|<flags>|<bucket>", the flags one letter: D marks the file deleted.
+                    boolean flagged = filePart.length() - sep > 2 && filePart.charAt(sep + 2) == '|';
+                    if (flagged && Character.toLowerCase(filePart.charAt(sep + 1)) == 'd') continue;
+                    bucket = filePart.substring(sep + (flagged ? 3 : 1));
                     filePart = filePart.substring(0, sep);
                 }
-                // "D|bucket" marks a deleted entry.
-                if ("D".equals(filePart)) continue;
                 List<String> tags = new ArrayList<>();
                 for (String t : cols[1].split(",")) {
                     if (!t.isBlank()) tags.add(t.trim());

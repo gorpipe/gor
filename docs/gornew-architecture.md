@@ -140,7 +140,8 @@ Bridge old gorpipe's `GenomicIterator` API into the new-engine `DataSource`.
 | `OldSessionBridge` | Entry point. `openDataSource(path)` tries native sources first; falls back to `PluggableGorDriver`. `openDataSourceWithAuth(path, auth)` injects `GorAuth` into `GorSession` thread-local before adapter access. |
 | `OldGenomicIteratorDataSource` | Wraps a `GenomicIterator` as a `DataSource`; pulls rows one-at-a-time into `RecordBatch` |
 | `PartitionedGenomicDataSource` | Enumerates per-chromosome partitions for PGOR/PARTGOR; `tryNativeGorz()` short-circuits to native `GorzFileDataSource` for BGZF files with a `.gori` companion |
-| `GordDictionaryDataSource` | Reads `.gord` dictionary files; maps tags/buckets to partitions |
+| `GordDictionaryDataSource` | Reads `.gord` dictionary files for PARTGOR; maps tags/buckets to partitions |
+| `OldQueryDataSource` | A GOR or NOR source old gorpipe reads (`PipeInstance`), with a fresh old iterator for each scan, since a source is scanned once to infer its types and again for its rows; NOR rows without old gorpipe's ChromNOR and PosNOR |
 | `ChromBoundedIterator` | Post-filter wrapper that stops a `GenomicIterator` at a chromosome boundary |
 | `RangeBoundedDataSource` | Wraps a `DataSource` and clips output to a genomic range |
 
@@ -160,6 +161,16 @@ open(path)
 
 BGZF detection reads four magic bytes (`0x1f 0x8b 0x08 0x04`) from the file before committing to
 the native path; proprietary-format `.gorz` files fall through to the old driver.
+
+A GOR or NOR source is read natively only when it names one file, not a dictionary, with no
+option but `-p`, and, for NOR, a file whose first line is a `#` header. Anything else —
+`.gord`/`.nord` dictionaries (whose rows old gorpipe tags with a Source column), several files,
+`-s`, `-f`, `-ff`, `-fs`, NOR's `-h`, a NOR file whose first line is data (old gorpipe names its
+columns col1, col2, ...) — is read by old gorpipe through `OldQueryDataSource`.
+
+A command run on old gorpipe is handed the file each CREATE it names was written to, inline
+`<(...)` queries included: old gorpipe's session knows nothing of gornew's CREATEs. A CREATE whose
+rows are not in genomic order is written as `.tsv`, so old gorpipe does not read it as GOR.
 
 `gorrows -p chr:start-stop [-step n] [-segment s]` and `norrows n [-offset o] [-step s]` open no
 file: the parser makes their rows with `sources/CountingRowsDataSource`, columns and counting as

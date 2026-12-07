@@ -131,6 +131,11 @@ public final class QueryParser {
         String rest = s.substring(cmd.length()).trim();
         if (rest.isEmpty()) throw new IllegalArgumentException("Missing path after '" + cmd + "'");
 
+        if (oldCommands != null && (cmd.equals("gor") || cmd.equals("nor")) && sourceNeedsOld(cmd, rest)) {
+            boolean nor = cmd.equals("nor");
+            DataSource old = oldCommands.openSource(s, nor);
+            if (old != null) return new Scan(rest, nor ? new NorFileDataSource(old) : old);
+        }
         SourceOptions opts = extractSourceOptions(rest);
         rest = opts.path();
 
@@ -291,6 +296,39 @@ public final class QueryParser {
 
     private record SourceOptions(String path, GenomicRange range, Set<String> tags) {}
 
+    /**
+     * Whether old gorpipe reads this GOR or NOR source rather than gornew: a dictionary, more than
+     * one file, any option but -p, or a NOR file whose first line is no header. Read natively,
+     * options and further files were taken for part of the file's name, a dictionary had no
+     * Source column, and a NOR file's first row was taken for its header.
+     */
+    private boolean sourceNeedsOld(String cmd, String rest) {
+        List<String> toks = tokenizeArgs(rest);
+        String path = null;
+        for (int i = 0; i < toks.size(); i++) {
+            String t = toks.get(i);
+            if (t.equals("-p") && i + 1 < toks.size()) { i++; continue; }
+            if (t.startsWith("-")) return true;
+            if (path != null) return true;
+            path = t;
+        }
+        if (path == null || path.startsWith("[") || path.contains("://")) return false;
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
+        if (lower.endsWith(".gord") || lower.endsWith(".nord")) return true;
+        if (cmd.equals("nor")) {
+            java.nio.file.Path local = java.nio.file.Paths.get(inProject(path));
+            if (java.nio.file.Files.isRegularFile(local) && !lower.endsWith(".gorz")) {
+                try (java.io.BufferedReader r = java.nio.file.Files.newBufferedReader(local)) {
+                    String first = r.readLine();
+                    return first != null && !first.startsWith("#");
+                } catch (java.io.IOException | java.io.UncheckedIOException e) {
+                    return false;
+                }
+            }
+        }
+        return false;
+    }
+
     static SourceOptions extractSourceOptions(String rest) {
         List<String> tokens = tokenizeArgs(rest);
         GenomicRange range = null;
@@ -423,11 +461,31 @@ public final class QueryParser {
 
     private LogicalPlan oldCommand(LogicalPlan input, String cmd, String args) {
         if (oldCommands == null) return new OldCommand(input, cmd, args);
+        args = bindCreates(args);
         Schema in = input.schema();
         List<String> header = new ArrayList<>(in.size());
         for (int i = 0; i < in.size(); i++) header.add(in.field(i).name());
         return new OldCommand(input, cmd, args,
                 oldCommands.resolve(cmd, header, in.genomicOrdered(), args));
+    }
+
+    private static final java.util.regex.Pattern NAMED = java.util.regex.Pattern.compile("\\[([^\\[\\]\\s]+)]");
+
+    /**
+     * An old command is handed the file each CREATE it names was written to. Old gorpipe's
+     * session knows nothing of gornew's CREATEs, so "[__anon0__]" (an inline query) or "[#x#]"
+     * reached it as a source that does not exist.
+     */
+    private String bindCreates(String args) {
+        if (!(ctx instanceof org.gorpipe.gornew.script.ScriptContext sc) || args.indexOf('[') < 0) return args;
+        java.util.regex.Matcher m = NAMED.matcher(args);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            String bound = sc.namedFile(m.group(1)).map(p -> p.toAbsolutePath().toString()).orElse(m.group());
+            m.appendReplacement(out, java.util.regex.Matcher.quoteReplacement(bound));
+        }
+        m.appendTail(out);
+        return out.toString();
     }
 
     private LogicalPlan parseCalc(LogicalPlan input, String args) {

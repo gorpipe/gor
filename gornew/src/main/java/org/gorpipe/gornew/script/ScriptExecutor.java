@@ -102,7 +102,8 @@ public final class ScriptExecutor {
         Path cacheDir = ctx.cacheDir();
         if (cacheDir != null) {
             String hash = sha256(body);
-            Path cacheFile = cacheDir.resolve(hash + ".gor");
+            Path cacheFile = Files.exists(cacheDir.resolve(hash + ".tsv"))
+                    ? cacheDir.resolve(hash + ".tsv") : cacheDir.resolve(hash + ".gor");
             if (Files.exists(cacheFile)) {
                 // Cache hit: register existing file and return
                 org.gorpipe.gornew.sources.NativeSchemaInference.SchemaResult cacheResult;
@@ -124,6 +125,7 @@ public final class ScriptExecutor {
             LogicalPlan optimized = optimizer.optimize(logical);
             PhysicalPlan physical = PgorExpansion.plan(optimized, planner);
             Schema schema = physical.schema();
+            cacheFile = cacheDir.resolve(hash + extension(schema));
             // Materialize to a sibling temp file and rename into place, so a failure partway
             // through cannot leave a truncated file that later runs treat as a valid cache hit.
             Path partial;
@@ -156,7 +158,7 @@ public final class ScriptExecutor {
         Schema schema = physical.schema();
         Path tmp;
         try {
-            tmp = Files.createTempFile("gornew-create-" + s.name().replace("#", "") + "-", ".gor");
+            tmp = Files.createTempFile("gornew-create-" + s.name().replace("#", "") + "-", extension(schema));
         } catch (IOException e) {
             throw new RuntimeException("Failed to create temp for " + s.name(), e);
         }
@@ -164,6 +166,15 @@ public final class ScriptExecutor {
         writeTsv(tmp, schema, physical, ctx);
         ctx.register(s.name(), new TsvFileDataSource(tmp, schema, HEADER_LINES));
         return tmp;
+    }
+
+    /**
+     * A CREATE of rows in genomic order is written as a .gor file, any other as .tsv: old gorpipe,
+     * handed the file by an old command, reads a .gor file as genomic and would look for its
+     * Chrom and Pos in a NOR query's first two columns.
+     */
+    private static String extension(Schema schema) {
+        return schema.genomicOrdered() ? ".gor" : ".tsv";
     }
 
     private static String sha256(String text) {

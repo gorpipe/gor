@@ -1,13 +1,11 @@
 package org.gorpipe.gornew.adapters.scalabridge;
 
-import gorsat.process.GorInputSources;
-import gorsat.process.GorPipeCommands;
 
 /**
  * Shared helper for tests that need the old gorpipe command / source registries populated.
  *
- * The old engine uses static `register()` methods on {@link GorPipeCommands} and
- * {@link GorInputSources} to populate its lookup tables. Until those are called, old commands are
+ * The old engine uses static `register()` methods on {@code GorPipeCommands} and
+ * {@code GorInputSources} to populate its lookup tables. Until those are called, old commands are
  * not findable by name.
  *
  * Most gornew tests do not need this because they either:
@@ -25,8 +23,8 @@ public final class OldEngineTestSupport {
 
     public static synchronized void ensureOldEngineReady() {
         if (!initialised) {
-            GorPipeCommands.register();
-            GorInputSources.register();
+            // As gornew sets old gorpipe up, so a step the tests skip shows in them too.
+            CommandRegistryAdapter.ensureRegistered();
             initialised = true;
         }
     }
