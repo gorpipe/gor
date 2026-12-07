@@ -94,10 +94,11 @@ class BridgedQueryPlanner(contextOf: () => GorContext) extends QueryPlanner {
    */
   private def inferred(oc: OldCommand, factory: () => Analysis, layout: Array[Int],
                        nor: Boolean): Array[Int] = {
-    if (!factory().isTypeInformationNeeded) return Array.emptyIntArray
     val typed = ColumnFlowAnalyzer.analyze(oc).typedIn(oc, 0)
-    layout.indices.filter(k => (nor || k > 1) && layout(k) >= 0 && !typed.get(layout(k)).declared())
-      .toArray
+    val assumed = layout.indices
+      .filter(k => (nor || k > 1) && layout(k) >= 0 && !typed.get(layout(k)).declared()).toArray
+    // Setting the command up can mean reading files (MAP, INSET), so it is asked only if need be.
+    if (assumed.isEmpty || !factory().isTypeInformationNeeded) Array.emptyIntArray else assumed
   }
 
   /**

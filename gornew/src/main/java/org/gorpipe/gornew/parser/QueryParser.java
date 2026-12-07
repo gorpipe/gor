@@ -529,12 +529,28 @@ public final class QueryParser {
         String col = args.substring(0, sp).trim();
         String exprText = args.substring(sp + 1).trim();
         LogicalExpr e = nativeExpr(exprText, "calc", args);
-        return e != null ? new Calc(input, col, e) : oldCommand(input, "calc", args);
+        return e != null ? provisionally(new Calc(input, col, e), "calc", args) : oldCommand(input, "calc", args);
     }
 
     private LogicalPlan parseWhere(LogicalPlan input, String args) {
         LogicalExpr e = nativeExpr(args, "where", args);
-        return e != null ? new Selection(input, e) : oldCommand(input, "where", args);
+        return e != null ? provisionally(new Selection(input, e), "where", args) : oldCommand(input, "where", args);
+    }
+
+    /**
+     * A step built natively for now, or old gorpipe's when its output cannot even be worked out
+     * from the types known while parsing — a function given text where it takes a number, before
+     * the text is known to be numbers. Such a step would stop the types of the sources being
+     * worked out at all, for every other step of the query too.
+     */
+    private LogicalPlan provisionally(LogicalPlan step, String cmd, String args) {
+        if (oldCommands == null) return step;
+        try {
+            step.schema();
+            return step;
+        } catch (RuntimeException unresolved) {
+            return oldCommand(step.children().get(0), cmd, args);
+        }
     }
 
     /**

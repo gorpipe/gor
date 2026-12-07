@@ -571,6 +571,14 @@ public class ColumnFlowTest {
                 LogicalPlan plan = new QueryParser(ctx, RENAME).parse(q[0]);
                 assertEquals(q[0], q[1], plan.getClass().getSimpleName());
             }
+            // A CALC whose output cannot be worked out until Count is known to be numbers goes to
+            // old gorpipe, and does not stop the ATMAX before it from reading Count as numbers.
+            LogicalPlan plan = new QueryParser(ctx, RENAME).parse(
+                    "gor plain.gor | atmax 1000 Count | calc x substr(Gene,0,Count)");
+            assertEquals("OldCommand", plan.getClass().getSimpleName());
+            Scan scan = scanOf(plan);
+            assertEquals(org.gorpipe.gornew.api.DataType.INT,
+                    scan.schema().field(scan.schema().indexOf("Count")).type());
         }
     }
 
