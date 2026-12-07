@@ -3,7 +3,6 @@ package org.gorpipe.gor.table.livecycle;
 import org.gorpipe.exceptions.GorSystemException;
 import org.gorpipe.gor.driver.linkfile.LinkFile;
 import org.gorpipe.gor.driver.meta.DataType;
-import org.gorpipe.gor.driver.meta.SourceReference;
 import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
 import org.gorpipe.gor.table.TableHeader;
 import org.gorpipe.gor.table.util.PathUtils;
@@ -60,7 +59,8 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
                 this.table.setPath(newVersionPath);
 
                 // Appending to the link file is what makes the new version visible, so it must stay last.
-                LinkFile.load((StreamSource) table.fileReader.resolveDataSource(new SourceReference(table.getLinkPath())))
+                LinkFile.load((StreamSource) table.fileReader.resolveDataSource(
+                        table.fileReader.createSourceReference(table.getLinkPath(), true)))
                     .appendEntry(table.getPath(), "")
                     .save(table.fileReader);
 

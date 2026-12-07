@@ -55,6 +55,7 @@ public class DictionaryTableReader<T extends DictionaryEntry> extends TableInfoB
 
     protected IDictionaryEntries<T> tableEntries;
 
+    private String entriesPath;  // Version path the entries were loaded for: a link table can move (reloadLatest).
     // volatile: lazily built in getTableAccessOptimizer() (double-checked) and cleared in reload();
     // volatile gives safe publication to concurrent readers.
     protected volatile DictionaryAccessOptimizer tableAccessOptimizer;
@@ -284,7 +285,6 @@ public class DictionaryTableReader<T extends DictionaryEntry> extends TableInfoB
     @Override
     public void reload() {
         String prevSerial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
-        String prevPath = getPath();
 
         // Loading is split into this method and getRawlines (but we can have update in between) will that affect us?? Do we need lock (and update metadata here)
         // but we definitely need it for getRawLines.
@@ -295,11 +295,22 @@ public class DictionaryTableReader<T extends DictionaryEntry> extends TableInfoB
         // Note, we are lazy loading the table so loading here only means clearing the data.  The actual load will happen
         // when we need the data.
         if (prevSerial == null || TableHeader.NO_SERIAL.equals(prevSerial) || !this.header.getProperty(TableHeader.HEADER_SERIAL_KEY).equals(prevSerial)
-                || !Objects.equals(prevPath, getPath())) {  // Link table moved to a newer version.
+                || !Objects.equals(entriesPath, getPath())) {  // Link table moved to a newer version (reloadLatest).
             tableEntries.clear();
         }
+        entriesPath = getPath();
 
         tableAccessOptimizer = null;
+    }
+
+    @Override
+    protected void setPath(String path) {
+        // Commit moves a link table to the version it just wrote from these entries, so they stay valid.
+        boolean entriesCurrent = Objects.equals(entriesPath, getPath());
+        super.setPath(path);
+        if (entriesCurrent) {
+            entriesPath = getPath();
+        }
     }
 
     /**

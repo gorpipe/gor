@@ -167,7 +167,11 @@ public class UTestGorDictionaryTableVersioned {
         writeInTransaction(other, "b.gor", "tagB");
         Assert.assertNotEquals("Commit should create a new version", staleVersion, other.getPath());
 
+        // A reader's reload keeps the loaded version (no link reads per read transaction).
         stale.reload();
+        Assert.assertEquals(staleVersion, stale.getPath());
+
+        stale.reloadLatest();
 
         Assert.assertEquals("Reload should move to the newest version in the link", other.getPath(), stale.getPath());
         Assert.assertNotEquals("Id should follow the new version", staleId, stale.getId());
@@ -213,7 +217,7 @@ public class UTestGorDictionaryTableVersioned {
         Files.write(gordFile.resolve("version.v2.gord"), "a.gor\ttagA\nb.gor\ttagB\n".getBytes());
         Files.write(gordFile.resolve("thedict.gord.link"), newLink.getBytes());
 
-        stale.reload();
+        stale.reloadLatest();
 
         Assert.assertEquals("Reload should move to the version the other process wrote",
                 gordFile.resolve("version.v2.gord").toString(), stale.getPath());
@@ -234,10 +238,10 @@ public class UTestGorDictionaryTableVersioned {
         Files.write(gordFile.resolve("version.v2.gord"), "a.gor\ttagA\nb.gor\ttagB\n".getBytes());
         Files.write(gordFile.resolve("thedict.gord.link"), "version.v2.gord".getBytes());
 
-        stale.reload();
+        stale.reloadLatest();
 
-        Assert.assertTrue("Reload should move to the version the other process wrote, was " + stale.getPath(),
-                stale.getPath().endsWith("version.v2.gord"));
+        Assert.assertEquals("Reload should move to the version the other process wrote",
+                gordFile.resolve("version.v2.gord").toString(), stale.getPath());
         Assert.assertEquals(2, stale.getEntries().size());
     }
 
@@ -250,8 +254,15 @@ public class UTestGorDictionaryTableVersioned {
 
         reader.failLinks = true;
 
-        // Staying on the loaded version would let a writer save over a newer one.
-        Assert.assertThrows(GorResourceException.class, table::reload);
+        // Readers do not read the link, so a link error does not fail them.
+        try (TableTransaction trans = TableTransaction.openReadTransaction(ExclusiveFileTableLock.class, table,
+                table.getName(), Duration.ofSeconds(10))) {
+            Assert.assertEquals(1, table.getEntries().size());
+        }
+
+        // A writer fails: staying on the loaded version would let it save over a newer one.
+        Assert.assertThrows(GorResourceException.class, () -> writeInTransaction(table, "b.gor", "tagB"));
+        Assert.assertThrows(GorResourceException.class, table::reloadLatest);
         Assert.assertEquals(version, table.getPath());
     }
 
@@ -277,11 +288,13 @@ public class UTestGorDictionaryTableVersioned {
         Path gordFile = createLinkTable("gortable_own_commit");
 
         GorDictionaryTable table = new GorDictionaryTable.Builder<>(gordFile).build();
+        String idBeforeCommit = table.getId();
         writeInTransaction(table, "b.gor", "tagB");
         String committed = table.getPath();
         String id = table.getId();
+        Assert.assertNotEquals("Commit moves to a new version, so the id must follow", idBeforeCommit, id);
 
-        table.reload();
+        table.reloadLatest();
 
         Assert.assertEquals("Own commit should already be the newest version", committed, table.getPath());
         Assert.assertEquals("Id should not change when the version does not", id, table.getId());
@@ -301,7 +314,7 @@ public class UTestGorDictionaryTableVersioned {
 
         writeInTransaction(writer2, "b.gor", "tagB");
         String committed = writer2.getPath();
-        writer2.reload();
+        writer2.reloadLatest();
         Assert.assertEquals("Own commit should already be the newest version", committed, writer2.getPath());
 
         writeInTransaction(writer1, "c.gor", "tagC");

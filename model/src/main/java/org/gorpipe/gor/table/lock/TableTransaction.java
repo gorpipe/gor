@@ -121,7 +121,12 @@ public class TableTransaction implements AutoCloseable {
 
             if ((lock.getReadHoldCount() + lock.getWriteHoldCount()) == 1) {
                 // First lock.
-                table.reload();
+                if (!shared && table instanceof TableInfoBase tableInfo) {
+                    // A writer must save over the newest version of a link table, not the one it loaded.
+                    tableInfo.reloadLatest();
+                } else {
+                    table.reload();
+                }
             }
         } catch (Exception e) {
             lock.release();
