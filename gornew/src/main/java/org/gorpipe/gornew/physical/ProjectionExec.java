@@ -30,8 +30,16 @@ public final class ProjectionExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
-        CloseableBatchIterator inner = input.execute(ctx);
-        RowModel model = ctx.rowModel();
+        return projected(input.execute(ctx), ctx.rowModel());
+    }
+
+    @Override
+    public CloseableBatchIterator executeFrom(ExecutionContext ctx, String chrom, int start) {
+        CloseableBatchIterator inner = input.executeFrom(ctx, chrom, start);
+        return inner == null ? null : projected(inner, ctx.rowModel());
+    }
+
+    private CloseableBatchIterator projected(CloseableBatchIterator inner, RowModel model) {
         return new CloseableBatchIterator() {
             @Override
             public boolean hasNext() {

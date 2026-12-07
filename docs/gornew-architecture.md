@@ -598,9 +598,9 @@ refined, its entry here is updated rather than a new one added.
   compare as N, as old gorpipe has no reference sequence in the sessions gornew opens for it; one
   configured with a reference would read them from it. `VarJoinOnOldGorpipeTest` compares the
   two on random variants under every native option.
-- Native VARJOIN reads its right side forward from the start, where old gorpipe seeks it to each
-  chromosome the left side reaches. Against a large right file, a left side that covers only a
-  small part of the genome reads more of it natively than old gorpipe does.
+- Native VARJOIN opens a right file again at each chromosome the left side reaches, as old
+  gorpipe seeks it (`PhysicalPlan.executeFrom`, bench case `varjoin-chrom`); a right side that
+  is a query rather than a file is read forward from its start.
 - Old commands other than those above have only the generic adapter: they read every column,
   which stops pruning and inference at them. More group and per-command adapters are added by
   use, each with a pruned parity case against old gorpipe; a wrong description gives wrong

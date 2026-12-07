@@ -119,6 +119,14 @@
   formats: [gor, arrow]
   models: [heap, arrow, line, oldgor]
 
+- id: varjoin-chrom
+  behavior: "a variant join of one chromosome's rows against the whole file, which is read from
+    the left side's chromosome on rather than from its start"
+  query: "gor -p chr8 ${DS} | varjoin ${DS}"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
 - id: merge
   behavior: "two inputs interleaved in genomic order, which compares keys on every row of both"
   query: "gor ${DS} | merge ${DS}"

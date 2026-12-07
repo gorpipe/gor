@@ -44,7 +44,7 @@ public final class VarJoinExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
-        return new VarJoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx), ctx.rowModel(), ctx.defaultBatchSize());
+        return new VarJoinIt(leftPlan.execute(ctx), rightPlan.execute(ctx), ctx, ctx.rowModel(), ctx.defaultBatchSize());
     }
 
     private static String text(ColumnVector v, int row) {
@@ -82,9 +82,14 @@ public final class VarJoinExec implements PhysicalPlan {
      *
      * Moving to a position, unlike seeking, does not drop the cached row: it is read first, even
      * if it lies before the position.
+     *
+     * A right side that can be read from a position on is, at a seek, opened again there, as old
+     * gorpipe's is, rather than read through to it; its rows then end with the chromosome, which
+     * is where a read of them would stop.
      */
     private final class RightCursor {
-        private final CloseableBatchIterator it;
+        private final ExecutionContext ctx;
+        private CloseableBatchIterator it;
         private RecordBatch batch;
         private int row;
         private boolean itDone;
@@ -100,8 +105,9 @@ public final class VarJoinExec implements PhysicalPlan {
         /** False once a seek has found the next row on a later chromosome. */
         private boolean nextHasNext = true;
 
-        RightCursor(CloseableBatchIterator it) {
+        RightCursor(CloseableBatchIterator it, ExecutionContext ctx) {
             this.it = it;
+            this.ctx = ctx;
         }
 
         private boolean sourceHasRow() {
@@ -168,10 +174,25 @@ public final class VarJoinExec implements PhysicalPlan {
         }
 
         void seek(String chr, int pos) {
-            dropTaken();
+            CloseableBatchIterator from = rightPlan.executeFrom(ctx, chr, pos);
+            if (from != null) {
+                // Read again from the source, as old gorpipe's seek does: nothing read before
+                // stays. A source may start a little before the position — a block's worth —
+                // and those rows are skipped below, as any are.
+                if (batch != null) { batch.close(); batch = null; }
+                it.close();
+                it = from;
+                itDone = false;
+                taken = false;
+                front.clear();
+                ahead.clear();
+                aside.clear();
+            } else {
+                dropTaken();
+                for (int k = ahead.size() - 1; k >= 0; k--) front.addFirst(ahead.get(k));
+                ahead.clear();
+            }
             cached = false;
-            for (int k = ahead.size() - 1; k >= 0; k--) front.addFirst(ahead.get(k));
-            ahead.clear();
             skipBefore(chr, pos);
             nextHasNext = true;
             if (!exists()) {
@@ -260,10 +281,11 @@ public final class VarJoinExec implements PhysicalPlan {
         private final RowModel model;
         private final org.gorpipe.gornew.api.kernels.CopyKernel copy;
 
-        VarJoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt, RowModel model, int batchRows) {
+        VarJoinIt(CloseableBatchIterator leftIt, CloseableBatchIterator rightIt, ExecutionContext ctx,
+                  RowModel model, int batchRows) {
             this.batchRows = batchRows;
             this.leftIt = leftIt;
-            this.right = new RightCursor(rightIt);
+            this.right = new RightCursor(rightIt, ctx);
             this.model = model;
             this.copy = model.kernel(org.gorpipe.gornew.api.kernels.CopyKernel.class).orElse(null);
             if (leftIt.hasNext()) { leftBatch = leftIt.next(); leftRow = 0; }

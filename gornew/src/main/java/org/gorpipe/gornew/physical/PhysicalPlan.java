@@ -11,6 +11,16 @@ public interface PhysicalPlan {
 
     CloseableBatchIterator execute(ExecutionContext ctx);
 
+    /**
+     * This plan's rows on {@code chrom} from position {@code start} on, read from there rather
+     * than from the start — what a step that jumps ahead in an input, as VARJOIN does to each
+     * chromosome its left side reaches, reads instead of everything before it. Null when the plan
+     * cannot begin part-way; the caller then reads forward from where it is.
+     */
+    default CloseableBatchIterator executeFrom(ExecutionContext ctx, String chrom, int start) {
+        return null;
+    }
+
     List<PhysicalPlan> children();
 
     long rowsOut();

@@ -42,6 +42,18 @@ public final class ScanExec implements PhysicalPlan {
 
     @Override
     public CloseableBatchIterator execute(ExecutionContext ctx) {
+        return execute(ctx, source);
+    }
+
+    /** A source that can be read from a position on is opened there. */
+    @Override
+    public CloseableBatchIterator executeFrom(ExecutionContext ctx, String chrom, int start) {
+        if (!(source instanceof org.gorpipe.gornew.api.SupportsRangePushdown rp)) return null;
+        DataSource ranged = rp.withRange(chrom, start, Integer.MAX_VALUE);
+        return ranged == null ? null : execute(ctx, ranged);
+    }
+
+    private CloseableBatchIterator execute(ExecutionContext ctx, DataSource source) {
         List<Partition> partitions = source.partitions();
         if (partitions.size() == 1) {
             // One partition reads on a thread of its own, a batch ahead of the consumer, so that
