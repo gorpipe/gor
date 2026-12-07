@@ -155,6 +155,8 @@ public class GorOptions {
      * The resource monitor to report resources usage to, or null if none is attached
      */
     public final ResourceMonitor monitor;
+    private ProjectContext sourceContext = null; // Security key and root of the sources added with addSource (forSources).
+    private boolean sourceNamesUnique = true; // False after addSource: the source names are made unique before reading.
     private boolean enforceResourceRelativeToRoot = false; // Flag that all local resources should be validated as being relative to root, i.e. must be at or below root in the hierarchy and no abolute refs.
 
     public boolean hasLocalDictonaryFile = false; // Flag that a dictionary line with an alias or tags was given as input
@@ -215,41 +217,38 @@ public class GorOptions {
     }
 
     /**
-     * One entry of a dictionary table, as selected by the table for a query.
+     * Options with no sources yet, for a source that reads and merges other sources (e.g. a dictionary table): add
+     * them with {@link #addSource}.
      *
-     * @param path           entry path, relative to the project or absolute.
-     * @param sourceInserted true for a bucket: the source column is inside the file.
-     * @param deletedTags    for a bucket, tags of deleted entries whose rows are still in it.
-     */
-    public record TableEntry(String path, String alias, String startChr, int startPos, String stopChr, int stopPos,
-                             Set<String> tags, Collection<String> deletedTags, boolean sourceInserted) {}
-
-    /**
-     * Options that read and merge the selected entries of a dictionary table.
-     *
-     * @param name          dictionary path, for messages.
+     * @param name          name of the merged source, for messages.
      * @param columnTags    tags the rows are filtered on, or null.
-     * @param tableHeader   header to use when there are no entries, or null.
+     * @param tableHeader   header to use when there are no sources, or null.
      */
-    public static GorOptions forTableEntries(GorSession session, String name, DictionaryOptions dictionaryOptions, List<TableEntry> entries,
-                                             Set<String> columnTags, boolean noLineFilter, boolean insertSource,
-                                             String sourceColName, String tableHeader, String securityKey, String commonRoot) {
+    public static GorOptions forSources(GorSession session, String name, DictionaryOptions dictionaryOptions,
+                                        Set<String> columnTags, boolean noLineFilter, boolean insertSource,
+                                        String sourceColName, String tableHeader, String securityKey, String commonRoot) {
         GorOptions options = new GorOptions(session, name, dictionaryOptions, columnTags, noLineFilter, insertSource, sourceColName,
                 tableHeader, commonRoot);
-        ProjectContext projectContext = new ProjectContext(securityKey, commonRoot);
-        for (TableEntry e : entries) {
-            if (e.sourceInserted()) {
-                options.files.add(new SourceRef(e.path(), e.alias(), null, null, e.startChr(), e.startPos(), e.stopChr(),
-                        e.stopPos(), e.tags(), e.deletedTags(), true, securityKey, commonRoot));
-            } else {
-                options.addSourceRef(e.path(), e.path(), false, projectContext, e.alias(), e.startChr(), e.startPos(),
-                        e.stopChr(), e.stopPos(), e.tags(), dictionaryOptions.allowBucketAccess(), new HashSet<>(), dictionaryOptions.silentTagFilter());
-            }
-        }
-        if (insertSource) {
-            options.setUniqueSourceNames();
-        }
+        options.sourceContext = new ProjectContext(securityKey, commonRoot);
         return options;
+    }
+
+    /**
+     * Add a source by path (relative to the project or absolute), resolved as any input: a dictionary is read by the
+     * driver framework with the nested dictionary options.  Only for options from {@link #forSources}.
+     */
+    public void addSource(String path, String alias, String startChr, int startPos, String stopChr, int stopPos, Set<String> tags) {
+        addSourceRef(path, path, false, sourceContext, alias, startChr, startPos, stopChr, stopPos, tags,
+                dictionaryOptions.allowBucketAccess(), new HashSet<>(), isSilentTagFilter);
+        sourceNamesUnique = false;
+    }
+
+    /**
+     * Add a source as is.  Only for options from {@link #forSources}.
+     */
+    public void addSource(SourceRef source) {
+        files.add(source);
+        sourceNamesUnique = false;
     }
 
     private GorOptions(GorSession session, String name, DictionaryOptions dictionaryOptions, Set<String> columnTags, boolean noLineFilter,
@@ -506,6 +505,9 @@ public class GorOptions {
     }
 
     List<GenomicIterator> getIterators() {
+        if (insertSource && !sourceNamesUnique) {
+            setUniqueSourceNames();
+        }
         Stream<SourceRef> inRange = files.stream().filter(ref -> chrname == null || ref.isInRange(chrname, begin, end));
         Stream<SourceRef> withTag = inRange.filter( ref -> columnTags == null || ref.filtersOwnTags() || ref.analyzeQueryTags(columnTags, insertSource) != SourceRef.NO_TAG);
 
@@ -692,6 +694,7 @@ public class GorOptions {
       Updates the files (sourceRefs) with a unique file name part (in case we need to add source column.)
      */
     private void setUniqueSourceNames() {
+        sourceNamesUnique = true;
         // Keep and index array with the last checked position for /, from the right
         final int[] indices = new int[files.size()];
         for (int i = 0; i < files.size(); i++) {
