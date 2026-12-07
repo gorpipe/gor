@@ -38,4 +38,11 @@ public interface StreamSourceIteratorFactory {
     DataType[] getSupportedDataTypes();
 
     StreamSourceFile resolveFile(StreamSource source) throws IOException;
+
+    /**
+     * Whether the source exists as this data type.  Default: the source itself exists.
+     */
+    default boolean exists(StreamSource source) throws IOException {
+        return source.exists();
+    }
 }
