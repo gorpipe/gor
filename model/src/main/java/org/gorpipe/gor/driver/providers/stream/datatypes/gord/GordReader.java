@@ -8,7 +8,9 @@ import org.gorpipe.gor.driver.providers.stream.datatypes.DictionaryReloadMetrics
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GenomicIterator;
+import org.gorpipe.gor.model.GenomicIteratorAdapterBase;
 import org.gorpipe.gor.model.GorOptions;
+import org.gorpipe.gor.model.Row;
 import org.gorpipe.gor.session.GorSession;
 import org.gorpipe.gor.table.TableHeader;
 import org.gorpipe.gor.table.dictionary.DictionaryEntry;
@@ -29,6 +31,7 @@ import java.util.Collection;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.NoSuchElementException;
 import java.util.Set;
 import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.ForkJoinWorkerThread;
@@ -69,11 +72,14 @@ public final class GordReader {
                 reference.getSecurityContext(), fileReader.getCommonRoot());
         GenomicIterator iterator = entryOptions.getIterator();
         iterator.setSourceAlreadyInserted(selection.insertSource);
-        return iterator;
+        return selection.headerOnly ? new HeaderOnlyIterator(iterator) : iterator;
     }
 
+    /**
+     * @param headerOnly nothing was selected and the line filter is off: the entries are read for their header only.
+     */
     private record Selection(List<GorOptions.TableEntry> entries, Set<String> tags, boolean noLineFilter,
-                             boolean insertSource, String sourceColumnName, String tableHeader) {}
+                             boolean insertSource, String sourceColumnName, String tableHeader, boolean headerOnly) {}
 
     private static Selection select(String path, DictionaryOptions options, FileReader fileReader, GorSession session) {
         GorDictionaryTable table = GorDictionaryCache.dictCache.getTable(path, fileReader);
@@ -99,9 +105,10 @@ public final class GordReader {
             tags = new HashSet<>(activeTags);
         }
 
+        // Nothing selected (silent or empty tag filter): read the first active entry for its header.  The line filter
+        // decides which of its rows the tag filter keeps; without the line filter, none.
+        boolean headerOnly = selected.isEmpty() && noLineFilter;
         if (selected.isEmpty()) {
-            // Nothing selected (silent or empty tag filter): read the first active entry for its header, its rows
-            // are filtered out by the tag filter.
             DictionaryEntry first = firstActive(table);
             selected = first != null ? List.of(first) : List.of();
         }
@@ -133,7 +140,45 @@ public final class GordReader {
         }
         return new Selection(entries, tags, noLineFilter, insertSource,
                 sourceColumnName != null ? sourceColumnName : DEFAULT_SOURCE_COLUMN,
-                columns != null ? columns.replace(',', '\t') : null);
+                columns != null ? columns.replace(',', '\t') : null, headerOnly);
+    }
+
+    /** The header (and source column state) of the entries, no rows. */
+    private static final class HeaderOnlyIterator extends GenomicIteratorAdapterBase {
+        HeaderOnlyIterator(GenomicIterator it) {
+            super(it);
+        }
+
+        @Override
+        public boolean seek(String chr, int pos) {
+            return false;
+        }
+
+        @Override
+        public boolean seek(String chr, int pos, int end) {
+            return false;
+        }
+
+        @Override
+        public boolean hasNext() {
+            return false;
+        }
+
+        @Override
+        public Row next() {
+            throw new NoSuchElementException();
+        }
+
+        // Steps that would run inside the entries run on the (empty) rows instead.
+        @Override
+        public boolean pushdownGor(String gor) {
+            return false;
+        }
+
+        @Override
+        public boolean pushdownWrite(String write) {
+            return false;
+        }
     }
 
     /**
@@ -181,6 +226,10 @@ public final class GordReader {
                 : served.getProperty(GorDictionaryTableMeta.HEADER_SOURCE_COLUMN_KEY);
         String columns = served.getProperty(TableHeader.HEADER_COLUMNS_KEY);
 
+        // Nothing selected: the provider returns the first active entry (see TableReadProvider), read for its header.
+        boolean headerOnly = noLineFilter && options.tags() != null
+                && served.sources().stream().noneMatch(source -> selectedBy(source, options.tags()));
+
         String projectPath = fileReader.getCommonRoot() != null ? fileReader.getCommonRoot() : PathUtils.getCurrentAbsolutePath();
         List<GorOptions.TableEntry> entries = new ArrayList<>(served.sources().size());
         for (SelectedSource source : served.sources()) {
@@ -191,7 +240,21 @@ public final class GordReader {
         }
         return new Selection(entries, tags, noLineFilter, insertSource,
                 sourceColumnName != null ? sourceColumnName : DEFAULT_SOURCE_COLUMN,
-                columns != null ? columns.replace(',', '\t') : null);
+                columns != null ? columns.replace(',', '\t') : null, headerOnly);
+    }
+
+    /** The source carries one of the requested tags: its tags, or its alias when it has none. */
+    private static boolean selectedBy(SelectedSource source, Collection<String> requested) {
+        String[] tags = source.tags();
+        if (tags != null && tags.length > 0) {
+            for (String tag : tags) {
+                if (requested.contains(tag)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return source.alias() != null && requested.contains(source.alias());
     }
 
     private static DictionaryEntry firstActive(GorDictionaryTable table) {

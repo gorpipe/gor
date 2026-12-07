@@ -23,8 +23,9 @@ import java.util.Optional;
  *     replace the file.</li>
  *     <li>Return what GOR's file read returns for the same table version, tags and bucket access (see
  *     {@link TableSelection} and {@link SelectedSource}).  When nothing is selected (silent tag filter), return for
- *     a .gord the table's first active entry, like the file read (its header is the query's header, its rows are
- *     filtered out), and for a .nord no sources (nor does not filter rows by tag).</li>
+ *     a .gord the table's first active entry, like the file read (its header is the query's header; the line
+ *     filter decides which of its rows are kept, none when it is off), and for a .nord no sources (nor does not filter
+ *     rows by tag).</li>
  *     <li>The path in the request has passed the query's access checks; serve only that table.</li>
  * </ul>
  */
