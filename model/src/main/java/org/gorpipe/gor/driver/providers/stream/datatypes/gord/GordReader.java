@@ -11,6 +11,7 @@ import org.gorpipe.gor.model.GenomicIterator;
 import org.gorpipe.gor.model.GenomicIteratorAdapterBase;
 import org.gorpipe.gor.model.GorOptions;
 import org.gorpipe.gor.model.Row;
+import org.gorpipe.gor.model.SourceRef;
 import org.gorpipe.gor.session.GorSession;
 import org.gorpipe.gor.table.TableHeader;
 import org.gorpipe.gor.table.dictionary.DictionaryEntry;
@@ -59,18 +60,38 @@ public final class GordReader {
         // Loading and selecting may wait on table locks and storage: let the seek pool add a thread meanwhile.
         Selection selection = blocking(() -> select(path, options, fileReader, session));
 
-        GorOptions entryOptions = GorOptions.forTableEntries(session, path, options, selection.entries, selection.tags,
-                selection.noLineFilter, selection.insertSource, selection.sourceColumnName, selection.tableHeader,
-                reference.getSecurityContext(), fileReader.getCommonRoot());
+        String securityKey = reference.getSecurityContext();
+        String commonRoot = fileReader.getCommonRoot();
+        GorOptions entryOptions = GorOptions.forSources(session, path, options, selection.tags, selection.noLineFilter,
+                selection.insertSource, selection.sourceColumnName, selection.tableHeader, securityKey, commonRoot);
+        for (Entry e : selection.entries) {
+            if (e.sourceInserted()) {
+                // A bucket: the source column is in the file, rows of deleted entries are filtered out.
+                entryOptions.addSource(new SourceRef(e.path(), e.alias(), null, null, e.startChr(), e.startPos(),
+                        e.stopChr(), e.stopPos(), e.tags(), e.deletedTags(), true, securityKey, commonRoot));
+            } else {
+                entryOptions.addSource(e.path(), e.alias(), e.startChr(), e.startPos(), e.stopChr(), e.stopPos(), e.tags());
+            }
+        }
         GenomicIterator iterator = entryOptions.getIterator();
         iterator.setSourceAlreadyInserted(selection.insertSource);
         return selection.headerOnly ? new HeaderOnlyIterator(iterator) : iterator;
     }
 
     /**
+     * One selected entry of the table.
+     *
+     * @param path           entry path, relative to the project or absolute.
+     * @param sourceInserted true for a bucket: the source column is inside the file.
+     * @param deletedTags    for a bucket, tags of deleted entries whose rows are still in it.
+     */
+    private record Entry(String path, String alias, String startChr, int startPos, String stopChr, int stopPos,
+                         Set<String> tags, Collection<String> deletedTags, boolean sourceInserted) {}
+
+    /**
      * @param headerOnly nothing was selected and the line filter is off: the entries are read for their header only.
      */
-    private record Selection(List<GorOptions.TableEntry> entries, Set<String> tags, boolean noLineFilter,
+    private record Selection(List<Entry> entries, Set<String> tags, boolean noLineFilter,
                              boolean insertSource, String sourceColumnName, String tableHeader, boolean headerOnly) {}
 
     private static Selection select(String path, DictionaryOptions options, FileReader fileReader, GorSession session) {
@@ -113,7 +134,7 @@ public final class GordReader {
 
         String contentRoot = table.getContentRootPath();
         String projectPath = table.getProjectPath();
-        List<GorOptions.TableEntry> entries = new ArrayList<>(selected.size());
+        List<Entry> entries = new ArrayList<>(selected.size());
         for (DictionaryEntry e : selected) {
             String content = PathUtils.relativize(projectPath, PathUtils.resolve(contentRoot, e.getContentRelative()));
             Set<String> entryTags = new TagSet(e.getTags());
@@ -122,11 +143,11 @@ public final class GordReader {
             if (e instanceof GorDictionaryEntry ge && ge.getRange() != null) {
                 // As written: unset values stay null / -1, so a range without a stop is open-ended.
                 GenomicRange r = ge.getRange();
-                entries.add(new GorOptions.TableEntry(content, e.getAlias(), r.getStartChr(), r.getStartPosAsSet(),
+                entries.add(new Entry(content, e.getAlias(), r.getStartChr(), r.getStartPosAsSet(),
                         r.getStopChrAsSet(), r.getStopPosAsSet(), entryTags, deletedTags, e.isSourceInserted()));
             } else {
                 // Buckets have no range.
-                entries.add(new GorOptions.TableEntry(content, e.getAlias(), null, -1, null, -1, entryTags,
+                entries.add(new Entry(content, e.getAlias(), null, -1, null, -1, entryTags,
                         deletedTags, e.isSourceInserted()));
             }
         }
