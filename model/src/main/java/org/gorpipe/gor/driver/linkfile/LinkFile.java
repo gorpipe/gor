@@ -616,8 +616,11 @@ public abstract class LinkFile {
      * whichever session was bound to the reading thread, and a resolution already in flight can put its
      * pre-write content into one of them after this call.  The mark covers both -- it outlives the
      * entries it retires, and it is checked on every lookup, so no cache has to be reachable from here.
+     *
+     * <p>Also for readers that must see a rewrite by another process, which the cache would otherwise
+     * serve stale until it expires (e.g. a table writer under its lock, ENGKNOW-4431).
      */
-    private static void invalidateCachedContent(StreamSource source) {
+    public static void invalidateCachedContent(StreamSource source) {
         var path = source.getFullPath();
         linkWriteMarks.put(path, System.nanoTime());
         staticLinkCache.invalidate(path);

@@ -23,7 +23,10 @@
 package org.gorpipe.gor.table;
 
 import org.apache.commons.io.FileUtils;
+import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
+import org.gorpipe.gor.table.lock.ExclusiveFileTableLock;
+import org.gorpipe.gor.table.lock.TableTransaction;
 import org.gorpipe.gor.table.util.PathUtils;
 import org.gorpipe.test.utils.FileTestUtils;
 import org.junit.*;
@@ -33,6 +36,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.Duration;
+import java.util.List;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 import static org.gorpipe.gor.table.dictionary.gor.GorDictionaryTableMeta.HEADER_BUCKETIZE_KEY;
 
@@ -143,5 +150,129 @@ public class UTestGorDictionaryTableVersioned {
 
         Assert.assertFalse("Logging dir should not be created", new File(tableWorkDir.toFile(), tableName + ".log").exists());
         Assert.assertArrayEquals("Columns def not correct", new String[]{"Chrom", "gene_start", "gene_end", "Gene_Symbol"}, dict.getColumns());
+    }
+
+    @Test
+    public void testReloadMovesToNewestLinkVersion() throws IOException {
+        Path gordFile = createLinkTable("gortable_reload_newest");
+
+        GorDictionaryTable stale = new GorDictionaryTable.Builder<>(gordFile).build();
+        GorDictionaryTable other = new GorDictionaryTable.Builder<>(gordFile).build();
+        String staleVersion = stale.getPath();
+        String staleId = stale.getId();
+
+        writeInTransaction(other, "b.gor", "tagB");
+        Assert.assertNotEquals("Commit should create a new version", staleVersion, other.getPath());
+
+        stale.reload();
+
+        Assert.assertEquals("Reload should move to the newest version in the link", other.getPath(), stale.getPath());
+        Assert.assertNotEquals("Id should follow the new version", staleId, stale.getId());
+        Assert.assertEquals("Reload should see the newer version's entries", 2, stale.getEntries().size());
+    }
+
+    @Test
+    public void testStaleWriterKeepsNewerCommit() throws IOException {
+        Path gordFile = createLinkTable("gortable_stale_writer");
+
+        // Both writers load the table before either commits.
+        GorDictionaryTable writer1 = new GorDictionaryTable.Builder<>(gordFile).build();
+        GorDictionaryTable writer2 = new GorDictionaryTable.Builder<>(gordFile).build();
+
+        writeInTransaction(writer2, "b.gor", "tagB");
+        writeInTransaction(writer1, "c.gor", "tagC");
+
+        GorDictionaryTable fresh = new GorDictionaryTable.Builder<>(gordFile).build();
+        Assert.assertEquals("Commit of the other writer was lost",
+                Set.of("tagA", "tagB", "tagC"),
+                fresh.getEntries().stream().map(e -> e.getAlias()).collect(Collectors.toSet()));
+    }
+
+    @Test
+    public void testReloadSeesVersionFromOtherProcessV1Link() throws IOException {
+        testReloadSeesVersionFromOtherProcess("gortable_other_process_v1",
+                "## VERSION = 1\nversion.v1.gord", "## VERSION = 1\nversion.v1.gord\nversion.v2.gord");
+    }
+
+    @Test
+    public void testReloadSeesVersionFromOtherProcessV0Link() throws IOException {
+        testReloadSeesVersionFromOtherProcess("gortable_other_process_v0", "version.v1.gord", "version.v2.gord");
+    }
+
+    private void testReloadSeesVersionFromOtherProcess(String tableName, String link, String newLink) throws IOException {
+        Path gordFile = createLinkTable(tableName);
+        Files.write(gordFile.resolve("thedict.gord.link"), link.getBytes());
+
+        GorDictionaryTable stale = new GorDictionaryTable.Builder<>(gordFile).build();
+        Assert.assertEquals(1, stale.getEntries().size());
+
+        // Another process (other node, gormanager CLI) commits by writing files, not through this JVM.
+        Files.write(gordFile.resolve("version.v2.gord"), "a.gor\ttagA\nb.gor\ttagB\n".getBytes());
+        Files.write(gordFile.resolve("thedict.gord.link"), newLink.getBytes());
+
+        stale.reload();
+
+        Assert.assertEquals("Reload should move to the version the other process wrote",
+                gordFile.resolve("version.v2.gord").toString(), stale.getPath());
+        Assert.assertEquals(2, stale.getEntries().size());
+    }
+
+    @Test
+    public void testReloadAfterOwnCommitKeepsVersionAndEntries() throws IOException {
+        Path gordFile = createLinkTable("gortable_own_commit");
+
+        GorDictionaryTable table = new GorDictionaryTable.Builder<>(gordFile).build();
+        writeInTransaction(table, "b.gor", "tagB");
+        String committed = table.getPath();
+        String id = table.getId();
+
+        table.reload();
+
+        Assert.assertEquals("Own commit should already be the newest version", committed, table.getPath());
+        Assert.assertEquals("Id should not change when the version does not", id, table.getId());
+        Assert.assertEquals(2, table.getEntries().size());
+    }
+
+    @Test
+    public void testStaleWriterKeepsNewerCommitProjectReader() throws IOException {
+        String tableName = "gortable_stale_writer_project";
+        String table = createLinkTable(tableName).toString();
+        // Reader rooted at the project, as the table service.  (A project-relative table path fails to commit a link
+        // table on main already, so absolute here.)
+        var reader = new DriverBackedFileReader("", tableWorkDir.toString());
+
+        GorDictionaryTable writer1 = new GorDictionaryTable.Builder<>(table).fileReader(reader).build();
+        GorDictionaryTable writer2 = new GorDictionaryTable.Builder<>(table).fileReader(reader).build();
+
+        writeInTransaction(writer2, "b.gor", "tagB");
+        String committed = writer2.getPath();
+        writer2.reload();
+        Assert.assertEquals("Own commit should already be the newest version", committed, writer2.getPath());
+
+        writeInTransaction(writer1, "c.gor", "tagC");
+
+        GorDictionaryTable fresh = new GorDictionaryTable.Builder<>(table).fileReader(reader).build();
+        Assert.assertEquals("Commit of the other writer was lost",
+                Set.of("tagA", "tagB", "tagC"),
+                fresh.getEntries().stream().map(e -> e.getAlias()).collect(Collectors.toSet()));
+    }
+
+    private Path createLinkTable(String tableName) throws IOException {
+        Path gordFile = tableWorkDir.resolve(tableName + ".gord");
+        Files.createDirectory(gordFile);
+        for (String file : List.of("a.gor", "b.gor", "c.gor")) {
+            Files.write(gordFile.resolve(file), "Chrom\tPos\nchr1\t1\n".getBytes());
+        }
+        Files.write(gordFile.resolve("version.v1.gord"), "a.gor\ttagA\n".getBytes());
+        Files.write(gordFile.resolve("thedict.gord.link"), "## VERSION = 1\nversion.v1.gord".getBytes());
+        return gordFile;
+    }
+
+    private static void writeInTransaction(GorDictionaryTable table, String file, String alias) {
+        try (TableTransaction trans = TableTransaction.openWriteTransaction(ExclusiveFileTableLock.class, table,
+                table.getName(), Duration.ofSeconds(10))) {
+            table.insert(file + "\t" + alias);
+            trans.commit();
+        }
     }
 }

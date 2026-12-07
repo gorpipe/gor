@@ -6,6 +6,9 @@ import org.gorpipe.exceptions.GorDataException;
 import org.gorpipe.exceptions.GorException;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.DataSource;
+import org.gorpipe.gor.driver.linkfile.LinkFile;
+import org.gorpipe.gor.driver.meta.SourceReference;
+import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
 import org.gorpipe.gor.driver.meta.DataType;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GorOptions;
@@ -18,6 +21,7 @@ import org.gorpipe.gor.util.Util;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
 import java.util.stream.Stream;
 
 import static org.gorpipe.gor.table.util.PathUtils.*;
@@ -210,7 +214,38 @@ public abstract class TableInfoBase implements TableInfo {
      */
     public void reload() {
         log.debug("Loading table {}", getName());
+        reloadLink();
         loadMeta();
+    }
+
+    /**
+     * For a link (versioned) table, move to the newest version in the link file.  Another writer may have committed a
+     * new version since this object was loaded; without this a writer would save over that version and drop its changes.
+     */
+    protected void reloadLink() {
+        // Not safeCheckExists: if the link can not be read, fail rather than stay on (and save over) an old version.
+        if (linkPath == null || !fileReader.exists(linkPath)) {
+            // Not a link table, or a new one that has not been saved yet.
+            return;
+        }
+        // Simple (V0) link files are cached, and the cache does not see a rewrite by another process (other node,
+        // gormanager CLI).  Drop the cached content so the link is read again.
+        try (var linkSource = fileReader.resolveDataSource(new SourceReference(linkPath))) {
+            if (linkSource instanceof StreamSource streamSource) {
+                LinkFile.invalidateCachedContent(streamSource);
+            }
+        } catch (IOException e) {
+            throw new GorResourceException("Could not read link file " + linkPath, linkPath, e);
+        }
+        String latest;
+        try (var linkFileSource = resolveGordUrl(linkPath)) {
+            latest = linkFileSource != null ? linkFileSource.getProjectLinkFileContent() : null;
+        }
+        if (latest != null && !latest.equals(this.path)) {
+            log.debug("Link table {} moved from {} to {}", getName(), this.path, latest);
+            this.path = latest;
+            this.id = null;  // The id is based on the version path.
+        }
     }
 
     public String getMetaPath() {
