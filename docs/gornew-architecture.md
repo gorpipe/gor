@@ -187,7 +187,7 @@ and `children()`.
 | `Projection` | Keep named columns |
 | `Calc` | Append a computed column |
 | `Limit` | Stop after N rows |
-| `GroupWindow` | Aggregate within a genomic bin window |
+| `GroupWindow` | Aggregate within a genomic bin window, as old gorpipe does: numbers pass an empty cell over, text counts it as the empty string, a list keeps each cell as written and a list or set longer than `-len` is cut there and marked `...`; `-ordered`, `-steps` other than 1, `-notruncate` and a `-len` old gorpipe would refuse run on old gorpipe |
 | `AtExtrema` | Emit row(s) with max/min column value within a window |
 | `Sort` | Global external sort |
 | `Write` | Materialise output to a `.gor` file |

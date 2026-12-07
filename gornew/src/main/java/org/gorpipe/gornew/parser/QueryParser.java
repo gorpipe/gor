@@ -442,6 +442,23 @@ public final class QueryParser {
      * {@code sort [<binSize>|CHROM|GENOME] [-c col[:r|:n|:rn][,...]]}, matching old gorpipe. The
      * bin size is required there; gornew also accepts a bare {@code sort}, which means GENOME.
      */
+    private static boolean groupNeedsOld(List<String> parts) {
+        for (int i = 1; i < parts.size(); i++) {
+            String t = parts.get(i).toLowerCase(java.util.Locale.ROOT);
+            String next = i + 1 < parts.size() ? parts.get(i + 1) : null;
+            if (t.equals("-ordered") || t.equals("-notruncate")) return true;
+            if (t.equals("-steps") && !"1".equals(next)) return true;
+            if (t.equals("-len")) {
+                try {
+                    if (next == null || Integer.parseInt(next) < 10) return true;
+                } catch (NumberFormatException e) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     private LogicalPlan parseSort(LogicalPlan input, String args) {
         String trimmed = args.trim();
         if (trimmed.isEmpty()) return new Sort(input);
@@ -493,11 +510,19 @@ public final class QueryParser {
      * gornew's own older spelling, {@code -sum <col>}, still works: a value directly after an
      * aggregate flag is taken as its column when no column-list option was given.
      */
+    /**
+     * GROUP. Run natively but for what gornew does not do as old gorpipe does: -ordered (a group
+     * for each run of rows with the same key, rather than for each key in a bin), -steps (sliding
+     * bins), -notruncate (a list longer than -len fails the query), and a -len old gorpipe
+     * rejects. (-h is passed over: old gorpipe's GROUP -h writes
+     * the input's header over rows of the group's columns.) Those run on old gorpipe through its adapter.
+     */
     private LogicalPlan parseGroup(LogicalPlan input, String args) {
         List<String> parts = tokenizeArgs(args.trim());
         if (parts.isEmpty()) {
             throw new IllegalArgumentException("group requires a bin size");
         }
+        if (oldCommands != null && groupNeedsOld(parts)) return oldCommand(input, "group", args);
         BinMode mode;
         int binSize;
         String head = parts.get(0).toLowerCase();

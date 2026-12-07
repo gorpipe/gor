@@ -390,7 +390,9 @@ public final class GroupWindowExec implements PhysicalPlan {
                 AggSpec spec = aggs.get(a);
                 if (spec.sourceCol() == null) continue;
                 ColumnVector v = b.column(aggSourceIdx[a]);
-                if (v.isNull(r)) continue;
+                // An empty cell is no number, and passed over; as text it is the empty string,
+                // which old gorpipe lists, counts and compares like any other.
+                if (v.isNull(r) && spec.isNumeric()) continue;
                 if (spec.isNumeric()) {
                     double d = v.getDouble(r);
                     if (ns[a] == 0) {
@@ -403,9 +405,11 @@ public final class GroupWindowExec implements PhysicalPlan {
                     sums[a] += d;
                     sqSums[a] += d * d;
                     if (fList[a] != null) fList[a].add(d);
-                    if (lisBuf[a] != null) appendLis(a, format(spec, d));
+                    // Old gorpipe lists the cell as written, not the number it reads from it.
+                    if (lisBuf[a] != null) appendLis(a, v.getString(r));
                 } else {
-                    String s = v.getString(r);
+                    String s = v.isNull(r) ? "" : v.getString(r);
+                    if (s == null) s = "";
                     if (ns[a] == 0) {
                         aMin[a] = s;
                         aMax[a] = s;
@@ -449,7 +453,8 @@ public final class GroupWindowExec implements PhysicalPlan {
 
         private void appendLis(int a, String s) {
             StringBuilder sb = lisBuf[a];
-            if (sb.length() > 0) sb.append(sep);
+            // After every value before it, an empty one too, as old gorpipe has it.
+            if (ns[a] > 0) sb.append(sep);
             sb.append(s);
         }
 
@@ -571,8 +576,9 @@ public final class GroupWindowExec implements PhysicalPlan {
             return spec.colKind() == AggSpec.ColKind.INT ? String.valueOf((long) d) : String.valueOf(d);
         }
 
+        /** A list or set longer than -len is cut there and marked, as old gorpipe marks it. */
         private String truncate(String s) {
-            return s.length() <= setLen ? s : s.substring(0, setLen);
+            return s.length() <= setLen ? s : s.substring(0, setLen) + "...";
         }
     }
 

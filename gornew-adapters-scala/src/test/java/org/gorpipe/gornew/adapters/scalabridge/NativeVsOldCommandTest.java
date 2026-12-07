@@ -51,6 +51,17 @@ public class NativeVsOldCommandTest {
             {"sort", "gor in.gor | sort 100 -c Num:n"},
             {"group", "gor in.gor | group 100 -count"},
             {"group", "gor in.gor | group chrom -sum -ic Num"},
+            // Text aggregates count an empty cell as the empty string; numbers pass it over.
+            {"group", "gor in.gor | group 100 -gc Word -sc Num -lis"},
+            {"group", "gor in.gor | group 100 -gc Word -set -dis -sc Num,Frac"},
+            {"group", "gor in.gor | group 100 -gc Word -min -max -sc Frac"},
+            {"group", "gor in.gor | group 100 -gc Word -lis -set -ic Num"},
+            {"group", "gor in.gor | group chrom -gc Frac -lis -fc Num"},
+            {"group", "gor in.gor | group chrom -gc Word -lis -set -fc Frac"},
+            {"group", "gor in.gor | group 100 -gc Word -lis -sc Num -len 12"},
+            // Run on old gorpipe: -ordered and -steps.
+            {"group", "gor in.gor | group 100 -gc Word -count -ordered"},
+            {"group", "gor in.gor | group 30 -gc Word -count -steps 3"},
             {"atmax", "gor in.gor | atmax 100 Num"},
             {"atmin", "gor in.gor | atmin 100 Num"},
             {"atmax", "gor in.gor | atmax 100 Num -last"}, {"atmin", "gor in.gor | atmin 100 Num -last"},
