@@ -2,6 +2,8 @@ package org.gorpipe.gor.driver.providers.stream.datatypes.gord;
 
 import com.google.auto.service.AutoService;
 import org.gorpipe.exceptions.GorResourceException;
+import org.gorpipe.gor.driver.DataSource;
+import org.gorpipe.gor.driver.GorDriverFactory;
 import org.gorpipe.gor.driver.meta.DataType;
 import org.gorpipe.gor.driver.meta.DictionarySourceReference;
 import org.gorpipe.gor.driver.meta.SourceReference;
@@ -12,6 +14,9 @@ import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GenomicIterator;
 import org.gorpipe.gor.model.GenomicIteratorBase;
+import org.gorpipe.gor.model.GorOptions;
+import org.gorpipe.gor.table.util.PathUtils;
+import org.gorpipe.gor.util.DataUtil;
 
 import java.io.IOException;
 
@@ -48,6 +53,27 @@ public class GordIteratorFactory implements StreamSourceIteratorFactory {
             it.initMeta(file);
         }
         return it;
+    }
+
+    /**
+     * A dictionary is a file, or a folder with the folder dictionary (or its versioned link) in it.  The folder is
+     * found by its dictionary: not all sources report folders as existing (object stores only have the keys in it).
+     */
+    @Override
+    public boolean exists(StreamSource source) throws IOException {
+        if (source.exists()) {
+            return true;
+        }
+        String url = source.getSourceReference().getUrl();
+        return childExists(source, PathUtils.resolve(url,
+                        DataUtil.toFile(GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME, DataType.GORD_INTERNAL_LINK)))
+                || childExists(source, PathUtils.resolve(url, GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME));
+    }
+
+    private static boolean childExists(StreamSource parent, String url) throws IOException {
+        try (DataSource child = GorDriverFactory.fromConfig().getDataSource(new SourceReference(url, parent.getSourceReference()))) {
+            return child != null && child.exists();
+        }
     }
 
     @Override

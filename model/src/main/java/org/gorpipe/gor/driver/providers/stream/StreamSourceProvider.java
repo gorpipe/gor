@@ -147,6 +147,15 @@ public abstract class StreamSourceProvider implements SourceProvider {
     protected abstract RetryHandlerBase getRetryHandler();
 
     /**
+     * The source exists as its data type: the data type's iterator factory decides (e.g. a folder dictionary).
+     */
+    @Override
+    public boolean exists(DataSource source) throws IOException {
+        StreamSourceIteratorFactory factory = source.getDataType() != null ? dataTypeToFactory.get(source.getDataType()) : null;
+        return factory != null ? factory.exists((StreamSource) source) : source.exists();
+    }
+
+    /**
      * Create genomic iterator from data source
      */
     @Override
