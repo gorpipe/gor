@@ -589,8 +589,6 @@ refined, its entry here is updated rather than a new one added.
 
 ### Open items
 
-- `merge -c` on a decimal column an Arrow file types, read as text, builds a String per cell
-  for rows level in position, as no allocation-free decimal writer exists yet.
 - ATMAX/ATMIN with -ordered runs on old gorpipe. With -gc they read every column: a bin's rows
   at the same position go out in the order of the rest of their text, as old gorpipe has them.
   Group keys and that text are made as Strings, so where nearly every row is its own group

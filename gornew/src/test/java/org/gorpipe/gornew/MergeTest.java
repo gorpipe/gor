@@ -111,6 +111,34 @@ public class MergeTest {
     }
 
     /**
+     * A decimal compared as text is compared as the text it is written out as — 1.0E-5 before
+     * 2.0E-6, as text — wherever the column lies, as here behind a WHERE's selection, which the
+     * model cannot write out straight from its storage.
+     */
+    @Test
+    public void decimalsComparedAsTextCompareAsTheyAreWrittenOut() {
+        Schema schema = Schema.ordered(List.of(new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT), new Field("X", DataType.DOUBLE)));
+        MemoryDataSource a = new MemoryDataSource(schema, List.of(RecordBatch.of(schema,
+                List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1"}),
+                        new IntColumn(new int[]{100, 200}),
+                        new org.gorpipe.gornew.api.DoubleColumn(new double[]{0.00001, -1})), 2)));
+        MemoryDataSource b = new MemoryDataSource(schema, List.of(RecordBatch.of(schema,
+                List.of((ColumnVector) new StringColumn(new String[]{"chr1"}),
+                        new IntColumn(new int[]{100}),
+                        new org.gorpipe.gornew.api.DoubleColumn(new double[]{0.000002})), 1)));
+        ExecutionContext ctx = new ExecutionContext() {
+            public Path projectRoot() { return Paths.get("."); }
+            public int parallelism() { return 1; }
+            public String queryId() { return "t"; }
+            public DataSource open(String path) { return path.equals("a") ? a : b; }
+        };
+        List<String> plain = run(ctx, "gor a | merge -c X b");
+        assertEquals(List.of("chr1\t100\t1.0E-5", "chr1\t100\t2.0E-6", "chr1\t200\t-1.0"), plain);
+        assertEquals(plain.subList(0, 2), run(ctx, "gor a | where X > 0 | merge -c X b"));
+    }
+
+    /**
      * The columns, as old gorpipe has them: the left's then the right's own, or with -i those
      * both have in the right's order; a side's missing columns hold -e's value; -s adds Source.
      */

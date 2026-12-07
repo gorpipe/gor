@@ -445,8 +445,8 @@ public final class MergeExec implements PhysicalPlan {
 
         /**
          * A cell's text as UTF-8 bytes in {@code cell[side]}, returning how many, or -1 when it
-         * cannot be had without a String: text is copied as it is held, a whole number written
-         * out in digits.
+         * cannot be had without a String: text is copied as it is held, a number written out
+         * in digits.
          */
         private int bytesOf(ColumnVector v, int row, int side) {
             if (v.holdsText()) {
@@ -462,6 +462,10 @@ public final class MergeExec implements PhysicalPlan {
             DataType t = v.type();
             if (t == DataType.INT || t == DataType.LONG) {
                 return org.gorpipe.gornew.api.Digits.write(v.getLong(row), cell[side], 0);
+            }
+            if (t == DataType.DOUBLE) {
+                // Spelled as every model writes a double out, which is Double.toString's text.
+                return org.gorpipe.gornew.api.Digits.write(v.getDouble(row), cell[side], 0);
             }
             return -1;
         }
