@@ -22,12 +22,10 @@
 package org.gorpipe.gor.model;
 
 import org.gorpipe.exceptions.ExceptionUtilities;
+import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.GorDriverFactory;
-import org.gorpipe.gor.driver.meta.DictionarySourceReference;
-import org.gorpipe.gor.driver.providers.stream.datatypes.gord.GordReader;
 import org.gorpipe.gor.driver.meta.IndexableSourceReference;
-import org.gorpipe.gor.driver.meta.DictionaryOptions;
 import org.gorpipe.gor.driver.meta.SourceReference;
 import org.gorpipe.gor.binsearch.GorSeekableIterator;
 import org.gorpipe.gor.session.GorSession;
@@ -102,9 +100,20 @@ public class SourceRef {
     private String uniqueFileNamePart;
 
     /**
-     * Read options for a dictionary table source, which selects and filters its own entries.  Null for other sources.
+     * How the driver framework references a source that needs more than its file, index and reference (e.g. a
+     * dictionary with its read options).
      */
-    private DictionaryOptions dictionaryOptions;
+    @FunctionalInterface
+    public interface ReferenceFactory {
+        SourceReference create(String file, String securityContext, String commonRoot, long queryTime,
+                               ChromoLookup lookup, GorSession session);
+    }
+
+    /** Null: the source is referenced as an indexable file. */
+    private ReferenceFactory referenceFactory;
+
+    /** The source applies the query's tags itself. */
+    private boolean filtersOwnTags;
 
     private final String securityContext; // The client specified security context needed to access the sources
     private final String commonRoot; // The common root to apply to file names, e.g. if specified then link files content will be prefixed with this path
@@ -257,22 +266,20 @@ public class SourceRef {
 
 
     /**
-     * Mark this source as a dictionary table that applies {@code options} to its own entries.
+     * Read this source through the driver framework with references from {@code factory}.
+     *
+     * @param filtersOwnTags the source applies the query's tags itself, so they must not be used to skip or filter it.
      */
-    public void setDictionaryOptions(DictionaryOptions options) {
-        this.dictionaryOptions = options;
-    }
-
-    public DictionaryOptions getDictionaryOptions() {
-        return dictionaryOptions;
+    public void setDriverReference(ReferenceFactory factory, boolean filtersOwnTags) {
+        this.referenceFactory = factory;
+        this.filtersOwnTags = filtersOwnTags;
     }
 
     /**
-     * @return true if the source applies the query's tags itself (a dictionary table), so the tags must not be used to
-     * skip or filter it.
+     * @return true if the source applies the query's tags itself, so the tags must not be used to skip or filter it.
      */
     public boolean filtersOwnTags() {
-        return dictionaryOptions != null;
+        return filtersOwnTags;
     }
 
     /**
@@ -400,19 +407,19 @@ public class SourceRef {
             return new StdInGenomicIterator(lookup);
         }
 
-        return iterateFile(file, indexFile, referenceFile, securityContext, commonRoot, lookup, session, dictionaryOptions,
+        return iterateFile(file, indexFile, referenceFile, securityContext, commonRoot, lookup, session, referenceFactory,
                 GorDriverFactory.fromConfig().config().enabled());
     }
 
     static GenomicIterator iterateFile(String file, String index, String reference, String securityContext,
                                        String commonRoot, ChromoLookup lookup, GorSession session,
-                                       DictionaryOptions dictionaryOptions, boolean driverEnabled) throws IOException {
+                                       ReferenceFactory referenceFactory, boolean driverEnabled) throws IOException {
         try {
             var isMem = file.startsWith("mem:");
             if (!isMem && driverEnabled) {
                 long queryTime = session != null ? session.getProjectContext().getFileReader().getQueryTime() : Long.MAX_VALUE;
-                SourceReference sourceReference = dictionaryOptions != null
-                        ? new DictionarySourceReference(file, securityContext, commonRoot, queryTime, lookup, dictionaryOptions, session)
+                SourceReference sourceReference = referenceFactory != null
+                        ? referenceFactory.create(file, securityContext, commonRoot, queryTime, lookup, session)
                         : new IndexableSourceReference(file, index, reference, securityContext, commonRoot, queryTime, lookup);
                 GenomicIterator newIt;
                 if (session != null) {
@@ -426,12 +433,10 @@ public class SourceRef {
                     return newIt;
                 }
             }
-            if (!isMem && dictionaryOptions != null) {
-                // A dictionary is read as a dictionary (its entries selected and merged), also without the driver
-                // framework; never its lines as rows.
-                long queryTime = session != null ? session.getProjectContext().getFileReader().getQueryTime() : Long.MAX_VALUE;
-                return GordReader.iterator(new DictionarySourceReference(file, securityContext, commonRoot, queryTime,
-                        lookup, dictionaryOptions, session));
+            if (!isMem && referenceFactory != null) {
+                // Only the driver framework reads such a source (e.g. a dictionary's entries); never its lines as rows.
+                throw new GorResourceException("Source can only be read with the driver framework, which is disabled: "
+                        + file, file);
             }
 
             // Issue SM-48  Named in memory table iterator

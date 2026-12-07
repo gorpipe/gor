@@ -34,6 +34,7 @@ import org.gorpipe.gor.driver.filters.InFilter;
 import org.gorpipe.gor.driver.filters.RowFilter;
 import org.gorpipe.gor.driver.meta.DataType;
 import org.gorpipe.gor.driver.meta.DictionaryOptions;
+import org.gorpipe.gor.driver.meta.DictionarySourceReference;
 import org.gorpipe.gor.monitor.GorMonitor;
 import org.gorpipe.gor.session.GorContext;
 import org.gorpipe.gor.session.GorSession;
@@ -835,9 +836,12 @@ public class GorOptions {
             // A dictionary table is read by the driver framework, which selects and merges its entries.
             SourceRef ref = new SourceRef(fileName, null, null, null, null, -1, null, -1, null, false,
                     projectContext.securityKey, projectContext.commonRoot);
-            ref.setDictionaryOptions(dictionaryOptions != null ? dictionaryOptions : new DictionaryOptions(columnTags, isSilentTagFilter, isNoLineFilter,
+            DictionaryOptions options = dictionaryOptions != null ? dictionaryOptions : new DictionaryOptions(columnTags, isSilentTagFilter, isNoLineFilter,
                     allowBucketAccess, insertSourceOption ? sourceColName : null, chrname, begin, end,
-                    enforceResourceRelativeToRoot, idxFile, refFile));
+                    enforceResourceRelativeToRoot, idxFile, refFile);
+            // The dictionary applies the query's tags to its entries itself.
+            ref.setDriverReference((file, securityContext, root, queryTime, lookup, session) ->
+                    new DictionarySourceReference(file, securityContext, root, queryTime, lookup, options, session), true);
             files.add(ref);
         } else if (isBGenMultiFile) {
             processBGenMultiFile(fileName, indexFileName, referenceFileName, alias, tags, projectContext);
