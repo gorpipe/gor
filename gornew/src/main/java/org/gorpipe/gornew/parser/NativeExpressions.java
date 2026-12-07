@@ -17,8 +17,9 @@ import java.util.Set;
  *
  * Only what is known to answer alike is: columns and literals, AND and OR, comparisons of two
  * numbers or two strings, arithmetic on numbers, UPPER, LOWER and LEN, SUBSTR of text with a
- * start and a stop, IF with two numbers or two texts to choose from, NOT of a condition, and text
- * IN a list of quoted values. SUBSTR answers alike wherever old gorpipe answers; where old
+ * start and a stop, IF with two numbers or two texts to choose from, NOT of a condition, text
+ * IN a list of quoted values, FLOAT and INT of a number or text, FLOAT of text with a number for
+ * a default, and ISINT and ISFLOAT of text. SUBSTR answers alike wherever old gorpipe answers; where old
  * gorpipe fails — a start past the stop or the end of the text — gornew cuts to what there is.
  * Anything else — another function, '+' joining text, a comparison of text with a number, a
  * quoted value with a backslash, which old gorpipe reads as an escape — is old gorpipe's, which
@@ -32,13 +33,14 @@ import java.util.Set;
 final class NativeExpressions {
 
     private static final Set<String> FUNCTIONS = Set.of("upper", "lower", "len", "substr", "if", "not",
-            InFn.NAME);
+            InFn.NAME, "float", "int", "isint", "isfloat");
 
     /** Whether the function takes this many arguments, as old gorpipe has it. */
     private static boolean arity(String fn, int n) {
         return switch (fn) {
             case "substr", "if" -> n == 3;
             case InFn.NAME -> n >= 2;
+            case "float" -> n == 1 || n == 2;
             default -> n == 1;
         };
     }
@@ -62,6 +64,10 @@ final class NativeExpressions {
         return t == DataType.INT || t == DataType.LONG;
     }
 
+    private static boolean numberOrText(DataType t) {
+        return t.isNumeric() || t == DataType.STRING;
+    }
+
     /** Whether a function's arguments have the types old gorpipe takes it with, as gornew does. */
     private static boolean typedAlike(FunctionCall f, Schema in) {
         String fn = f.name().toLowerCase(Locale.ROOT);
@@ -79,6 +85,14 @@ final class NativeExpressions {
             // old gorpipe compares.
             case InFn.NAME -> f.args().get(0).resolveType(in) == DataType.STRING
                     && f.args().stream().skip(1).allMatch(a -> a instanceof Literal);
+            // A number or text; with a default, text and a number: old gorpipe reads the first
+            // argument as text then, which gornew holds only for a column of text.
+            case "float" -> f.args().size() == 1
+                    ? numberOrText(f.args().get(0).resolveType(in))
+                    : f.args().get(0).resolveType(in) == DataType.STRING && f.args().get(1).resolveType(in).isNumeric();
+            case "int" -> numberOrText(f.args().get(0).resolveType(in));
+            // Old gorpipe tests the text as written, which gornew holds only for text.
+            case "isint", "isfloat" -> f.args().get(0).resolveType(in) == DataType.STRING;
             default -> f.args().get(0).resolveType(in) == DataType.STRING
                     && f.args().stream().skip(1).allMatch(a -> isWhole(a.resolveType(in)));
         };

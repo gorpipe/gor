@@ -255,7 +255,22 @@ long, the product is a long. gornew compiles arithmetic at the widest of its own
 type of the expression around it, a comparison of numbers at the wider of its sides, and an
 IF's branches at the IF's (`QueryPlanner.compileExpr`); a function's arguments and an IF's
 condition are expressions of their own. A minus before a number negates it, -0.0 for 0.0 and an
-int for an int, as old gorpipe's does. Anything else — other functions, `~`, LIKE, `+` joining text, text compared with
+int for an int, as old gorpipe's does. FLOAT and INT are native of a number or text, FLOAT of text
+with a number for a default, ISINT and ISFLOAT of text: old gorpipe works FLOAT's argument out as
+a double (an empty int is NaN) and INT's as a long or a double, and parses text with Java's
+parser, failing on text that is not a number and INT out of an int's range. Of a column of
+numbers, FLOAT with a default and ISINT/ISFLOAT read the text as written, which gornew does not
+hold, so those are old gorpipe's. Old gorpipe works an IF's branches, and the right side of AND
+and OR, out only for the rows that need them, so `if(isfloat(x), float(x), 0)` does not fail;
+where a function can fail (`GorFunction.mayFail`) gornew does the same (`LazyIfExpr`,
+`ShortCircuitExpr`, on a `SelectionVectorBatch` of the rows), and elsewhere works both sides out
+for every row, which answers alike and is faster. Old gorpipe works a row out at a time, so it
+passes on the rows before one it fails on, and a TOP after it may stop it first; a CALC or WHERE
+whose batch fails finds the row (`RowsBeforeFailure`), passes on the rows before it, and fails
+only if more is asked of it, releasing its input batch either way.
+Text is checked for what can start a number before it is parsed, so a column of names costs no
+exception a row (bench case `calc-float`: the same rows as old gorpipe, 30–46 MB allocated
+against its 188–217). Anything else — other functions, `~`, LIKE, `+` joining text, text compared with
 a number, a CALC whose result is a condition, a quoted value with a backslash (an escape to old
 gorpipe) or in double quotes — becomes an `OldCommand` when old gorpipe is on the classpath;
 without it, gornew's own evaluation answers or refuses. The decision is made in two steps: while

@@ -35,12 +35,38 @@ public final class SelectionExec implements PhysicalPlan {
         FilterKernel filter = model.kernel(FilterKernel.class).orElseGet(Kernels::genericFilter);
         return new CloseableBatchIterator() {
             RecordBatch next;
+            /** The failure of a row after the rows last passed on, raised if more is asked. */
+            RuntimeException pending;
 
             @Override
             public boolean hasNext() {
-                while (next == null && inner.hasNext()) {
+                while (next == null) {
+                    if (pending != null) {
+                        RuntimeException p = pending;
+                        pending = null;
+                        throw p;
+                    }
+                    if (!inner.hasNext()) break;
                     RecordBatch b = inner.next();
-                    RecordBatch filtered = filter(b, filter);
+                    RecordBatch filtered;
+                    try {
+                        filtered = filter(b, filter);
+                    } catch (RuntimeException failed) {
+                        // A row the predicate fails on: the rows before it are passed on, as old
+                        // gorpipe passes them on, and the batch is still this step's to release.
+                        RowsBeforeFailure split = RowsBeforeFailure.of(predicate, b, filter, failed);
+                        if (split.before() == null) {
+                            b.close();
+                            throw split.failure();
+                        }
+                        try {
+                            filtered = filter(split.before(), filter);
+                        } catch (RuntimeException again) {
+                            split.before().close();
+                            throw again;
+                        }
+                        pending = split.failure();
+                    }
                     if (filtered.rowCount() > 0) {
                         next = filtered;
                     } else {

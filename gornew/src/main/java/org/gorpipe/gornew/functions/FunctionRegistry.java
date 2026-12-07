@@ -14,6 +14,10 @@ public final class FunctionRegistry {
         register(new IfFn());
         register(new NotFn());
         register(new InFn());
+        register(new FloatFn());
+        register(new IntFn());
+        register(IsNumberFn.isInt());
+        register(IsNumberFn.isFloat());
     }
 
     private FunctionRegistry() {}

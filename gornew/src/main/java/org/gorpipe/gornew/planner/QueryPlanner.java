@@ -45,6 +45,8 @@ import org.gorpipe.gornew.physical.expr.ArithExpr;
 import org.gorpipe.gornew.physical.expr.ColumnExpr;
 import org.gorpipe.gornew.physical.expr.CompareExpr;
 import org.gorpipe.gornew.physical.expr.DoubleCastExpr;
+import org.gorpipe.gornew.physical.expr.LazyIfExpr;
+import org.gorpipe.gornew.physical.expr.ShortCircuitExpr;
 import org.gorpipe.gornew.physical.expr.FunctionCallExpr;
 import org.gorpipe.gornew.physical.expr.LiteralExpr;
 import org.gorpipe.gornew.physical.expr.OrExpr;
@@ -234,6 +236,7 @@ public class QueryPlanner {
             if (b.op() == BinaryOp.AND || b.op() == BinaryOp.OR) {
                 PhysicalExpr left = compileExpr(b.left(), input, null);
                 PhysicalExpr right = compileExpr(b.right(), input, null);
+                if (mayFail(b.right(), input)) return new ShortCircuitExpr(b.op() == BinaryOp.AND, left, right);
                 return b.op() == BinaryOp.AND ? new AndExpr(left, right) : new OrExpr(left, right);
             }
             if (b.op().isArithmetic()) {
@@ -257,13 +260,46 @@ public class QueryPlanner {
                     && wider(type, context) == DataType.DOUBLE ? DataType.DOUBLE : null;
             List<PhysicalExpr> pArgs = new ArrayList<>(fc.args().size());
             for (int i = 0; i < fc.args().size(); i++) {
-                PhysicalExpr a = compileExpr(fc.args().get(i), input, isIf && i > 0 ? branches : null);
+                LogicalExpr arg = fc.args().get(i);
+                DataType argContext = isIf ? (i > 0 ? branches : null) : argContext(fc.name(), arg.resolveType(input));
+                PhysicalExpr a = compileExpr(arg, input, argContext);
                 if (branches != null && i > 0 && a.type() != DataType.DOUBLE) a = new DoubleCastExpr(a);
                 pArgs.add(a);
             }
-            return new FunctionCallExpr(fn, pArgs, branches != null ? branches : type);
+            DataType out = branches != null ? branches : type;
+            if (isIf && (mayFail(fc.args().get(1), input) || mayFail(fc.args().get(2), input))) {
+                return new LazyIfExpr(pArgs.get(0), pArgs.get(1), pArgs.get(2), out);
+            }
+            return new FunctionCallExpr(fn, pArgs, out);
         }
         throw new IllegalStateException("Unknown expression: " + e);
+    }
+
+    /**
+     * The type old gorpipe works a function's argument of this type out as: a number given to
+     * FLOAT as a double, so an empty whole-number cell is NaN; a whole number given to INT as a
+     * long, so it is checked against an int's range rather than overflowing. Null: as its own.
+     */
+    private static DataType argContext(String fn, DataType argType) {
+        if (!argType.isNumeric()) return null;
+        return switch (fn.toLowerCase(java.util.Locale.ROOT)) {
+            case "float" -> DataType.DOUBLE;
+            case "int" -> argType == DataType.DOUBLE ? DataType.DOUBLE : DataType.LONG;
+            default -> null;
+        };
+    }
+
+    /** Whether working the expression out can fail on a row (see GorFunction#mayFail). */
+    private static boolean mayFail(LogicalExpr e, Schema input) {
+        return switch (e) {
+            case FunctionCall f -> {
+                GorFunction fn = FunctionRegistry.get(f.name());
+                List<DataType> types = f.args().stream().map(a -> a.resolveType(input)).toList();
+                yield (fn != null && fn.mayFail(types)) || f.args().stream().anyMatch(a -> mayFail(a, input));
+            }
+            case BinaryExpr b -> mayFail(b.left(), input) || mayFail(b.right(), input);
+            default -> false;
+        };
     }
 
     /** The wider of two types of number; a type that is not a number, or no context, keeps the type. */

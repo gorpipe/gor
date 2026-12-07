@@ -76,6 +76,17 @@ public class NativeVsOldCommandTest {
             {"calc", "gor in.gor | calc x -Frac"},
             {"calc", "gor in.gor | calc x -Num / 2"},
             {"calc", "gor in.gor | calc x if(Num > 0, -1, 0)"},
+            // FLOAT and INT: of a number worked out as a double (an empty Num is NaN) or a long;
+            // of text parsed, behind a guard where the text may not be a number.
+            {"calc", "gor in.gor | calc x float(Num) + float(Frac)"},
+            {"calc", "gor in.gor | calc x int(Frac * 10) + int(Num)"},
+            {"calc", "gor in.gor | calc x float(Num + 1)"},
+            {"calc", "gor in.gor | calc x if(isfloat(Word), float(Word), -1)"},
+            {"calc", "gor in.gor | calc x float(Word, 0.5)"},
+            {"calc", "gor in.gor | calc t if(Num > 2, '1e3', Word) | calc x if(isfloat(t), float(t), 0) | calc y if(isint(t), 1, int('-2.5'))"},
+            {"calc", "gor in.gor | calc t if(Num > 2, '7.9', '-2.5') | calc x int(t)"},
+            {"where", "gor in.gor | where isfloat(Word) and float(Word) > 1 or Num > 3"},
+            {"where", "gor in.gor | where not(isint(Word)) and int(Frac * 3) > 1"},
             {"select", "gor in.gor | select Chrom,Pos,Word"},
             {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
             // Sources old gorpipe reads: dictionaries, several files, and GOR and NOR options.

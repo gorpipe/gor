@@ -33,15 +33,45 @@ public final class CalcExec implements PhysicalPlan {
         CloseableBatchIterator inner = input.execute(ctx);
         RowModel model = ctx.rowModel();
         return new CloseableBatchIterator() {
+            /** The failure of a row after the rows last passed on, raised if more is asked. */
+            RuntimeException pending;
+
             @Override
             public boolean hasNext() {
+                if (pending != null) {
+                    RuntimeException p = pending;
+                    pending = null;
+                    throw p;
+                }
                 return inner.hasNext();
             }
 
             @Override
             public RecordBatch next() {
+                if (!hasNext()) throw new java.util.NoSuchElementException();
                 RecordBatch b = inner.next();
-                ColumnVector newCol = computed(expr.evaluate(b), b.rowCount());
+                ColumnVector newCol;
+                try {
+                    newCol = computed(expr.evaluate(b), b.rowCount());
+                } catch (RuntimeException failed) {
+                    // A row the expression fails on, as FLOAT of text that is not a number: the
+                    // rows before it are passed on, as old gorpipe passes them on, and the batch
+                    // is still this step's to release.
+                    RowsBeforeFailure split = RowsBeforeFailure.of(expr, b,
+                            org.gorpipe.gornew.api.kernels.Kernels.genericFilter(), failed);
+                    if (split.before() == null) {
+                        b.close();
+                        throw split.failure();
+                    }
+                    b = split.before();
+                    try {
+                        newCol = computed(expr.evaluate(b), b.rowCount());
+                    } catch (RuntimeException again) {
+                        b.close();
+                        throw again;
+                    }
+                    pending = split.failure();
+                }
                 List<ColumnVector> cols = new ArrayList<>(b.schema().size() + 1);
                 for (int c = 0; c < b.schema().size(); c++) cols.add(b.column(c));
                 cols.add(newCol);

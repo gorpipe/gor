@@ -567,13 +567,23 @@ public class ColumnFlowTest {
                     {"gor plain.gor | calc x substr(Gene,0)", "OldCommand"},
                     {"gor plain.gor | where Count = 'a'", "OldCommand"},
                     {"gor plain.gor | calc x upper(Count)", "OldCommand"},
-                    {"gor plain.gor | calc x float(Count)", "OldCommand"},
                     // IF of two numbers or two texts, NOT, and text IN quoted values are gornew's;
                     // IF of a number and text, and of longs, a CALC of a condition, a column of
                     // numbers IN a list, and a backslash in a quoted value are old gorpipe's.
                     {"gor plain.gor | calc x if(Count > 500, Count, 0)", "Calc"},
                     {"gor plain.gor | calc x if(Gene in ('A','B'), Gene, 'no')", "Calc"},
                     {"gor plain.gor | where not(Gene in ('A','B'))", "Selection"},
+                    // FLOAT and INT of a number or text, FLOAT of text with a default, ISINT and
+                    // ISFLOAT of text are gornew's; FLOAT of a column of numbers with a default and
+                    // ISINT of one test the text as written, which is old gorpipe's.
+                    {"gor plain.gor | calc x float(Count)", "Calc"},
+                    {"gor plain.gor | calc x int(Gene)", "Calc"},
+                    {"gor plain.gor | calc x float(Gene, 0)", "Calc"},
+                    {"gor plain.gor | where isfloat(Gene) and float(Gene) > 1", "Selection"},
+                    {"gor plain.gor | calc x if(isint(Gene), int(Gene), -1)", "Calc"},
+                    {"gor plain.gor | calc x float(Count, 0)", "OldCommand"},
+                    {"gor plain.gor | where isint(Count)", "OldCommand"},
+                    {"gor plain.gor | calc x isfloat(Gene)", "OldCommand"},
                     // A negative whole number is an int, as old gorpipe has it, not a long.
                     {"gor plain.gor | calc x if(Count > 500, -1, 0)", "Calc"},
                     {"gor plain.gor | calc x if(Count > 500, Gene, Count)", "OldCommand"},

@@ -96,6 +96,73 @@ public class ArithAndCalcTest {
                 run(ctx, "gor sample.gor | calc x if(not(Alt in ('T')), 'yes', 'no') | top 2 | select Pos,x"));
     }
 
+    @Test
+    public void floatAndIntConvertAsOldGorpipeDoes() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        assertEquals(List.of("100\t100.0\t33"),
+                run(ctx, "gor sample.gor | calc f float(Pos) | calc i int(Pos / 3) | top 1 | select Pos,f,i"));
+        // Text: parsed, with the default where it is not a number; INT cuts toward zero.
+        assertEquals(List.of("2.5\t-7\t1.5"),
+                run(ctx, "gor sample.gor | calc f float(Ref, 2.5) | calc i int('-7.9') "
+                        + "| calc g float('1.5') | top 1 | select f,i,g"));
+        assertEquals(List.of(), run(ctx, "gor sample.gor | where isfloat(Ref) or isint(Alt)"));
+    }
+
+    @Test
+    public void isFloatAndIsIntTakeWhatJavaParsesAsOldGorpipeDoes() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        String[] floats = {" 12 ", "NaN", "-Infinity", "-.5", "+1e3", "1d", "0x1p3", "7"};
+        String[] notFloats = {"abc", "", " ", "e5", "1,5", "N"};
+        String[] ints = {"+5", "05", "-2147483648"};
+        String[] notInts = {" 5", "1.0", "2147483648", "x1", "-"};
+        for (String t : floats) assertEquals(t, "1", isTrue(ctx, "isfloat('" + t + "')"));
+        for (String t : notFloats) assertEquals(t, "0", isTrue(ctx, "isfloat('" + t + "')"));
+        for (String t : ints) assertEquals(t, "1", isTrue(ctx, "isint('" + t + "')"));
+        for (String t : notInts) assertEquals(t, "0", isTrue(ctx, "isint('" + t + "')"));
+    }
+
+    private static String isTrue(ExecutionContext ctx, String condition) {
+        return run(ctx, "gor sample.gor | top 1 | calc x if(" + condition + ", 1, 0) | select x").get(0);
+    }
+
+    @Test
+    public void aGuardKeepsFloatFromFailingAsInOldGorpipe() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        // Old gorpipe works an IF's branch, and the right of AND and OR, out only for the rows that
+        // need it: FLOAT of text that is not a number fails only where it is reached.
+        assertEquals(List.of("-1.5", "-1.5"),
+                run(ctx, "gor sample.gor | calc x if(isfloat(Ref), float(Ref), -1.5) | top 2 | select x"));
+        assertEquals(List.of(), run(ctx, "gor sample.gor | where isint(Ref) and int(Ref) > 0"));
+        assertEquals(5, run(ctx, "gor sample.gor | where not(isfloat(Ref)) or float(Ref) > 0").size());
+        assertEquals(List.of("100\t7", "200\t0", "300\t0", "50\t0", "150\t0"),
+                run(ctx, "gor sample.gor | calc t if(Pos = 100, '7', Ref) | calc x if(Pos = 100, int(t), 0) "
+                        + "| select Pos,x"));
+    }
+
+    @Test
+    public void floatOfTextThatIsNotANumberFails() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        org.gorpipe.exceptions.GorDataException e = org.junit.Assert.assertThrows(
+                org.gorpipe.exceptions.GorDataException.class, () -> run(ctx, "gor sample.gor | calc x float(Ref)"));
+        assertEquals("'A' is not a valid number", e.getMessage());
+        org.junit.Assert.assertThrows(org.gorpipe.exceptions.GorDataException.class,
+                () -> run(ctx, "gor sample.gor | calc x int(Pos * 100000000.0)"));
+        org.junit.Assert.assertThrows(org.gorpipe.exceptions.GorDataException.class,
+                () -> run(ctx, "gor sample.gor | where int(Pos * 100000000) > 0"));
+    }
+
+    @Test
+    public void theRowsBeforeOneThatFailsArePassedOnAsOldGorpipePassesThemOn() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        // The third row's FLOAT fails; a TOP that has its rows by then never asks for it.
+        String calc = "gor sample.gor | calc x if(Pos < 300, float('1.5'), float(Ref))";
+        assertEquals(List.of("100\t1.5", "200\t1.5"), run(ctx, calc + " | top 2 | select Pos,x"));
+        assertEquals(List.of("100"), run(ctx, "gor sample.gor | where if(Pos < 300, 1.0, float(Ref)) > 0 | top 1 | select Pos"));
+        org.junit.Assert.assertThrows(org.gorpipe.exceptions.GorDataException.class, () -> run(ctx, calc + " | top 3"));
+        org.junit.Assert.assertThrows(org.gorpipe.exceptions.GorDataException.class,
+                () -> run(ctx, "gor sample.gor | where if(Pos < 300, 1.0, float(Ref)) > 0"));
+    }
+
     private static List<String> run(ExecutionContext ctx, String query) {
         var logical = new QueryParser(ctx).parse(query);
         var optimized = Optimizer.defaults().optimize(logical);
