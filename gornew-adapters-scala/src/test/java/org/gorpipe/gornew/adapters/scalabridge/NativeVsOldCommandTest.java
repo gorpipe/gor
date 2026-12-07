@@ -75,6 +75,14 @@ public class NativeVsOldCommandTest {
             // Word is at another place on the right: left to old gorpipe, which compares there.
             {"merge", "gor in.gor | merge -c Word swapped.gor"},
             {"merge", "gor in.gor | merge -s other.gor"}, {"merge", "gor in.gor | merge -i other.gor"},
+            {"merge", "gor in.gor | merge -u part.gor"}, {"merge", "gor in.gor | merge -i part.gor"},
+            {"merge", "gor in.gor | merge -i swapped.gor"}, {"merge", "gor in.gor | merge -e NA part.gor"},
+            {"merge", "gor in.gor | merge -s -e 0 part.gor"}, {"merge", "gor part.gor | merge -s in.gor"},
+            {"merge", "gor in.gor | merge -s in.gor | select Chrom,Pos,Source"},
+            {"merge", "gor in.gor | merge -i -c Word:r part.gor"},
+            {"merge", "gor in.gor | merge -s -e x -c Num:n in.gor"},
+            {"merge", "gor in.gor | merge -s source.gor"},
+            {"merge", "gor in.gor | merge -e NA part.gor | where Extra = 'NA' | select Chrom,Pos,Word"},
             {"join", "gor in.gor | join -snpsnp other.gor"},
             {"leftjoin", "gor in.gor | leftjoin -snpsnp other.gor"},
             // Columns dropped before a step that says what it reads.
@@ -95,7 +103,8 @@ public class NativeVsOldCommandTest {
      * gorpipe's order is had with -c naming the columns, as the -c queries above check.
      */
     private static final Set<String> NATIVE_DIFFERS = Set.of("gor other.gor | merge in.gor",
-            "gor in.gor | merge in.gor");
+            "gor in.gor | merge in.gor", "gor in.gor | merge -i swapped.gor",
+            "gor part.gor | merge -s in.gor", "gor in.gor | merge -s in.gor | select Chrom,Pos,Source");
 
     @Test
     public void theOldOriginalThroughTheAdaptersAnswersAsOldGorpipe() throws IOException {
@@ -248,6 +257,19 @@ public class NativeVsOldCommandTest {
                    .append(c[2]).append('\t').append(c[3]).append('\n');
         }
         Files.writeString(root.resolve("swapped.gor"), swapped.toString());
+        // Word at the same place as in in.gor, Num typed otherwise, and a column of its own.
+        StringBuilder part = new StringBuilder("#Chrom\tPos\tnum\tFRAC\tWord\tExtra\n");
+        StringBuilder source = new StringBuilder("#Chrom\tPos\tSource\tsource\n");
+        for (int i = 0; i < 30; i++) {
+            String chrom = i < 20 ? "chr1" : "chr2";
+            int pos = 95 + i * 7;
+            part.append(chrom).append('\t').append(pos).append("\tn").append(i % 4).append('\t')
+                .append(i % 3).append('\t').append(i % 2 == 0 ? "apple" : "kiwi").append('\t')
+                .append(i * 3).append('\n');
+            source.append(chrom).append('\t').append(pos).append("\ts").append(i).append("\tt\n");
+        }
+        Files.writeString(root.resolve("part.gor"), part.toString());
+        Files.writeString(root.resolve("source.gor"), source.toString());
         StringBuilder other = new StringBuilder("#Chrom\tPos\tTag\n");
         for (int i = 0; i < 20; i++) {
             other.append(i < 12 ? "chr1" : "chr2").append('\t').append(100 + i * 10).append('\t')

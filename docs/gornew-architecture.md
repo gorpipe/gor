@@ -466,8 +466,9 @@ refined, its entry here is updated rather than a new one added.
      such rows by the columns named, as old gorpipe does: as text, `:n` as numbers (an empty cell
      is NaN, other text not a number is an error), `:r` reversed; rows still level go left
      first. When both inputs have the same columns, `-c` naming every column after Pos gives old
-     gorpipe's order. MERGE with -s, -i, -u or -e, or a `-c` column the right input holds at
-     another place, runs on old gorpipe and so keeps its order. `NativeVsOldCommandTest`
+     gorpipe's order. A `-c` column the right input holds at another place runs on old gorpipe
+     and so keeps its order. MERGE's other options, -s, -i, -u and -e, are native and pick
+     columns as old gorpipe does: each from the first of its name on a side, regardless of case. `NativeVsOldCommandTest`
      compares `-c` with old gorpipe, at several batch sizes, and lists the queries that differ
      without it.
 4. **Batches always.** Every operator — adapter or native — consumes and produces batches of rows,
@@ -586,8 +587,8 @@ refined, its entry here is updated rather than a new one added.
 
 - `merge -c` on a decimal column an Arrow file types, read as text, builds a String per cell
   for rows level in position, as no allocation-free decimal writer exists yet.
-- ATMAX/ATMIN with options (-s, -last, -gc, CHROM/GENOME bins) and MERGE with -s, -i, -u or -e
-  run on old gorpipe; gornew implements the plain forms and `merge -c`.
+- ATMAX/ATMIN with options (-s, -last, -gc, CHROM/GENOME bins) run on old gorpipe; gornew
+  implements the plain forms.
 - VARJOIN with -ir, -xl/-xr, -xcis, -p, -s or -stdin runs on old gorpipe. The native form keeps
   old gorpipe's reading rules, quirks included, so it answers the same: a right variant whose Ref
   reaches back further than `-maxseg` can be passed over as the left side moves on, and

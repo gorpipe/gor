@@ -68,7 +68,8 @@ public final class LogicalPlanRewriter {
             return new GroupWindow(children.get(0), g.mode(), g.binSize(), g.aggs(),
                     g.groupCols(), g.setLen(), g.sep());
         }
-        if (plan instanceof Merge m) return new Merge(children.get(0), children.get(1), m.tieCols());
+        if (plan instanceof Merge m) return new Merge(children.get(0), children.get(1), m.tieCols(),
+                m.intersect(), m.addSource(), m.emptyValue());
         if (plan instanceof Write w) return new Write(children.get(0), w.path());
         if (plan instanceof Sort s) {
             // Likewise: the one-argument constructor means GENOME with no tie-breakers, which is

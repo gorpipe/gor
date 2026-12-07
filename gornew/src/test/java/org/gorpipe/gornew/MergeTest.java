@@ -111,8 +111,47 @@ public class MergeTest {
     }
 
     /**
-     * A MERGE gornew cannot answer as old gorpipe does is left to old gorpipe: other options, a
-     * second -c, -c on Chrom or Pos, a name not in the left input, or one the right input holds
+     * The columns, as old gorpipe has them: the left's then the right's own, or with -i those
+     * both have in the right's order; a side's missing columns hold -e's value; -s adds Source.
+     */
+    @Test
+    public void optionsChooseTheColumnsAndFillTheMissingOnes() {
+        Schema ls = Schema.ordered(List.of(new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT), new Field("A", DataType.STRING),
+                new Field("B", DataType.INT)));
+        Schema rs = Schema.ordered(List.of(new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT), new Field("C", DataType.STRING),
+                new Field("a", DataType.STRING)));
+        MemoryDataSource a = new MemoryDataSource(ls, List.of(RecordBatch.of(ls,
+                List.of((ColumnVector) new StringColumn(new String[]{"chr1", "chr1"}),
+                        new IntColumn(new int[]{100, 300}),
+                        new StringColumn(new String[]{"a1", "a3"}),
+                        new IntColumn(new int[]{1, 3})), 2)));
+        MemoryDataSource b = new MemoryDataSource(rs, List.of(RecordBatch.of(rs,
+                List.of((ColumnVector) new StringColumn(new String[]{"chr1"}),
+                        new IntColumn(new int[]{200}),
+                        new StringColumn(new String[]{"c2"}),
+                        new StringColumn(new String[]{"r2"})), 1)));
+        ExecutionContext ctx = new ExecutionContext() {
+            public Path projectRoot() { return Paths.get("."); }
+            public int parallelism() { return 1; }
+            public String queryId() { return "t"; }
+            public DataSource open(String path) { return path.equals("a") ? a : b; }
+        };
+        assertEquals(List.of("chr1\t100\ta1\t1\t", "chr1\t200\tr2\t\tc2", "chr1\t300\ta3\t3\t"),
+                run(ctx, "gor a | merge -u b"));
+        assertEquals(List.of("chr1\t100\ta1\t1\tNA\tL", "chr1\t200\tr2\tNA\tc2\tR",
+                "chr1\t300\ta3\t3\tNA\tL"), run(ctx, "gor a | merge -s -e NA b"));
+        assertEquals(List.of("chr1\t100\ta1", "chr1\t200\tr2", "chr1\t300\ta3"),
+                run(ctx, "gor a | merge -i b"));
+        var logical = new QueryParser(ctx).parse("gor a | merge -s -i b");
+        assertEquals(List.of("Chrom", "Pos", "a", "Source"),
+                logical.schema().fields().stream().map(Field::name).toList());
+    }
+
+    /**
+     * A MERGE gornew cannot answer as old gorpipe does is left to old gorpipe: an unknown or
+     * repeated option, a quoted -e, a second -c, -c on Chrom or Pos, a name not in the left input, or one the right input holds
      * at another place — old gorpipe compares the right row's cell at the left column's place.
      * Old gorpipe is not here, so they are refused rather than run differently.
      */
@@ -132,7 +171,7 @@ public class MergeTest {
             public String queryId() { return "t"; }
             public DataSource open(String path) { return path.equals("s") ? s : a; }
         };
-        for (String q : List.of("gor a | merge -s a", "gor a | merge -i a", "gor a | merge -e x a",
+        for (String q : List.of("gor a | merge -x a", "gor a | merge -s -s a", "gor a | merge -e 'x' a",
                 "gor a | merge -c Name -c Num a", "gor a | merge -c Pos a", "gor a | merge -c Chrom a",
                 "gor a | merge -c Other a", "gor a | merge -c Name s")) {
             try {

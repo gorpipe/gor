@@ -13,7 +13,7 @@ import java.util.List;
 
 /**
  * The input laid out to a wider schema: each column taken from where it is in the input, and a
- * column the input does not have left empty. Nothing is copied; the input's vectors are reused.
+ * column the input does not have left empty, or holding a value given for it. Nothing is copied; the input's vectors are reused.
  *
  * What MERGE does to two inputs with different columns, so that both reach it in one shape.
  */
@@ -22,14 +22,24 @@ public final class AlignExec implements PhysicalPlan {
     private final PhysicalPlan input;
     private final int[] layout;
     private final Schema outSchema;
+    private final String[] fill;
 
     /**
      * @param layout for each output column, its position in the input, or -1 for none
      */
     public AlignExec(PhysicalPlan input, int[] layout, Schema outSchema) {
+        this(input, layout, outSchema, new String[layout.length]);
+    }
+
+    /**
+     * @param fill for each output column the input does not have, the value it holds in every
+     *             row; null for empty
+     */
+    public AlignExec(PhysicalPlan input, int[] layout, Schema outSchema, String[] fill) {
         this.input = input;
         this.layout = layout.clone();
         this.outSchema = outSchema;
+        this.fill = fill.clone();
     }
 
     @Override
@@ -66,8 +76,9 @@ public final class AlignExec implements PhysicalPlan {
                 RecordBatch b = in.next();
                 int n = b.rowCount();
                 List<ColumnVector> columns = new ArrayList<>(layout.length);
-                for (int at : layout) {
-                    columns.add(at >= 0 ? b.column(at) : ConstantColumn.ofString(null, n));
+                for (int j = 0; j < layout.length; j++) {
+                    int at = layout[j];
+                    columns.add(at >= 0 ? b.column(at) : ConstantColumn.ofString(fill[j], n));
                 }
                 return DerivedRecordBatch.of(outSchema, columns, n, b);
             }

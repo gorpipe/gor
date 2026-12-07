@@ -642,11 +642,11 @@ public final class QueryParser {
     }
 
     /**
-     * MERGE. gornew implements {@code merge <file>} and {@code merge -c <cols> <file>}; any other
-     * option — -s, -i, -u, -e — runs on old gorpipe through its adapter. So does a -c that old
-     * gorpipe reads in a way gornew does not: a column given by number, range or wildcard, or one
-     * the right side does not have at the same place as the left, since old gorpipe compares
-     * whatever the right side has there.
+     * MERGE. gornew implements its options -s, -i, -u, -e and -c. A MERGE old gorpipe reads in a
+     * way gornew does not runs on old gorpipe through its adapter: a -c column given by number,
+     * range or wildcard, one not among the merged columns, or one the right side does not have at
+     * the same place as the left, since old gorpipe compares whatever the right side has there;
+     * an input that is not genomically ordered (NOR), or one of more than a thousand columns.
      *
      * Rows at the same position go left first, or in the order of the -c columns: unlike old
      * gorpipe, which orders them by the rest of their text without -c.
@@ -657,7 +657,7 @@ public final class QueryParser {
         if (plan != null) return plan;
         if (oldCommands == null) {
             throw new IllegalArgumentException("MERGE " + args
-                    + ": only merge [-c <cols>] <file> is implemented natively, and old gorpipe is not on the classpath");
+                    + ": this merge is not implemented natively, and old gorpipe is not on the classpath");
         }
         return oldCommand(input, "merge", args);
     }
@@ -668,39 +668,61 @@ public final class QueryParser {
         List<String> toks = tokenizeArgs(args.trim());
         String path = null;
         String cols = null;
+        String empty = null;
+        Set<String> flags = new HashSet<>();
         for (int i = 0; i < toks.size(); i++) {
             String t = toks.get(i);
-            if (t.equals("-c")) {
-                if (cols != null || i + 1 >= toks.size()) return null;
-                cols = toks.get(++i);
+            if (t.equals("-c") || t.equals("-e")) {
+                if (i + 1 >= toks.size() || (t.equals("-c") ? cols : empty) != null) return null;
+                if (t.equals("-c")) cols = toks.get(++i);
+                else empty = toks.get(++i);
+            } else if (t.equals("-s") || t.equals("-i") || t.equals("-u")) {
+                if (!flags.add(t)) return null;
             } else if (t.startsWith("-") || path != null) {
                 return null;
             } else {
                 path = t;
             }
         }
-        if (path == null) return null;
+        if (path == null || (empty != null && hasQuoting(empty))) return null;
         DataSource src = ctx.open(path);
         LogicalPlan right = new Scan(path, src);
-        if (cols == null) return new Merge(input, right);
         Schema ls = input.schema();
         Schema rs = right.schema();
+        // Old gorpipe matches only the first thousand columns' names.
+        if (ls.size() > 1000 || rs.size() > 1000 || !rs.genomicOrdered()) return null;
         List<SortCol> tie = new ArrayList<>();
-        for (String spec : cols.split(",", -1)) {
-            SortCol c = SortCol.parse(spec);
-            String name = c.name();
-            if (name.isEmpty() || !name.matches("[A-Za-z_][A-Za-z0-9_]*")) return null;
-            int at = -1;
-            for (int k = 0; k < ls.size(); k++) {
-                if (ls.field(k).name().equalsIgnoreCase(name)) {
-                    if (at >= 0) return null;
-                    at = k;
+        if (cols != null) {
+            for (String spec : cols.split(",", -1)) {
+                SortCol c = SortCol.parse(spec);
+                String name = c.name();
+                if (name.isEmpty() || !name.matches("[A-Za-z_][A-Za-z0-9_]*")) return null;
+                int at = -1;
+                for (int k = 0; k < ls.size(); k++) {
+                    if (ls.field(k).name().equalsIgnoreCase(name)) {
+                        if (at >= 0) return null;
+                        at = k;
+                    }
                 }
+                if (at < 2 || at >= rs.size() || !rs.field(at).name().equalsIgnoreCase(name)) return null;
+                tie.add(new SortCol(ls.field(at).name(), c.reverse(), c.numeric()));
             }
-            if (at < 2 || at >= rs.size() || !rs.field(at).name().equalsIgnoreCase(name)) return null;
-            tie.add(new SortCol(ls.field(at).name(), c.reverse(), c.numeric()));
         }
-        return new Merge(input, right, tie);
+        Merge merge = new Merge(input, right, tie, flags.contains("-i"), flags.contains("-s"),
+                empty == null ? "" : empty);
+        // The -c columns are compared in the merged rows, so each must be one of them, by name,
+        // and come from the same column of both sides.
+        if (!tie.isEmpty()) {
+            Schema out = merge.schema();
+            int[] la = merge.leftLayout();
+            int[] ra = merge.rightLayout();
+            for (SortCol c : tie) {
+                int j = out.indexOf(c.name());
+                int at = ls.indexOf(c.name());
+                if (j < 0 || la[j] != at || ra[j] != at) return null;
+            }
+        }
+        return merge;
     }
 
     private LogicalPlan parseJoin(LogicalPlan input, String args, boolean leftOuter) {

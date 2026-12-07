@@ -104,10 +104,11 @@ public class QueryPlanner {
             Schema out = m.schema();
             Schema ls = m.left().schema();
             Schema rs = m.right().schema();
-            int[] leftAt = Merge.layout(out, ls);
-            int[] rightAt = Merge.layout(out, rs);
-            PhysicalPlan left = aligned(plan(m.left()), leftAt, ls, out);
-            PhysicalPlan right = aligned(plan(m.right()), rightAt, rs, out);
+            String empty = m.emptyValue().isEmpty() ? null : m.emptyValue();
+            PhysicalPlan left = aligned(plan(m.left()), m.leftLayout(), ls, out,
+                    fills(out.size(), empty, m.sourceColumn(), "L"));
+            PhysicalPlan right = aligned(plan(m.right()), m.rightLayout(), rs, out,
+                    fills(out.size(), empty, m.sourceColumn(), "R"));
             int n = m.tieCols().size();
             int[] tieCols = new int[n];
             boolean[] reverse = new boolean[n];
@@ -160,15 +161,27 @@ public class QueryPlanner {
     }
 
     /**
+     * A side of a MERGE laid out to the merged schema, unless it already is: a column it lacks
+     * is {@code fill}'s value there, or empty.
+     */
+    private static PhysicalPlan aligned(PhysicalPlan side, int[] at, Schema own, Schema out, String[] fill) {
+        boolean same = own.size() == out.size();
+        for (int j = 0; same && j < at.length; j++) same = at[j] == j;
+        return same ? side : new org.gorpipe.gornew.physical.AlignExec(side, at, out, fill);
+    }
+
+    /** What a MERGE side holds in the columns it lacks: {@code empty}, and its name as Source. */
+    private static String[] fills(int n, String empty, int source, String side) {
+        String[] fill = new String[n];
+        java.util.Arrays.fill(fill, empty);
+        if (source >= 0) fill[source] = side;
+        return fill;
+    }
+
+    /**
      * The input's batches under new column names — what a command that only renames columns,
      * RENAME or PREFIX, does. The columns themselves are handed on as they are.
      */
-    /** A side of a MERGE laid out to the merged schema, unless it already is. */
-    private static PhysicalPlan aligned(PhysicalPlan side, int[] at, Schema own, Schema out) {
-        boolean same = own.size() == out.size();
-        for (int j = 0; same && j < at.length; j++) same = at[j] == j;
-        return same ? side : new org.gorpipe.gornew.physical.AlignExec(side, at, out);
-    }
 
     public static PhysicalPlan renamed(PhysicalPlan input, Schema out) {
         int[] same = new int[out.size()];
