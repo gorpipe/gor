@@ -388,7 +388,10 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
         } catch (GorSourceChangedException e) {
             // The dictionary was replaced while we read it (ENGKNOW-4312). Read the new one from the start, once.
             log.info("Dictionary {} changed during read, reading it again", table.getPath());
-            return readLines(needsRelativize);
+            // The header (line filter, source column, serial) and the id are of the new dictionary too.
+            table.reloadMeta();
+            String newSerial = table.getProperty(TableHeader.HEADER_SERIAL_KEY);
+            return readLines(newSerial == null || TableHeader.NO_SERIAL.equals(newSerial));
         }
     }
 

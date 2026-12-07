@@ -142,6 +142,14 @@ public class UTestGordReadBehaviour {
     }
 
     @Test
+    public void untaggedOuterWithTaggedNestedAndPlainFile() throws IOException {
+        // The nested dictionary's rows have a source column, so the outer one has it too: the plain file must get
+        // the same column, not a second one.
+        write("outer.gord", "t.gord\n");
+        Assert.assertEquals(run("gor t.gord c.gor"), run("gor outer.gord c.gor"));
+    }
+
+    @Test
     public void bucketHidesDeletedEntry() {
         Assert.assertEquals("Chrom\tPos\tval\tPN\nchr1\t1\ta\tA\nchr1\t2\tb\tB\nchr2\t1\ta2\tA\n", run("gor bucketed.gord"));
     }

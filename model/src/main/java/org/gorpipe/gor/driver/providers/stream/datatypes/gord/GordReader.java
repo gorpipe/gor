@@ -74,7 +74,9 @@ public final class GordReader {
             }
         }
         GenomicIterator iterator = entryOptions.getIterator();
-        iterator.setSourceAlreadyInserted(selection.insertSource);
+        // The merge may have inserted a source column without this dictionary asking for one (a tagged nested
+        // dictionary): keep that.
+        iterator.setSourceAlreadyInserted(selection.insertSource || iterator.isSourceAlreadyInserted());
         return selection.headerOnly ? new HeaderOnlyIterator(iterator) : iterator;
     }
 
