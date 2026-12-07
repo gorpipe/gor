@@ -109,6 +109,53 @@ public class ArrowLineIngestTest {
     }
 
     @Test
+    public void cellsOfEveryLengthAroundAWordAreLaidOutWhole() {
+        // Lengths either side of the eight bytes a cell is copied in, over a row count that is not
+        // a whole number of null-bit bytes.
+        int[] lengths = {0, 1, 7, 8, 9, 17, 16, 15, 0, 3, 24};
+        Schema schema = Schema.of(List.of(new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT), new Field("A", DataType.STRING),
+                new Field("B", DataType.STRING)));
+        ArrowRowModel model = new ArrowRowModel();
+        List<String> a = new java.util.ArrayList<>();
+        List<String> bs = new java.util.ArrayList<>();
+        try (RowModel.BatchBuilder b = model.newBuilder(schema, 16)) {
+            for (int r = 0; r < lengths.length; r++) {
+                String av = "abcdefghijklmnopqrstuvwxyz".substring(0, lengths[r]);
+                String bv = "0123456789ABCDEFGHIJKLMNOP".substring(0, lengths[lengths.length - 1 - r]);
+                a.add(av.isEmpty() ? null : av);
+                bs.add(bv.isEmpty() ? null : bv);
+                assertTrue(append(b, r, "chr1\t" + (r + 1) + "\t" + av + "\t" + bv));
+            }
+            try (RecordBatch batch = b.build(lengths.length)) {
+                assertEquals(a, strings(batch, 2));
+                assertEquals(bs, strings(batch, 3));
+                for (int r = 0; r < lengths.length; r++) {
+                    assertEquals(lengths[r] == 0, batch.column(2).isNull(r));
+                    assertEquals(r + 1, batch.column(1).getInt(r));
+                }
+            }
+        }
+        assertEquals("every buffer released", 0, model.allocatedBytes());
+        model.close();
+    }
+
+    @Test
+    public void aCellEndingNearTheEndOfItsLinesIsCopiedWithoutReadingPastThem() {
+        byte[] src = "0123456789abcdefXYZ".getBytes(StandardCharsets.US_ASCII);
+        try (org.apache.arrow.memory.BufferAllocator alloc = ArrowMemory.newRoot();
+             org.apache.arrow.memory.ArrowBuf buf = alloc.buffer(64)) {
+            buf.setZero(0, 64);
+            // The last 11 bytes: one word, then three bytes too few for another.
+            ArrowRowModel.copyCell(src, 8, 11, buf.memoryAddress());
+            byte[] out = new byte[11];
+            buf.getBytes(0, out);
+            assertEquals("89abcdefXYZ", new String(out, StandardCharsets.US_ASCII));
+            assertEquals("nothing written past the cell", 0, buf.getByte(11));
+        }
+    }
+
+    @Test
     public void textFilesReadTheSameUnderEveryModelAndBatchSize() throws IOException {
         Path root = tmp.getRoot().toPath();
         StringBuilder rows = new StringBuilder("##types:S,I,S,I,D\n#Chrom\tPos\tGene\tDepth\tScore\n");

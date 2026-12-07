@@ -895,6 +895,10 @@ public final class ArrowRowModel implements RowModel {
          * nothing but nulls waits for a value, as it would have then too.
          */
         private void layOutLines() {
+            if (ArrowColumns.Raw.UNCHECKED) {
+                layOutLinesUnchecked();
+                return;
+            }
             int width = schema.size();
             int rows = lineRows;
             // offsets[0] is never written, so stays 0.
@@ -942,6 +946,76 @@ public final class ArrowRowModel implements RowModel {
                     java.lang.foreign.MemorySegment.copy(bits, 0,
                             ArrowColumns.Raw.view(v.getValidityBuffer()), java.lang.foreign.ValueLayout.JAVA_BYTE, 0,
                             bitBytes);
+                    v.setLastSet(rows - 1);
+                } catch (RuntimeException e) {
+                    v.close();
+                    throw e;
+                }
+                asText[c] = declared != DataType.STRING;
+                vectors.set(c, v);
+                filled[c] = rows;
+            }
+            lineRows = 0;
+            lineUsed = 0;
+            returnScratch();
+        }
+
+        /**
+         * {@link #layOutLines} straight into the vectors, when Arrow's own bounds checks are off
+         * ({@link ArrowColumns.Raw#UNCHECKED}). A first pass over a column's cell ends sizes it;
+         * the second writes each cell, its offset and its null bit where they go. Gathering the
+         * column on the heap first cost a second copy of every byte, and a call to
+         * {@code System.arraycopy} per cell, which for a cell of a few bytes was most of the copy;
+         * here a cell is moved eight bytes at a time.
+         */
+        private void layOutLinesUnchecked() {
+            int width = schema.size();
+            int rows = lineRows;
+            byte[] block = lineBlock;
+            for (int c = 0; c < width; c++) {
+                int ends = c * capacity;
+                int prev = ends - capacity;
+                long total = 0;
+                int present = 0;
+                for (int r = 0; r < rows; r++) {
+                    int start = c == 0 ? lineStart[r] : lineEnds[prev + r] + 1;
+                    int len = lineEnds[ends + r] - start;
+                    total += len;
+                    if (len > 0) present++;
+                }
+                if (present == 0) {
+                    NullBitmap pending = new NullBitmap(capacity);
+                    for (int r = 0; r < rows; r++) pending.setNull(r);
+                    pendingNulls[c] = pending;
+                    continue;
+                }
+                DataType declared = schema.field(c).type();
+                VarCharVector v = (VarCharVector) newVector(DataType.STRING, schema.field(c).name());
+                try {
+                    // Eight bytes over, for the last cell's word copy to run into.
+                    v.allocateNew(total + WORD_BYTES, Math.max(capacity, rows));
+                    long data = v.getDataBuffer().memoryAddress();
+                    long offsets = v.getOffsetBuffer().memoryAddress();
+                    long validity = v.getValidityBuffer().memoryAddress();
+                    int at = 0;
+                    int bits = 0;
+                    for (int r = 0; r < rows; r++) {
+                        int start = c == 0 ? lineStart[r] : lineEnds[prev + r] + 1;
+                        int len = lineEnds[ends + r] - start;
+                        if (len > 0) {
+                            copyCell(block, start, len, data + at);
+                            at += len;
+                            bits |= 1 << (r & 7);
+                        }
+                        org.apache.arrow.memory.util.MemoryUtil.putInt(offsets + 4L * (r + 1), at);
+                        if ((r & 7) == 7) {
+                            org.apache.arrow.memory.util.MemoryUtil.putByte(validity + (r >>> 3), (byte) bits);
+                            bits = 0;
+                        }
+                    }
+                    if ((rows & 7) != 0) {
+                        org.apache.arrow.memory.util.MemoryUtil.putByte(validity + (rows >>> 3), (byte) bits);
+                    }
                     v.setLastSet(rows - 1);
                 } catch (RuntimeException e) {
                     v.close();
@@ -1014,6 +1088,30 @@ public final class ArrowRowModel implements RowModel {
             for (FieldVector v : vectors) if (v != null) v.close();
         }
     }
+
+    /**
+     * Copies {@code src[from, from + len)} to an address eight bytes at a time. The last word
+     * may run past the cell: into where the next cell goes, which overwrites it, or into the
+     * eight bytes kept spare past the column's end. Only reading past the end of {@code src}
+     * is avoided, a byte at a time.
+     */
+    static void copyCell(byte[] src, int from, int len, long dst) {
+        int k = 0;
+        for (; k + WORD_BYTES <= len; k += WORD_BYTES) {
+            org.apache.arrow.memory.util.MemoryUtil.putLong(dst + k, (long) WORD.get(src, from + k));
+        }
+        if (k == len) return;
+        if (from + k + WORD_BYTES <= src.length) {
+            org.apache.arrow.memory.util.MemoryUtil.putLong(dst + k, (long) WORD.get(src, from + k));
+            return;
+        }
+        for (; k < len; k++) org.apache.arrow.memory.util.MemoryUtil.putByte(dst + k, src[from + k]);
+    }
+
+    private static final int WORD_BYTES = 8;
+
+    private static final java.lang.invoke.VarHandle WORD = java.lang.invoke.MethodHandles
+            .byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.nativeOrder());
 
     /** True when the range spells "true", case-insensitively. */
     private static boolean isTrue(CharSequence line, int from, int to) {
