@@ -270,15 +270,19 @@ public class NativeVsOldCommandTest {
         }
     }
 
-    /** A WRITE with options runs on old gorpipe, and writes the file old gorpipe writes. */
+    /** WRITE runs on old gorpipe, and writes the file, and the .meta, old gorpipe writes. */
     @Test
-    public void writeWithOptionsWritesWhatOldGorpipeWrites() throws IOException {
+    public void writeWritesWhatOldGorpipeWrites() throws IOException {
         Path root = fixture();
-        old(root, "gor in.gor | write -c old.gor");
-        for (String model : MODELS) {
-            gornew(root, "gor in.gor | write -c " + model + ".gor", model, Set.of());
-            assertEquals(model, Files.readAllLines(root.resolve("old.gor")), Files.readAllLines(root.resolve(model + ".gor")));
-            assertTrue(model, Files.exists(root.resolve(model + ".gor.meta")));
+        for (String opts : List.of("", "-c ")) {
+            old(root, "gor in.gor | write " + opts + "old.gor");
+            for (String model : MODELS) {
+                gornew(root, "gor in.gor | write " + opts + model + ".gor", model, Set.of());
+                assertEquals(opts + model, Files.readAllLines(root.resolve("old.gor")),
+                        Files.readAllLines(root.resolve(model + ".gor")));
+                assertEquals(opts + model, metaWithoutQuery(root.resolve("old.gor.meta")),
+                        metaWithoutQuery(root.resolve(model + ".gor.meta")));
+            }
         }
         gornew(root, "gor in.gor | write -link l.gor.link linked.gorz", "heap", Set.of());
         assertTrue(Files.readString(root.resolve("l.gor.link")).contains("linked.gorz"));
@@ -322,6 +326,13 @@ public class NativeVsOldCommandTest {
         List<String> nor = new ArrayList<>(out.size());
         for (String line : out) nor.add(line.split("\t", 3)[2]);
         return nor;
+    }
+
+    /** A .meta file's lines but the query, which names the file written. */
+    private static List<String> metaWithoutQuery(Path meta) throws IOException {
+        List<String> out = new ArrayList<>();
+        for (String line : Files.readAllLines(meta)) if (!line.startsWith("## QUERY")) out.add(line);
+        return out;
     }
 
     private static List<String> lines(String text) {

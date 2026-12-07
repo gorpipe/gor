@@ -816,12 +816,19 @@ public final class QueryParser {
      * gorpipe does; read natively, such an option was taken for the file's name.
      */
     /**
-     * WRITE of one file runs natively; any option (-c, -link, -f, -r, -prefix, ...) is old
-     * gorpipe's. Read natively, the options were taken for part of the file's name.
+     * WRITE runs on old gorpipe when it is here, so the file and its side files (.meta with its
+     * line count, MD5 and range; the index; a link file) are old gorpipe's own. Natively run are
+     * a .arrow file, which old gorpipe does not write, and, without old gorpipe, one file with no
+     * options, which has no .meta. Read natively, options
+     * were taken for part of the file's name.
      */
     private LogicalPlan parseWrite(LogicalPlan input, String args) {
         List<String> toks = tokenizeArgs(args.trim());
-        if (toks.size() == 1 && !toks.get(0).startsWith("-")) return new Write(input, stripQuotes(toks.get(0)));
+        boolean plain = toks.size() == 1 && !toks.get(0).startsWith("-");
+        // Arrow is gornew's own; old gorpipe does not write it.
+        if (plain && (oldCommands == null || stripQuotes(toks.get(0)).toLowerCase(java.util.Locale.ROOT).endsWith(".arrow"))) {
+            return new Write(input, stripQuotes(toks.get(0)));
+        }
         if (oldCommands == null) {
             throw new IllegalArgumentException("WRITE " + args
                     + ": these options are not implemented natively, and old gorpipe is not on the classpath");
