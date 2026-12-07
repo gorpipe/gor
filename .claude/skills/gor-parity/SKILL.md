@@ -32,7 +32,7 @@ cd "$(git rev-parse --show-toplevel)"
 Run the query through old gorpipe:
 
 ```bash
-./gortools/build/install/gor-scripts/bin/gorpipe "<QUERY>" > /tmp/gor-parity-old.tsv
+./gorscripts/build/install/gorscripts/bin/gorpipe "<QUERY>" > /tmp/gor-parity-old.tsv
 ```
 
 Run the query through new gornew:
