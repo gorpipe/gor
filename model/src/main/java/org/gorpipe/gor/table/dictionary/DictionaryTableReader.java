@@ -123,6 +123,11 @@ public class DictionaryTableReader<T extends DictionaryEntry> extends TableInfoB
         return new DictionaryFilter<>(this, tableEntries);
     }
 
+    /** The entries were read (they are read on first use). */
+    public boolean isLoaded() {
+        return tableEntries.isLoaded();
+    }
+
     public List<T> getEntries() {
         return tableEntries.getEntries();
     }

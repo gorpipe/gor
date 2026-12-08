@@ -48,7 +48,7 @@ public class NordIteratorFactory implements StreamSourceIteratorFactory {
         NorDictionaryTable table = new NorDictionaryTable(dictionary.getUrl(), fileReader);
         String[] tags = options.tags() != null ? options.tags().toArray(String[]::new) : null;
         return new NordIterator(table, tags, options.sourceColumnName() != null ? options.sourceColumnName() : "",
-                options.silentTagFilter(), options.readEntryHeaders());
+                options.silentTagFilter(), options.readEntryHeaders(), true);
     }
 
     @Override
