@@ -145,9 +145,16 @@ public final class GordReader {
 
         String contentRoot = table.getContentRootPath();
         String projectPath = table.getProjectPath();
+        // A remote dictionary must not read local files (the legacy Dictionary.resetFilePath refused them too).  Remote
+        // as the query named it, as read, or where its entries resolve (a link's target).
+        boolean remote = !PathUtils.isLocal(path) || !PathUtils.isLocal(table.getPath()) || !PathUtils.isLocal(contentRoot);
         List<Entry> entries = new ArrayList<>(selected.size());
         for (DictionaryEntry e : selected) {
-            String content = PathUtils.relativize(projectPath, PathUtils.resolve(contentRoot, e.getContentRelative()));
+            String written = e.getContentRelative();
+            if (remote && PathUtils.isLocal(written) && PathUtils.isAbsolutePath(written)) {
+                throw new GorResourceException("Local paths in remote dictionaries not allowed: " + written, path);
+            }
+            String content = PathUtils.relativize(projectPath, PathUtils.resolve(contentRoot, written));
             Set<String> entryTags = new TagSet(e.getTags());
             Collection<String> deletedTags = e.isSourceInserted()
                     ? table.getBucketDeletedFiles(PathUtils.getFileName(e.getContent())) : null;
