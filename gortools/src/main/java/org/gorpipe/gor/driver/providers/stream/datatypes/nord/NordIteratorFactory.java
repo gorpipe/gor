@@ -11,7 +11,6 @@ import org.gorpipe.gor.driver.providers.stream.FileMetaIterator;
 import org.gorpipe.gor.driver.providers.stream.StreamSourceFile;
 import org.gorpipe.gor.driver.providers.stream.StreamSourceIteratorFactory;
 import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
-import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GenomicIterator;
 import org.gorpipe.gor.model.GenomicIteratorBase;
@@ -42,15 +41,21 @@ public class NordIteratorFactory implements StreamSourceIteratorFactory {
             throw new GorResourceException("A dictionary is read through a query, not on its own: " + reference.getUrl(),
                     reference.getUrl());
         }
+        if (dictionary.getSession() == null) {
+            // NordIterator.init reads the entries with the session's file reader.
+            throw new GorResourceException("A .nord dictionary is read in a query session: " + reference.getUrl(),
+                    reference.getUrl());
+        }
         DictionaryOptions options = dictionary.getOptions();
-        FileReader fileReader = dictionary.getSession() != null ? dictionary.getSession().getProjectContext().getFileReader()
-                : new DriverBackedFileReader(dictionary.getSecurityContext(), dictionary.getCommonRoot(), dictionary.queryTime);
+        FileReader fileReader = dictionary.getSession().getProjectContext().getFileReader();
         String[] tags = options.tags() != null ? options.tags().toArray(String[]::new) : null;
+        // The reload time includes building the table (link resolution, header read).
+        long loadStart = System.nanoTime();
         // A table provider's selection if one serves the table, the table file otherwise.
         NordSource source = NordSource.open(dictionary.getUrl(), fileReader, tags, options.silentTagFilter(),
-                dictionary.getSession() != null ? dictionary.getSession().getRequestId() : null);
+                dictionary.getSession().getRequestId());
         return new NordIterator(source, tags, options.sourceColumnName() != null ? options.sourceColumnName() : "",
-                options.silentTagFilter(), options.readEntryHeaders(), true);
+                options.silentTagFilter(), options.readEntryHeaders(), true).loadStartedAt(loadStart);
     }
 
     @Override

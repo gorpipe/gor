@@ -81,6 +81,7 @@ public class NordIterator extends GenomicIteratorBase {
 
     private GorSession gorSession;
     private final Set<String> nestedIterators;
+    private long loadStart = -1;
 
     /**
      * Nor dictionary constructor. Creates an instance of nor dictionary iterator, see class description.
@@ -126,6 +127,15 @@ public class NordIterator extends GenomicIteratorBase {
         this.forceReadOfHeader = forceReadOfHeader;
         this.sourceColumnName = sourceColumnName;
         this.nestedIterators = nestedIterators;
+    }
+
+    /**
+     * When the table's load started ({@link System#nanoTime()}), for the reload time: the caller built the table
+     * before this iterator.  Without it the time starts in {@link #init}.
+     */
+    public NordIterator loadStartedAt(long nanoTime) {
+        this.loadStart = nanoTime;
+        return this;
     }
 
     @Override
@@ -180,7 +190,7 @@ public class NordIterator extends GenomicIteratorBase {
         // A table file is loaded per query, so every .nord read from the file is a reload (ENGKNOW-4386), also when the
         // selection fails after the load (an unknown tag, a missing entry); a table provider's selection is served, not
         // loaded.
-        long start = System.nanoTime();
+        long start = loadStart >= 0 ? loadStart : System.nanoTime();
         List<NordSource.Entry> entries;
         try {
             entries = nordDict.select(filterEntries, ignoreMissingEntries);
@@ -227,8 +237,10 @@ public class NordIterator extends GenomicIteratorBase {
             // Get the file path from entry
             String fileName = activeEntry.contentReal();
             if (DataUtil.isNord(fileName)) {
+                long nestedLoadStart = System.nanoTime();
                 var newnordDict = NordSource.open(fileName, this.fileReader, filterEntries, ignoreMissingEntries, gorSession.getRequestId());
-                activeIterator = new NordIterator(newnordDict, filterEntries, "", ignoreMissingEntries, forceReadOfHeader, true, nestedIterators);
+                activeIterator = new NordIterator(newnordDict, filterEntries, "", ignoreMissingEntries, forceReadOfHeader, true, nestedIterators)
+                        .loadStartedAt(nestedLoadStart);
             } else {
                 activeIterator = new NorInputSource(fileName, this.fileReader, false, this.forceReadOfHeader, 0, false, false, true);
             }
