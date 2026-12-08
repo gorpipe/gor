@@ -440,6 +440,37 @@ public class UTestGorDictionaryTableVersioned {
         Assert.assertFalse("Reader should not keep the rolled back entries: " + tags, tags.contains("tagC"));
     }
 
+    @Test
+    public void testRollbackOverOlderVersionClearsReaderEntries() throws IOException {
+        // Versions written before link and table serials were aligned: table serials (5000, 5001) far ahead of the
+        // link serials (1, 2).  A recommit after rolling back v2 gets table serial 5001 again.
+        Path gordFile = createLinkTable("gortable_rollback_older");
+        Files.write(gordFile.resolve("version.v1.gord.meta"), "## SERIAL = 5000\n".getBytes());
+        Files.write(gordFile.resolve("version.v2.gord"), "a.gor\ttagA\nc.gor\ttagC\n".getBytes());
+        Files.write(gordFile.resolve("version.v2.gord.meta"), "## SERIAL = 5001\n".getBytes());
+        Files.write(gordFile.resolve("thedict.gord.link"), ("## SERIAL = 2\n## VERSION = 1\n"
+                + "#FILE\tTIMESTAMP\tMD5\tSERIAL\tINFO\n"
+                + "version.v1.gord\t1734261690790\t\t1\t\n"
+                + "version.v2.gord\t1734305124533\t\t2\t\n").getBytes());
+
+        GorDictionaryTable reader = new GorDictionaryTable.Builder<>(gordFile).build();
+        Assert.assertTrue(reader.getAllActiveTags().contains("tagC"));
+
+        var linkSource = new FileSource(gordFile.resolve("thedict.gord.link").toString());
+        LinkFile link = LinkFile.load(linkSource);
+        link.rollbackLatest();
+        link.save(new DriverBackedFileReader(""));
+        GorDictionaryTable writer = new GorDictionaryTable.Builder<>(gordFile).build();
+        writeInTransaction(writer, "b.gor", "tagZ");
+        Assert.assertEquals("Same serial as the rolled back version", "5001", writer.getProperty("SERIAL"));
+
+        reader.reloadLatest();
+
+        Set<String> tags = reader.getAllActiveTags();
+        Assert.assertTrue("Reader should see the new version's entries: " + tags, tags.contains("tagZ"));
+        Assert.assertFalse("Reader should not keep the rolled back entries: " + tags, tags.contains("tagC"));
+    }
+
     private Path createLinkTable(String tableName) throws IOException {
         Path gordFile = tableWorkDir.resolve(tableName + ".gord");
         Files.createDirectory(gordFile);

@@ -329,6 +329,10 @@ public abstract class TableInfoBase implements TableInfo {
             if (latest != null && !isSamePath(latest, this.path)) {
                 log.debug("Link table {} moved from {} to {}", getName(), this.path, latest);
                 this.path = latest;
+                // Serial unknown until reload reads the new version: readers then drop what they loaded for the old
+                // one (as reloadForce), even if both versions have the same serial (link rollback over versions
+                // written before table and link serials were aligned).
+                this.header.setProperty(TableHeader.HEADER_SERIAL_KEY, TableHeader.NO_SERIAL);
                 resetId();  // The id is based on the version path.
             }
         }
