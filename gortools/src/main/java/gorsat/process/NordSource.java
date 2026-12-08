@@ -44,6 +44,9 @@ public interface NordSource {
      */
     List<Entry> select(String[] filterEntries, boolean ignoreMissing);
 
+    /** The entries were loaded from the .nord file (not served by a table provider). */
+    boolean loadedFromFile();
+
     /**
      * Open a nor dictionary: table providers first, the .nord file if none serves it (default).
      */
@@ -81,6 +84,7 @@ public interface NordSource {
         @Override public String[] getColumns() { return table.getColumns(); }
         @Override public boolean getLineFilter() { return table.getLineFilter(); }
         @Override public boolean isValidateFiles() { return table.isValidateFiles(); }
+        @Override public boolean loadedFromFile() { return table.isLoaded(); }
 
         @Override
         public List<Entry> select(String[] filterEntries, boolean ignoreMissing) {
@@ -111,6 +115,7 @@ public interface NordSource {
         }
 
         @Override public String[] getColumns() { return selection.columns(); }
+        @Override public boolean loadedFromFile() { return false; }
 
         @Override
         public boolean getLineFilter() {

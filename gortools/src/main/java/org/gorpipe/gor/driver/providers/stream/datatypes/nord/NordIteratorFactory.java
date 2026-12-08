@@ -50,7 +50,7 @@ public class NordIteratorFactory implements StreamSourceIteratorFactory {
         NordSource source = NordSource.open(dictionary.getUrl(), fileReader, tags, options.silentTagFilter(),
                 dictionary.getSession() != null ? dictionary.getSession().getRequestId() : null);
         return new NordIterator(source, tags, options.sourceColumnName() != null ? options.sourceColumnName() : "",
-                options.silentTagFilter(), options.readEntryHeaders());
+                options.silentTagFilter(), options.readEntryHeaders(), true);
     }
 
     @Override
