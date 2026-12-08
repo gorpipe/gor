@@ -6,6 +6,8 @@ import org.gorpipe.exceptions.GorDataException;
 import org.gorpipe.exceptions.GorException;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.DataSource;
+import org.gorpipe.gor.driver.linkfile.LinkFile;
+import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
 import org.gorpipe.gor.driver.meta.DataType;
 import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GorOptions;
@@ -18,6 +20,8 @@ import org.gorpipe.gor.util.Util;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.io.IOException;
+import java.util.Objects;
 import java.util.stream.Stream;
 
 import static org.gorpipe.gor.table.util.PathUtils.*;
@@ -41,13 +45,15 @@ public abstract class TableInfoBase implements TableInfo {
     protected static final boolean FORCE_SAME_COLUMN_NAMES = Boolean.parseBoolean(System.getProperty("gor.table.validate.columnNames", "true"));
     public static final String HISTORY_DIR_NAME = "history";
 
-    private String path;                // Path to the tables gord file (currently absolute instead of real for compatibility with older code).
+    private volatile String path;       // Path to the tables gord file (currently absolute instead of real for compatibility with older code).  volatile: a link table moves to its newest version (see reloadLatest).
     private final String folderPath;    // Path to the table folder.  The table folder is hidden folder that sits next to the
                                         // table and contains various files related to it.
     private final String linkPath;      // Path to the link file.
     private final String rootUri;       // uri to table root (just to improve performance when working with uri's).
     private String name;          // Name of the table.
-    protected volatile String id = null;         // Unique id (based on full path (and possibly timestamp), just so we don't always have to refer to full path).  volatile: lazily computed in getId() without synchronization.
+    protected volatile String id = null;         // Unique id (based on full path (and possibly timestamp), just so we don't always have to refer to full path).  volatile: lazily computed in getId().
+    private final Object idLock = new Object();  // Guards path+id moves and the header (re)load, so an id is never published for a path or serial it was not computed from.
+    private long idGeneration = 0;               // Bumped (under idLock) whenever path moves or id is reset; an id computed for an older generation is not published.
 
     protected TableHeader header; // Header info.
 
@@ -115,7 +121,40 @@ public abstract class TableInfoBase implements TableInfo {
     }
 
     protected void setPath(String path) {
-        this.path = path;
+        synchronized (idLock) {
+            if (!Objects.equals(path, this.path)) {
+                this.path = path;
+                resetId();  // The id is based on the path.
+            }
+        }
+    }
+
+    /**
+     * Commit support: bump the serial.  Under idLock, as getId reads the serial under it.
+     */
+    void incrementSerial() {
+        synchronized (idLock) {
+            String oldSerial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
+            this.header.setProperty(TableHeader.HEADER_SERIAL_KEY,
+                    oldSerial != null ? String.valueOf(Long.parseLong(oldSerial) + 1) : "1");
+            resetId();
+        }
+    }
+
+    /**
+     * Commit support: the commit changed the table content and serial, both part of the id, so compute it again (a
+     * link table also moves path, see {@link #setPath}; a non-link table keeps it).
+     */
+    void resetIdAfterCommit() {
+        synchronized (idLock) {
+            resetId();
+        }
+    }
+
+    /** Must hold idLock. */
+    private void resetId() {
+        this.id = null;
+        this.idGeneration++;
     }
 
     @Override
@@ -174,21 +213,45 @@ public abstract class TableInfoBase implements TableInfo {
      * @return ID for the table.
      */
     public String getId() {
-        // Lazy initialization.
-        if (this.id == null) {
-            if (this.header.getProperty(TableHeader.HEADER_SERIAL_KEY) == null) {
-                loadMeta();
+        while (true) {
+            String current = this.id;
+            if (current != null) {
+                return current;
             }
-            String serial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
-            serial = serial != null ? serial : "";
+            // Lazy initialization.  Take path and serial together under idLock (a reload loads the header under it
+            // too, so the serial is never read half loaded), get the source metadata (remote) outside it, and publish
+            // only if the path has not moved meanwhile; else compute again for the new path.
+            String snapshotPath;
+            String serial;
+            long generation;
+            synchronized (idLock) {
+                if (this.id != null) {
+                    return this.id;
+                }
+                if (this.header.getProperty(TableHeader.HEADER_SERIAL_KEY) == null) {
+                    loadMeta();
+                }
+                snapshotPath = this.path;
+                serial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
+                serial = serial != null ? serial : "";
+                generation = this.idGeneration;
+            }
+            String computed;
             try {
-                this.id = this.fileReader.resolveUrl(path).getSourceMetadata().getUniqueId() + serial;
+                computed = this.fileReader.resolveUrl(snapshotPath).getSourceMetadata().getUniqueId() + serial;
             } catch (GorResourceException e) {
                 // Assuming we could not access the source meta.
-                this.id = Util.md5(this.path) + serial;
+                computed = Util.md5(snapshotPath) + serial;
+            }
+            synchronized (idLock) {
+                if (generation == this.idGeneration) {
+                    if (this.id == null) {
+                        this.id = computed;
+                    }
+                    return this.id;
+                }
             }
         }
-        return this.id;
     }
 
     public String getProjectPath() {
@@ -215,11 +278,86 @@ public abstract class TableInfoBase implements TableInfo {
 
     /**
      * Reload from file.
-     * Note:  Reload is called when we open read transaction.
+     * Note:  Reload is called when we open read transaction.  A link (versioned) table stays on the version it has,
+     * see {@link #reloadLatest()}.
      */
     public void reload() {
         log.debug("Loading table {}", getName());
-        loadMeta();
+        synchronized (idLock) {
+            String prevSerial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
+            loadMeta();
+            if (!Objects.equals(prevSerial, this.header.getProperty(TableHeader.HEADER_SERIAL_KEY))) {
+                resetId();  // The id is based on the serial too (another process may have committed).
+            }
+        }
+    }
+
+    /**
+     * Reload from file, and for a link (versioned) table first move to the newest version in the link file.  For
+     * writers, under the table write lock (TableTransaction does this): another writer may have committed a new version
+     * since this object was loaded, and saving over the loaded one would drop that commit.  Fails if the link can not
+     * be read, rather than staying on (and saving over) an old version.
+     */
+    public void reloadLatest() {
+        moveToLatestLinkVersion();
+        reload();
+    }
+
+    private void moveToLatestLinkVersion() {
+        if (linkPath == null) {
+            return;
+        }
+        // Errors propagate (not fileReader.exists, which reports them as "does not exist"): if the link can not be
+        // read, fail rather than stay on, and save over, an old version.
+        // The link file itself (resolveDataSource does not follow links), through the reader's source reference so
+        // the project root, security context and url conversion apply as for any other read.
+        try (var linkSource = fileReader.resolveDataSource(fileReader.createSourceReference(linkPath, false))) {
+            if (linkSource == null) {
+                throw new GorResourceException("No source found for link file " + linkPath, linkPath);
+            }
+            if (!linkSource.exists()) {
+                // A new link table that has not been saved yet.
+                return;
+            }
+            // Simple (V0) link files are cached, and the cache does not see a rewrite by another process (other
+            // node, gormanager CLI).  Drop the cached content so the link is read again.
+            if (linkSource instanceof StreamSource streamSource) {
+                LinkFile.invalidateCachedContent(streamSource);
+            }
+        } catch (IOException e) {
+            throw new GorResourceException("Could not read link file " + linkPath, linkPath, e);
+        }
+        String latest;
+        try (var linkFileSource = resolveGordUrl(linkPath)) {
+            if (linkFileSource == null) {
+                throw new GorResourceException("Could not resolve link file " + linkPath, linkPath);
+            }
+            latest = linkFileSource.getProjectLinkFileContent();
+        }
+        synchronized (idLock) {
+            if (latest != null && !isSamePath(latest, this.path)) {
+                log.debug("Link table {} moved from {} to {}", getName(), this.path, latest);
+                this.path = latest;
+                // Serial unknown until reload reads the new version: readers then drop what they loaded for the old
+                // one (as reloadForce), even if both versions have the same serial (a link rollback followed by a
+                // commit from the version before can reuse the rolled back version's serial).
+                this.header.setProperty(TableHeader.HEADER_SERIAL_KEY, TableHeader.NO_SERIAL);
+                resetId();  // The id is based on the version path.
+            }
+        }
+    }
+
+    /**
+     * The link gives the version as the source resolves it, while after a commit path is formed from the folder path
+     * (can be project relative): compare them resolved against the project, so the same file is not taken as a move
+     * (which would reset the id on every transaction).
+     */
+    private boolean isSamePath(String a, String b) {
+        if (a.equals(b)) {
+            return true;
+        }
+        String projectPath = getProjectPath();
+        return PathUtils.normalize(PathUtils.resolve(projectPath, a)).equals(PathUtils.normalize(PathUtils.resolve(projectPath, b)));
     }
 
     public String getMetaPath() {
@@ -378,7 +516,7 @@ public abstract class TableInfoBase implements TableInfo {
      */
     protected DataSource resolveGordUrl(String path) {
         var source = fileReader.resolveUrl(path);
-        while (source.isDirectory()) {
+        while (source != null && source.isDirectory()) {
             path = source.getPath().resolve(GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME).toString();
             source = fileReader.resolveUrl(path);
         }
