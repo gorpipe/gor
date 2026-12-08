@@ -29,7 +29,9 @@ import java.util.List;
  * {@code BatchOwnershipTest} asserts.
  *
  * Vectors this model did not create are copied in when they arrive, so a batch never mixes Arrow
- * columns with heap ones.
+ * columns with heap ones. The exception is a batch read from text, which keeps the lines it was
+ * read as and lays a column out as an Arrow vector only when something reads it as one
+ * ({@link LineLayout}).
  */
 public final class ArrowRowModel implements RowModel {
 
@@ -292,21 +294,6 @@ public final class ArrowRowModel implements RowModel {
      * on the way in and formatting them again on the way out is work for nothing. An operator
      * writing a computed value uses a typed setter and gets a typed vector, as before.
      */
-    /** The arrays a builder holds a reader's lines in, reused batch after batch on a thread. */
-    private static final class LineScratch {
-        byte[] block;
-        int[] start;
-        int[] ends;
-        byte[] col;
-        int[] offsets;
-        byte[] bits;
-    }
-
-    private static final ThreadLocal<LineScratch> FREE_SCRATCH = new ThreadLocal<>();
-
-    /** Larger line arrays than this are let go after their batch rather than kept for the next. */
-    private static final int MAX_KEPT_LINE_BYTES = 1 << 24;
-
     final class ArrowBuilder implements BatchBuilder {
         private final Schema schema;
         private final int capacity;
@@ -322,16 +309,15 @@ public final class ArrowRowModel implements RowModel {
         private boolean built;
 
         /*
-         * Whole lines handed over by a reader, held until build lays them out a column at a time
-         * (see appendLine). Row r's cells lie in lineBlock from lineStart[r], cell c ending at
-         * lineEnds[c * capacity + r] with a tab between.
+         * Whole lines handed over by a reader (see appendLine). Row r's cells lie in lineBlock
+         * from lineStart[r], cell c ending at lineEnds[c][r] with a tab between; lineNulls[c]
+         * marks the empty ones. A batch built from nothing else keeps them.
          */
         private byte[] lineBlock;
-        /** Where lineBlock and the arrays around it came from, and go back to once laid out. */
-        private LineScratch scratch;
         private int lineUsed;
         private int[] lineStart;
-        private int[] lineEnds;
+        private int[][] lineEnds;
+        private NullBitmap[] lineNulls;
         private int lineRows;
         /** Set by the first value written a cell at a time; whole lines are declined after it. */
         private boolean cellWrites;
@@ -848,20 +834,25 @@ public final class ArrowRowModel implements RowModel {
         }
 
         /**
-         * Takes a reader's line whole and lays it out at {@link #build}, a column at a time.
+         * Takes a reader's line whole.
          *
-         * Every cell of a line goes into a VarChar vector as it stands, which is what
-         * {@link #setFromText(int, int, byte[], int, int)} does with it too; doing it a column at
-         * a time instead of a cell at a time means each vector is sized once and filled with one
-         * copy per buffer, rather than a capacity check, an offset write and a null bit per cell.
-         * Only while every row so far came the same way; once a value is written a cell at a time
-         * the lines held are laid out and later lines are declined.
+         * Every cell of a line is text as it stands, which is what
+         * {@link #setFromText(int, int, byte[], int, int)} makes of it too. A batch built from
+         * nothing but lines keeps them (see {@link LineLayout}), and a column becomes an Arrow
+         * vector only when something reads it as one; once a value is written a cell at a time
+         * the lines held are laid out, a column at a time, and later lines are declined.
          */
         @Override
         public boolean appendLine(int row, byte[] src, int from, int[] srcEnds, int endsAt) {
             int width = schema.size();
             if (cellWrites || row != lineRows || width == 0) return false;
-            if (lineBlock == null) borrowScratch(width);
+            if (lineBlock == null) {
+                lineBlock = new byte[Math.max(1 << 12, capacity * 16)];
+                lineStart = new int[capacity];
+                lineEnds = new int[width][capacity];
+                lineNulls = new NullBitmap[width];
+                for (int c = 0; c < width; c++) lineNulls[c] = new NullBitmap(capacity);
+            }
             int len = srcEnds[endsAt + width - 1] - from;
             if (lineUsed + len > lineBlock.length) {
                 // Grown to what the rows so far project for the batch, as the heap model does.
@@ -872,14 +863,33 @@ public final class ArrowRowModel implements RowModel {
             }
             System.arraycopy(src, from, lineBlock, lineUsed, len);
             int shift = lineUsed - from;
-            // Column-major, so laying a column out reads its ends, and its starts, in order.
-            for (int c = 0, at = row; c < width; c++, at += capacity) {
-                lineEnds[at] = srcEnds[endsAt + c] + shift;
+            int start = from;
+            for (int c = 0; c < width; c++) {
+                int end = srcEnds[endsAt + c];
+                lineEnds[c][row] = end + shift;
+                if (end == start) lineNulls[c].setNull(row);
+                start = end + 1;
             }
             lineStart[row] = lineUsed;
             lineUsed += len;
             lineRows++;
             return true;
+        }
+
+        /** The ends of a row's cells, for a row copied whole; reused. */
+        private int[] rowEnds;
+
+        /** A row of a batch that kept its lines, taken as the line it is. */
+        @Override
+        public boolean copyRow(RecordBatch src, int srcRow, int dstRow) {
+            int width = schema.size();
+            if (!(src instanceof ArrowRecordBatch a) || !a.hasLines() || a.schema().size() != width
+                    || cellWrites || dstRow != lineRows) {
+                return false;
+            }
+            if (rowEnds == null) rowEnds = new int[width];
+            for (int c = 0; c < width; c++) rowEnds[c] = a.cellEnd(c, srcRow);
+            return appendLine(dstRow, a.lines(), a.rowStart(srcRow), rowEnds, 0);
         }
 
         /** Called before the first value written a cell at a time: lays out any lines held. */
@@ -889,180 +899,39 @@ public final class ArrowRowModel implements RowModel {
         }
 
         /**
-         * Moves the lines held into vectors, a column at a time: the column's bytes, offsets and
-         * null bits are gathered on the heap and copied into a vector sized for exactly them.
-         * An empty cell is null, as a reader writing it a cell at a time has it; a column with
+         * Moves the lines held into vectors, a column at a time, each sized for what it holds. An
+         * empty cell is null, as a reader writing it a cell at a time has it; a column with
          * nothing but nulls waits for a value, as it would have then too.
          */
         private void layOutLines() {
-            if (ArrowColumns.Raw.UNCHECKED) {
-                layOutLinesUnchecked();
-                return;
-            }
             int width = schema.size();
             int rows = lineRows;
-            // offsets[0] is never written, so stays 0.
-            if (scratch.offsets == null || scratch.offsets.length < rows + 1) scratch.offsets = new int[capacity + 1];
-            int[] offsets = scratch.offsets;
-            int bitBytes = (rows + 7) >>> 3;
-            if (scratch.bits == null || scratch.bits.length < bitBytes) scratch.bits = new byte[(capacity + 7) >>> 3];
-            byte[] bits = scratch.bits;
-            // No column holds more than the lines do.
-            if (scratch.col == null || scratch.col.length < lineUsed) {
-                scratch.col = new byte[Math.max(1 << 12, Math.max(lineUsed, lineBlock.length))];
-            }
-            byte[] data = scratch.col;
             for (int c = 0; c < width; c++) {
-                java.util.Arrays.fill(bits, 0, bitBytes, (byte) 0);
-                int ends = c * capacity;
-                int prev = ends - capacity;
-                int at = 0;
-                int present = 0;
-                for (int r = 0; r < rows; r++) {
-                    int start = c == 0 ? lineStart[r] : lineEnds[prev + r] + 1;
-                    int len = lineEnds[ends + r] - start;
-                    if (len > 0) {
-                        System.arraycopy(lineBlock, start, data, at, len);
-                        at += len;
-                        bits[r >>> 3] |= (byte) (1 << (r & 7));
-                        present++;
-                    }
-                    offsets[r + 1] = at;
-                }
-                if (present == 0) {
-                    NullBitmap pending = new NullBitmap(capacity);
-                    for (int r = 0; r < rows; r++) pending.setNull(r);
-                    pendingNulls[c] = pending;
+                VarCharVector v = LineLayout.column(allocator, schema.field(c).name(), lineBlock,
+                        lineStart, lineEnds, c, rows, capacity);
+                if (v == null) {
+                    pendingNulls[c] = lineNulls[c];
                     continue;
                 }
-                DataType declared = schema.field(c).type();
-                VarCharVector v = (VarCharVector) newVector(DataType.STRING, schema.field(c).name());
-                try {
-                    v.allocateNew(at, Math.max(capacity, rows));
-                    java.lang.foreign.MemorySegment.copy(data, 0,
-                            ArrowColumns.Raw.view(v.getDataBuffer()), java.lang.foreign.ValueLayout.JAVA_BYTE, 0, at);
-                    java.lang.foreign.MemorySegment.copy(offsets, 0,
-                            ArrowColumns.Raw.view(v.getOffsetBuffer()), OFFSET, 0, rows + 1);
-                    java.lang.foreign.MemorySegment.copy(bits, 0,
-                            ArrowColumns.Raw.view(v.getValidityBuffer()), java.lang.foreign.ValueLayout.JAVA_BYTE, 0,
-                            bitBytes);
-                    v.setLastSet(rows - 1);
-                } catch (RuntimeException e) {
-                    v.close();
-                    throw e;
-                }
-                asText[c] = declared != DataType.STRING;
+                asText[c] = schema.field(c).type() != DataType.STRING;
                 vectors.set(c, v);
                 filled[c] = rows;
             }
+            dropLines();
+        }
+
+        private void dropLines() {
             lineRows = 0;
             lineUsed = 0;
-            returnScratch();
-        }
-
-        /**
-         * {@link #layOutLines} straight into the vectors, when Arrow's own bounds checks are off
-         * ({@link ArrowColumns.Raw#UNCHECKED}). A first pass over a column's cell ends sizes it;
-         * the second writes each cell, its offset and its null bit where they go. Gathering the
-         * column on the heap first cost a second copy of every byte, and a call to
-         * {@code System.arraycopy} per cell, which for a cell of a few bytes was most of the copy;
-         * here a cell is moved eight bytes at a time.
-         */
-        private void layOutLinesUnchecked() {
-            int width = schema.size();
-            int rows = lineRows;
-            byte[] block = lineBlock;
-            for (int c = 0; c < width; c++) {
-                int ends = c * capacity;
-                int prev = ends - capacity;
-                long total = 0;
-                int present = 0;
-                for (int r = 0; r < rows; r++) {
-                    int start = c == 0 ? lineStart[r] : lineEnds[prev + r] + 1;
-                    int len = lineEnds[ends + r] - start;
-                    total += len;
-                    if (len > 0) present++;
-                }
-                if (present == 0) {
-                    NullBitmap pending = new NullBitmap(capacity);
-                    for (int r = 0; r < rows; r++) pending.setNull(r);
-                    pendingNulls[c] = pending;
-                    continue;
-                }
-                DataType declared = schema.field(c).type();
-                VarCharVector v = (VarCharVector) newVector(DataType.STRING, schema.field(c).name());
-                try {
-                    // Eight bytes over, for the last cell's word copy to run into.
-                    v.allocateNew(total + WORD_BYTES, Math.max(capacity, rows));
-                    long data = v.getDataBuffer().memoryAddress();
-                    long offsets = v.getOffsetBuffer().memoryAddress();
-                    long validity = v.getValidityBuffer().memoryAddress();
-                    int at = 0;
-                    int bits = 0;
-                    for (int r = 0; r < rows; r++) {
-                        int start = c == 0 ? lineStart[r] : lineEnds[prev + r] + 1;
-                        int len = lineEnds[ends + r] - start;
-                        if (len > 0) {
-                            copyCell(block, start, len, data + at);
-                            at += len;
-                            bits |= 1 << (r & 7);
-                        }
-                        org.apache.arrow.memory.util.MemoryUtil.putInt(offsets + 4L * (r + 1), at);
-                        if ((r & 7) == 7) {
-                            org.apache.arrow.memory.util.MemoryUtil.putByte(validity + (r >>> 3), (byte) bits);
-                            bits = 0;
-                        }
-                    }
-                    if ((rows & 7) != 0) {
-                        org.apache.arrow.memory.util.MemoryUtil.putByte(validity + (rows >>> 3), (byte) bits);
-                    }
-                    v.setLastSet(rows - 1);
-                } catch (RuntimeException e) {
-                    v.close();
-                    throw e;
-                }
-                asText[c] = declared != DataType.STRING;
-                vectors.set(c, v);
-                filled[c] = rows;
-            }
-            lineRows = 0;
-            lineUsed = 0;
-            returnScratch();
-        }
-
-        /**
-         * Takes the line arrays from this thread's free set, sized for this batch. A builder is
-         * filled and built within one call of a reader, so a thread rarely has two at once; when
-         * it does, the second gets new arrays.
-         */
-        private void borrowScratch(int width) {
-            LineScratch s = FREE_SCRATCH.get();
-            if (s != null) FREE_SCRATCH.remove();
-            else s = new LineScratch();
-            if (s.block == null || s.block.length < capacity * 16) s.block = new byte[Math.max(1 << 12, capacity * 16)];
-            if (s.start == null || s.start.length < capacity) s.start = new int[capacity];
-            if (s.ends == null || s.ends.length < capacity * width) s.ends = new int[capacity * width];
-            scratch = s;
-            lineBlock = s.block;
-            lineStart = s.start;
-            lineEnds = s.ends;
-        }
-
-        /** Gives the line arrays back once the lines are laid out, or the builder is dropped. */
-        private void returnScratch() {
-            if (scratch == null) return;
-            // A block grown for one batch of very long lines is not kept for every batch after.
-            scratch.block = lineBlock.length <= MAX_KEPT_LINE_BYTES ? lineBlock : null;
-            if (scratch.col != null && scratch.col.length > MAX_KEPT_LINE_BYTES) scratch.col = null;
-            FREE_SCRATCH.set(scratch);
-            scratch = null;
             lineBlock = null;
             lineStart = null;
             lineEnds = null;
+            lineNulls = null;
         }
 
         @Override
         public RecordBatch build(int rowCount) {
+            if (!cellWrites && lineRows > 0 && rowCount == lineRows) return buildLines(rowCount);
             if (!cellWrites) startCellWrites();
             List<ColumnVector> views = new ArrayList<>(vectors.size());
             for (int c = 0; c < vectors.size(); c++) {
@@ -1079,39 +948,39 @@ public final class ArrowRowModel implements RowModel {
                     List.copyOf(vectors), null);
         }
 
+        /** A batch that keeps the lines it was given, its columns views onto them. */
+        private RecordBatch buildLines(int rowCount) {
+            int width = schema.size();
+            LineLayout layout = new LineLayout(schema, allocator, lineBlock, lineStart, lineEnds, rowCount);
+            List<ColumnVector> views = new ArrayList<>(width);
+            for (int c = 0; c < width; c++) {
+                NullBitmap nulls = lineNulls[c];
+                if (rowCount != capacity) {
+                    NullBitmap n = new NullBitmap(rowCount);
+                    for (int r = 0; r < rowCount; r++) if (nulls.isNull(r)) n.setNull(r);
+                    nulls = n;
+                }
+                org.gorpipe.gornew.api.TextColumn cells = c == 0
+                        ? new org.gorpipe.gornew.api.TextColumn(schema.field(c).type(), lineBlock,
+                                lineStart, 0, lineEnds[c], rowCount, nulls)
+                        : new org.gorpipe.gornew.api.TextColumn(schema.field(c).type(), lineBlock,
+                                lineEnds[c - 1], 1, lineEnds[c], rowCount, nulls);
+                views.add(new ArrowColumns.Lines(cells, layout, c));
+            }
+            built = true;
+            dropLines();
+            return new ArrowRecordBatch(schema, views, rowCount, layout);
+        }
+
         @Override
         public void close() {
-            returnScratch();
+            dropLines();
             // build() handed the buffers to the batch; only an abandoned builder frees them here.
             if (built) return;
             // A column nothing was written to has no vector yet.
             for (FieldVector v : vectors) if (v != null) v.close();
         }
     }
-
-    /**
-     * Copies {@code src[from, from + len)} to an address eight bytes at a time. The last word
-     * may run past the cell: into where the next cell goes, which overwrites it, or into the
-     * eight bytes kept spare past the column's end. Only reading past the end of {@code src}
-     * is avoided, a byte at a time.
-     */
-    static void copyCell(byte[] src, int from, int len, long dst) {
-        int k = 0;
-        for (; k + WORD_BYTES <= len; k += WORD_BYTES) {
-            org.apache.arrow.memory.util.MemoryUtil.putLong(dst + k, (long) WORD.get(src, from + k));
-        }
-        if (k == len) return;
-        if (from + k + WORD_BYTES <= src.length) {
-            org.apache.arrow.memory.util.MemoryUtil.putLong(dst + k, (long) WORD.get(src, from + k));
-            return;
-        }
-        for (; k < len; k++) org.apache.arrow.memory.util.MemoryUtil.putByte(dst + k, src[from + k]);
-    }
-
-    private static final int WORD_BYTES = 8;
-
-    private static final java.lang.invoke.VarHandle WORD = java.lang.invoke.MethodHandles
-            .byteArrayViewVarHandle(long[].class, java.nio.ByteOrder.nativeOrder());
 
     /** True when the range spells "true", case-insensitively. */
     private static boolean isTrue(CharSequence line, int from, int to) {

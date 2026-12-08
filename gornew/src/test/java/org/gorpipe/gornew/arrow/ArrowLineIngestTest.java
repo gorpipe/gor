@@ -147,12 +147,84 @@ public class ArrowLineIngestTest {
              org.apache.arrow.memory.ArrowBuf buf = alloc.buffer(64)) {
             buf.setZero(0, 64);
             // The last 11 bytes: one word, then three bytes too few for another.
-            ArrowRowModel.copyCell(src, 8, 11, buf.memoryAddress());
+            LineLayout.copyCell(src, 8, 11, buf.memoryAddress());
             byte[] out = new byte[11];
             buf.getBytes(0, out);
             assertEquals("89abcdefXYZ", new String(out, StandardCharsets.US_ASCII));
             assertEquals("nothing written past the cell", 0, buf.getByte(11));
         }
+    }
+
+    @Test
+    public void aBatchKeptAsLinesLaysOutOnlyTheColumnsReadAsArrow() {
+        Schema schema = Schema.of(List.of(new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT), new Field("Gene", DataType.STRING),
+                new Field("Depth", DataType.LONG)));
+        ArrowRowModel model = new ArrowRowModel();
+        try (RowModel.BatchBuilder b = model.newBuilder(schema, 4)) {
+            assertTrue(append(b, 0, "chr1\t1\tA\t5"));
+            assertTrue(append(b, 1, "chr1\t2\t\t"));
+            assertTrue(append(b, 2, "chr1\t3\tC\t"));
+            try (RecordBatch batch = b.build(3)) {
+                assertTrue(((ArrowRecordBatch) batch).hasLines());
+                // Read a cell at a time, where the cells lie: nothing laid out.
+                assertEquals("A", batch.column(2).getString(0));
+                assertTrue(batch.column(2).isNull(1));
+                assertEquals(5L, batch.column(3).getLong(0));
+                assertEquals(0, model.allocatedBytes());
+                // Read as Arrow: that column, and only it, is laid out.
+                org.apache.arrow.vector.FieldVector gene = ArrowColumns.vectorOf(batch.column(2));
+                assertTrue(gene instanceof org.apache.arrow.vector.VarCharVector);
+                assertEquals("C", gene.getObject(2).toString());
+                assertTrue(gene.isNull(1));
+                long one = model.allocatedBytes();
+                assertTrue(one > 0);
+                assertTrue(ArrowColumns.vectorOf(batch.column(2)) == gene);
+                assertEquals(one, model.allocatedBytes());
+                // A column empty on some rows but not all is text; its declared type stays.
+                org.apache.arrow.vector.FieldVector depth = ArrowColumns.vectorOf(batch.column(3));
+                assertTrue(depth instanceof org.apache.arrow.vector.VarCharVector);
+                assertEquals(DataType.LONG, batch.column(3).type());
+            }
+        }
+        assertEquals("every buffer released", 0, model.allocatedBytes());
+        model.close();
+    }
+
+    @Test
+    public void aRowOfABatchKeptAsLinesIsCopiedAsTheLineItIs() {
+        Schema schema = Schema.of(List.of(new Field("Chrom", DataType.STRING),
+                new Field("Pos", DataType.INT), new Field("Score", DataType.DOUBLE)));
+        ArrowRowModel model = new ArrowRowModel();
+        try (RowModel.BatchBuilder b = model.newBuilder(schema, 4)) {
+            assertTrue(append(b, 0, "chr1\t1\t0.3010"));
+            assertTrue(append(b, 1, "chr1\t2\t"));
+            try (RecordBatch src = b.build(2);
+                 RowModel.BatchBuilder copy = model.newBuilder(schema, 4)) {
+                assertTrue(copy.copyRow(src, 1, 0));
+                assertTrue(copy.copyRow(src, 0, 1));
+                try (RecordBatch out = copy.build(2)) {
+                    assertTrue(((ArrowRecordBatch) out).hasLines());
+                    assertEquals(2, out.column(1).getInt(0));
+                    assertTrue(out.column(2).isNull(0));
+                    // The spelling the file had.
+                    assertEquals("0.3010", out.column(2).getString(1));
+                }
+            }
+        }
+        assertEquals("every buffer released", 0, model.allocatedBytes());
+        model.close();
+    }
+
+    @Test
+    public void textWrittenAsAnArrowFileUnderArrowReadsBackTheSame() throws IOException {
+        Path root = tmp.getRoot().toPath();
+        Files.writeString(root.resolve("t.gor"), "#Chrom\tPos\tGene\tScore\n"
+                + "chr1\t1\tA\t0.5\nchr1\t2\t\t\nchr2\t3\tGén\t1.25\n");
+        String reference = run(root, "heap", "gor t.gor");
+        run(root, "arrow", "gor t.gor | write t.arrow");
+        assertEquals(reference, run(root, "arrow", "gor t.arrow"));
+        assertEquals(reference, run(root, "heap", "gor t.arrow"));
     }
 
     @Test
@@ -172,7 +244,11 @@ public class ArrowLineIngestTest {
         Files.writeString(root.resolve("in.gor"), rows.toString());
         for (String query : List.of("gor in.gor", "gor in.gor | where Depth > 1000",
                 "gor in.gor | where Score <= 0.5",
-                "gor in.gor | calc S Score * 2 | select Chrom,Pos,Gene,S")) {
+                "gor in.gor | calc S Score * 2 | select Chrom,Pos,Gene,S",
+                // A column compared as text, then a computed one, over the kept rows.
+                "gor in.gor | where Gene = 'G3' or Gene > 'G6' | calc S Depth + 1",
+                "gor in.gor | merge in.gor", "gor in.gor | sort genome",
+                "gor in.gor | group chrom -gc Gene -count")) {
             Batches.setRows(1024);
             String reference = run(root, "heap", query);
             for (int batch : List.of(1, 3, 64, 1024)) {

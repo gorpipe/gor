@@ -39,6 +39,23 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
     @Override
     public boolean copyCell(ColumnVector src, int srcRow,
                             org.gorpipe.gornew.api.RowModel.BatchBuilder dst, int dstCol, int dstRow) {
+        if (src instanceof ArrowColumns.Lines) {
+            // A cell of a batch kept as lines is copied from where it lies; laying the whole
+            // column out for one cell of it would cost more than the copy.
+            if (src.isNull(srcRow)) {
+                dst.setNull(dstCol, dstRow);
+                return true;
+            }
+            int len = src.byteLength(srcRow);
+            byte[] buf = COPY_SCRATCH.get();
+            if (buf.length < len) {
+                buf = new byte[Integer.highestOneBit(Math.max(64, len)) * 2];
+                COPY_SCRATCH.set(buf);
+            }
+            src.copyBytes(srcRow, buf, 0);
+            dst.setFromText(dstCol, dstRow, buf, 0, len);
+            return true;
+        }
         if (!(ArrowColumns.vectorOf(src) instanceof org.apache.arrow.vector.VarCharVector v)) return false;
         if (v.isNull(srcRow)) {
             dst.setNull(dstCol, dstRow);
@@ -70,7 +87,7 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
 
     @Override
     public long countNonNull(ColumnVector column, int from, int to) {
-        var vector = ArrowColumns.vectorOf(column);
+        var vector = ArrowColumns.typedVectorOf(column);
         if (vector == null) return Kernels.genericAggregate().countNonNull(column, from, to);
         // Arrow tracks this, so a whole column costs nothing to count.
         if (from == 0 && to == vector.getValueCount()) {
@@ -87,7 +104,7 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
     @Override
     public Stats stats(ColumnVector column, int from, int to) {
         if (from >= to) return null;
-        var vector = ArrowColumns.vectorOf(column);
+        var vector = ArrowColumns.typedVectorOf(column);
         if (vector instanceof org.apache.arrow.vector.Float8Vector v && v.getNullCount() == 0) {
             double total = 0;
             double min = v.get(from);
@@ -133,7 +150,7 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
     @Override
     public boolean compareToConstant(ColumnVector column, CompareOp op, double constant,
                                      int from, int to, boolean[] out, NullBitmap nulls) {
-        var vector = ArrowColumns.vectorOf(column);
+        var vector = ArrowColumns.typedVectorOf(column);
         if (vector instanceof org.apache.arrow.vector.IntVector v && v.getNullCount() == 0
                 && constant == Math.rint(constant) && !Double.isInfinite(constant)
                 && constant >= Integer.MIN_VALUE && constant <= Integer.MAX_VALUE) {
@@ -168,8 +185,8 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
     @Override
     public boolean compareColumns(ColumnVector left, CompareOp op, ColumnVector right,
                                   int from, int to, boolean[] out, NullBitmap nulls) {
-        var a = ArrowColumns.vectorOf(left);
-        var b = ArrowColumns.vectorOf(right);
+        var a = ArrowColumns.typedVectorOf(left);
+        var b = ArrowColumns.typedVectorOf(right);
         if (a instanceof org.apache.arrow.vector.IntVector x
                 && b instanceof org.apache.arrow.vector.IntVector y
                 && x.getNullCount() == 0 && y.getNullCount() == 0) {
@@ -240,7 +257,7 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
 
     @Override
     public boolean positions(ColumnVector column, int from, int to, long[] dst) {
-        var vector = ArrowColumns.vectorOf(column);
+        var vector = ArrowColumns.typedVectorOf(column);
         if (vector instanceof org.apache.arrow.vector.IntVector v && v.getNullCount() == 0) {
             for (int i = from; i < to; i++) dst[i - from] = v.get(i);
             return true;

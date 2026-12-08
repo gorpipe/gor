@@ -616,7 +616,7 @@ VARJOIN's window is the one that changed shape rather than just gaining a `close
 
 Every buffer comes from the model's own `RootAllocator`, created per query and closed with the `ExecutionContext`. `RowModels` therefore registers a factory rather than a singleton, so each query gets its own allocator. Arrow refuses to close an allocator while anything it handed out is outstanding, which makes it a second, independent leak check: a missed release fails the query instead of leaking quietly.
 
-`wrap()` means "these vectors are mine now" — Arrow vectors are adopted, anything else is copied in. `derive()` borrows the columns already in Arrow (they belong to the parent, which the derived batch releases on close) and converts only the foreign ones, so an expression result added as a column costs one column copy rather than a whole batch. A batch never mixes Arrow columns with heap ones.
+`wrap()` means "these vectors are mine now" — Arrow vectors are adopted, anything else is copied in. `derive()` borrows the columns already in Arrow (they belong to the parent, which the derived batch releases on close) and converts only the foreign ones, so an expression result added as a column costs one column copy rather than a whole batch. A batch never mixes Arrow columns with heap ones, except one read from text, which keeps its lines and lays a column out as an Arrow vector only when something reads it as one.
 
 Arrow reaches into `java.nio` for its off-heap buffers, so both the test tasks and the `gornew` start script pass `--add-opens=java.base/java.nio=ALL-UNNAMED`. Without it `--row-model arrow` cannot initialise.
 

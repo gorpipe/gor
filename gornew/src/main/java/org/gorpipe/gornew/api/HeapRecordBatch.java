@@ -15,18 +15,28 @@ import java.util.List;
  */
 public record HeapRecordBatch(Schema schema, List<ColumnVector> columns, int rowCount,
                               byte[] lines, int[] rowStarts, int[] rowEnds)
-        implements RecordBatch {
+        implements LinesBatch {
 
     public HeapRecordBatch(Schema schema, List<ColumnVector> columns, int rowCount) {
         this(schema, columns, rowCount, null, null, null);
     }
 
-    /** Whether the batch keeps its rows as lines. */
+    @Override
     public boolean hasLines() {
         return lines != null;
     }
 
-    /** Where cell {@code c} of row {@code r} ends in {@link #lines}. Only for a batch that {@link #hasLines}. */
+    @Override
+    public int rowStart(int r) {
+        return rowStarts[r];
+    }
+
+    @Override
+    public int rowEnd(int r) {
+        return rowEnds[r];
+    }
+
+    @Override
     public int cellEnd(int c, int r) {
         return ((TextColumn) columns.get(c)).endOf(r);
     }

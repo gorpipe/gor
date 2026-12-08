@@ -80,7 +80,9 @@ public class RowModelBenchmarkTest {
     @Test
     public void arrowReportsAnOffHeapPeakAndHeapDoesNot() {
         var bench = new RowModelBenchmark(dir, 0, 1);
-        var results = bench.run("gor b.gor", List.of("heap", "arrow"));
+        // A text file's lines become Arrow vectors only for a column something reads as one: here
+        // the column the filter compares as text.
+        var results = bench.run("gor b.gor | where Cat = 'a'", List.of("heap", "arrow"));
         assertEquals(0, results.get(0).arrowPeakBytes());
         assertTrue("arrow should report an off-heap high-water mark",
                 results.get(1).arrowPeakBytes() > 0);

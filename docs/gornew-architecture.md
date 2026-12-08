@@ -518,11 +518,17 @@ refined, its entry here is updated rather than a new one added.
    its types — Arrow, Parquet, a `##types` line — is taken at its word and never re-inferred. An
    undeclared column is inferred, the way old gorpipe infers it (first 10,000 rows), only when
    some step reads it as a number; a column only routed, or read as text, stays text. Under the
-   Arrow model a text file's lines are held whole and laid into Arrow text vectors a column at a
-   time when the batch is built; a numeric column stays that text, keeping the file's spelling,
-   until a step reads it as a number, which parses that batch's column once and keeps the values
-   (`-Dgornew.arrow.parse=text` parses on every read instead). A cell that spells no number is
-   an error only when it is read.
+   heap and Arrow models a batch read from text keeps the lines it was read as (`LinesBatch`):
+   a cell is read where it lies, a row is copied or written as the line it is, and under Arrow a
+   column is laid into an Arrow text vector only when something reads it as a vector — a kernel
+   comparing or hashing it as text, or an Arrow file being written. Laying out every column of
+   every batch was most of what a text read cost under Arrow, for columns a query never reads
+   and rows a filter drops; a kernel that only has a loop for typed vectors takes such a column
+   through the generic path rather than laying it out to decline it. A numeric column stays
+   text, keeping the file's spelling, until a step reads it as a number, which parses that
+   batch's column once and keeps the values (`-Dgornew.arrow.parse=text` parses on every read
+   instead, for a column laid out). A cell that spells no number is an error only when it is
+   read.
 3. **Answers match old gorpipe.** Empty cells, number spelling, comparisons and sort order follow
    old gorpipe. Every change is checked by queries run through both engines. A departure is made
    only on purpose, where matching would cost much and the old answer is no more right than the

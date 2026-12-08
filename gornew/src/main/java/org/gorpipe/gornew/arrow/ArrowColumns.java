@@ -53,6 +53,7 @@ public final class ArrowColumns {
      * interface call is what it is trying to avoid.
      */
     static FieldVector vectorOf(ColumnVector column) {
+        if (column instanceof Lines l) column = l.arrow();
         if (column instanceof Str c) return c.vector();
         if (column instanceof TextTyped c) return c.vector();
         if (column instanceof Int c) return c.vector();
@@ -62,8 +63,18 @@ public final class ArrowColumns {
         return null;
     }
 
+    /**
+     * {@link #vectorOf} for a kernel that only has a loop for typed vectors and leaves text to the
+     * generic one: null for a column kept as lines, which is text, rather than laying it out only
+     * for the kernel to decline it.
+     */
+    static FieldVector typedVectorOf(ColumnVector column) {
+        return column instanceof Lines ? null : vectorOf(column);
+    }
+
     /** The buffer views of an Arrow column, or null for a column that is not one. */
     static Raw rawOf(ColumnVector column) {
+        if (column instanceof Lines l) column = l.arrow();
         if (column instanceof Str c) return c.raw();
         if (column instanceof TextTyped c) return c.text.raw();
         if (column instanceof Int c) return c.raw();
@@ -86,9 +97,60 @@ public final class ArrowColumns {
         };
     }
 
+    /**
+     * A column of a batch kept as the lines it was read as (see {@link LineLayout}).
+     *
+     * Read a cell at a time, it reads the cell where it lies, as the heap model's columns do. Only
+     * something that wants it as an Arrow vector — a kernel, through {@link #vectorOf} or
+     * {@link #rawOf} — has it laid out, and from then on gets the vector.
+     */
+    static final class Lines implements ColumnVector, org.gorpipe.gornew.api.NumericArrays {
+        private final org.gorpipe.gornew.api.TextColumn cells;
+        private final LineLayout layout;
+        private final int col;
+        private volatile ColumnVector arrow;
+
+        Lines(org.gorpipe.gornew.api.TextColumn cells, LineLayout layout, int col) {
+            this.cells = cells;
+            this.layout = layout;
+            this.col = col;
+        }
+
+        /** The column as an Arrow column, laid out on first use. */
+        ColumnVector arrow() {
+            ColumnVector a = arrow;
+            if (a == null) arrow = a = layout.arrow(col);
+            return a;
+        }
+
+        @Override public DataType type() { return cells.type(); }
+        @Override public int size() { return cells.size(); }
+        @Override public boolean isNull(int i) { return cells.isNull(i); }
+        @Override public String getString(int i) { return cells.getString(i); }
+        @Override public void appendTo(StringBuilder sb, int i) { cells.appendTo(sb, i); }
+        @Override public int charLength(int i) { return cells.charLength(i); }
+        @Override public void appendRangeTo(StringBuilder sb, int i, int from, int to) { cells.appendRangeTo(sb, i, from, to); }
+        @Override public boolean mayHaveNulls() { return cells.mayHaveNulls(); }
+        @Override public boolean holdsText() { return true; }
+        @Override public int byteLength(int i) { return cells.byteLength(i); }
+        @Override public int copyBytes(int i, byte[] dst, int at) { return cells.copyBytes(i, dst, at); }
+        @Override public int getInt(int i) { return cells.getInt(i); }
+        @Override public long getLong(int i) { return cells.getLong(i); }
+        @Override public double getDouble(int i) { return cells.getDouble(i); }
+        @Override public boolean getBoolean(int i) { return cells.getBoolean(i); }
+        @Override public long[] longValues() { return cells.longValues(); }
+        @Override public double[] doubleValues() { return cells.doubleValues(); }
+
+        @Override
+        public int compareString(int i, ColumnVector other, int otherRow) {
+            // Two columns kept as lines compare their bytes where they lie.
+            return cells.compareString(i, other instanceof Lines l ? l.cells : other, otherRow);
+        }
+    }
+
     /** Whether a column is Arrow text, which {@link ColumnVector#compareString} orders where it lies. */
     public static boolean comparesInPlace(ColumnVector v) {
-        return v instanceof Str || v instanceof TextTyped;
+        return v instanceof Str || v instanceof TextTyped || v instanceof Lines;
     }
 
     /**
