@@ -64,6 +64,7 @@ public final class LogicalPlanRewriter {
         if (plan instanceof Projection p) return new Projection(children.get(0), p.columns());
         if (plan instanceof Limit l) return new Limit(children.get(0), l.n());
         if (plan instanceof Calc c) return new Calc(children.get(0), c.columnName(), c.expr());
+        if (plan instanceof Replace r) return new Replace(children.get(0), r.columns(), r.exprs());
         if (plan instanceof GroupWindow g) {
             return new GroupWindow(children.get(0), g.mode(), g.binSize(), g.aggs(),
                     g.groupCols(), g.setLen(), g.sep());

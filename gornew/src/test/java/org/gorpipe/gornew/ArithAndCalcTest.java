@@ -215,6 +215,20 @@ public class ArithAndCalcTest {
                 + "| calc m listfilter(l, 'i > 5') | select k,m"));
     }
 
+    @Test
+    public void replaceGivesColumnsTheirExpressionsValuesFromTheRowAsItCameIn() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        String top = "gor sample.gor | where Ref = 'A' | top 1 | calc a 'x,y' | calc b 'P' | ";
+        // #rc is the column replaced; one expression for every column, or one each, paired in
+        // the order given; Chrom and Pos are left as they are.
+        assertEquals(List.of("chr1\t100\tX,Y\tP"), run(ctx, top + "replace Pos,a,b upper(#rc) | select Chrom,Pos,a,b"));
+        assertEquals(List.of("x\tp"), run(ctx, top + "replace b,a lower(#rc),listfilter(#rc, 'i = 1') | select a,b"));
+        // Every value is worked out before any is set, so two columns swap; the column takes
+        // its expression's type and keeps its name and place.
+        assertEquals(List.of("P\tx,y"), run(ctx, top + "replace a,b b,a | select a,b"));
+        assertEquals(List.of("6"), run(ctx, top + "calc n 5 | replace N n + 1 | where n > 5 | select n"));
+    }
+
     private static List<String> run(ExecutionContext ctx, String query) {
         var logical = new QueryParser(ctx).parse(query);
         var optimized = Optimizer.defaults().optimize(logical);

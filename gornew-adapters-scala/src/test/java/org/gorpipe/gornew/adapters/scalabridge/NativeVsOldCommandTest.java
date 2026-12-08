@@ -101,6 +101,12 @@ public class NativeVsOldCommandTest {
             // with empty items between and after.
             {"calc", "gor in.gor | calc l listadd(Word, ',a,,b,') | calc x listfilter(l, 'x != \"\" and i > 1') | calc y listfilter(Word, 'x in (\"a\",\"n\") or i = 1', '')"},
             {"where", "gor in.gor | where listfilter(Word, 'upper(x) = \"A\"', '') != ''"},
+            // REPLACE: #rc the column replaced, read as text, so on a column of numbers it is old
+            // gorpipe's; values from the row as it came in, so columns can swap; one expression
+            // for all columns or one each; Chrom and Pos left out.
+            {"replace", "gor in.gor | replace Word upper(#rc) | replace Pos,Word listfilter(#rc, 'i = 1', '')"},
+            {"replace", "gor in.gor | replace Word,Num Num,Word | replace Frac Frac * 2 | where Word > 1"},
+            {"replace", "gor in.gor | replace Num #rc | calc x Num"},
             {"select", "gor in.gor | select Chrom,Pos,Word"},
             {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
             // Sources old gorpipe reads: dictionaries, several files, and GOR and NOR options.

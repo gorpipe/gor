@@ -85,6 +85,24 @@ public class QueryPlanner {
             PhysicalExpr pe = compileExpr(c.expr(), c.input().schema());
             return new CalcExec(child, pe, c.schema());
         }
+        if (logical instanceof org.gorpipe.gornew.logical.Replace r) {
+            // Each value is worked out from the row as it came in, added as a column of its own,
+            // and put in its column's place, under its name, at the end.
+            Schema in = r.input().schema();
+            PhysicalPlan p = plan(r.input());
+            List<org.gorpipe.gornew.api.Field> fields = new ArrayList<>(in.fields());
+            int[] idx = new int[in.size()];
+            for (int i = 0; i < idx.length; i++) idx[i] = i;
+            for (int k = 0; k < r.columns().size(); k++) {
+                PhysicalExpr pe = compileExpr(r.exprs().get(k), in);
+                String temp = "__replaced_" + k;
+                while (in.indexOf(temp) >= 0) temp = "_" + temp;
+                fields.add(new org.gorpipe.gornew.api.Field(temp, r.exprs().get(k).resolveType(in)));
+                p = new CalcExec(p, pe, new Schema(new ArrayList<>(fields), in.genomicOrdered()));
+                idx[in.indexOf(r.columns().get(k))] = in.size() + k;
+            }
+            return new ProjectionExec(p, idx, r.schema());
+        }
         if (logical instanceof GroupWindow g) {
             PhysicalPlan child = plan(g.input());
             Schema in = g.input().schema();

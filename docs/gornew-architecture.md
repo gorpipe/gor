@@ -197,6 +197,7 @@ and `children()`.
 | `Selection` | Filter rows by a `LogicalExpr` predicate |
 | `Projection` | Keep named columns; SELECT with an option (`-s`, `-t`, `-sort`, `-append`) runs on old gorpipe |
 | `Calc` | Append a computed column |
+| `Replace` | REPLACE: each named column given its expression's value, worked out from the row as it came in (so columns can swap), in the column's place and under its name, with the expression's type; planned as a CALC per column into a temporary column and a projection that puts each in its place |
 | `Limit` | Stop after N rows |
 | `GroupWindow` | Aggregate within a genomic bin window, as old gorpipe does: numbers pass an empty cell over, text counts it as the empty string, a list keeps each cell as written and a list or set longer than `-len` is cut there and marked `...`; `-ordered`, `-steps` other than 1, `-notruncate` and a `-len` old gorpipe would refuse run on old gorpipe. `-h` is passed over: old gorpipe writes the input's header over the group rows, which no adapter can carry. |
 | `AtExtrema` | Emit row(s) with max/min column value within a window |
@@ -289,6 +290,14 @@ and compiled over a schema of its own; each batch's lists are split into one bat
 as old gorpipe splits them (an empty list has no items, nor has the end after a last delimiter,
 an empty delimiter makes each character an item), and the filter is worked out over that batch
 at once, not an item at a time.
+The REPLACE command is native with expressions that are: one for every column or one each, paired
+in the order given, Chrom and Pos left out as old gorpipe leaves them out. `#rc`, the column being
+replaced, is parsed as a placeholder and becomes that column in each column's own expression. Old
+gorpipe reads `#rc` as text whatever the column holds, so an expression that reads it is gornew's
+only for a column of text — checked, with the rest of the expression, once the types of the
+sources are known, the step going to old gorpipe whole otherwise. A formula with double quotes
+outside single ones, brackets or a backslash is old gorpipe's, as gornew does not split it into
+expressions the way old gorpipe does.
 Anything else — other functions, `~`, LIKE or RLIKE of a column of numbers, `+` joining text, text compared with
 a number, a CALC whose result is a condition, a quoted value with a backslash (an escape to old
 gorpipe) or in double quotes — becomes an `OldCommand` when old gorpipe is on the classpath;

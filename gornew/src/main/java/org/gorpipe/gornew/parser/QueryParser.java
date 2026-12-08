@@ -85,7 +85,7 @@ public final class QueryParser {
      * sources down, so a step sees the types its input finally has.
      */
     private LogicalPlan oldWhereTypesDiffer(LogicalPlan plan) {
-        if (provisional.isEmpty()) return plan;
+        if (provisional.isEmpty() && provisionalReplaces.isEmpty()) return plan;
         List<LogicalPlan> kids = plan.children();
         List<LogicalPlan> done = new ArrayList<>(kids.size());
         boolean changed = false;
@@ -95,6 +95,15 @@ public final class QueryParser {
             done.add(d);
         }
         LogicalPlan p = changed ? org.gorpipe.gornew.logical.LogicalPlanRewriter.withChildren(plan, done) : plan;
+        if (p instanceof org.gorpipe.gornew.logical.Replace r && provisionalReplaces.containsKey(r.exprs())) {
+            boolean alike;
+            try {
+                alike = replacesAlike(r, provisionalReplaces.get(r.exprs()));
+            } catch (RuntimeException e2) {
+                alike = false;
+            }
+            return alike ? p : oldCommand(r.input(), "replace", replaceArgs.get(r.exprs()));
+        }
         LogicalExpr e = p instanceof Calc c ? c.expr() : p instanceof Selection s ? s.predicate() : null;
         String[] old = e == null ? null : provisional.get(e);
         if (old == null) return p;
@@ -482,6 +491,7 @@ public final class QueryParser {
             case "where" -> parseWhere(input, args);
             case "select" -> parseSelect(input, args);
             case "calc" -> parseCalc(input, args);
+            case "replace" -> parseReplace(input, args);
             case "group" -> parseGroup(input, args);
             case "merge" -> parseMerge(input, args);
             case "join" -> parseJoin(input, args, false);
@@ -496,7 +506,7 @@ public final class QueryParser {
     }
 
     /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
-    static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "group",
+    static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "replace", "group",
             "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write", "sort");
 
     private LogicalPlan oldCommand(LogicalPlan input, String cmd, String args) {
@@ -535,6 +545,153 @@ public final class QueryParser {
         String exprText = args.substring(sp + 1).trim();
         LogicalExpr e = nativeExpr(exprText, "calc", args);
         return e != null ? provisionally(new Calc(input, col, e), "calc", args) : oldCommand(input, "calc", args);
+    }
+
+    /** The placeholder {@code #rc} is parsed as, before it is the column replaced. */
+    private static final String REPLACED = "__replaced_column__";
+
+    /**
+     * {@code replace <columns> <expr>[,<expr>...]}: one expression for every column, or one for
+     * each; {@code #rc} is the column being replaced. Chrom and Pos are never replaced, as old
+     * gorpipe leaves them out of the columns. Old gorpipe reads {@code #rc} as text, so an
+     * expression that reads it is gornew's only for a column of text — checked once the types
+     * are known. What gornew does not read as old gorpipe does is old gorpipe's: double quotes
+     * outside a quoted value, a column list it does not resolve, or a count of expressions that
+     * is neither one nor the columns'.
+     */
+    private LogicalPlan parseReplace(LogicalPlan input, String args) {
+        int sp = firstSpace(args);
+        if (sp < 0) return oldCommand(input, "replace", args);
+        String spec = args.substring(0, sp).trim();
+        String formula = args.substring(sp + 1).trim();
+        List<String> texts = splitReplaceExprs(formula);
+        if (texts == null) return oldCommand(input, "replace", args);
+        Schema in = input.schema();
+        List<String> columns = new ArrayList<>();
+        try {
+            for (String c : org.gorpipe.gornew.logical.ColumnSpecs.resolve(spec, in)) {
+                int i = in.indexOf(c);
+                if (i >= 2) columns.add(in.field(i).name());
+            }
+        } catch (RuntimeException notGornews) {
+            return oldCommand(input, "replace", args);
+        }
+        if (columns.isEmpty() || (texts.size() != 1 && texts.size() != columns.size())) {
+            return oldCommand(input, "replace", args);
+        }
+        List<LogicalExpr> parsed = new ArrayList<>(texts.size());
+        for (String t : texts) {
+            String withPlaceholder = replacedColumnAsPlaceholder(t);
+            LogicalExpr e;
+            try {
+                e = parseExpr(withPlaceholder);
+            } catch (RuntimeException notGornews) {
+                if (oldCommands == null) throw notGornews;
+                return oldCommand(input, "replace", args);
+            }
+            if (oldCommands != null && !NativeExpressions.shaped(e)) return oldCommand(input, "replace", args);
+            parsed.add(e);
+        }
+        List<LogicalExpr> exprs = new ArrayList<>(columns.size());
+        boolean[] readsReplaced = new boolean[columns.size()];
+        for (int k = 0; k < columns.size(); k++) {
+            LogicalExpr e = parsed.get(parsed.size() == 1 ? 0 : k);
+            readsReplaced[k] = readsColumn(e, REPLACED);
+            exprs.add(renameColumn(e, REPLACED, columns.get(k)));
+        }
+        org.gorpipe.gornew.logical.Replace step = new org.gorpipe.gornew.logical.Replace(input, columns, exprs);
+        if (oldCommands != null) {
+            provisionalReplaces.put(step.exprs(), readsReplaced);
+            replaceArgs.put(step.exprs(), args);
+        }
+        return provisionally(step, "replace", args);
+    }
+
+    /** The REPLACE steps built natively while parsing, by their expressions: which read #rc. */
+    private final Map<List<LogicalExpr>, boolean[]> provisionalReplaces = new java.util.IdentityHashMap<>();
+
+    private final Map<List<LogicalExpr>, String> replaceArgs = new java.util.IdentityHashMap<>();
+
+    /** Whether gornew answers this REPLACE, its input's types known, as old gorpipe does. */
+    private static boolean replacesAlike(org.gorpipe.gornew.logical.Replace r, boolean[] readsReplaced) {
+        Schema in = r.input().schema();
+        for (int k = 0; k < r.columns().size(); k++) {
+            LogicalExpr e = r.exprs().get(k);
+            if (!NativeExpressions.supported(e, in)) return false;
+            if (e.resolveType(in) == org.gorpipe.gornew.api.DataType.BOOLEAN) return false;
+            if (readsReplaced[k] && in.field(in.indexOf(r.columns().get(k))).type()
+                    != org.gorpipe.gornew.api.DataType.STRING) return false;
+        }
+        return true;
+    }
+
+    /**
+     * REPLACE's expressions, split on the commas between them; null where the formula has what
+     * gornew does not split as old gorpipe does: double quotes outside single ones, a backslash,
+     * brackets or unbalanced parentheses.
+     */
+    static List<String> splitReplaceExprs(String formula) {
+        List<String> out = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        boolean quoted = false;
+        int depth = 0;
+        for (int i = 0; i < formula.length(); i++) {
+            char c = formula.charAt(i);
+            if (c == '\\') return null;
+            if (c == '\'') quoted = !quoted;
+            else if (!quoted) {
+                if (c == '"' || c == '[' || c == ']' || c == '{' || c == '}') return null;
+                if (c == '(') depth++;
+                if (c == ')' && --depth < 0) return null;
+                if (c == ',' && depth == 0) {
+                    out.add(cur.toString().trim());
+                    cur.setLength(0);
+                    continue;
+                }
+            }
+            cur.append(c);
+        }
+        if (quoted || depth != 0) return null;
+        out.add(cur.toString().trim());
+        for (String e : out) if (e.isEmpty()) return null;
+        return out;
+    }
+
+    /** The expression with {@code #rc} (or {@code $rc}) outside quotes as {@link #REPLACED}. */
+    private static String replacedColumnAsPlaceholder(String expr) {
+        StringBuilder sb = new StringBuilder();
+        boolean quoted = false;
+        for (int i = 0; i < expr.length(); i++) {
+            char c = expr.charAt(i);
+            if (c == '\'') quoted = !quoted;
+            if (!quoted && (c == '#' || c == '$') && expr.regionMatches(true, i + 1, "rc", 0, 2)
+                    && (i + 3 == expr.length() || !(Character.isLetterOrDigit(expr.charAt(i + 3))
+                        || expr.charAt(i + 3) == '_'))) {
+                sb.append(' ').append(REPLACED).append(' ');
+                i += 2;
+                continue;
+            }
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    private static boolean readsColumn(LogicalExpr e, String name) {
+        List<String> read = new ArrayList<>();
+        org.gorpipe.gornew.logical.Expressions.collectColumns(e, read);
+        return read.stream().anyMatch(name::equalsIgnoreCase);
+    }
+
+    private static LogicalExpr renameColumn(LogicalExpr e, String from, String to) {
+        return switch (e) {
+            case org.gorpipe.gornew.logical.Column c -> c.name().equalsIgnoreCase(from)
+                    ? new org.gorpipe.gornew.logical.Column(to) : c;
+            case Literal l -> l;
+            case org.gorpipe.gornew.logical.BinaryExpr b -> new org.gorpipe.gornew.logical.BinaryExpr(
+                    renameColumn(b.left(), from, to), b.op(), renameColumn(b.right(), from, to));
+            case org.gorpipe.gornew.logical.FunctionCall f -> new org.gorpipe.gornew.logical.FunctionCall(
+                    f.name(), f.args().stream().map(a -> renameColumn(a, from, to)).toList());
+        };
     }
 
     private LogicalPlan parseWhere(LogicalPlan input, String args) {

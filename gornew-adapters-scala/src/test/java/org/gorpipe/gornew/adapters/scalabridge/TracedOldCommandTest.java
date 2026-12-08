@@ -165,7 +165,7 @@ public class TracedOldCommandTest {
         // MAP and INSET read their file when parsed, through old gorpipe's iterator factory.
         gorsat.process.PipeInstance.initialize();
         String[][] cases = {
-                {"replace Word upper(Word)", "TracedOldCommandExec"},
+                {"replace Word left(Word,1)", "TracedOldCommandExec"},
                 {"rownum", "TracedOldCommandExec"},
                 {"trywhere Num > 2", "TracedOldCommandExec"},
                 {"skip 1", "TracedOldCommandExec"},

@@ -153,6 +153,18 @@ public class ColumnFlowTest {
     }
 
     @Test
+    public void replaceReadsItsColumnsAndExpressionsAndProducesTheColumnsInPlace() throws Exception {
+        StepFlow f = last("gor in.gor | replace Ref,Alt upper(#rc),lower(Gene)");
+        assertEquals(List.of("Ref", "Alt", "Gene"), f.inputs().get(0).used());
+        assertEquals(7, f.out().size());
+        assertEquals("Ref", f.out().get(2).name());
+        assertEquals(OutColumn.Origin.PRODUCED, f.out().get(2).origin());
+        assertEquals(OutColumn.Origin.PRODUCED, f.out().get(3).origin());
+        assertEquals(OutColumn.Origin.CARRIED, f.out().get(4).origin());
+        assertEquals(RowEffect.PRESERVED, f.rows());
+    }
+
+    @Test
     public void functionArgumentsCountAsRead() throws Exception {
         StepFlow f = last("gor in.gor | calc L len(Gene)");
         assertEquals(List.of("Gene"), f.inputs().get(0).used());
