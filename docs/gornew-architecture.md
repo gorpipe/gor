@@ -97,7 +97,7 @@ other `gornew` package.
 |---|---|
 | `DataType` | Enum: STRING, INT, LONG, DOUBLE, BOOLEAN |
 | `Field` | Immutable `(name, DataType)` pair |
-| `Schema` | Ordered list of Fields + `genomicOrdered` flag |
+| `Schema` | Ordered list of Fields + `genomicOrdered` flag. A projection stays genomic when it keeps columns 1 and 2 first, whatever their names |
 | `Partition` | Named chromosome slice with optional range |
 | `RecordBatch` | Column-major batch (array of `ColumnVector`) |
 | `ColumnVector` | Abstract; concrete subtypes: `StringColumn`, `IntColumn`, `DoubleColumn`, `BooleanColumn` |
@@ -127,7 +127,7 @@ Read data directly without invoking the old gorpipe engine.
 | `NorFileDataSource` | Decorator over any `DataSource`; forces `schema.genomicOrdered = false` |
 | `MemoryDataSource` | In-memory list of `RecordBatch`; used in tests |
 | `SinglePartitionDataSource` | Wraps one `Partition`; produced by `PgorExpansion` per chromosome |
-| `NativeSchemaInference` | Reads `.gor`/`.tsv` headers; parses `##types` pragma; returns `SchemaResult(schema, headerLines)` |
+| `NativeSchemaInference` | Reads `.gor`/`.tsv` headers; parses `##types` pragma; returns `SchemaResult(schema, headerLines)`. A `.gor`/`.gorz` file (and an old gorpipe iterator) is genomic by position: column 1 is the chromosome and column 2 the position (INT) whatever the header calls them, as old gorpipe reads it — `#chr start end Name` groups, sorts, merges and joins like `#Chrom Pos ...`. A `.tsv` file is genomic only when its header names them Chrom (or Chr) and Pos |
 | `GoriIndex` | Loads `.gorz.gori` index files; maps chromosome names to BGZF virtual file pointers |
 | `StandardChromosomes` | Canonical ordered GOR chromosome list (chr1–22, X, Y, M, ...) |
 
@@ -445,15 +445,18 @@ through unchanged.
 `GorFunction` — functional interface: `eval(ColumnVector... args) → ColumnVector`.  
 `FunctionRegistry` — static map; `get(name)` returns function or null.
 
-Built-in: `upper`, `lower`, `len`, `substr`.  
-Old gorpipe `CalcLib` functions are not yet registered (planned Track A gap).
+Native: `upper`, `lower`, `len`, `substr`, `if`, `not`, `in`, `float`, `int`, `isint`,
+`isfloat`, `form`, `gform`, `eform`, `like`, `rlike`, `~`, `replace`, `contains`, `listadd`,
+`listhasany`, `listfilter` — each only where `NativeExpressions` finds it answers as old gorpipe
+does (see **CALC and WHERE** above). Any other old gorpipe `CalcLib` function, or a native one
+outside those bounds, runs on old gorpipe through an `OldCommand` step.
 
 ---
 
 ## Macros (`macros/`)
 
-`Macro` / `MacroRegistry` — stub infrastructure for future macro expansion (pre-processing
-rewrites of named script patterns). Not yet populated with concrete macros.
+`Macro` / `MacroRegistry` — macro expansion of named script patterns. Holds identity macros for
+`pgor` and `partgor` only; PGOR's per-chromosome split is done by `PgorExpansion`, not here.
 
 ---
 
