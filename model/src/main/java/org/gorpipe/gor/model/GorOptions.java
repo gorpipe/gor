@@ -678,7 +678,13 @@ public class GorOptions {
             }
         } else {
             // A dictionary line given as input: file, alias[, range[, tags]].
-            GorDictionaryEntry entry = GorDictionaryEntry.parseEntry(file, "");
+            GorDictionaryEntry entry;
+            try {
+                entry = GorDictionaryEntry.parseEntry(file, "");
+            } catch (Exception e) {
+                // Name the line, as the legacy dictionary reader did.
+                throw new GorDataException(String.format("Error parsing dictionary line: %s (%s)", file, e.getMessage()), e);
+            }
             if (entry != null && !entry.isDeleted()) {
                 String alias = entry.getAlias();
                 Set<String> tags = new HashSet<>(Arrays.asList(entry.getFilterTags()));
