@@ -131,6 +131,41 @@ public class UTestGordIteratorFactory {
         });
     }
 
+    @Test
+    public void localEntryInRemoteDictionaryIsRefused() throws IOException {
+        // A remote dictionary must not read local files: an absolute local entry path is refused, as the legacy
+        // Dictionary.resetFilePath did.  A local dictionary may list absolute local paths.
+        String local = root.resolve("a.gor").toString();
+        Path bucket = Files.createDirectories(root.resolve("bucket"));
+        Files.writeString(bucket.resolve("abs.gord"), local + "\tA\n");
+        String remoteRoot = "s3://bucket/";
+        var reader = new DriverBackedFileReader("", root.toString()) {
+            @Override
+            public SourceReference createSourceReference(String url, boolean writeable) {
+                // The bucket is served from a local folder.
+                return super.createSourceReference(url.replace(remoteRoot, bucket + "/"), writeable);
+            }
+        };
+        var session = new GorSession("remote");
+        session.init(new ProjectContext.Builder().setFileReader(reader).build(), new SystemContext.Builder().build(), null);
+        try {
+            var remote = new DictionarySourceReference(remoteRoot + "abs.gord", null, null, Long.MAX_VALUE, null,
+                    DictionaryOptions.DEFAULT, session);
+            var e = Assert.assertThrows(GorResourceException.class, () -> GordReader.iterator(remote).close());
+            Assert.assertTrue(e.getMessage(), e.getMessage().contains("Local paths in remote dictionaries not allowed: " + local));
+
+            var localDictionary = new DictionarySourceReference(bucket.resolve("abs.gord").toString(), null, null,
+                    Long.MAX_VALUE, null, DictionaryOptions.DEFAULT, session);
+            try (GenomicIterator it = GordReader.iterator(localDictionary)) {
+                Assert.assertTrue(it.hasNext());
+                Assert.assertEquals("chr1\t1\ta\tA", it.next().toString());
+            }
+        } finally {
+            session.close();
+            GorSession.currentSession.remove();
+        }
+    }
+
     private interface ProbeTest {
         void run(GorSession session) throws IOException;
     }
