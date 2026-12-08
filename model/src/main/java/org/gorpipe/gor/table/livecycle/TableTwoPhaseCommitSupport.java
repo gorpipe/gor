@@ -48,7 +48,7 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
         // sees serial N always sees content >= N).  Otherwise readers that only reload on serial change can keep
         // stale lines until the next commit.
         try {
-            if (this.table.getLinkPath() != null ||  TableInfoBase.USE_LINKS) {
+            if (isLinkTable()) {
                 // Already under the table folder (resolving it against the folder again doubled a relative folder).
                 var newVersionPath = table.getNewVersionedFileName();
 
@@ -66,10 +66,11 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
                 }
                 this.table.setPath(newVersionPath);
 
-                // Appending to the link file is what makes the new version visible, so it must stay last.
-                LinkFile.load((StreamSource) table.fileReader.resolveDataSource(
-                        table.fileReader.createSourceReference(table.getLinkPath(), true)))
-                    .appendEntry(table.getPath(), "")
+                // Appending to the link file is what makes the new version visible, so it must stay last.  The entry
+                // gets the table serial, so the table and the link agree.
+                int serial = Math.toIntExact(Long.parseLong(table.header.getProperty(TableHeader.HEADER_SERIAL_KEY)));
+                loadLink()
+                    .appendEntry(table.getPath(), "", null, serial, table.fileReader)
                     .save(table.fileReader);
 
             } else {
@@ -81,8 +82,10 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
 
         } catch (IOException e) {
             throw new GorSystemException("Could not commit " + table.getPath(), e);
+        } finally {
+            // Also after a partial failure: an id computed since commitRequest (new serial) may not match the files.
+            table.resetIdAfterCommit();
         }
-        table.resetIdAfterCommit();
 
         if (table.isUseHistory()) {
             tableLog.commit(table.getFileReader());
@@ -100,7 +103,23 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
     }
 
     protected void updateMetaBeforeSave() {
-        table.incrementSerial();
+        // A link table takes the link's next serial too: the link's serials only grow, so every version gets a serial
+        // no other version had, even after a rollback removed the latest version (readers clear their entries on a
+        // serial change, see DictionaryTableReader.reload).
+        table.incrementSerial(table.getLinkPath() != null ? loadLink().getNextSerial() : 0);
+    }
+
+    private boolean isLinkTable() {
+        return this.table.getLinkPath() != null || TableInfoBase.USE_LINKS;
+    }
+
+    private LinkFile loadLink() {
+        try {
+            return LinkFile.load((StreamSource) table.fileReader.resolveDataSource(
+                    table.fileReader.createSourceReference(table.getLinkPath(), true)));
+        } catch (IOException e) {
+            throw new GorSystemException("Could not load link file " + table.getLinkPath(), e);
+        }
     }
 
     protected void saveTempMetaFile() {

@@ -58,8 +58,8 @@ import static org.gorpipe.gor.driver.linkfile.LinkFileMeta.HEADER_DATA_LIFECYCLE
  *     - REUSE_STRATEGY - what appending an entry whose MD5 matches an existing entry does (V1 only):
  *         REUSE (default, gor.link.versioned.reuse.strategy.default) - same MD5 as the latest entry: no new entry,
  *                the latest entry's serial is bumped (timestamp kept) and the file is saved, showing the update ran.
- *                The new INFO keys are merged into the entry's INFO, and ORIGINAL_SERIAL records the entry's serial
- *                before its first identical update.  Identical updates = serial - ORIGINAL_SERIAL.
+ *                The new INFO keys are merged into the entry's INFO, ORIGINAL_SERIAL records the entry's serial
+ *                before its first identical update and IDENTICAL_UPDATES counts them (serials can have gaps).
  *                Same MD5 as an older entry: new entry pointing at the existing data.
  *         REUSE_SILENT - as REUSE, but same MD5 as the latest entry leaves the file untouched (not saved), unless
  *                the save has entries to garbage collect.
@@ -76,6 +76,9 @@ import static org.gorpipe.gor.driver.linkfile.LinkFileMeta.HEADER_DATA_LIFECYCLE
  *    next rollback removes it.  Not possible after REUSE_SILENT (which leaves no trace).
  * 10. INFO (V1) is key=value;key2=value2.  Info without a key is read as INFO=info; INFO is written last and takes the
  *    rest of the field.  See LinkFileEntryInfo.
+ * 11. Serials only grow.  The file SERIAL goes up on every save and is never below the latest entry's serial.  A new
+ *    entry (or identical update) gets a serial above both, so a serial is never used twice, even after a rollback
+ *    (entry serials can have gaps).
  *
  */
 public abstract class LinkFile {
@@ -181,6 +184,16 @@ public abstract class LinkFile {
 
     public int getSerial() {
         return meta.getPropertyInt(LinkFileMeta.HEADER_SERIAL_KEY, 0);
+    }
+
+    /**
+     * Serial for the next entry: above both the file serial and the latest entry.  The file serial goes up on every
+     * save and never below the latest entry, so a serial is never used twice, even after a rollback removed the entry
+     * that had it (a gap in the entry serials shows changes that left no entry).
+     */
+    public int getNextSerial() {
+        var latest = getLatestEntry();
+        return Math.max(getSerial(), latest != null ? latest.serial() : 0) + 1;
     }
 
     public String getPath() {
@@ -347,7 +360,17 @@ public abstract class LinkFile {
         return appendEntry(link, md5, info, new DriverBackedFileReader(null, "."));
     }
 
-    public abstract LinkFile appendEntry(String link, String md5, String info, FileReader reader);
+    public LinkFile appendEntry(String link, String md5, String info, FileReader reader) {
+        return appendEntry(link, md5, info, 0, reader);
+    }
+
+    /**
+     * Append an entry.
+     *
+     * @param minSerial the lowest serial the new entry may get (a table gives its own serial, so the table and the
+     *                  link agree).  The entry gets a higher serial if the link has used it already.
+     */
+    public abstract LinkFile appendEntry(String link, String md5, String info, int minSerial, FileReader reader);
 
     public LinkFile appendMeta(String meta) {
         if (!Strings.isNullOrEmpty(meta)) {
@@ -446,7 +469,11 @@ public abstract class LinkFile {
             validate();
         }
 
-        meta.setProperty(LinkFileMeta.HEADER_SERIAL_KEY, Integer.toString(Integer.parseInt(meta.getProperty(LinkFileMeta.HEADER_SERIAL_KEY, "0")) + 1));
+        // Every save raises the file serial, and it never falls below the latest entry (see getNextSerial).
+        var latest = getLatestEntry();
+        meta.setProperty(LinkFileMeta.HEADER_SERIAL_KEY, Integer.toString(
+                Math.max(Integer.parseInt(meta.getProperty(LinkFileMeta.HEADER_SERIAL_KEY, "0")) + 1,
+                        latest != null ? latest.serial() : 0)));
 
         var content = new StringBuilder(getHeader());
         int kept = countEntriesToKeep(timestamp, content);

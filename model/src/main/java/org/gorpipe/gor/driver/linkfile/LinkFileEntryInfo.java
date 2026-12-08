@@ -18,6 +18,8 @@ public final class LinkFileEntryInfo {
     public static final String KEY_INFO = "INFO";
     /** Serial the entry had before identical updates (REUSE) raised it.  Absent if never raised. */
     public static final String KEY_ORIGINAL_SERIAL = "ORIGINAL_SERIAL";
+    /** Number of identical updates (REUSE) since ORIGINAL_SERIAL.  Serials can have gaps, so not their difference. */
+    public static final String KEY_IDENTICAL_UPDATES = "IDENTICAL_UPDATES";
 
     private static final Pattern KEY_PATTERN = Pattern.compile("[A-Za-z_][A-Za-z0-9_.-]*");
 
@@ -77,11 +79,13 @@ public final class LinkFileEntryInfo {
     }
 
     /**
-     * Normalize info passed by a user to key=value form.  ORIGINAL_SERIAL is managed by the link file and dropped.
+     * Normalize info passed by a user to key=value form.  ORIGINAL_SERIAL and IDENTICAL_UPDATES are managed by the
+     * link file and dropped.
      */
     public static String normalizeUserInfo(String info) {
         var map = parse(info);
         map.remove(KEY_ORIGINAL_SERIAL);
+        map.remove(KEY_IDENTICAL_UPDATES);
         return format(map);
     }
 

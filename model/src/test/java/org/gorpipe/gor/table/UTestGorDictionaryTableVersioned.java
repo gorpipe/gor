@@ -25,7 +25,9 @@ package org.gorpipe.gor.table;
 import org.apache.commons.io.FileUtils;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.DataSource;
+import org.gorpipe.gor.driver.linkfile.LinkFile;
 import org.gorpipe.gor.driver.meta.SourceReference;
+import org.gorpipe.gor.driver.providers.stream.sources.file.FileSource;
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
 import org.gorpipe.gor.table.lock.ExclusiveFileTableLock;
@@ -411,6 +413,31 @@ public class UTestGorDictionaryTableVersioned {
                 table.getName(), Duration.ofSeconds(10))) {
             Assert.assertEquals("First reload should not drop entries of an unmoved table", 3, table.getEntries().size());
         }
+    }
+
+    @Test
+    public void testRollbackAndRecommitClearsReaderEntries() throws IOException {
+        Path gordFile = createLinkTable("gortable_rollback_recommit");
+        writeInTransaction(new GorDictionaryTable.Builder<>(gordFile).build(), "b.gor", "tagB");
+        writeInTransaction(new GorDictionaryTable.Builder<>(gordFile).build(), "c.gor", "tagC");
+
+        GorDictionaryTable reader = new GorDictionaryTable.Builder<>(gordFile).build();
+        Assert.assertTrue(reader.getAllActiveTags().contains("tagC"));
+        String rolledBackVersion = reader.getPath();
+
+        // Roll back the latest version, then commit another one from the version before it.
+        var linkSource = new FileSource(gordFile.resolve("thedict.gord.link").toString());
+        LinkFile link = LinkFile.load(linkSource);
+        link.rollbackLatest();
+        link.save(new DriverBackedFileReader(""));
+        writeInTransaction(new GorDictionaryTable.Builder<>(gordFile).build(), "c.gor", "tagZ");
+
+        reader.reloadLatest();
+
+        Assert.assertNotEquals(rolledBackVersion, reader.getPath());
+        Set<String> tags = reader.getAllActiveTags();
+        Assert.assertTrue("Reader should see the new version's entries: " + tags, tags.contains("tagZ"));
+        Assert.assertFalse("Reader should not keep the rolled back entries: " + tags, tags.contains("tagC"));
     }
 
     private Path createLinkTable(String tableName) throws IOException {

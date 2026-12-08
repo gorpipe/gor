@@ -130,13 +130,13 @@ public abstract class TableInfoBase implements TableInfo {
     }
 
     /**
-     * Commit support: bump the serial.  Under idLock, as getId reads the serial under it.
+     * Commit support: bump the serial, to at least minSerial.  Under idLock, as getId reads the serial under it.
      */
-    void incrementSerial() {
+    void incrementSerial(long minSerial) {
         synchronized (idLock) {
             String oldSerial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
-            this.header.setProperty(TableHeader.HEADER_SERIAL_KEY,
-                    oldSerial != null ? String.valueOf(Long.parseLong(oldSerial) + 1) : "1");
+            long serial = oldSerial != null ? Long.parseLong(oldSerial) + 1 : 1;
+            this.header.setProperty(TableHeader.HEADER_SERIAL_KEY, String.valueOf(Math.max(serial, minSerial)));
             resetId();
         }
     }
