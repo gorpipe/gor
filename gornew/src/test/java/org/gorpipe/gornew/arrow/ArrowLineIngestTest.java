@@ -248,6 +248,7 @@ public class ArrowLineIngestTest {
                 // A column compared as text, then a computed one, over the kept rows.
                 "gor in.gor | where Gene = 'G3' or Gene > 'G6' | calc S Depth + 1",
                 "gor in.gor | merge in.gor", "gor in.gor | sort genome",
+                "gor in.gor | where Depth > 1000 | merge <(gor in.gor | where Score > 50)",
                 "gor in.gor | group chrom -gc Gene -count")) {
             Batches.setRows(1024);
             String reference = run(root, "heap", query);

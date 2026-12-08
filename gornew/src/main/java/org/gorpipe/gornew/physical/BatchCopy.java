@@ -96,7 +96,7 @@ final class BatchCopy {
             // A model that stores rows together wants them written that way; see
             // RowModel#prefersRowOrder.
             for (int i = 0; i < count; i++) {
-                if (builder.copyRow(src, srcFrom + i, dstFrom + i)) continue;
+                if (copyWhole(builder, src, srcFrom + i, dstFrom + i)) continue;
                 for (int c = 0; c < types.length; c++) {
                     copyCell(builder, c, dstFrom + i, src.column(c), srcFrom + i, types[c], copy);
                 }
@@ -106,7 +106,7 @@ final class BatchCopy {
         // Rows the builder can take whole — lines into a builder still keeping lines — go a row at
         // a time; the rest, if any, column-wise.
         int done = 0;
-        while (done < count && builder.copyRow(src, srcFrom + done, dstFrom + done)) done++;
+        while (done < count && copyWhole(builder, src, srcFrom + done, dstFrom + done)) done++;
         for (int c = 0; c < types.length; c++) {
             ColumnVector v = src.column(c);
             DataType type = types[c];
@@ -114,6 +114,19 @@ final class BatchCopy {
                 copyCell(builder, c, dstFrom + i, v, srcFrom + i, type, copy);
             }
         }
+    }
+
+    /**
+     * Copies a row whole, as the line it is, if the builder can take it that way; see
+     * {@link RowModel.BatchBuilder#copyRow}. A filter's selection is looked through to the batch
+     * it selects from, so rows a WHERE kept still move as lines rather than cell by cell.
+     */
+    static boolean copyWhole(RowModel.BatchBuilder builder, RecordBatch src, int srcRow, int dstRow) {
+        while (src instanceof SelectionVectorBatch s) {
+            srcRow = s.parentRow(srcRow);
+            src = s.parent();
+        }
+        return builder.copyRow(src, srcRow, dstRow);
     }
 
     /** Marks a pick as coming from the second batch rather than the first. */
@@ -134,7 +147,7 @@ final class BatchCopy {
                 int pick = picks[i];
                 RecordBatch src = pick < 0 ? b : a;
                 int srcRow = pick & Integer.MAX_VALUE;
-                if (builder.copyRow(src, srcRow, dstFrom + i)) continue;
+                if (copyWhole(builder, src, srcRow, dstFrom + i)) continue;
                 for (int c = 0; c < types.length; c++) {
                     copyCell(builder, c, dstFrom + i, src.column(c), srcRow, types[c], copy);
                 }
@@ -145,7 +158,7 @@ final class BatchCopy {
         int done = 0;
         while (done < count) {
             int pick = picks[done];
-            if (!builder.copyRow(pick < 0 ? b : a, pick & Integer.MAX_VALUE, dstFrom + done)) break;
+            if (!copyWhole(builder, pick < 0 ? b : a, pick & Integer.MAX_VALUE, dstFrom + done)) break;
             done++;
         }
         for (int c = 0; c < types.length; c++) {

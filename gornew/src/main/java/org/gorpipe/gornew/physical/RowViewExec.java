@@ -332,8 +332,10 @@ public final class RowViewExec implements PhysicalPlan {
                     if (src == null) {
                         throw new IllegalStateException(label + " handed back a row twice");
                     }
-                    for (int c = 0; c < types.length; c++) {
-                        BatchCopy.copyCell(builder, c, i, src.column(c), row, types[c], copy);
+                    if (!BatchCopy.copyWhole(builder, src, row, i)) {
+                        for (int c = 0; c < types.length; c++) {
+                            BatchCopy.copyCell(builder, c, i, src.column(c), row, types[c], copy);
+                        }
                     }
                     if (--remaining[index] == 0) {
                         src.close();
