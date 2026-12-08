@@ -166,16 +166,20 @@ public final class StdoutSink {
         } else {
             return false;
         }
+        // The batch's rows end to end, then one write: a write a row cost a call into the
+        // stream per row, which for short rows took longer than gathering them.
         int n = batch.rowCount();
+        int at = 0;
         for (int i = 0; i < n; i++) {
             int r = selected == null ? i : selected.parentRow(i);
             int from = lines != null ? lines.rowStart(r) : kept.rowStart(r);
             int len = (lines != null ? lines.rowEnd(r) : kept.rowEnd(r)) - from;
-            ensure(len + 1);
-            System.arraycopy(block, from, line, 0, len);
-            line[len] = '\n';
-            out.write(line, 0, len + 1);
+            ensure(at + len + 1);
+            System.arraycopy(block, from, line, at, len);
+            at += len;
+            line[at++] = '\n';
         }
+        if (at > 0) out.write(line, 0, at);
         return true;
     }
 
