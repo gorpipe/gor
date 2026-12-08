@@ -48,11 +48,25 @@ public class LinkUpdateCommand extends HelpOptions implements Runnable {
             applyHeaders(linkFile);
             linkFile.appendEntry(linkValue, entryMd5, StringUtil.trimQuotes(entryInfo), reader);
             linkFile.save(reader);
-            System.err.printf("Updated link file %s with %s%n", normalizedLinkPath, linkValue);
+            System.err.println(describeUpdate(normalizedLinkPath, linkValue, linkFile.getLastAppend()));
         } catch (IOException e) {
             throw new CommandLine.ExecutionException(new CommandLine(this),
                     "Failed to load or create link file: " + normalizedLinkPath, e);
         }
+    }
+
+    static String describeUpdate(String linkPath, String linkValue, LinkFile.AppendResult result) {
+        if (!result.dataReused()) {
+            return "Updated link file %s with %s".formatted(linkPath, linkValue);
+        }
+        var msg = new StringBuilder("Updated link file %s: %s has the same MD5 as existing data".formatted(linkPath, linkValue));
+        if (result.reusedUrl() != null) {
+            msg.append(", the link points at ").append(result.reusedUrl());
+        }
+        if (result.deletedUrl() != null) {
+            msg.append(", deleted ").append(result.deletedUrl()).append(" (DATA_LIFECYCLE_MANAGED link)");
+        }
+        return msg.toString();
     }
 
     private void applyHeaders(LinkFile linkFile) {

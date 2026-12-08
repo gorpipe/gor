@@ -55,6 +55,27 @@ import static org.gorpipe.gor.driver.linkfile.LinkFileMeta.HEADER_DATA_LIFECYCLE
  *     - SERIAL - serial number of this link file.
  *     - ENTRIES_COUNT_MAX - max entries to store in this file.
  *     - ENTRIES_AGE_MAX - max age of entries in milliseconds.
+ *     - REUSE_STRATEGY - what appending an entry whose MD5 matches an existing entry does (V1 only):
+ *         REUSE (default, gor.link.versioned.reuse.strategy.default) - same MD5 as the latest entry: no new entry,
+ *                the latest entry's serial is bumped (timestamp kept) and the file is saved, showing the update ran.
+ *                The new INFO keys are merged into the entry's INFO, and ORIGINAL_SERIAL records the entry's serial
+ *                before its first identical update.  Identical updates = serial - ORIGINAL_SERIAL.
+ *                Same MD5 as an older entry: new entry pointing at the existing data.
+ *         REUSE_SILENT - as REUSE, but same MD5 as the latest entry leaves the file untouched (not saved), unless
+ *                the save has entries to garbage collect.
+ *         REUSE_DATA - always a new entry, pointing at the existing data on a match.
+ *         NO_REUSE - always a new entry with the new data.
+ *     An entry's data is only reused when the link is lifecycle managed or the entry has the same URL: an unmanaged
+ *     link can not tell whether another URL still holds that data.  MD5 is compared ignoring case.  URLs are compared
+ *     resolved (a relative URL is relative to the link file).
+ *     DATA_LIFECYCLE_MANAGED - GOR owns the data of every entry, whoever wrote it, and deletes it when no entry uses
+ *     it: on garbage collection, and when an append reuses existing data (the data given is deleted at once, unless
+ *     an entry points at it).  See getLastAppend().
+ * 8. The latest entry is never garbage collected.
+ * 9. Rolling back the latest entry first undoes its identical updates (restores its serial to ORIGINAL_SERIAL), the
+ *    next rollback removes it.  Not possible after REUSE_SILENT (which leaves no trace).
+ * 10. INFO (V1) is key=value;key2=value2.  Info without a key is read as INFO=info; INFO is written last and takes the
+ *    rest of the field.  See LinkFileEntryInfo.
  *
  */
 public abstract class LinkFile {
@@ -83,13 +104,13 @@ public abstract class LinkFile {
     public static LinkFile load(StreamSource source) throws IOException {
         var content = loadContentFromSource(source);
         var meta = LinkFileMeta.createOrLoad(content, null, false);
-        return create(source, meta, content);
+        return create(source, meta, content).markPersisted();
     }
 
     public static LinkFile createOrLoad(StreamSource source, String version) throws IOException {
         var content = loadContentFromSource(source);
         var meta = LinkFileMeta.createOrLoad(content, version, false);
-        return create(source, meta, content);
+        return create(source, meta, content).markPersisted();
     }
 
     public static LinkFile create(StreamSource source, String content) {
@@ -107,12 +128,12 @@ public abstract class LinkFile {
 
     public static LinkFile loadV0(StreamSource source) throws IOException {
         var content = loadContentFromSource(source);
-        return new LinkFileV0(source, LinkFileMeta.createOrLoad(content, LinkFileV0.VERSION, true), content);
+        return new LinkFileV0(source, LinkFileMeta.createOrLoad(content, LinkFileV0.VERSION, true), content).markPersisted();
     }
 
     public static LinkFile loadV1(StreamSource source) throws IOException {
         var content = loadContentFromSource(source);
-        return new LinkFileV1(source, LinkFileMeta.createOrLoad(content, LinkFileV1.VERSION, true), content);
+        return new LinkFileV1(source, LinkFileMeta.createOrLoad(content, LinkFileV1.VERSION, true), content).markPersisted();
     }
 
     public static LinkFile createV0(StreamSource source, String content) {
@@ -134,6 +155,14 @@ public abstract class LinkFile {
     protected final StreamSource source;
     protected final LinkFileMeta meta;
     protected final List<LinkFileEntry> entries;  // Entries sorted by time (oldest first)
+
+    // Header as last read from or written to the source (null if the content did not come from the source), whether
+    // the entries changed since, and whether a REUSE_SILENT append was a no-op.  Together they let a save that would
+    // write back the same content be skipped.
+    private String persistedHeader;
+    private boolean entriesChanged = true;
+    protected boolean silentNoOp;
+    protected AppendResult lastAppend = AppendResult.NEW_DATA;
 
 
     protected LinkFile(StreamSource source, LinkFileMeta meta, String content) {
@@ -167,11 +196,7 @@ public abstract class LinkFile {
     }
 
     public String getUrlFromEntry(LinkFileEntry entry) {
-        var linkUrl = entry != null ? entry.url() : null;
-        if (linkUrl != null && !PathUtils.isAbsolutePath(linkUrl) && this.source != null) {
-            // Allow relative links:
-            linkUrl = PathUtils.resolve(PathUtils.getParent(this.source.getFullPath()), linkUrl);
-        }
+        var linkUrl = getDataPath(entry);
 
         // Handle the link sub-path if needed.
         SourceReference sourceReference = source.getSourceReference();
@@ -183,8 +208,68 @@ public abstract class LinkFile {
         return linkUrl;
     }
 
+    /**
+     * Path of the entry's data: its URL, a relative URL resolved against the link file's folder.  Unlike
+     * {@link #getUrlFromEntry} without the link sub-path of the source reference, so it names the data file itself.
+     */
+    protected String getDataPath(LinkFileEntry entry) {
+        var linkUrl = entry != null ? entry.url() : null;
+        if (linkUrl != null && !PathUtils.isAbsolutePath(linkUrl) && this.source != null) {
+            // Allow relative links:
+            linkUrl = PathUtils.resolve(PathUtils.getParent(this.source.getFullPath()), linkUrl);
+        }
+        return linkUrl;
+    }
+
+    /**
+     * True if the entries point at the same data (see {@link #getDataPath}).
+     */
+    protected boolean isSameUrl(LinkFileEntry a, LinkFileEntry b) {
+        return getDataPath(a).equals(getDataPath(b));
+    }
+
+    /**
+     * What the last {@link #appendEntry} did with the data it was given.
+     *
+     * @param dataReused  the data has the same MD5 as an existing entry, whose data the link uses (see REUSE_STRATEGY).
+     * @param reusedUrl   path of the existing data the link uses, when not the data given; otherwise null.
+     * @param deletedUrl  path of the data given, deleted because the link is DATA_LIFECYCLE_MANAGED and uses the
+     *                    existing data; otherwise null (also when there was no file to delete).
+     * Both are resolved like {@link #getDataPath}.
+     */
+    public record AppendResult(boolean dataReused, String reusedUrl, String deletedUrl) {
+        public static final AppendResult NEW_DATA = new AppendResult(false, null, null);
+    }
+
+    public AppendResult getLastAppend() {
+        return lastAppend;
+    }
+
     protected String getHeader() {
         return meta.formatHeader();
+    }
+
+    /**
+     * Mark the content as what the source holds (just loaded from or saved to it).
+     */
+    protected LinkFile markPersisted() {
+        persistedHeader = getHeader();
+        entriesChanged = false;
+        silentNoOp = false;
+        return this;
+    }
+
+    protected void markEntriesChanged() {
+        entriesChanged = true;
+    }
+
+    /**
+     * True when saving would write back what the source already holds: a REUSE_SILENT append was a no-op, no entry
+     * changed and the header is as read (or last written).
+     */
+    private boolean isUnchanged() {
+        return silentNoOp && !entriesChanged && persistedHeader != null && getHeader().equals(persistedHeader)
+                && source.exists();
     }
 
     public List<LinkFileEntry> getEntries() {
@@ -272,16 +357,45 @@ public abstract class LinkFile {
     }
 
     /**
-     * Remove the latest entry, if any.
+     * Roll back the latest entry, if any: undo its identical updates, or remove it.  See {@link #rollbackLatest()}.
      *
-     * @return true if an entry was removed, otherwise false.
+     * @return true if identical updates were undone or an entry was removed, otherwise false.
      */
     public boolean rollbackLatestEntry() {
+        return !RollbackResult.NOTHING.equals(rollbackLatest());
+    }
+
+    /**
+     * What a rollback of the latest entry did.
+     */
+    public record RollbackResult(boolean entryRemoved, int identicalUpdatesUndone) {
+        public static final RollbackResult NOTHING = new RollbackResult(false, 0);
+    }
+
+    /**
+     * Roll back the latest entry: undo its identical updates if it has any (the data served is unchanged), otherwise
+     * remove it.
+     */
+    public RollbackResult rollbackLatest() {
         if (entries.isEmpty()) {
-            return false;
+            return RollbackResult.NOTHING;
+        }
+        markEntriesChanged();
+        int undone = undoIdenticalUpdates();
+        if (undone > 0) {
+            return new RollbackResult(false, undone);
         }
         entries.remove(entries.size() - 1);
-        return true;
+        return new RollbackResult(true, 0);
+    }
+
+    /**
+     * Undo the identical updates recorded on the latest entry (REUSE), if any.
+     *
+     * @return the number of identical updates undone.
+     */
+    protected int undoIdenticalUpdates() {
+        return 0;
     }
 
     /**
@@ -295,6 +409,7 @@ public abstract class LinkFile {
         while (!entries.isEmpty() && entries.get(entries.size() - 1).timestamp() > timestamp) {
             entries.remove(entries.size() - 1);
             removed = true;
+            markEntriesChanged();
         }
         return removed;
     }
@@ -304,6 +419,10 @@ public abstract class LinkFile {
     }
 
     public void save(long timestamp, FileReader reader) {
+        if (isUnchanged() && countEntriesToKeep(timestamp, new StringBuilder(getHeader())) == entries.size()) {
+            log.debug("Link file {} unchanged, not saved", source.getFullPath());
+            return;
+        }
         try (OutputStream os = source.getOutputStream()) {
             save(os, timestamp, reader);
         } catch (IOException e) {
@@ -317,6 +436,8 @@ public abstract class LinkFile {
             // content and re-cache it behind us.  In a finally so a failed write drops it too.
             invalidateCachedContent(source);
         }
+        // Only after the stream closed: close commits an atomic (or object store) write.
+        markPersisted();
     }
 
 
@@ -327,19 +448,10 @@ public abstract class LinkFile {
 
         meta.setProperty(LinkFileMeta.HEADER_SERIAL_KEY, Integer.toString(Integer.parseInt(meta.getProperty(LinkFileMeta.HEADER_SERIAL_KEY, "0")) + 1));
 
-        var currentTimestamp = timestamp > 0 ? timestamp : System.currentTimeMillis();
-        var header = getHeader();
-        var content = new StringBuilder(header);
-
-        for (var i = 0; i < entries.size(); i++) {
-            var entry = entries.get(entries.size() - 1 - i);
-
-            if (isMaxEntriesReached(i, entry, currentTimestamp, content)) {
-                checkAndGCEntries(0, entries.size() - 1 - i, reader);
-                break;
-            }
-
-            content.insert(header.length(), entry.format() + "\n");
+        var content = new StringBuilder(getHeader());
+        int kept = countEntriesToKeep(timestamp, content);
+        if (kept < entries.size()) {
+            checkAndGCEntries(0, entries.size() - 1 - kept, reader);
         }
 
         try {
@@ -349,7 +461,30 @@ public abstract class LinkFile {
         }
     }
 
+    /**
+     * Add the entries to keep, newest first until the retention limits are reached, to the content (which holds the
+     * header).
+     *
+     * @return the number of (newest) entries kept.
+     */
+    private int countEntriesToKeep(long timestamp, StringBuilder content) {
+        var currentTimestamp = timestamp > 0 ? timestamp : System.currentTimeMillis();
+        int headerLength = content.length();
+        for (var i = 0; i < entries.size(); i++) {
+            var entry = entries.get(entries.size() - 1 - i);
+            if (isMaxEntriesReached(i, entry, currentTimestamp, content)) {
+                return i;
+            }
+            content.insert(headerLength, entry.format() + "\n");
+        }
+        return entries.size();
+    }
+
     private boolean isMaxEntriesReached(int entriesAdded, LinkFileEntry entry, long currentTimestamp, StringBuilder content) {
+        if (entriesAdded == 0) {
+            // Always keep the latest entry.  A reused entry keeps its original timestamp, so it can be old.
+            return false;
+        }
         boolean tooManyEntries = entriesAdded >= getEntriesCountMax();
         boolean entryTooOld = entry.timestamp() > 0 && currentTimestamp - entry.timestamp() > getEntriesAgeMax();
         boolean fileTooLarge = content.length() > LINK_FILE_MAX_SIZE;
@@ -398,7 +533,7 @@ public abstract class LinkFile {
                 var entry = entries.get(i);
                 if (!matchEntryUrls(entry, toIndex + 1, entries.size() - 1)) {
                      // This entry url is not used by newer entries, can be deleted.
-                     dataUrlsToDelete.add(getUrlFromEntry(entry));
+                     dataUrlsToDelete.add(getDataPath(entry));
                 }
             }
 
@@ -409,7 +544,7 @@ public abstract class LinkFile {
 
     private boolean matchEntryUrls(LinkFileEntry entry, int fromIndex, int toIndex) {
         for (int i = fromIndex; i <= toIndex; i++) {
-            if (entries.get(i).url().equals(entry.url())) {
+            if (isSameUrl(entries.get(i), entry)) {
                 return true;
             }
         }
@@ -481,8 +616,11 @@ public abstract class LinkFile {
      * whichever session was bound to the reading thread, and a resolution already in flight can put its
      * pre-write content into one of them after this call.  The mark covers both -- it outlives the
      * entries it retires, and it is checked on every lookup, so no cache has to be reachable from here.
+     *
+     * <p>Also for readers that must see a rewrite by another process, which the cache would otherwise
+     * serve stale until it expires (e.g. a table writer under its lock, ENGKNOW-4431).
      */
-    private static void invalidateCachedContent(StreamSource source) {
+    public static void invalidateCachedContent(StreamSource source) {
         var path = source.getFullPath();
         linkWriteMarks.put(path, System.nanoTime());
         staticLinkCache.invalidate(path);
