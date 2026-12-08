@@ -28,6 +28,7 @@ public final class FunctionRegistry {
         register(TextFn.contains());
         register(TextFn.listAdd());
         register(TextFn.listHasAny());
+        register(new ListFilterFn());
     }
 
     private FunctionRegistry() {}

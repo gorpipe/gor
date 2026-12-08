@@ -1302,6 +1302,18 @@ public final class QueryParser {
         return org.gorpipe.gornew.logical.ColumnSpecs.resolve(String.join(",", entries), schema);
     }
 
+    /**
+     * The filter of a LISTFILTER, as quoted in it. Old gorpipe takes text in the filter in double
+     * quotes, the filter itself being in single quotes; they are read as single quotes here.
+     */
+    public static LogicalExpr parseItemFilter(String filter) {
+        if (filter.indexOf('\'') >= 0) throw new IllegalArgumentException("Quote in a list filter: " + filter);
+        ExprParser p = new ExprParser(Tokenizer.tokenize(filter.replace('"', '\'')));
+        LogicalExpr e = p.parseOr();
+        p.expect(Type.EOF);
+        return e;
+    }
+
     LogicalExpr parseExpr(String s) {
         List<Token> tokens = Tokenizer.tokenize(s);
         ExprParser p = new ExprParser(tokens);

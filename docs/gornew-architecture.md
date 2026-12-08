@@ -281,6 +281,14 @@ CONTAINS and LISTHASANY ignoring case by upper-casing both sides, an empty answe
 LISTHASANY splits a list it is given in a column on commas but takes quoted items whole — a
 quoted 'a,b' is one item, as old gorpipe's overload for quoted items has it — which the planner
 decides from the call's text, since a CALC of a quoted value yields the same values as the quote.
+LISTFILTER of text is native when its quoted filter sees only the item `x` and its place `i`
+(from 1), is made of what is native, and cannot fail on an item; a filter naming another column,
+or an input with a column named `x` or `i`, is old gorpipe's. The filter is parsed when the query
+is planned — text in it in double quotes, as old gorpipe has it inside the single-quoted filter —
+and compiled over a schema of its own; each batch's lists are split into one batch of items, split
+as old gorpipe splits them (an empty list has no items, nor has the end after a last delimiter,
+an empty delimiter makes each character an item), and the filter is worked out over that batch
+at once, not an item at a time.
 Anything else — other functions, `~`, LIKE or RLIKE of a column of numbers, `+` joining text, text compared with
 a number, a CALC whose result is a condition, a quoted value with a backslash (an escape to old
 gorpipe) or in double quotes — becomes an `OldCommand` when old gorpipe is on the classpath;

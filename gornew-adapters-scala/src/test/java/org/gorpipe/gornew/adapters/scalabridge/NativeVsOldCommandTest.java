@@ -97,6 +97,10 @@ public class NativeVsOldCommandTest {
             {"calc", "gor in.gor | calc x replace(Word, 'a', 'AA') | calc y listadd(x, Word, ';')"},
             {"calc", "gor in.gor | calc l listadd(Word, 'pear') | calc x if(listhasany(l, 'PEAR,x'), 1, 0) | calc y if(listhasany(l, 'apple', 'Pear'), 1, 0)"},
             {"where", "gor in.gor | where contains(Word, 'AN') or listhasany(Word, 'cherry')"},
+            // LISTFILTER of a list's items and places, split by a comma, by each character, and
+            // with empty items between and after.
+            {"calc", "gor in.gor | calc l listadd(Word, ',a,,b,') | calc x listfilter(l, 'x != \"\" and i > 1') | calc y listfilter(Word, 'x in (\"a\",\"n\") or i = 1', '')"},
+            {"where", "gor in.gor | where listfilter(Word, 'upper(x) = \"A\"', '') != ''"},
             {"select", "gor in.gor | select Chrom,Pos,Word"},
             {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
             // Sources old gorpipe reads: dictionaries, several files, and GOR and NOR options.

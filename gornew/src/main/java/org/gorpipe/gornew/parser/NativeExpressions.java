@@ -4,6 +4,7 @@ import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.functions.FormFn;
 import org.gorpipe.gornew.functions.InFn;
+import org.gorpipe.gornew.functions.ListFilterFn;
 import org.gorpipe.gornew.functions.MatchFn;
 import org.gorpipe.gornew.logical.BinaryExpr;
 import org.gorpipe.gornew.logical.Column;
@@ -22,7 +23,8 @@ import java.util.Set;
  * start and a stop, IF with two numbers or two texts to choose from, NOT of a condition, text
  * IN a list of quoted values, FLOAT and INT of a number or text, FLOAT of text with a number for
  * a default, ISINT and ISFLOAT of text, FORM, GFORM and EFORM of a number with a width and a
- * precision written out, and text LIKE, RLIKE or ~ a quoted pattern. SUBSTR answers alike wherever old gorpipe answers; where old
+ * precision written out, text LIKE, RLIKE or ~ a quoted pattern, REPLACE, CONTAINS, LISTADD and
+ * LISTHASANY of text, and LISTFILTER of text with a quoted filter of the item and its place. SUBSTR answers alike wherever old gorpipe answers; where old
  * gorpipe fails — a start past the stop or the end of the text — gornew cuts to what there is.
  * Anything else — another function, '+' joining text, a comparison of text with a number, a
  * quoted value with a backslash, which old gorpipe reads as an escape — is old gorpipe's, which
@@ -37,7 +39,8 @@ final class NativeExpressions {
 
     private static final Set<String> FUNCTIONS = Set.of("upper", "lower", "len", "substr", "if", "not",
             InFn.NAME, "float", "int", "isint", "isfloat", "form", "gform", "eform",
-            MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE, "replace", "contains", "listadd", "listhasany");
+            MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE, "replace", "contains", "listadd", "listhasany",
+            ListFilterFn.NAME);
 
     /** Whether the function takes this many arguments, as old gorpipe has it. */
     private static boolean arity(String fn, int n) {
@@ -48,7 +51,7 @@ final class NativeExpressions {
             case "form", "gform", "eform" -> n == 3;
             case MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE -> n == 2;
             case "replace" -> n == 3;
-            case "listadd" -> n == 2 || n == 3;
+            case "listadd", ListFilterFn.NAME -> n == 2 || n == 3;
             case "contains", "listhasany" -> n >= 2;
             default -> n == 1;
         };
@@ -63,7 +66,8 @@ final class NativeExpressions {
             case Literal l -> !(l.value() instanceof String text && text.indexOf('\\') >= 0);
             case FunctionCall f -> FUNCTIONS.contains(f.name().toLowerCase(Locale.ROOT))
                     && arity(f.name().toLowerCase(Locale.ROOT), f.args().size())
-                    && f.args().stream().allMatch(NativeExpressions::shaped);
+                    && f.args().stream().allMatch(NativeExpressions::shaped)
+                    && (!f.name().equalsIgnoreCase(ListFilterFn.NAME) || itemFilter(f) != null);
             case BinaryExpr b -> shaped(b.left()) && shaped(b.right());
             default -> false;
         };
@@ -135,9 +139,44 @@ final class NativeExpressions {
             case "replace", "listadd" -> f.args().stream().allMatch(a -> a.resolveType(in) == DataType.STRING);
             case "contains", "listhasany" -> f.args().stream().allMatch(a -> a.resolveType(in) == DataType.STRING)
                     && (f.args().size() == 2 || f.args().stream().skip(1).allMatch(a -> a instanceof Literal));
+            // Text, with a filter that sees only the item and its place, as gornew evaluates it as
+            // old gorpipe does and cannot fail on an item. A column named as either is left to old
+            // gorpipe, which the filter's x or i could mean.
+            case ListFilterFn.NAME -> {
+                LogicalExpr filter = itemFilter(f);
+                yield f.args().stream().allMatch(a -> a.resolveType(in) == DataType.STRING)
+                        && in.indexOf("x") < 0 && in.indexOf("i") < 0
+                        && filter != null && supported(filter, ListFilterFn.ITEMS)
+                        && filter.resolveType(ListFilterFn.ITEMS) == DataType.BOOLEAN
+                        && !has(filter, x -> mayFail(x, ListFilterFn.ITEMS));
+            }
             default -> f.args().get(0).resolveType(in) == DataType.STRING
                     && f.args().stream().skip(1).allMatch(a -> isWhole(a.resolveType(in)));
         };
+    }
+
+    /**
+     * A LISTFILTER's filter, if it is quoted and made only of what gornew may evaluate, over the
+     * item and its place alone: null otherwise.
+     */
+    private static LogicalExpr itemFilter(FunctionCall f) {
+        if (!(f.args().get(1) instanceof Literal l && l.value() instanceof String text)) return null;
+        LogicalExpr filter;
+        try {
+            filter = QueryParser.parseItemFilter(text);
+        } catch (RuntimeException notGornews) {
+            return null;
+        }
+        if (!shaped(filter)) return null;
+        if (has(filter, x -> x instanceof Column c && ListFilterFn.ITEMS.indexOf(c.name()) < 0)) return null;
+        return filter;
+    }
+
+    private static boolean mayFail(LogicalExpr e, Schema in) {
+        if (!(e instanceof FunctionCall f)) return false;
+        org.gorpipe.gornew.functions.GorFunction fn =
+                org.gorpipe.gornew.functions.FunctionRegistry.get(f.name());
+        return fn == null || fn.mayFail(f.args().stream().map(a -> a.resolveType(in)).toList());
     }
 
     /** Whether gornew evaluates the expression as old gorpipe does, given the columns' types. */

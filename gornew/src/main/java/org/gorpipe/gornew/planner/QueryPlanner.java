@@ -257,6 +257,18 @@ public class QueryPlanner {
                 fn = t.withQuotedItems(fc.args().stream().skip(1)
                         .allMatch(a -> a instanceof Literal));
             }
+            if (fn instanceof org.gorpipe.gornew.functions.ListFilterFn lf) {
+                if (!(fc.args().size() >= 2 && fc.args().get(1) instanceof Literal l
+                        && l.value() instanceof String text)) {
+                    throw new IllegalArgumentException("listfilter takes its filter quoted");
+                }
+                LogicalExpr inner = org.gorpipe.gornew.parser.QueryParser.parseItemFilter(text);
+                Schema items = org.gorpipe.gornew.functions.ListFilterFn.ITEMS;
+                if (inner.resolveType(items) != DataType.BOOLEAN) {
+                    throw new IllegalArgumentException("listfilter takes a condition: " + text);
+                }
+                fn = lf.withFilter(compileExpr(inner, items, null));
+            }
             DataType type = fc.resolveType(input);
             boolean isIf = fc.name().equalsIgnoreCase("if");
             // An IF of whole numbers in a double is a double; it has no long form to widen to.

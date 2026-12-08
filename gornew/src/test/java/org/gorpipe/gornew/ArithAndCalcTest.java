@@ -201,6 +201,20 @@ public class ArithAndCalcTest {
         assertEquals(2, run(ctx, "gor sample.gor | where listhasany(Ref, 'b', 'a')").size());
     }
 
+    @Test
+    public void listFilterKeepsTheItemsItsFilterHoldsForAsOldGorpipeDoes() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        String top = "gor sample.gor | where Ref = 'A' | top 1 | ";
+        // x is the item, i its place from 1; empty items between delimiters are items, the one
+        // after the last delimiter is not.
+        assertEquals(List.of("b,,c\ta"), run(ctx, top + "calc l 'a,b,,c,' | calc k listfilter(l, 'i > 1') "
+                + "| calc m listfilter(l, 'x = \"a\"') | select k,m"));
+        assertEquals(List.of("b;c"), run(ctx, top + "calc l 'a;b;;c' | calc k listfilter(l, 'x != \"\" and i > 1', ';') | select k"));
+        // An empty delimiter makes each character an item; nothing kept is an empty cell.
+        assertEquals(List.of("ac\t"), run(ctx, top + "calc l 'abc' | calc k listfilter(l, 'x != \"b\"', '') "
+                + "| calc m listfilter(l, 'i > 5') | select k,m"));
+    }
+
     private static List<String> run(ExecutionContext ctx, String query) {
         var logical = new QueryParser(ctx).parse(query);
         var optimized = Optimizer.defaults().optimize(logical);
