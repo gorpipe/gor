@@ -56,6 +56,17 @@ public class UTestGordReadBehaviour {
     }
 
     @Test
+    public void linkToTargetNotNamedGord() throws IOException {
+        // As for .nord: the reader is chosen from the name in the query, not from the link target's name.
+        write("dict_v2.txt", "## SOURCE_COLUMN=PN\na.gor\tA\nb.gor\tB\n");
+        write("odd.gord.link", root.resolve("dict_v2.txt") + "\n");
+        String expected = run("gor t.gord");
+        Assert.assertEquals(expected, run("gor odd.gord"));
+        Assert.assertEquals(expected, run("gor odd.gord.link"));
+        Assert.assertEquals(run("gor -f B t.gord"), run("gor -f B odd.gord"));
+    }
+
+    @Test
     public void tagged() {
         Assert.assertEquals("Chrom\tPos\tval\tPN\nchr1\t1\ta\tA\nchr1\t2\tb\tB\nchr2\t1\ta2\tA\n", run("gor t.gord"));
     }
