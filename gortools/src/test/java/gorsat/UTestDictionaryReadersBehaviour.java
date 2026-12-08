@@ -155,6 +155,26 @@ public class UTestDictionaryReadersBehaviour {
     }
 
     @Test
+    public void partgorDictionaryOutsideProjectInServerMode() throws IOException {
+        // Refused for access, as other sources: not reported as missing.
+        Path outside = Files.createTempDirectory("outside");
+        try {
+            Files.writeString(outside.resolve("o.gord"), "a.gor\tA\n");
+            String dict = outside.resolve("o.gord").toString();
+            String e;
+            try {
+                e = "no error: " + TestUtils.runGorPipe("create #x = partgor -dict " + dict
+                        + " <(gorrow chr1,1,1| calc x \"#{tags:q}\");gor [#x]", root.toString(), true);
+            } catch (Exception ex) {
+                e = ex.getMessage().split("\n")[0];
+            }
+            Assert.assertTrue(e, e.contains("File paths must be within project scope"));
+        } finally {
+            org.apache.commons.io.FileUtils.deleteDirectory(outside.toFile());
+        }
+    }
+
+    @Test
     public void inlineDictionaryLines() {
         Assert.assertEquals("Chrom\tPos\tval\tSource\nchr1\t1\ta\tA\nchr1\t2\tb\tB\n", run("gor a.gor\tA b.gor\tB"));
         Assert.assertEquals("Chrom\tPos\tval\tSource\nchr1\t2\tb\tB\n", run("gor -f B a.gor\tA b.gor\tB"));
