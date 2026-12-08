@@ -135,6 +135,77 @@ public class SortSpillFidelityTest {
                 List.of(rows.get(0).get(2), rows.get(1).get(2), rows.get(2).get(2)));
     }
 
+    /**
+     * Rows read from text are spilled as the lines they are and merged back as lines: the result
+     * is the in-memory sort's, cell for cell, under both row models — numbers keep their text,
+     * empty cells stay null, and text that looks like an escape is taken as written.
+     */
+    @Test
+    public void spilledLinesSortAsTheyDoInMemory() throws Exception {
+        Path dir = java.nio.file.Files.createTempDirectory("sort-spill-lines");
+        Path file = dir.resolve("in.gor");
+        java.nio.file.Files.writeString(file, String.join("\n",
+                "##types:S,I,D,S,S",
+                "#Chrom\tPos\tVal\tNum\tTxt",
+                "chr2\t5\t0.3010\t007\tplain",
+                "chr1\t9\t1e-3\tx\ta\\b",
+                "chr1\t9\t0.5\t\tc",
+                "chr1\t3\t\t12\t\\E",
+                "chr10\t1\t2.50\t-0\t\\N",
+                "chr1\t9\t0.5\tx\tb",
+                "chr1\t9\t0.5\t\tc",
+                "chrX\t2\t3\tz\t\\\\t") + "\n");
+        try {
+            for (String model : List.of("heap", "arrow")) {
+                org.gorpipe.gornew.api.RowModel rm = org.gorpipe.gornew.api.RowModels.require(model);
+                ExecutionContext withModel = new ExecutionContext() {
+                    public Path projectRoot() { return dir; }
+                    public int parallelism() { return 1; }
+                    public String queryId() { return "sort-spill-lines"; }
+                    public DataSource open(String path) { return null; }
+                    public org.gorpipe.gornew.api.RowModel rowModel() { return rm; }
+                };
+                try {
+                    List<List<String>> inMemory = drainWithNulls(sortOfFile(file, 100), withModel);
+                    List<List<String>> spilled = drainWithNulls(sortOfFile(file, 2), withModel);
+                    assertEquals(model, inMemory, spilled);
+                    assertEquals(model, 8, spilled.size());
+                    assertEquals(model, List.of("chr1", "3", "<null>", "12", "\\E"), spilled.get(0));
+                    assertEquals(model, List.of("chr2", "5", "0.3010", "007", "plain"), spilled.get(6));
+                } finally {
+                    rm.close();
+                }
+            }
+        } finally {
+            java.nio.file.Files.deleteIfExists(file);
+            java.nio.file.Files.deleteIfExists(dir);
+        }
+    }
+
+    private static SortExec sortOfFile(Path file, int threshold) {
+        DataSource src = new org.gorpipe.gornew.sources.GorFileDataSource(file);
+        PhysicalPlan scan = new ScanExec(src, List.of(), src.schema());
+        return new SortExec(scan, src.schema(), threshold);
+    }
+
+    private static List<List<String>> drainWithNulls(SortExec sort, ExecutionContext ctx) {
+        List<List<String>> out = new ArrayList<>();
+        try (CloseableBatchIterator it = sort.execute(ctx)) {
+            while (it.hasNext()) {
+                try (RecordBatch b = it.next()) {
+                    for (int r = 0; r < b.rowCount(); r++) {
+                        List<String> row = new ArrayList<>(b.schema().size());
+                        for (int c = 0; c < b.schema().size(); c++) {
+                            row.add(b.column(c).isNull(r) ? "<null>" : b.column(c).getString(r));
+                        }
+                        out.add(row);
+                    }
+                }
+            }
+        }
+        return out;
+    }
+
     // --- helpers ---
 
     private List<List<String>> sortSpilled(String[] chrs, int[] poses, String[] vals, NullBitmap valNulls) {

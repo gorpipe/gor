@@ -17,7 +17,7 @@ import java.util.Arrays;
  *
  * Shared by the plain-text and the GORZ readers, which differ only in where the bytes come from.
  */
-final class BlockText {
+public final class BlockText {
 
     private BlockText() {}
 
@@ -37,7 +37,7 @@ final class BlockText {
      * one byte in UTF-8 and that byte cannot occur inside a multi-byte character, so splitting on
      * bytes finds exactly the fields splitting on characters would.
      */
-    static int splitOffsets(byte[] line, int from, int len, int expected, int[] starts, int[] ends) {
+    public static int splitOffsets(byte[] line, int from, int len, int expected, int[] starts, int[] ends) {
         int end = from + len;
         int at = from;
         int c = 0;
@@ -63,7 +63,7 @@ final class BlockText {
      * this reader and the slice is consumed before the next line is read — a decompressor is
      * allowed to rewrite that region in place.
      */
-    static final class ByteLines {
+    public static final class ByteLines {
 
         private final InputStream in;
         private byte[] buf;
@@ -72,21 +72,21 @@ final class BlockText {
         private int lineStart;
         private boolean eof;
 
-        ByteLines(InputStream in, int initialCapacity) {
+        public ByteLines(InputStream in, int initialCapacity) {
             this.in = in;
             this.buf = new byte[initialCapacity];
         }
 
-        byte[] buffer() {
+        public byte[] buffer() {
             return buf;
         }
 
-        int offset() {
+        public int offset() {
             return lineStart;
         }
 
         /** The length of the next line, or -1 at end of input. */
-        int next() {
+        public int next() {
             while (true) {
                 for (int i = pos; i < limit; i++) {
                     if (buf[i] == '\n') {

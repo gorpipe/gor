@@ -271,7 +271,7 @@ final class RowBuffer {
     }
 
     /** Parses digits where they lie; anything else goes the long way round. */
-    private static long parseLong(byte[] block, int from, int to) {
+    static long parseLong(byte[] block, int from, int to) {
         if (from >= to) return 0;
         boolean negative = block[from] == '-';
         int k = negative || block[from] == '+' ? from + 1 : from;
@@ -326,6 +326,30 @@ final class RowBuffer {
             text[col] = block;
         }
         return block;
+    }
+
+    /**
+     * Whether column {@code col} holds its cells as the text they were read as: then the cell of
+     * {@code row} is the bytes of {@link #textBytes} from {@link #textStart} to {@link #textEnd}.
+     */
+    boolean holdsText(int col) {
+        return asText[col];
+    }
+
+    byte[] textBytes(int col) {
+        return text[col];
+    }
+
+    int textStart(int col, int row) {
+        return textStarts[col][row];
+    }
+
+    int textEnd(int col, int row) {
+        return textStarts[col][row + 1];
+    }
+
+    DataType type(int col) {
+        return types[col];
     }
 
     /** A text-held cell as a String, built only where one is genuinely needed. */

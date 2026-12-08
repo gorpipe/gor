@@ -365,7 +365,7 @@ calls.
 | `JoinExec` | Sliding-window merge-join; `leftOuter` flag for JOIN vs LEFTJOIN |
 | `VarJoinExec` | Port of old gorpipe's VARJOIN: right rows kept by allele-count key until no later left variant reaches them, the right side read forward by a cursor that answers as old gorpipe's seeking source does (`VariantAlleles` compares the alleles) |
 | `SegJoinExec` | Port of old gorpipe's `SegOverlap`: right spans kept, by `-xl`/`-xr` text, until no later left row reaches them, read forward by the same cursor as VARJOIN's (`OldRightCursor`) |
-| `SortExec` | Materialises all batches, sorts, re-emits |
+| `SortExec` | Materialises all batches, sorts, re-emits; input already in order is passed on as it came. Past its memory budget it sorts runs and spills each as text lines, each cell as the query would write it (an empty cell null; a tab, newline, carriage return or backslash in a value, and empty text that is not null, escaped, the run marked as having escapes). A run is written a chunk of rows at a time, column by column, as rows in sorted order lie all over the column buffers; the merge reads the runs as bytes, compares cells where they lie and hands each row on as its line |
 | `WriteExec` | Materialises to `.gor` file; emits `##types` header line |
 | `PartitionedPlanExec` | Runs N sub-plans in parallel via `ExecutorService`; merges ordered output |
 

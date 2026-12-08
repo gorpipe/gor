@@ -13,9 +13,11 @@ import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
 import org.gorpipe.gornew.api.StringColumn;
 import org.gorpipe.gornew.logical.SortCol;
+import org.gorpipe.gornew.sources.BlockText;
 
-import java.io.BufferedReader;
-import java.io.BufferedWriter;
+import java.io.BufferedOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -130,7 +132,7 @@ public final class SortExec implements PhysicalPlan {
         // An explicit row threshold is honoured as given — that is how the spill path is tested —
         // while the default sort spills on size instead.
         long spillBytes = spillThreshold == DEFAULT_SPILL_THRESHOLD ? DEFAULT_SPILL_BYTES : Long.MAX_VALUE;
-        List<Path> spills = new ArrayList<>();
+        List<Spill> spills = new ArrayList<>();
         // Input that arrives in order is held as it is, its batches untouched, as old gorpipe
         // keeps rows it finds already sorted: if it is in order to the end, the batches go on as
         // they came. The first row out of order — or more than the sort would hold in memory —
@@ -441,134 +443,213 @@ public final class SortExec implements PhysicalPlan {
         }
     }
 
-    /** Sorts the buffer and writes it out, one escaped line per row. */
-    private Path spillToDisk(RowBuffer buf) {
+    /** Bytes buffered on the way to and from a spill file. */
+    private static final int SPILL_IO_BYTES = 1 << 20;
+
+    /** A spilled run: its file, and whether any cell in it had to be written escaped. */
+    private record Spill(Path path, boolean escaped) {}
+
+    /**
+     * Sorts the buffer and writes it out, a row a line, each cell as the query would write it.
+     *
+     * A row is the line it is written as, so reading the run back is reading text, and a row
+     * goes on to the merge's output as the line it is. An empty cell is null. The few values a
+     * line cannot hold as they are — a tab, a newline, a carriage return or a backslash in them,
+     * or text that is there but empty — are escaped, and the run marked as having escapes.
+     */
+    private Spill spillToDisk(RowBuffer buf) {
         int[] order = sortedOrder(buf);
+        int ncols = schema.size();
         try {
             Path p = Files.createTempFile("gornew-sort-", ".tsv");
-            try (BufferedWriter w = Files.newBufferedWriter(p, StandardCharsets.UTF_8)) {
-                StringBuilder sb = new StringBuilder();
-                int ncols = schema.size();
-                for (int i = 0; i < order.length; i++) {
-                    int row = order[i];
-                    sb.setLength(0);
+            p.toFile().deleteOnExit();
+            boolean escaped = false;
+            // Rows in sorted order lie all over the buffer, which holds each column apart. Read a
+            // row at a time, every cell is a miss in a different column; read a column at a time
+            // for a chunk of rows, each column's cells come from one array, small enough to stay
+            // in cache. The chunk's cells are then laid out as lines.
+            // The longer the chunk, the more of a column's cache lines one read brings in serve
+            // other rows of it; the chunk is held twice over, as columns and as lines.
+            long rowBytes = Math.max(1, buf.estimatedBytes() / Math.max(1, order.length)) + 4L * ncols;
+            int chunk = (int) Math.max(4096, Math.min(order.length, SPILL_CHUNK_BYTES / rowBytes));
+            SpillLine[] cols = new SpillLine[ncols];
+            int[][] cellEnds = new int[ncols][chunk];
+            for (int c = 0; c < ncols; c++) cols[c] = new SpillLine();
+            SpillLine lines = new SpillLine();
+            try (OutputStream out = new BufferedOutputStream(Files.newOutputStream(p), SPILL_IO_BYTES)) {
+                for (int base = 0; base < order.length; base += chunk) {
+                    int m = Math.min(chunk, order.length - base);
                     for (int c = 0; c < ncols; c++) {
-                        if (c > 0) sb.append('\t');
-                        escapeInto(buf, c, row, sb);
+                        SpillLine col = cols[c];
+                        col.length = 0;
+                        int[] ends = cellEnds[c];
+                        for (int i = 0; i < m; i++) {
+                            escaped |= col.cell(buf, c, order[base + i]);
+                            ends[i] = col.length;
+                        }
                     }
-                    sb.append('\n');
-                    w.append(sb);
+                    lines.length = 0;
+                    for (int i = 0; i < m; i++) {
+                        for (int c = 0; c < ncols; c++) {
+                            if (c > 0) lines.put((byte) '\t');
+                            int from = i == 0 ? 0 : cellEnds[c][i - 1];
+                            lines.put(cols[c].bytes, from, cellEnds[c][i]);
+                        }
+                        lines.put((byte) '\n');
+                    }
+                    out.write(lines.bytes, 0, lines.length);
                 }
             }
-            p.toFile().deleteOnExit();
-            return p;
+            return new Spill(p, escaped);
         } catch (IOException e) {
             throw new RuntimeException("Failed to spill sort buffer", e);
         }
     }
 
+    /** About how much of a spill is laid out together, a column at a time. */
+    private static final long SPILL_CHUNK_BYTES = 64L * 1024 * 1024;
+
+    /** One spill line being written. */
+    private static final class SpillLine {
+        byte[] bytes = new byte[1024];
+        int length;
+        private byte[] encoded = new byte[256];
+
+        void put(byte b) {
+            ensure(1);
+            bytes[length++] = b;
+        }
+
+        void put(byte[] src, int from, int to) {
+            ensure(to - from);
+            System.arraycopy(src, from, bytes, length, to - from);
+            length += to - from;
+        }
+
+        private void ensure(int more) {
+            if (length + more > bytes.length) {
+                bytes = java.util.Arrays.copyOf(bytes, Math.max(bytes.length * 2, length + more));
+            }
+        }
+
+        /** Writes the cell; whether it had to be escaped. */
+        boolean cell(RowBuffer buf, int c, int row) {
+            if (buf.isNull(c, row)) return false;
+            if (buf.holdsText(c)) return text(buf.textBytes(c), buf.textStart(c, row), buf.textEnd(c, row));
+            switch (buf.type(c)) {
+                case STRING -> {
+                    String v = buf.getString(c, row);
+                    if (v == null) return false;
+                    int max = org.gorpipe.gornew.api.Utf8Bytes.maxEncodedLength(v.length());
+                    if (encoded.length < max) encoded = new byte[max];
+                    int n = org.gorpipe.gornew.api.Utf8Bytes.encode(v, 0, v.length(), encoded, 0);
+                    return text(encoded, 0, n);
+                }
+                case INT -> {
+                    ensure(20);
+                    length += org.gorpipe.gornew.api.Digits.write((long) buf.getInt(c, row), bytes, length);
+                }
+                case LONG -> {
+                    ensure(20);
+                    length += org.gorpipe.gornew.api.Digits.write(buf.getLong(c, row), bytes, length);
+                }
+                case DOUBLE -> {
+                    ensure(32);
+                    length += org.gorpipe.gornew.api.Digits.write(buf.getDouble(c, row), bytes, length);
+                }
+                case BOOLEAN -> {
+                    byte[] t = (buf.getBoolean(c, row) ? "true" : "false").getBytes(StandardCharsets.US_ASCII);
+                    ensure(t.length);
+                    System.arraycopy(t, 0, bytes, length, t.length);
+                    length += t.length;
+                }
+            }
+            return false;
+        }
+
+        /** Text that is there: as it is, or escaped where a line cannot hold it as it is. */
+        private boolean text(byte[] src, int from, int to) {
+            if (from == to) {
+                ensure(2);
+                bytes[length++] = '\\';
+                bytes[length++] = 'E';
+                return true;
+            }
+            boolean plain = true;
+            for (int i = from; i < to && plain; i++) {
+                byte b = src[i];
+                plain = b != '\\' && b != '\t' && b != '\n' && b != '\r';
+            }
+            if (plain) {
+                ensure(to - from);
+                System.arraycopy(src, from, bytes, length, to - from);
+                length += to - from;
+                return false;
+            }
+            ensure(2 * (to - from));
+            for (int i = from; i < to; i++) {
+                byte b = src[i];
+                switch (b) {
+                    case '\\' -> { bytes[length++] = '\\'; bytes[length++] = '\\'; }
+                    case '\t' -> { bytes[length++] = '\\'; bytes[length++] = 't'; }
+                    case '\n' -> { bytes[length++] = '\\'; bytes[length++] = 'n'; }
+                    case '\r' -> { bytes[length++] = '\\'; bytes[length++] = 'r'; }
+                    default -> bytes[length++] = b;
+                }
+            }
+            return true;
+        }
+    }
+
     /**
-     * Escapes one spilled value. A spill row is one line of tab-separated fields, so a value
-     * holding a tab, a newline or a backslash has to be encoded or it shifts every column after it
-     * on read-back. Null is written as {@code \N}, which an escaped literal backslash can never
-     * produce, so null stays distinguishable from the empty string.
+     * Orders two spilled rows as {@link #compareRows} orders them in memory: they are the same
+     * cells, written as the text the comparison of a cell as text reads.
      */
-    private static void escapeInto(RowBuffer buf, int col, int row, StringBuilder sb) {
-        if (buf.isNull(col, row)) {
-            sb.append("\\N");
-            return;
+    private int compareSpilled(Cursor a, Cursor b) {
+        int c = compareCells(a, 0, b, 0);
+        if (c != 0) return c;
+        boolean aPosNull = a.isNull(1);
+        boolean bPosNull = b.isNull(1);
+        if (aPosNull || bPosNull) {
+            if (aPosNull != bPosNull) return aPosNull ? -1 : 1;
+        } else {
+            c = Long.compare(a.position(), b.position());
+            if (c != 0) return c;
         }
-        String s = buf.textOf(col, row);
-        for (int i = 0; i < s.length(); i++) {
-            char ch = s.charAt(i);
-            switch (ch) {
-                case '\\' -> sb.append("\\\\");
-                case '\t' -> sb.append("\\t");
-                case '\n' -> sb.append("\\n");
-                case '\r' -> sb.append("\\r");
-                default -> sb.append(ch);
+        if (tieCols.length == 0) {
+            for (int col = 2; col < schema.size(); col++) {
+                c = compareCells(a, col, b, col);
+                if (c != 0) return c;
             }
+            return 0;
         }
+        for (int i = 0; i < tieCols.length; i++) {
+            int col = tieCols[i];
+            int cmp = tieNumeric[i]
+                    ? Double.compare(a.numericKey(col), b.numericKey(col))
+                    : compareCells(a, col, b, col);
+            if (cmp != 0) return tieReverse[i] ? -cmp : cmp;
+        }
+        return 0;
     }
 
-    /** True when the field is the two-character null marker. */
-    private static boolean isNullMarker(String line, int from, int to) {
-        return to - from == 2 && line.charAt(from) == '\\' && line.charAt(from + 1) == 'N';
-    }
-
-    private static boolean hasBackslash(String line, int from, int to) {
-        for (int i = from; i < to; i++) {
-            if (line.charAt(i) == '\\') return true;
+    /** Two cells as text, byte by byte; null first. */
+    private static int compareCells(Cursor a, int ca, Cursor b, int cb) {
+        boolean an = a.isNull(ca);
+        boolean bn = b.isNull(cb);
+        if (an || bn) return an == bn ? 0 : (an ? -1 : 1);
+        byte[] x = a.row;
+        byte[] y = b.row;
+        int xf = a.starts[ca];
+        int xl = a.ends[ca] - xf;
+        int yf = b.starts[cb];
+        int yl = b.ends[cb] - yf;
+        int len = Math.min(xl, yl);
+        for (int k = 0; k < len; k++) {
+            int d = (x[xf + k] & 0xff) - (y[yf + k] & 0xff);
+            if (d != 0) return d;
         }
-        return false;
-    }
-
-    private static String unescape(String text) {
-        if (text.indexOf('\\') < 0) return text;
-        StringBuilder sb = new StringBuilder(text.length());
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (ch != '\\' || i + 1 >= text.length()) {
-                sb.append(ch);
-                continue;
-            }
-            char next = text.charAt(++i);
-            switch (next) {
-                case '\\' -> sb.append('\\');
-                case 't' -> sb.append('\t');
-                case 'n' -> sb.append('\n');
-                case 'r' -> sb.append('\r');
-                default -> sb.append('\\').append(next);
-            }
-        }
-        return sb.toString();
-    }
-
-    /** Reads one spilled line into {@code row} of {@code buf}, undoing the escaping. */
-    private void parseInto(RowBuffer buf, int row, String line) {
-        int ncols = schema.size();
-        int from = 0;
-        int len = line.length();
-        for (int c = 0; c < ncols; c++) {
-            buf.clearNull(c, row);
-            if (from > len) {
-                buf.setNull(c, row);
-                continue;
-            }
-            int to = line.indexOf('\t', from);
-            if (to < 0) to = len;
-            int start = from;
-            from = to + 1;
-
-            if (start >= to) {
-                // Empty field: null for a number, the empty string for text.
-                if (schema.field(c).type() == DataType.STRING) buf.setString(c, row, "");
-                else buf.setNull(c, row);
-                continue;
-            }
-            if (isNullMarker(line, start, to)) {
-                buf.setNull(c, row);
-                continue;
-            }
-
-            // Most fields carry no escape, so they can be parsed where they lie. Only a field
-            // that actually contains a backslash has to be materialized and unescaped.
-            boolean escaped = hasBackslash(line, start, to);
-            switch (schema.field(c).type()) {
-                case STRING -> buf.setString(c, row,
-                        escaped ? unescape(line.substring(start, to)) : line.substring(start, to));
-                case INT -> buf.setInt(c, row, escaped
-                        ? Integer.parseInt(unescape(line.substring(start, to)))
-                        : Integer.parseInt(line, start, to, 10));
-                case LONG -> buf.setLong(c, row, escaped
-                        ? Long.parseLong(unescape(line.substring(start, to)))
-                        : Long.parseLong(line, start, to, 10));
-                case DOUBLE -> buf.setDouble(c, row, Double.parseDouble(
-                        escaped ? unescape(line.substring(start, to)) : line.substring(start, to)));
-                case BOOLEAN -> buf.setBoolean(c, row,
-                        Boolean.parseBoolean(line.substring(start, to)));
-            }
-        }
+        return xl - yl;
     }
 
     /**
@@ -765,14 +846,14 @@ public final class SortExec implements PhysicalPlan {
     private final class KWayMergeIt implements CloseableBatchIterator {
         /** Rows per output batch: the query's batch size. */
         private final int batchRows;
-        private final List<Path> spills;
-        private final List<BufferedReader> readers = new ArrayList<>();
+        private final List<Spill> spills;
+        private final List<InputStream> inputs = new ArrayList<>();
         private final PriorityQueue<Cursor> heap;
         private boolean exhausted = false;
 
         private final RowModel model;
 
-        KWayMergeIt(List<Path> spills, RowModel model, int batchRows) {
+        KWayMergeIt(List<Spill> spills, RowModel model, int batchRows) {
             this.batchRows = batchRows;
             this.model = model;
             this.spills = spills;
@@ -780,17 +861,17 @@ public final class SortExec implements PhysicalPlan {
             // in input order and each is sorted stably, which makes the merge stable overall —
             // otherwise equal keys came out in a different order than the in-memory path.
             this.heap = new PriorityQueue<>((a, b) -> {
-                int c = compareRows(a.buf, 0, b.buf, 0);
+                int c = compareSpilled(a, b);
                 return c != 0 ? c : Integer.compare(a.source, b.source);
             });
             try {
                 for (int i = 0; i < spills.size(); i++) {
-                    BufferedReader r = Files.newBufferedReader(spills.get(i), StandardCharsets.UTF_8);
-                    readers.add(r);
-                    Cursor cur = new Cursor(i, r);
+                    InputStream in = Files.newInputStream(spills.get(i).path());
+                    inputs.add(in);
+                    Cursor cur = new Cursor(i, in, spills.get(i).escaped());
                     if (cur.advance()) heap.add(cur);
                 }
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {
                 cleanup();
                 throw new RuntimeException("Failed to open spill files", e);
             }
@@ -804,13 +885,13 @@ public final class SortExec implements PhysicalPlan {
         @Override
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
-            // Each polled row is written straight into the builder. Collecting them first would
-            // put every row back into an object, which is what this path exists to avoid.
+            // Each polled row goes into the builder as the line it was spilled as, or a cell at a
+            // time where it had escapes or the model takes no lines.
             try (RowModel.BatchBuilder builder = model.newBuilder(schema, batchRows)) {
                 int n = 0;
                 while (!heap.isEmpty() && n < batchRows) {
                     Cursor cur = heap.poll();
-                    cur.buf.writeRow(builder, 0, n);
+                    cur.writeTo(builder, n);
                     n++;
                     if (cur.advance()) heap.add(cur);
                 }
@@ -827,38 +908,121 @@ public final class SortExec implements PhysicalPlan {
         }
 
         private void cleanup() {
-            for (BufferedReader r : readers) {
-                try { r.close(); } catch (IOException ignored) {}
+            for (InputStream in : inputs) {
+                try { in.close(); } catch (IOException ignored) {}
             }
-            for (Path p : spills) {
-                try { Files.deleteIfExists(p); } catch (IOException ignored) {}
+            for (Spill s : spills) {
+                try { Files.deleteIfExists(s.path()); } catch (IOException ignored) {}
+            }
+        }
+    }
+
+    /**
+     * One spill file's read head: the current row, as the cells of a line in the reader's buffer,
+     * or — for a line with escapes — undone into a scratch buffer of its own. A row's bytes stay
+     * where they are until the next is read.
+     */
+    private final class Cursor {
+        final int source;
+        private final BlockText.ByteLines lines;
+        private final boolean escapedFile;
+        private final int ncols = schema.size();
+        final int[] starts = new int[ncols];
+        final int[] ends = new int[ncols];
+        /** The bytes the current row's cells lie in. */
+        byte[] row;
+        /** Where the current row's line starts in {@link #row}, when it is a line as it stands. */
+        private int lineFrom;
+        /** Whether the current row is a line as it stands, every empty cell null. */
+        private boolean whole;
+        /** For a row with escapes: which empty cells hold empty text rather than null. */
+        private final boolean[] emptyText = new boolean[ncols];
+        private byte[] scratch = new byte[256];
+
+        Cursor(int source, InputStream in, boolean escapedFile) {
+            this.source = source;
+            this.lines = new BlockText.ByteLines(in, SPILL_IO_BYTES);
+            this.escapedFile = escapedFile;
+        }
+
+        boolean advance() {
+            int len = lines.next();
+            if (len < 0) return false;
+            byte[] b = lines.buffer();
+            int off = lines.offset();
+            int found = BlockText.splitOffsets(b, off, len, ncols, starts, ends);
+            if (found != ncols) {
+                throw new IllegalStateException("Spill row of " + found + " cells, not " + ncols);
+            }
+            row = b;
+            lineFrom = off;
+            whole = true;
+            if (escapedFile) {
+                for (int i = off; i < off + len; i++) {
+                    if (b[i] == '\\') {
+                        unescape(b, len);
+                        break;
+                    }
+                }
+            }
+            return true;
+        }
+
+        /** Undoes the escapes of the current line into the scratch buffer. */
+        private void unescape(byte[] b, int len) {
+            whole = false;
+            if (scratch.length < len) scratch = new byte[Math.max(len, scratch.length * 2)];
+            int p = 0;
+            for (int c = 0; c < ncols; c++) {
+                int s = starts[c];
+                int e = ends[c];
+                int from = p;
+                emptyText[c] = e - s == 2 && b[s] == '\\' && b[s + 1] == 'E';
+                if (!emptyText[c]) {
+                    for (int i = s; i < e; i++) {
+                        byte x = b[i];
+                        if (x == '\\' && i + 1 < e) {
+                            byte y = b[++i];
+                            x = switch (y) {
+                                case 't' -> (byte) '\t';
+                                case 'n' -> (byte) '\n';
+                                case 'r' -> (byte) '\r';
+                                default -> y;
+                            };
+                        }
+                        scratch[p++] = x;
+                    }
+                }
+                starts[c] = from;
+                ends[c] = p;
+            }
+            row = scratch;
+        }
+
+        boolean isNull(int c) {
+            return starts[c] == ends[c] && (whole || !emptyText[c]);
+        }
+
+        long position() {
+            return RowBuffer.parseLong(row, starts[1], ends[1]);
+        }
+
+        /** The cell as a numeric sort reads it: NaN when empty, 0 when not a number. */
+        double numericKey(int c) {
+            if (isNull(c)) return Double.NaN;
+            try {
+                return Double.parseDouble(new String(row, starts[c], ends[c] - starts[c], StandardCharsets.UTF_8));
+            } catch (NumberFormatException notANumber) {
+                return 0;
             }
         }
 
-        /**
-         * One spill file's read head. It holds a single-row buffer that is overwritten in place on
-         * every advance, so the merge allocates per spill file rather than per row.
-         */
-        private final class Cursor {
-            final int source;
-            final BufferedReader reader;
-            final RowBuffer buf = new RowBuffer(schema, 1);
-
-            Cursor(int source, BufferedReader reader) {
-                this.source = source;
-                this.reader = reader;
-                buf.addRow();
-            }
-
-            boolean advance() {
-                try {
-                    String line = reader.readLine();
-                    if (line == null) return false;
-                    parseInto(buf, 0, line);
-                    return true;
-                } catch (IOException e) {
-                    throw new RuntimeException("Failed to read spill source " + source, e);
-                }
+        void writeTo(RowModel.BatchBuilder builder, int dstRow) {
+            if (whole && builder.appendLine(dstRow, row, lineFrom, ends, 0)) return;
+            for (int c = 0; c < ncols; c++) {
+                if (isNull(c)) builder.setNull(c, dstRow);
+                else if (starts[c] == ends[c]) builder.setString(c, dstRow, "");
+                else builder.setFromText(c, dstRow, row, starts[c], ends[c]);
             }
         }
     }
