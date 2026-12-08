@@ -38,7 +38,8 @@ import java.time.Duration;
 @ConfigComponent("gor")
 public interface GorDriverConfig extends Config {
 
-    @Documentation("Whether the new GorDriver framework is enabled.")
+    @Documentation("Whether the new GorDriver framework is enabled.  Dictionaries (.gord, .nord) are read only by the "
+            + "driver framework: with it disabled, reading one fails.")
     @Key("org.gorpipe.gor.driver")
     @DefaultValue("enabled")
     @ConverterClass(EnhancedBooleanConverter.class)
