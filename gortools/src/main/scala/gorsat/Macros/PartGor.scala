@@ -26,7 +26,7 @@ import gorsat.Commands.{CommandArguments, CommandParseUtilities}
 import gorsat.Script.{ExecutionBlock, MacroInfo, MacroParsingResult}
 import gorsat.Utilities.{AnalysisUtilities, MacroUtilities}
 import gorsat.process.GorJavaUtilities
-import org.gorpipe.exceptions.{GorDataException, GorParsingException}
+import org.gorpipe.exceptions.{GorDataException, GorParsingException, GorResourceException}
 import org.gorpipe.gor.driver.linkfile.LinkFileUtil
 import org.gorpipe.gor.model.FileReader
 import org.gorpipe.gor.session.{GorContext, GorSession}
@@ -180,6 +180,10 @@ object PartGor {
   def readDictionaryBucketTagsFromFile(fileName: String, tags: String, fileReader: FileReader): mutable.Map[String, (List[String], Int)] = {
     val entries = GorDictionaryCache.dictCache.getTable(fileName, fileReader).getEntries.asScala
     if (entries.isEmpty) {
+      // A table on a missing path loads as empty.
+      if (!fileReader.exists(fileName)) {
+        throw new GorResourceException("Input source does not exist: " + fileName, fileName)
+      }
       throw new GorDataException("Dictionary has no entries. Check " + fileName)
     }
     val first = entries.head
@@ -190,6 +194,9 @@ object PartGor {
       // Lines with a tag column (7 columns): partitions follow the tag combinations.
       readDictionaryBucketTags(tags, 7, entries.map(e => s"${e.getContentRelative}\t${e.getAlias}\t\t\t\t\t${e.getTags.mkString(",")}").toArray)
     } else {
+      // Partitions follow the aliases: an entry without one would be partitioned as 'null' and never read.
+      entries.find(e => Strings.isNullOrEmpty(e.getAlias)).foreach(e =>
+        throw new GorDataException(s"Dictionary entry has no alias: ${e.getContentRelative}. Check $fileName"))
       readDictionaryBucketTags(tags, 2, entries.map(e => {
         val bucket = e.getBucket
         val file = if (bucket == null) e.getContentRelative else s"${e.getContentRelative}|${if (e.isDeleted) "D|" else ""}$bucket"

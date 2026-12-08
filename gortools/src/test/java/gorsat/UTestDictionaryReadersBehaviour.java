@@ -74,6 +74,86 @@ public class UTestDictionaryReadersBehaviour {
         Assert.assertEquals("'T1','T2' | 'T3'", partitions("multitag.gord"));
     }
 
+    private String error(String query) {
+        try {
+            return "no error: " + run(query);
+        } catch (Exception e) {
+            return e.getMessage().split("\n")[0];
+        }
+    }
+
+    private String partitionsError(String dict) {
+        try {
+            return "no error: " + partitions(dict);
+        } catch (Exception e) {
+            return e.getMessage().split("\n")[0];
+        }
+    }
+
+    @Test
+    public void partgorMissingDictionary() {
+        String e = partitionsError("missing.gord");
+        Assert.assertTrue(e, e.contains("Input source does not exist") && e.contains("missing.gord"));
+    }
+
+    @Test
+    public void partgorEntryWithoutAlias() throws IOException {
+        // Failed before ENGKNOW-4385 (ArrayIndexOutOfBoundsException); must not partition the entry as tag 'null'.
+        write("noalias.gord", "a.gor\tA\nb.gor\n");
+        String e = partitionsError("noalias.gord");
+        Assert.assertTrue(e, e.contains("no alias") && e.contains("b.gor"));
+    }
+
+    @Test
+    public void partgorTagsWithHeaderLine() throws IOException {
+        // Changed with ENGKNOW-4385: partitions follow the tags (what -f filters on), not the aliases.  Before, tags
+        // were used only when the first line, header included, had exactly 7 columns: here 'A','B'.
+        write("tagheader.gord", "#File\tPN\na.gor\tA\tchr1\t0\tchr1\t1000\tT1,T2\nb.gor\tB\tchr1\t0\tchr1\t1000\tT3\n");
+        Assert.assertEquals("'T1','T2' | 'T3'", partitions("tagheader.gord"));
+    }
+
+    @Test
+    public void partgorTabSeparatedTags() throws IOException {
+        // Changed with ENGKNOW-4385, as partgorTagsWithHeaderLine: 8-column lines gave 'A','B'.
+        write("tabtags.gord", "a.gor\tA\tchr1\t0\tchr1\t1000\tT1\tT2\nb.gor\tB\tchr1\t0\tchr1\t1000\tT3\tT4\n");
+        Assert.assertEquals("'T1','T2' | 'T3','T4'", partitions("tabtags.gord"));
+    }
+
+    @Test
+    public void inlineLineErrorsNameTheLine() {
+        String e = error("gor a.gor\tA\tchr1");
+        Assert.assertTrue(e, e.contains("a.gor\tA\tchr1"));
+        e = error("gor a.gor\tA\tchr1\tx\tchr1\t5");
+        Assert.assertTrue(e, e.contains("a.gor\tA\tchr1\tx\tchr1\t5"));
+    }
+
+    @Test
+    public void inlineLineAbsolutePath() throws IOException {
+        // Changed with ENGKNOW-4385: an absolute path in an inline line failed ("Error parsing dictionary"), now read
+        // like an absolute file name.  In server mode a path outside the project is refused as for a file name.
+        Path outside = Files.createTempDirectory("outside");
+        try {
+            Files.writeString(outside.resolve("o.gor"), "Chrom\tPos\tval\nchr1\t9\to\n");
+            String abs = outside.resolve("o.gor").toString();
+            Assert.assertEquals("Chrom\tPos\tval\tSource\nchr1\t2\tb\tB\nchr1\t9\to\tO\n",
+                    run("gor " + abs + "\tO b.gor\tB"));
+            String plain = serverError("gor " + abs);
+            String inline = serverError("gor " + abs + "\tO b.gor\tB");
+            Assert.assertTrue(plain, plain.contains("File paths must be within project scope"));
+            Assert.assertEquals(plain, inline);
+        } finally {
+            org.apache.commons.io.FileUtils.deleteDirectory(outside.toFile());
+        }
+    }
+
+    private String serverError(String query) {
+        try {
+            return "no error: " + TestUtils.runGorPipe(query, root.toString(), true);
+        } catch (Exception e) {
+            return e.getMessage().split("\n")[0];
+        }
+    }
+
     @Test
     public void inlineDictionaryLines() {
         Assert.assertEquals("Chrom\tPos\tval\tSource\nchr1\t1\ta\tA\nchr1\t2\tb\tB\n", run("gor a.gor\tA b.gor\tB"));
