@@ -118,6 +118,18 @@ public class UTestTableProviders {
         Assert.assertEquals(1, TableProviders.getServedCount());
     }
 
+    /** A provider serving a remote table must not make the query read local files (as for a remote .gord file). */
+    @Test
+    public void localEntryInRemoteServedTableIsRefused() {
+        String local = workDir.getRoot().toPath().resolve("b.gor").toString();
+        provider = new Fixed(r -> Optional.of(new TableSelection("v1", "s3://bucket/", java.util.Map.of(),
+                new String[0], java.util.List.of(new SelectedSource(local, "B", new String[]{"B"},
+                null, SelectedSource.NO_POS, null, SelectedSource.NO_POS, false, null)), false, true, java.util.Set.of())));
+        TableProviders.register(provider);
+        var e = Assert.assertThrows(Exception.class, () -> TestUtils.runGorPipe(gorQuery()));
+        Assert.assertTrue(e.getMessage(), e.getMessage().contains("Local paths in remote dictionaries not allowed: " + local));
+    }
+
     /**
      * Scope: in server mode a dictionary path outside the project is rejected by the query's file reader before any
      * provider is asked (a provider does not use the query's file reader to check access).

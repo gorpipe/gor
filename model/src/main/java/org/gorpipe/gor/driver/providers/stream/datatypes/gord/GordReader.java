@@ -65,7 +65,7 @@ public final class GordReader {
         String requestId = session != null ? session.getRequestId() : null;
         Selection selection = blocking(() -> TableProviders.select(path, fileReader, options.tags(),
                         options.allowBucketAccess(), options.silentTagFilter(), requestId)
-                .map(served -> fromProvider(served, options, fileReader))
+                .map(served -> fromProvider(path, served, options, fileReader))
                 .orElseGet(() -> select(path, options, fileReader, session)));
 
         String securityKey = reference.getSecurityContext();
@@ -145,15 +145,11 @@ public final class GordReader {
 
         String contentRoot = table.getContentRootPath();
         String projectPath = table.getProjectPath();
-        // A remote dictionary must not read local files (the legacy Dictionary.resetFilePath refused them too).  Remote
-        // as the query named it, as read, or where its entries resolve (a link's target).
-        boolean remote = !PathUtils.isLocal(path) || !PathUtils.isLocal(table.getPath()) || !PathUtils.isLocal(contentRoot);
+        boolean remote = isRemote(path, table.getPath(), contentRoot);
         List<Entry> entries = new ArrayList<>(selected.size());
         for (DictionaryEntry e : selected) {
             String written = e.getContentRelative();
-            if (remote && PathUtils.isLocal(written) && PathUtils.isAbsolutePath(written)) {
-                throw new GorResourceException("Local paths in remote dictionaries not allowed: " + written, path);
-            }
+            checkEntryPath(remote, written, path);
             String content = PathUtils.relativize(projectPath, PathUtils.resolve(contentRoot, written));
             Set<String> entryTags = new TagSet(e.getTags());
             Collection<String> deletedTags = e.isSourceInserted()
@@ -244,7 +240,7 @@ public final class GordReader {
     }
 
     /** The same selection as {@link #select}, from a provider's selection. */
-    private static Selection fromProvider(TableSelection served, DictionaryOptions options, FileReader fileReader) {
+    private static Selection fromProvider(String path, TableSelection served, DictionaryOptions options, FileReader fileReader) {
         boolean noLineFilter = options.noLineFilter()
                 || !Boolean.parseBoolean(served.getProperty(GorDictionaryTableMeta.HEADER_LINE_FILTER_KEY, "true"));
         Set<String> tags = options.tags() != null ? new HashSet<>(options.tags()) : null;
@@ -264,7 +260,9 @@ public final class GordReader {
 
         String projectPath = fileReader.getCommonRoot() != null ? fileReader.getCommonRoot() : PathUtils.getCurrentAbsolutePath();
         List<Entry> entries = new ArrayList<>(served.sources().size());
+        boolean remote = isRemote(path, served.rootPath());
         for (SelectedSource source : served.sources()) {
+            checkEntryPath(remote, source.content(), path);
             String content = PathUtils.relativize(projectPath, PathUtils.resolve(served.rootPath(), source.content()));
             entries.add(new Entry(content, source.alias(), source.startChr(), source.startPos(),
                     source.stopChr(), source.stopPos(), new TagSet(source.tags()), source.bucketDeletedTags(),
@@ -273,6 +271,26 @@ public final class GordReader {
         return new Selection(entries, tags, noLineFilter, insertSource,
                 sourceColumnName != null ? sourceColumnName : DEFAULT_SOURCE_COLUMN,
                 columns != null ? columns.replace(',', '\t') : null, headerOnly);
+    }
+
+    /**
+     * A remote dictionary must not read local files (the legacy {@code Dictionary.resetFilePath} refused them too).
+     * Remote as the query named it, as read, or where its entries resolve (a link's target, a provider's root).
+     */
+    private static boolean isRemote(String... paths) {
+        for (String p : paths) {
+            if (p != null && !PathUtils.isLocal(p)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Refuses an absolute local entry path, as written in the dictionary, in a remote dictionary. */
+    private static void checkEntryPath(boolean remote, String written, String dictionary) {
+        if (remote && PathUtils.isLocal(written) && PathUtils.isAbsolutePath(written)) {
+            throw new GorResourceException("Local paths in remote dictionaries not allowed: " + written, dictionary);
+        }
     }
 
     /** The source carries one of the requested tags: its tags, or its alias when it has none. */
