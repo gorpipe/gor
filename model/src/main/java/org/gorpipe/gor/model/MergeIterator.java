@@ -130,14 +130,15 @@ public class MergeIterator extends GenomicIteratorBase {
         isPrimed = true;
 
         try {
-            CommonThreadPools.seekThreadPool.submit(
-                    () -> IntStream.range(0, this.sources.size()).parallel().forEach(
-                            itIdx -> {
-                                final GenomicIterator it = this.sources.get(itIdx);
-                                it.seek(chr, pos);
-                                addNextToSynchronizedQueue(itIdx);
-                            })
-            ).get();
+            CommonThreadPools.runInSeekPool(() -> {
+                IntStream.range(0, this.sources.size()).parallel().forEach(
+                        itIdx -> {
+                            final GenomicIterator it = this.sources.get(itIdx);
+                            it.seek(chr, pos);
+                            addNextToSynchronizedQueue(itIdx);
+                        });
+                return null;
+            });
         } catch (Exception e) {
             throw ExceptionUtilities.wrapExceptionInGorSystemException(e);
         }

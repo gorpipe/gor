@@ -25,12 +25,14 @@ package org.gorpipe.gor.table.dictionary;
 import com.google.common.collect.*;
 import org.gorpipe.exceptions.GorDataException;
 import org.gorpipe.exceptions.GorResourceException;
+import org.gorpipe.exceptions.GorSourceChangedException;
 import org.gorpipe.gor.table.TableInfo;
 import org.gorpipe.gor.table.TableHeader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import java.io.BufferedReader;
 import java.io.IOException;
+import org.gorpipe.gor.util.DataUtil;
 import java.util.*;
 import java.util.stream.Collectors;
 
@@ -70,6 +72,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
     private volatile boolean dataLoaded = false;
     private volatile boolean tagHashLoaded = false;
     private volatile boolean contentMapLoaded = false;
+    private volatile boolean activeTagsLoaded = false;  // activeTags and deletedEntriesCount, without the content map.
 
     /**
      * Construct new dict file from the given path and chromosome cache.
@@ -170,8 +173,10 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
         updateTagMap();
         if (tagHashToLines != null && aliasesAndTags != null) {
             // If we have tags and tag map to lines we use that to get a better list of lines to search..
+            // Distinct by identity: lines for the same file (same key) with different ranges or tags are kept.
+            Set<T> seen = Collections.newSetFromMap(new IdentityHashMap<>());
             lines2Search = Arrays.stream(aliasesAndTags).flatMap(t -> tagHashToLines.get(t.hashCode()).stream())
-                    .sorted(Comparator.comparing(T::getKey)).distinct()
+                    .sorted(Comparator.comparing(T::getKey)).filter(seen::add)
                     .collect(Collectors.toList());
         }
         return lines2Search;
@@ -184,7 +189,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
 
     @Override
     public Iterator<T> getActiveEntries() {
-        updateContentMap();
+        updateActiveTags();
         return new Iterator<T>() {
 
             int nextIndex = 0;
@@ -216,7 +221,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
 
     @Override
     public Set<String> getAllActiveTags() {
-        updateContentMap();
+        updateActiveTags();
         // Read the volatile once and wrap: elementSet() is a live view of the internal multiset and
         // supports remove()/clear(), so it must be made unmodifiable before it escapes to callers.
         Multiset<String> tags = this.activeTags;
@@ -225,7 +230,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
 
     @Override
     public boolean hasDeletedEntries() {
-        updateContentMap();
+        updateActiveTags();
         return deletedEntriesCount > 0;
     }
 
@@ -236,7 +241,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
 
     @Override
     public int getActiveLinesCount() {
-        updateContentMap();
+        updateActiveTags();
         int size = loadedEntries().size();
         return size - deletedEntriesCount;
     }
@@ -254,6 +259,30 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
             addEntryToContentMap(entry);
         }
         contentMapLoaded = true;
+        activeTagsLoaded = true;
+    }
+
+    /**
+     * Active tags and deleted count only.  Reads need these, the content map is only needed to find entries by content
+     * (writers, {@link #findLine}), and building it for a large table is a large part of loading it.
+     */
+    synchronized private void updateActiveTags() {
+        if (contentMapLoaded || activeTagsLoaded) return;
+        if (!dataLoaded) {
+            loadLinesAndUpdateIndices();
+        }
+        Multiset<String> tags = HashMultiset.create();
+        int deleted = 0;
+        for (T entry : rawLines) {
+            if (!entry.isDeleted()) {
+                tags.addAll(Arrays.asList(entry.getFilterTags()));
+            } else {
+                deleted++;
+            }
+        }
+        activeTags = tags;
+        deletedEntriesCount = deleted;
+        activeTagsLoaded = true;
     }
 
     synchronized private void updateTagMap() {
@@ -316,6 +345,7 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
         activeTags = null;
         deletedEntriesCount = 0;
         contentMapLoaded = false;
+        activeTagsLoaded = false;
     }
 
     private void clearTagMap() {
@@ -327,7 +357,9 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
         if (dataLoaded) return;
         log.trace("Loading entries into table {} {}", table.getName(), table);
         this.rawLines = this.loadLines();
-        if (table.getColumns().length == 0 && !this.rawLines.isEmpty()) {
+        if (table.getColumns().length == 0 && !this.rawLines.isEmpty()
+                && !DataUtil.isDictionary(this.rawLines.get(0).getContentRelative())) {
+            // A nested dictionary is not opened here: that would read all its entries while holding this lock.
             try {
                 // Update header from the first file.
                 table.updateValidateHeader(this.rawLines.get(0).getContentReal(table.getRootPath()));
@@ -351,6 +383,19 @@ public class DictionaryEntries<T extends DictionaryEntry> implements IDictionary
         boolean hasNeverBeenSavedProperly = serial == null || TableHeader.NO_SERIAL.equals(serial);
         boolean needsRelativize = hasNeverBeenSavedProperly;
 
+        try {
+            return readLines(needsRelativize);
+        } catch (GorSourceChangedException e) {
+            // The dictionary was replaced while we read it (ENGKNOW-4312). Read the new one from the start, once.
+            log.info("Dictionary {} changed during read, reading it again", table.getPath());
+            // The header (line filter, source column, serial) and the id are of the new dictionary too.
+            table.reloadMeta();
+            String newSerial = table.getProperty(TableHeader.HEADER_SERIAL_KEY);
+            return readLines(newSerial == null || TableHeader.NO_SERIAL.equals(newSerial));
+        }
+    }
+
+    private List<T> readLines(boolean needsRelativize) {
         try {
             List<T> newRawLines =  new ArrayList<>();
             if (table.getFileReader().exists(table.getPath())) {

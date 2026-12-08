@@ -118,7 +118,7 @@ public class GorDictionaryEntry extends DictionaryEntry {
                 GenomicRange range = GenomicRange.parseGenomicRange(String.join("\t", columns.subList(2, 6)));
                 builder.range(range);
 
-                if (columns.size() == 7) {
+                if (columns.size() >= 7) {
                     // support both comma separadted and tab separated tags
                     if (columns.get(6).indexOf(',') >= 0) {
                         builder.tags(StringUtil.split(columns.get(6), ','));

@@ -71,4 +71,9 @@ public interface TableInfo {
 
     void updateValidateHeader(String file);
 
+    /**
+     * Load the header again (the table file was replaced): its properties and the id, which depends on them.
+     */
+    void reloadMeta();
+
 }

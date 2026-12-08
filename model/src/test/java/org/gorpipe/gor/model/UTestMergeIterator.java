@@ -319,14 +319,16 @@ public class UTestMergeIterator {
     @Test
     public void readingFromDictionaryWithFilterOnTagsTaglistWithEmptyTagAtEnd() {
         Assert.assertThrows("Empty tag is not allowed", GorDataException.class, () -> {
-            GorOptions options = GorOptions.createGorOptions(String.format("-p chr1 %s -s PN -f %s", dictForReadTest.dictionary, "PN1,PN3,"));
+            // The dictionary is read when its iterator is opened.
+            GorOptions.createGorOptions(String.format("-p chr1 %s -s PN -f %s", dictForReadTest.dictionary, "PN1,PN3,")).getIterator().close();
         });
     }
 
     @Test
     public void readingFromDictionaryWithFilterOnTagsTaglistWithEmptyTagInMiddle() throws IOException {
         Assert.assertThrows("Empty tag is not allowed", GorDataException.class, () -> {
-            GorOptions options = GorOptions.createGorOptions(String.format("-p chr1 %s -s PN -f %s", dictForReadTest.dictionary, "PN1,,PN3"));
+            // The dictionary is read when its iterator is opened.
+            GorOptions.createGorOptions(String.format("-p chr1 %s -s PN -f %s", dictForReadTest.dictionary, "PN1,,PN3")).getIterator().close();
         });
     }
 

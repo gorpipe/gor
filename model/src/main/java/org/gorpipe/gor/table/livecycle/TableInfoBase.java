@@ -171,6 +171,15 @@ public abstract class TableInfoBase implements TableInfo {
         return linkPath;
     }
 
+    /**
+     * Folder that relative entry paths are resolved against when reading: the folder of the dictionary file.  For a
+     * versioned table folder ({@code thedict.gord.link}) that is the folder of the linked dictionary file, which may
+     * be below the table folder (ENGKNOW-4199).  Otherwise the same as {@link #getRootPath()}.
+     */
+    public String getContentRootPath() {
+        return linkPath != null ? PathUtils.getParent(PathUtils.resolve(rootUri, path)) : rootUri;
+    }
+
     @Override
     public String[] getColumns() {
         return this.header.getColumns();
@@ -392,6 +401,12 @@ public abstract class TableInfoBase implements TableInfo {
         } catch (Exception e) {
             log.warn("Error when listing dirs (to force refresh of meta data)", e);
         }
+    }
+
+    @Override
+    public void reloadMeta() {
+        loadMeta();
+        this.id = null;
     }
 
     /**

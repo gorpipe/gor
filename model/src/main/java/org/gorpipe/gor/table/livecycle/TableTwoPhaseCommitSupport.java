@@ -36,6 +36,7 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
         initialize();
         updateMetaBeforeSave();
         saveTempMainFile();
+        deleteTempMainFileMeta();
         if (!table.isUseEmbeddedHeader()) {
             saveTempMetaFile();
         }
@@ -119,8 +120,28 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
         return getTempFileName(table.getPath());
     }
 
+    /**
+     * Not named as the temp main file's meta (x.temp.gord.meta): the file reader moves a file's meta along with it,
+     * before the file itself, so the move of the main file would publish the meta first (see commit()).
+     */
     protected String getTempMetaFileName() {
-        return getTempMainFileName() + DataType.META.suffix;
+        return getTempFileName(table.getMetaPath());
+    }
+
+    /**
+     * Delete the temp main file's own meta (x.temp.gorz.meta): the move of the temp main file would carry it onto the
+     * meta file before this commit's meta (see commit()).  It is the meta of the written content when the content was
+     * moved in with its meta (file tables), or one left by an interrupted commit of an older version.
+     */
+    private void deleteTempMainFileMeta() {
+        String tempMainMeta = getTempMainFileName() + DataType.META.suffix;
+        try {
+            if (table.fileReader.exists(tempMainMeta)) {
+                table.fileReader.delete(tempMainMeta);
+            }
+        } catch (IOException e) {
+            throw new GorSystemException("Could not delete temp meta file " + tempMainMeta, e);
+        }
     }
 
     protected String getTempFileName(String pathString) {

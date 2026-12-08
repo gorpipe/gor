@@ -33,16 +33,15 @@ import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.filters.InFilter;
 import org.gorpipe.gor.driver.filters.RowFilter;
 import org.gorpipe.gor.driver.meta.DataType;
+import org.gorpipe.gor.driver.meta.DictionaryOptions;
+import org.gorpipe.gor.driver.meta.DictionarySourceReference;
 import org.gorpipe.gor.monitor.GorMonitor;
 import org.gorpipe.gor.session.GorContext;
 import org.gorpipe.gor.session.GorSession;
 import org.gorpipe.gor.session.GorSessionCache;
 import org.gorpipe.gor.session.SystemContext;
 import org.gorpipe.gor.table.Dictionary;
-import org.gorpipe.gor.table.dictionary.DictionaryTableReader;
-import org.gorpipe.gor.table.dictionary.gor.*;
 import org.gorpipe.gor.table.util.PathUtils;
-import org.gorpipe.gor.table.TableHeader;
 import org.gorpipe.gor.util.DataUtil;
 import org.gorpipe.gor.util.StringUtil;
 import org.gorpipe.gor.util.Util;
@@ -54,7 +53,6 @@ import scala.Tuple2;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.nio.file.Files;
-import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.time.Instant;
@@ -84,11 +82,6 @@ public class GorOptions {
     public GorSession getSession() {
         return session;
     }
-    /**
-     * True if we cache all the parsed lines of a dictionary once we have read it, and make a hash map from pn's to lines.
-     */
-    private final boolean useDictionaryCache = Boolean.parseBoolean(System.getProperty("gor.dictionary.cache.active", "true"));
-    private final boolean useTable = false;
 
 
 
@@ -163,10 +156,13 @@ public class GorOptions {
      * The resource monitor to report resources usage to, or null if none is attached
      */
     public final ResourceMonitor monitor;
+    private ProjectContext sourceContext = null; // Security key and root of the sources added with addSource (forSources).
+    private boolean sourceNamesUnique = true; // False after addSource: the source names are made unique before reading.
     private boolean enforceResourceRelativeToRoot = false; // Flag that all local resources should be validated as being relative to root, i.e. must be at or below root in the hierarchy and no abolute refs.
 
-    public boolean hasLocalDictonaryFile = false; // Flag that a local dictonary file has been found
-    private boolean isDictionaryWithBuckets = false; // source col from dictionary files can be hiden if no buckets and no -f filters
+    public boolean hasLocalDictonaryFile = false; // Flag that a dictionary line with an alias or tags was given as input
+    private boolean insertSourceOption = false; // -s was given
+    private DictionaryOptions dictionaryOptions; // Set when these options read the entries of a dictionary table
 
     private String sourceName;
 
@@ -219,6 +215,66 @@ public class GorOptions {
         }
         this.commonRoot = commonRootOpt;
         this.monitor = monitor;
+    }
+
+    /**
+     * Options with no sources yet, for a source that reads and merges other sources (e.g. a dictionary table): add
+     * them with {@link #addSource}.
+     *
+     * @param name          name of the merged source, for messages.
+     * @param columnTags    tags the rows are filtered on, or null.
+     * @param tableHeader   header to use when there are no sources, or null.
+     */
+    public static GorOptions forSources(GorSession session, String name, DictionaryOptions dictionaryOptions,
+                                        Set<String> columnTags, boolean noLineFilter, boolean insertSource,
+                                        String sourceColName, String tableHeader, String securityKey, String commonRoot) {
+        GorOptions options = new GorOptions(session, name, dictionaryOptions, columnTags, noLineFilter, insertSource, sourceColName,
+                tableHeader, commonRoot);
+        options.sourceContext = new ProjectContext(securityKey, commonRoot);
+        return options;
+    }
+
+    /**
+     * Add a source by path (relative to the project or absolute), resolved as any input: a dictionary is read by the
+     * driver framework with the nested dictionary options.  Only for options from {@link #forSources}.
+     */
+    public void addSource(String path, String alias, String startChr, int startPos, String stopChr, int stopPos, Set<String> tags) {
+        addSourceRef(path, path, false, sourceContext, alias, startChr, startPos, stopChr, stopPos, tags,
+                dictionaryOptions.allowBucketAccess(), new HashSet<>(), isSilentTagFilter);
+        sourceNamesUnique = false;
+    }
+
+    /**
+     * Add a source as is.  Only for options from {@link #forSources}.
+     */
+    public void addSource(SourceRef source) {
+        files.add(source);
+        sourceNamesUnique = false;
+    }
+
+    private GorOptions(GorSession session, String name, DictionaryOptions dictionaryOptions, Set<String> columnTags, boolean noLineFilter,
+                       boolean insertSource, String sourceColName, String tableHeader, String commonRoot) {
+        this.session = session;
+        this.context = session != null ? session.getGorContext() : null;
+        this.dictionaryOptions = dictionaryOptions.nested();
+        this.sourceName = name;
+        this.chrname = dictionaryOptions.chromosome();
+        this.chromo = dictionaryOptions.chromosome() != null ? chrcache.prefixToChromosomeIdOrUnknown(dictionaryOptions.chromosome() + "\t", true) : -1;
+        this.begin = dictionaryOptions.begin();
+        this.end = dictionaryOptions.end();
+        this.insertSource = insertSource;
+        this.insertSourceOption = dictionaryOptions.sourceColumnName() != null;
+        this.idxFile = dictionaryOptions.indexFile();
+        this.refFile = dictionaryOptions.referenceFile();
+        this.parallelBlocks = 0;
+        this.columnTags = columnTags;
+        this.isSilentTagFilter = dictionaryOptions.silentTagFilter();
+        this.isNoLineFilter = noLineFilter;
+        this.sourceColName = sourceColName;
+        this.tableHeader = tableHeader;
+        this.commonRoot = commonRoot;
+        this.monitor = null;
+        this.enforceResourceRelativeToRoot = dictionaryOptions.enforceRelativeToRoot();
     }
 
     static void checkFileNameIsRelativeToRoot(final String fileName) {
@@ -337,6 +393,7 @@ public class GorOptions {
 
         if (CommandParseUtilities.hasOption(options, "-s")) {
             insertSourceOpt = true;
+            this.insertSourceOption = true;
             try {
                 this.sourceColName = stringValueOfOptionWithDefault(options, "-s", null);
             } catch (GorParsingException gpe) {
@@ -391,16 +448,18 @@ public class GorOptions {
         final HashSet<String> alltags = new HashSet<>(); // Collect all tags in parsed dictionary files into one set
         resolveSources(iargs, projectContext, allowBucketAccess, alltags);
 
-        // dictionary files will always insert sources
-        if (insertSourceOpt || hasLocalDictonaryFile || hasTagFiltering) {
+        // Dictionary tables can insert a source column, so name the other sources too.
+        if (insertSourceOpt || hasLocalDictonaryFile || hasTagFiltering || files.stream().anyMatch(SourceRef::filtersOwnTags)) {
             // Extract an unique file name part for the file. Used in source ref to get name for the file (used for example in getting sensible column names).
             // This is only used if alias is not defined.
             setUniqueSourceNames();
         }
 
-        // Moved this assignment to last, so that dictionary discovery will correctly trigger insert source
+        // Dictionary tables apply the tags themselves (including their LINE_FILTER header), so tags only call for a
+        // source column here when there are other sources.
+        boolean onlyTables = !files.isEmpty() && files.stream().allMatch(SourceRef::filtersOwnTags);
         this.insertSource = insertSourceOpt
-                || (!isNoLineFilter && (hasTagFiltering || hasLocalDictonaryFile));
+                || (!isNoLineFilter && ((hasTagFiltering && !onlyTables) || hasLocalDictonaryFile));
     }
 
     public GenomicIterator getIterator() {
@@ -410,9 +469,18 @@ public class GorOptions {
     public GenomicIterator getIterator(GorMonitor gm) {
         List<GenomicIterator> genomicIterators = getIterators();
 
+        // A source that already has a source column (a dictionary table with tags) makes the merged rows have one.
+        GenomicIterator withSource = genomicIterators.stream().filter(GenomicIterator::isSourceAlreadyInserted).findFirst().orElse(null);
+        boolean insert = insertSource || withSource != null;
+        String sourceColumn = sourceColName;
+        if (sourceColumn == null && withSource != null) {
+            String[] header = withSource.getHeader().split("\t");
+            sourceColumn = header[header.length - 1];
+        }
+
         GenomicIterator theIterator;
         if(genomicIterators.size() > 1 || insertSource) {
-            theIterator = new MergeIterator(genomicIterators, insertSource, sourceColName, gm);
+            theIterator = new MergeIterator(genomicIterators, insert, sourceColumn, gm);
         } else {
             theIterator = genomicIterators.get(0);
             if (theIterator instanceof RangeMergeIterator || theIterator instanceof GorpIterator) {
@@ -429,23 +497,29 @@ public class GorOptions {
             context.iteratorCreated(toString());
         }
 
-        if (chrname != null && !chrname.equals("")) {
+        // The entries of a dictionary are bounded by the options that read the dictionary: a second bound here would
+        // seek all the entries twice (BoundedIterator seeks when it is created).
+        if (chrname != null && !chrname.isEmpty() && dictionaryOptions == null) {
             theIterator = new BoundedIterator(theIterator, chrname, begin, end);
         }
         return theIterator;
     }
 
     List<GenomicIterator> getIterators() {
+        // A dictionary source may bring a source column (its tags) that the merge then adds to the other sources too.
+        if (!sourceNamesUnique && (insertSource || files.stream().anyMatch(SourceRef::filtersOwnTags))) {
+            setUniqueSourceNames();
+        }
         Stream<SourceRef> inRange = files.stream().filter(ref -> chrname == null || ref.isInRange(chrname, begin, end));
-        Stream<SourceRef> withTag = inRange.filter( ref -> columnTags == null || ref.analyzeQueryTags(columnTags, insertSource) != SourceRef.NO_TAG);
+        Stream<SourceRef> withTag = inRange.filter( ref -> columnTags == null || ref.filtersOwnTags() || ref.analyzeQueryTags(columnTags, insertSource) != SourceRef.NO_TAG);
 
         // Prepare the driver frameworks for the files
         Stream<SourceRef> preparedSources = prepareSources(withTag);
 
         List<GenomicIterator> genomicIterators;
         try {
-            genomicIterators = CommonThreadPools.seekThreadPool.submit(
-                    () -> preparedSources.parallel().map(this::createGenomicIteratorFromRef).collect(Collectors.toList())).get();
+            genomicIterators = CommonThreadPools.runInSeekPool(
+                    () -> preparedSources.parallel().map(this::createGenomicIteratorFromRef).collect(Collectors.toList()));
         } catch (Exception e) {
             throw ExceptionUtilities.wrapExceptionInGorSystemException(e);
         }
@@ -482,7 +556,7 @@ public class GorOptions {
         }
         i.init(getSession());
         i.setSourceName(ref.getName());
-        final byte tagStatus = columnTags == null ? SourceRef.NO_TAG : ref.analyzeQueryTags(columnTags, insertSource);
+        final byte tagStatus = columnTags == null || ref.filtersOwnTags() ? SourceRef.NO_TAG : ref.analyzeQueryTags(columnTags, insertSource);
         if (!isNoLineFilter && tagStatus == SourceRef.POSSIBLE_TAG) {
             final int tagColIdx = i.getHeader().split("\t").length - 1;
             final RowFilter rf;
@@ -496,7 +570,7 @@ public class GorOptions {
                 i = i.filter(rf);
             }
         }
-        i.setSourceAlreadyInserted(ref.sourceAlreadyInserted);
+        i.setSourceAlreadyInserted(ref.sourceAlreadyInserted || i.isSourceAlreadyInserted());
 
         return i;
     }
@@ -617,6 +691,7 @@ public class GorOptions {
       Updates the files (sourceRefs) with a unique file name part (in case we need to add source column.)
      */
     private void setUniqueSourceNames() {
+        sourceNamesUnique = true;
         // Keep and index array with the last checked position for /, from the right
         final int[] indices = new int[files.size()];
         for (int i = 0; i < files.size(); i++) {
@@ -759,18 +834,16 @@ public class GorOptions {
         final String referenceFileName = getFullPath(refFile, refFile, isAcceptedAbsoluteRef);
 
         if (isDictionary) {
-            // Must decide how to treat range and tag information for dictionary files
-            try {
-                if (useTable) {
-                    processDictionaryTable(fileName, allowBucketAccess, projectContext, isSilentTagFilter, alltags);
-                } else {
-                    processDictionary(fileName, allowBucketAccess, projectContext, isSilentTagFilter, alltags);
-                }
-            } catch (NoSuchFileException nsfe) {
-                throw new GorResourceException(String.format("Dictionary file '%s' was not found", fileName), fileName, nsfe);
-            } catch (IOException e) {
-                throw new GorSystemException(e);
-            }
+            // A dictionary table is read by the driver framework, which selects and merges its entries.
+            SourceRef ref = new SourceRef(fileName, null, null, null, null, -1, null, -1, null, false,
+                    projectContext.securityKey, projectContext.commonRoot);
+            DictionaryOptions options = dictionaryOptions != null ? dictionaryOptions : new DictionaryOptions(columnTags, isSilentTagFilter, isNoLineFilter,
+                    allowBucketAccess, insertSourceOption ? sourceColName : null, chrname, begin, end,
+                    enforceResourceRelativeToRoot, idxFile, refFile);
+            // The dictionary applies the query's tags to its entries itself.
+            ref.setDriverReference((file, securityContext, root, queryTime, lookup, session) ->
+                    new DictionarySourceReference(file, securityContext, root, queryTime, lookup, options, session), true);
+            files.add(ref);
         } else if (isBGenMultiFile) {
             processBGenMultiFile(fileName, indexFileName, referenceFileName, alias, tags, projectContext);
         } else {
@@ -815,99 +888,6 @@ public class GorOptions {
             return gordPath.resolve(DEFAULT_FOLDER_DICTIONARY_NAME);
         }
         return gorDictPath;
-    }
-
-    private void processDictionary(String fileName, boolean allowBucketAccess, ProjectContext projectContext, boolean isSilentTagFilter, Set<String> alltags) throws IOException {
-        DictionaryTableReader table = GorDictionaryCache.dictCache.getTable(fileName, session.getProjectContext().getFileReader());
-        final Dictionary gord = Dictionary.getDictionary(table, this.useDictionaryCache);
-
-        isNoLineFilter = isNoLineFilter || !table.getLineFilter();
-        this.hasLocalDictonaryFile = hasLocalDictonaryFile || !gord.getValidTags().isEmpty() /*!table.getAllActiveTags().isEmpty()*/;  // Does not count as dictionary if no tags
-
-        final Dictionary.DictionaryLine[] fileList = gord.getSources(this.columnTags, allowBucketAccess, isSilentTagFilter);
-        this.isDictionaryWithBuckets = gord.isDictionaryWithBuckets; //Arrays.stream(fileList).anyMatch(file -> file.sourceInserted);
-        final boolean hasTags = !(this.columnTags == null || this.columnTags.isEmpty());
-        if (!hasTags && gord.getAnyBucketHasDeletedFile()) {
-            if (this.columnTags == null) this.columnTags = new HashSet<>(gord.getValidTags());
-            else this.columnTags.addAll(gord.getValidTags());
-        }
-        for (Dictionary.DictionaryLine line : fileList) {
-            subProcessOfProcessDictionary(line, allowBucketAccess, projectContext, alltags,
-                    gord.getBucketDeletedFiles(Paths.get(line.fileRef.logical).getFileName().toString()), true );
-        }
-
-        if (sourceColName == null) {
-            // Note:  if multiple dicts or dicts and files the first dict with source column defined will
-            //        determine the source column name.
-            sourceColName = table.getProperty(GorDictionaryTableMeta.HEADER_SOURCE_COLUMN_KEY);
-        }
-
-        if (tableHeader == null) {
-            tableHeader = table.getProperty(TableHeader.HEADER_COLUMNS_KEY);
-            if (tableHeader!=null) tableHeader = tableHeader.replace(',','\t');
-        }
-    }
-
-    private void subProcessOfProcessDictionary(Dictionary.DictionaryLine dictionaryLine, boolean allowBucketAccess, ProjectContext projectContext, Set<String> alltags, Collection<String> deletedTags, boolean isSilentTagFilter) {
-        if (dictionaryLine.sourceInserted) {
-            files.add(new SourceRef(dictionaryLine.fileRef.logical, dictionaryLine.alias, null, null,
-                    dictionaryLine.startChr, dictionaryLine.startPos, dictionaryLine.stopChr, dictionaryLine.stopPos,
-                    dictionaryLine.tags, deletedTags, dictionaryLine.sourceInserted,
-                    projectContext.securityKey, projectContext.commonRoot));
-        } else {
-            addSourceRef(dictionaryLine.fileRef.physical, dictionaryLine.fileRef.logical, dictionaryLine.fileRef.isAcceptedAbsoluteRef, projectContext,
-                    dictionaryLine.alias, dictionaryLine.startChr, dictionaryLine.startPos, dictionaryLine.stopChr, dictionaryLine.stopPos, dictionaryLine.tags, allowBucketAccess, alltags, isSilentTagFilter);
-        }
-    }
-
-    private void processDictionaryTable(String fileName, boolean allowBucketAccess, ProjectContext projectContext, boolean isSilentTagFilter, Set<String> alltags) throws IOException {
-        GorDictionaryTable table = GorDictionaryCache.dictCache.getTable(fileName, session.getProjectContext().getFileReader());
-
-        this.isNoLineFilter = isNoLineFilter || !table.getLineFilter();
-        this.hasLocalDictonaryFile = hasLocalDictonaryFile || !table.getAllActiveTags().isEmpty() /*!table.getAllActiveTags().isEmpty()*/;  // Does not count as dictionary if no tags
-
-        final List<GorDictionaryEntry> fileList = table.getOptimizedLines(this.columnTags, allowBucketAccess, isSilentTagFilter);
-        this.isDictionaryWithBuckets = table.hasBuckets();
-
-        final boolean hasTags = !(this.columnTags == null || this.columnTags.isEmpty());
-        if (!hasTags && table.hasDeletedEntries()) {
-            if (this.columnTags == null) {
-                this.columnTags = new HashSet<>(table.getAllActiveTags());
-            } else {
-                this.columnTags.addAll(table.getAllActiveTags());
-            }
-        }
-
-        if (sourceColName == null) {
-            // Note:  if multiple dicts or dicts and files the first dict with source column defined will
-            //        determine the source column name.
-            sourceColName = table.getProperty(GorDictionaryTableMeta.HEADER_SOURCE_COLUMN_KEY);
-        }
-
-        if (tableHeader == null) {
-            tableHeader = table.getProperty(TableHeader.HEADER_COLUMNS_KEY);
-            if (tableHeader!=null) tableHeader = tableHeader.replace(',','\t');
-        }
-
-        for (GorDictionaryEntry line : fileList) {
-            subProcessOfProcessDictionaryTable(table, line, allowBucketAccess, projectContext, alltags,
-                    table.getBucketDeletedFiles(PathUtils.getFileName(line.getContent())), true );
-        }
-    }
-
-    private void subProcessOfProcessDictionaryTable(GorDictionaryTable table, GorDictionaryEntry dictionaryLine, boolean allowBucketAccess, ProjectContext projectContext, Set<String> alltags, Collection<String> deletedTags, boolean isSilentTagFilter) {
-        String contentReal = table.getContentProjectRelative(dictionaryLine);
-
-        if (dictionaryLine.isSourceInserted()) {
-            files.add(new SourceRef(contentReal, dictionaryLine.getAlias(), null, null,
-                    dictionaryLine.getRange().getStartChr(), dictionaryLine.getRange().getStartPos(), dictionaryLine.getRange().getStopChr(), dictionaryLine.getRange().getStopPos(),
-                    new HashSet<>(Arrays.asList(dictionaryLine.getTags())), deletedTags, dictionaryLine.isSourceInserted(),
-                    projectContext.securityKey, projectContext.commonRoot));
-        } else {
-            addSourceRef(contentReal, contentReal, false, projectContext,
-                    dictionaryLine.getAlias(), dictionaryLine.getRange().getStartChr(), dictionaryLine.getRange().getStartPos(), dictionaryLine.getRange().getStopChr(), dictionaryLine.getRange().getStopPos(),
-                    new HashSet<>(Arrays.asList(dictionaryLine.getTags())), allowBucketAccess, alltags, isSilentTagFilter);
-        }
     }
 
     public static String getFileSignature(DataSource source) throws IOException {

@@ -22,6 +22,7 @@
 package org.gorpipe.gor.model;
 
 import org.gorpipe.exceptions.ExceptionUtilities;
+import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.GorDriverFactory;
 import org.gorpipe.gor.driver.meta.IndexableSourceReference;
@@ -97,6 +98,22 @@ public class SourceRef {
      * The minimum part of the filename, from the right side, to form a unique name
      */
     private String uniqueFileNamePart;
+
+    /**
+     * How the driver framework references a source that needs more than its file, index and reference (e.g. a
+     * dictionary with its read options).
+     */
+    @FunctionalInterface
+    public interface ReferenceFactory {
+        SourceReference create(String file, String securityContext, String commonRoot, long queryTime,
+                               ChromoLookup lookup, GorSession session);
+    }
+
+    /** Null: the source is referenced as an indexable file. */
+    private ReferenceFactory referenceFactory;
+
+    /** The source applies the query's tags itself. */
+    private boolean filtersOwnTags;
 
     private final String securityContext; // The client specified security context needed to access the sources
     private final String commonRoot; // The common root to apply to file names, e.g. if specified then link files content will be prefixed with this path
@@ -249,6 +266,23 @@ public class SourceRef {
 
 
     /**
+     * Read this source through the driver framework with references from {@code factory}.
+     *
+     * @param filtersOwnTags the source applies the query's tags itself, so they must not be used to skip or filter it.
+     */
+    public void setDriverReference(ReferenceFactory factory, boolean filtersOwnTags) {
+        this.referenceFactory = factory;
+        this.filtersOwnTags = filtersOwnTags;
+    }
+
+    /**
+     * @return true if the source applies the query's tags itself, so the tags must not be used to skip or filter it.
+     */
+    public boolean filtersOwnTags() {
+        return filtersOwnTags;
+    }
+
+    /**
      * @param name The rightmost unique part of the file name to use
      */
     public void setUniqueFileNamePart(String name) {
@@ -373,16 +407,20 @@ public class SourceRef {
             return new StdInGenomicIterator(lookup);
         }
 
-        return iterateFile(file, indexFile, referenceFile, securityContext, commonRoot, lookup, session);
+        return iterateFile(file, indexFile, referenceFile, securityContext, commonRoot, lookup, session, referenceFactory,
+                GorDriverFactory.fromConfig().config().enabled());
     }
 
-    private static GenomicIterator iterateFile(String file, String index, String reference, String securityContext,
-                                               String commonRoot, ChromoLookup lookup, GorSession session) throws IOException {
+    static GenomicIterator iterateFile(String file, String index, String reference, String securityContext,
+                                       String commonRoot, ChromoLookup lookup, GorSession session,
+                                       ReferenceFactory referenceFactory, boolean driverEnabled) throws IOException {
         try {
             var isMem = file.startsWith("mem:");
-            if (!isMem && GorDriverFactory.fromConfig().config().enabled()) {
-                SourceReference sourceReference = new IndexableSourceReference(file, index, reference, securityContext,
-                        commonRoot, session != null ? session.getProjectContext().getFileReader().getQueryTime() : Long.MAX_VALUE, lookup);
+            if (!isMem && driverEnabled) {
+                long queryTime = session != null ? session.getProjectContext().getFileReader().getQueryTime() : Long.MAX_VALUE;
+                SourceReference sourceReference = referenceFactory != null
+                        ? referenceFactory.create(file, securityContext, commonRoot, queryTime, lookup, session)
+                        : new IndexableSourceReference(file, index, reference, securityContext, commonRoot, queryTime, lookup);
                 GenomicIterator newIt;
                 if (session != null) {
                     // Use the datasource if possible.
@@ -394,6 +432,12 @@ public class SourceRef {
                 if (newIt != null) {
                     return newIt;
                 }
+            }
+            if (!isMem && referenceFactory != null) {
+                // Only the driver framework reads such a source (e.g. a dictionary's entries); never its lines as rows.
+                throw new GorResourceException(driverEnabled
+                        ? "No driver can read source: " + file
+                        : "Source can only be read with the driver framework, which is disabled: " + file, file);
             }
 
             // Issue SM-48  Named in memory table iterator
