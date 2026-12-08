@@ -541,7 +541,7 @@ public final class QueryParser {
     private LogicalPlan parseCalc(LogicalPlan input, String args) {
         int sp = firstSpace(args);
         if (sp < 0) throw new IllegalArgumentException("calc requires <colName> <expr>");
-        String col = args.substring(0, sp).trim();
+        String col = calcColumnName(args.substring(0, sp).trim(), input.schema());
         String exprText = args.substring(sp + 1).trim();
         LogicalExpr e = nativeExpr(exprText, "calc", args);
         return e != null ? provisionally(new Calc(input, col, e), "calc", args) : oldCommand(input, "calc", args);
@@ -692,6 +692,28 @@ public final class QueryParser {
             case org.gorpipe.gornew.logical.FunctionCall f -> new org.gorpipe.gornew.logical.FunctionCall(
                     f.name(), f.args().stream().map(a -> renameColumn(a, from, to)).toList());
         };
+    }
+
+    /** Old gorpipe's {@code gor.iterators.allowDuplicateColumns}: rename a duplicate, not refuse it. */
+    static final String ALLOW_DUPLICATE_COLUMNS = "gor.iterators.allowDuplicateColumns";
+
+    /**
+     * The name a CALC gives its column, as old gorpipe's header check gives it: each of
+     * {@code \ / * + - ' $ ; ,} becomes {@code x}, and a name the input has already, in any case,
+     * is refused when the step is planned ({@link Calc#schema}) — or, where old gorpipe is told to
+     * allow duplicate columns, has {@code x} added until it is new.
+     */
+    static String calcColumnName(String name, Schema input) {
+        StringBuilder sb = new StringBuilder(name.length());
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            sb.append("\\/*+-'$;,".indexOf(c) >= 0 ? 'x' : c);
+        }
+        String col = sb.toString();
+        if (Boolean.parseBoolean(System.getProperty(ALLOW_DUPLICATE_COLUMNS, "false"))) {
+            while (input.indexOf(col) >= 0) col = col + "x";
+        }
+        return col;
     }
 
     private LogicalPlan parseWhere(LogicalPlan input, String args) {

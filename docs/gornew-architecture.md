@@ -196,7 +196,7 @@ and `children()`.
 |---|---|
 | `Selection` | Filter rows by a `LogicalExpr` predicate |
 | `Projection` | Keep named columns; SELECT with an option (`-s`, `-t`, `-sort`, `-append`) runs on old gorpipe |
-| `Calc` | Append a computed column |
+| `Calc` | Append a computed column, named as old gorpipe's header check names it: `\ / * + - ' $ ; ,` become `x`, and a name the input already has (in any case) is refused — or, with `gor.iterators.allowDuplicateColumns`, has `x` added until it is new |
 | `Replace` | REPLACE: each named column given its expression's value, worked out from the row as it came in (so columns can swap), in the column's place and under its name, with the expression's type; planned as a CALC per column into a temporary column and a projection that puts each in its place |
 | `Limit` | Stop after N rows |
 | `GroupWindow` | Aggregate within a genomic bin window, as old gorpipe does: numbers pass an empty cell over, text counts it as the empty string, a list keeps each cell as written and a list or set longer than `-len` is cut there and marked `...`; `-ordered`, `-steps` other than 1, `-notruncate` and a `-len` old gorpipe would refuse run on old gorpipe. `-h` is passed over: old gorpipe writes the input's header over the group rows, which no adapter can carry. |

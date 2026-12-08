@@ -229,6 +229,27 @@ public class ArithAndCalcTest {
         assertEquals(List.of("6"), run(ctx, top + "calc n 5 | replace N n + 1 | where n > 5 | select n"));
     }
 
+    @Test
+    public void calcRefusesAColumnNameTheInputHasAndRenamesSymbolsAsOldGorpipeDoes() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        String top = "gor sample.gor | where Ref = 'A' | top 1 | ";
+        // A name the input has already, in any case, is refused, as old gorpipe refuses it.
+        for (String q : List.of("calc pos 1", "calc x 1 | calc X 2")) {
+            IllegalArgumentException e = org.junit.Assert.assertThrows(q, IllegalArgumentException.class,
+                    () -> run(ctx, top + q));
+            assertEquals(q, true, e.getMessage().startsWith("Error: Duplicate column name"));
+        }
+        // Symbols old gorpipe does not keep in a column name become x.
+        assertEquals(List.of("1\t2"), run(ctx, top + "calc a-b 1 | calc c/d 2 | select axb,cxd"));
+        // Told to allow duplicate columns, old gorpipe adds x to the name until it is new.
+        System.setProperty("gor.iterators.allowDuplicateColumns", "true");
+        try {
+            assertEquals(List.of("1\t2\t3"), run(ctx, top + "calc a 1 | calc A 2 | calc a 3 | select a,ax,axx"));
+        } finally {
+            System.clearProperty("gor.iterators.allowDuplicateColumns");
+        }
+    }
+
     private static List<String> run(ExecutionContext ctx, String query) {
         var logical = new QueryParser(ctx).parse(query);
         var optimized = Optimizer.defaults().optimize(logical);

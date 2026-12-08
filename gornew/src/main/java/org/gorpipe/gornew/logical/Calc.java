@@ -16,6 +16,13 @@ public record Calc(LogicalPlan input, String columnName, LogicalExpr expr) imple
     @Override
     public Schema schema() {
         Schema in = input.schema();
+        if (in.indexOf(columnName) >= 0) {
+            // As old gorpipe refuses it: a header naming one column twice, in any case.
+            StringBuilder header = new StringBuilder();
+            for (Field f : in.fields()) header.append(f.name()).append('\t');
+            throw new IllegalArgumentException("Error: Duplicate column name '" + columnName
+                    + "' detected in header: " + header + columnName);
+        }
         List<Field> fields = new ArrayList<>(in.fields());
         fields.add(new Field(columnName, expr.resolveType(in)));
         return new Schema(fields, in.genomicOrdered());
