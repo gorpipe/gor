@@ -681,8 +681,13 @@ public class GorOptions {
             GorDictionaryEntry entry;
             try {
                 entry = GorDictionaryEntry.parseEntry(file, "");
+            } catch (GorDataException e) {
+                // Name the line (the legacy reader's messages did); the type is kept.
+                throw new GorDataException(String.format("Error parsing dictionary line: %s (%s)", file, e.getMessage()), e);
+            } catch (GorException e) {
+                // Other GOR errors keep their type and message, as in the legacy reader.
+                throw e;
             } catch (Exception e) {
-                // Name the line, as the legacy dictionary reader did.
                 throw new GorDataException(String.format("Error parsing dictionary line: %s (%s)", file, e.getMessage()), e);
             }
             if (entry != null && !entry.isDeleted()) {
