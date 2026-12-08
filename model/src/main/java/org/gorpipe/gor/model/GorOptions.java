@@ -839,7 +839,7 @@ public class GorOptions {
                     projectContext.securityKey, projectContext.commonRoot);
             DictionaryOptions options = dictionaryOptions != null ? dictionaryOptions : new DictionaryOptions(columnTags, isSilentTagFilter, isNoLineFilter,
                     allowBucketAccess, insertSourceOption ? sourceColName : null, chrname, begin, end,
-                    enforceResourceRelativeToRoot, idxFile, refFile);
+                    enforceResourceRelativeToRoot, idxFile, refFile, false);
             // The dictionary applies the query's tags to its entries itself.
             ref.setDriverReference((file, securityContext, root, queryTime, lookup, session) ->
                     new DictionarySourceReference(file, securityContext, root, queryTime, lookup, options, session), true);

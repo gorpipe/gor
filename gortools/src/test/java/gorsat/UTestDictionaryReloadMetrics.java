@@ -53,8 +53,47 @@ public class UTestDictionaryReloadMetrics {
                 afterChange - afterPgor >= 1 && afterChange - afterPgor <= 2);
     }
 
+    @Test
+    public void everyNordReadIsAReload() throws IOException {
+        Files.writeString(root.resolve("a.tsv"), "#Name\tValue\nx\t1\n");
+        Files.writeString(root.resolve("b.tsv"), "#Name\tValue\ny\t2\n");
+        Files.writeString(root.resolve("reload.nord"), "a.tsv\ta\nb.tsv\tb\n");
+        double before = nordReloads();
+
+        Assert.assertEquals(2, count("nor reload.nord"));
+        Assert.assertEquals(before + 1, nordReloads(), 0.0);
+
+        // A .nord table is not cached: the unchanged dictionary is read again.
+        Assert.assertEquals(2, count("nor reload.nord"));
+        Assert.assertEquals(before + 2, nordReloads(), 0.0);
+    }
+
+    @Test
+    public void listFormNorIsNotAReload() throws IOException {
+        // nor a.tsv b.tsv builds a table in memory: no .nord is read.
+        Files.writeString(root.resolve("a.tsv"), "#Name\tValue\nx\t1\n");
+        Files.writeString(root.resolve("b.tsv"), "#Name\tValue\ny\t2\n");
+        double before = nordReloads();
+        Assert.assertEquals(2, count("nor a.tsv b.tsv"));
+        Assert.assertEquals(before, nordReloads(), 0.0);
+    }
+
+    @Test
+    public void nordLoadWithFailedSelectionIsCounted() throws IOException {
+        // The table is loaded, then the selection fails (unknown tag, no -fs): still a load.
+        Files.writeString(root.resolve("a.tsv"), "#Name\tValue\nx\t1\n");
+        Files.writeString(root.resolve("failsel.nord"), "a.tsv\ta\n");
+        double before = nordReloads();
+        Assert.assertThrows(Exception.class, () -> count("nor failsel.nord -f NOPE"));
+        Assert.assertEquals(before + 1, nordReloads(), 0.0);
+    }
+
     private int count(String query) {
         return TestUtils.runGorPipeCount(query, "-gorroot", root.toString(), "-cachedir", "result_cache");
+    }
+
+    private static double nordReloads() {
+        return DictionaryReloadMetrics.reloads("project_10004", DictionaryReloadMetrics.NORD);
     }
 
     private static double gordReloads() {

@@ -257,7 +257,7 @@ public class UTestGordIteratorFactory {
         double before = DictionaryReloadMetrics.reloads("", DictionaryReloadMetrics.GORD);
 
         var unknownTag = new DictionaryOptions(Set.of("NOPE"), false, false, true, null, null, 0, Integer.MAX_VALUE,
-                false, null, null);
+                false, null, null, false);
         Assert.assertThrows(RuntimeException.class, () -> read(dict, unknownTag));
         Assert.assertEquals(1, read(dict, DictionaryOptions.DEFAULT).size());
         Assert.assertEquals("load after a failed selection is counted", before + 1,

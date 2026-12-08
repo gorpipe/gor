@@ -29,8 +29,8 @@ import gorsat.DynIterator.{DynamicNorGorSource, DynamicNorSource}
 import gorsat.Iterators.{NoValidateNorInputSource, NorInputSource, ServerGorSource, ServerNorGorSource}
 import gorsat.Utilities.{AnalysisUtilities, Utilities}
 import gorsat.process.{NordIterator, PipeOptions}
-import org.gorpipe.gor.driver.meta.DataType
-import org.gorpipe.gor.model.{FileReader, GenomicIterator, GorOptions}
+import org.gorpipe.gor.driver.meta.{DataType, DictionaryOptions, DictionarySourceReference}
+import org.gorpipe.gor.model.{DefaultChromoLookup, FileReader, GenomicIterator, GorOptions, SourceRef}
 import org.gorpipe.gor.session.GorContext
 import org.gorpipe.gor.table.NorDictionaryTable
 import org.gorpipe.gor.table.dictionary.DictionaryTableMeta
@@ -39,6 +39,7 @@ import org.gorpipe.gor.table.dictionary.nor.NorDictionaryTableMeta
 import org.gorpipe.gor.util.DataUtil
 
 import java.nio.file.{Files, Path}
+import scala.jdk.CollectionConverters._
 
 object Nor
 {
@@ -240,15 +241,26 @@ object Nor
     meta.getFileHeader.mkString("\t")
   }
 
+  /**
+   * A .nord is read by the driver framework (NordIteratorFactory), like other data types: the source carries the
+   * query's dictionary options.
+   */
   def createNordIterator(fileName: String, args: Array[String], context: GorContext): GenomicIterator = {
     val hasFileFilter = CommandParseUtilities.hasOption(args, "-ff")
     val hasFilter = CommandParseUtilities.hasOption(args, "-f")
     val ignoreMissing = hasOption(args, "-fs")
     val tags = AnalysisUtilities.getFilterTags(args, context, doHeader = false).split(',').filter(x => x.nonEmpty)
-    val sourceColumnName = CommandParseUtilities.stringValueOfOptionWithDefault(args, "-s", "")
-    val norDict = new NorDictionaryTable(fileName, context.getSession().getProjectContext().getFileReader())
-    val iterator =  new NordIterator(norDict,  if (hasFilter || hasFileFilter) tags else null, sourceColumnName, ignoreMissing, hasOption(args, "-h"))
-    iterator.init(context.getSession)
+    val sourceColumnName = CommandParseUtilities.stringValueOfOptionWithDefault(args, "-s", null)
+    val options = new DictionaryOptions(if (hasFilter || hasFileFilter) tags.toSet.asJava else null, ignoreMissing,
+      false, false, sourceColumnName, null, 0, Integer.MAX_VALUE, false, null, null, hasOption(args, "-h"))
+    val session = context.getSession
+    val fileReader = session.getProjectContext.getFileReader
+    val source = new SourceRef(fileName, null, null, null, null, -1, null, -1, null, false,
+      fileReader.getSecurityContext, fileReader.getCommonRoot)
+    source.setDriverReference((file, securityContext, root, queryTime, lookup, s) =>
+      new DictionarySourceReference(file, securityContext, root, queryTime, lookup, options, s), true)
+    val iterator = source.iterate(new DefaultChromoLookup(), session)
+    iterator.init(session)
     iterator
   }
 
