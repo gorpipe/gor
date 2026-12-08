@@ -35,8 +35,7 @@ public record Schema(List<Field> fields, boolean genomicOrdered) {
     public Schema project(int[] cols) {
         List<Field> out = new ArrayList<>(cols.length);
         for (int c : cols) out.add(fields.get(c));
-        return new Schema(out, genomicOrdered && cols.length >= 2
-                && fields.get(cols[0]).name().equalsIgnoreCase("chrom")
-                && fields.get(cols[1]).name().equalsIgnoreCase("pos"));
+        // Still in genomic order when the chromosome and position stay first, whatever their names.
+        return new Schema(out, genomicOrdered && cols.length >= 2 && cols[0] == 0 && cols[1] == 1);
     }
 }

@@ -56,9 +56,14 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
         return typesDeclared;
     }
 
+    /** Whether the file is a GOR file by its name, rather than a TSV file read through this. */
+    private static boolean isGorFile(Path path) {
+        return !path.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".tsv");
+    }
+
     private static NativeSchemaInference.SchemaResult inferSchema(Path path) {
         try (BufferedReader r = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
-            return NativeSchemaInference.readSchema(r);
+            return NativeSchemaInference.readSchema(r, isGorFile(path));
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read header from " + path, e);
         }

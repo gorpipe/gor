@@ -57,16 +57,14 @@ public final class OldGenomicIteratorDataSource
                     case "B", "BOOL", "BOOLEAN" -> DataType.BOOLEAN;
                     default -> DataType.STRING;
                 };
-            } else if (i == 1 && names[i].equalsIgnoreCase("pos")) {
-                // GOR convention: the Pos column (second column in ordered files) is INT.
+            } else if (i == 1) {
+                // An old iterator's rows are genomic: the second column is the position, an INT.
                 t = DataType.INT;
             }
             fields.add(new Field(names[i], t));
         }
-        boolean ordered = names.length >= 2
-                && (names[0].equalsIgnoreCase("chrom") || names[0].equalsIgnoreCase("chr"))
-                && names[1].equalsIgnoreCase("pos");
-        return new Schema(fields, ordered);
+        // Old gorpipe takes the first two columns as chromosome and position, whatever their names.
+        return new Schema(fields, names.length >= 2);
     }
 
     @Override

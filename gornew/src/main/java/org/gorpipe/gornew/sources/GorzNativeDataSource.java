@@ -93,7 +93,7 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         // carries no type information, so every column but Pos reads back as text, exactly as it
         // does in the old engine.
         try (BufferedReader r = new BufferedReader(new StringReader(header))) {
-            this.schema = NativeSchemaInference.readSchema(r).schema();
+            this.schema = NativeSchemaInference.readSchema(r, true).schema();
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to read GORZ header from " + path, e);
         }

@@ -27,6 +27,19 @@ public final class NativeSchemaInference {
     public record SchemaResult(Schema schema, int headerLines, boolean typesDeclared) {}
 
     public static SchemaResult readSchema(BufferedReader reader) {
+        return readSchema(reader, false);
+    }
+
+    /**
+     * As {@link #readSchema(BufferedReader)}, for a file whose format says what its first two
+     * columns are.
+     *
+     * @param genomic whether the file is a GOR file, whose first two columns are its chromosome
+     *                and position whatever the header calls them — as old gorpipe reads a
+     *                {@code .gor} or {@code .gorz} file. Otherwise the header must name them
+     *                Chrom and Pos.
+     */
+    public static SchemaResult readSchema(BufferedReader reader, boolean genomic) {
         String line;
         String[] leadingCodes = null;
         int consumed = 0;
@@ -49,14 +62,14 @@ public final class NativeSchemaInference {
         if (line.startsWith("#")) line = line.substring(1);
         String[] names = line.split("\t", -1);
         List<Field> fields = new ArrayList<>(names.length);
+        boolean ordered = names.length >= 2 && (genomic
+                || (names[0].equalsIgnoreCase("chrom") || names[0].equalsIgnoreCase("chr"))
+                && names[1].equalsIgnoreCase("pos"));
         for (int i = 0; i < names.length; i++) {
             DataType t = DataType.STRING;
-            if (i == 1 && names[i].equalsIgnoreCase("pos")) t = DataType.INT;
+            if (i == 1 && (ordered || names[i].equalsIgnoreCase("pos"))) t = DataType.INT;
             fields.add(new Field(names[i], t));
         }
-        boolean ordered = names.length >= 2
-                && (names[0].equalsIgnoreCase("chrom") || names[0].equalsIgnoreCase("chr"))
-                && names[1].equalsIgnoreCase("pos");
 
         if (leadingCodes != null) {
             applyTypes(fields, leadingCodes);

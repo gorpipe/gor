@@ -108,7 +108,8 @@ public final class ScriptExecutor {
                 // Cache hit: register existing file and return
                 org.gorpipe.gornew.sources.NativeSchemaInference.SchemaResult cacheResult;
                 try (java.io.BufferedReader r = Files.newBufferedReader(cacheFile, StandardCharsets.UTF_8)) {
-                    cacheResult = org.gorpipe.gornew.sources.NativeSchemaInference.readSchema(r);
+                    cacheResult = org.gorpipe.gornew.sources.NativeSchemaInference.readSchema(r,
+                            cacheFile.getFileName().toString().endsWith(".gor"));
                 } catch (IOException e) {
                     throw new RuntimeException("Failed to read schema from cache file " + cacheFile, e);
                 }

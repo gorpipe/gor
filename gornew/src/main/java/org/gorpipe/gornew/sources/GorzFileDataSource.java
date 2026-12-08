@@ -52,7 +52,7 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
     private static NativeSchemaInference.SchemaResult inferSchema(Path path) {
         try (BufferedReader r = new BufferedReader(new InputStreamReader(
                 new BlockCompressedInputStream(path.toFile()), StandardCharsets.UTF_8))) {
-            return NativeSchemaInference.readSchema(r);
+            return NativeSchemaInference.readSchema(r, true);
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read header from " + path, e);
         }
