@@ -8,7 +8,6 @@ import org.gorpipe.util.Strings;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import static org.gorpipe.gor.driver.linkfile.LinkFileMeta.HEADER_DATA_LIFECYCLE_MANAGED_KEY;
 
@@ -48,10 +47,10 @@ public class LinkFileV1 extends LinkFile {
     }
 
     @Override
-    public LinkFile appendEntry(String link, String md5, String info, int minSerial, FileReader reader) {
+    public LinkFile appendEntry(String link, String md5, String info, FileReader reader) {
         lastAppend = AppendResult.NEW_DATA;
         var latestEntry = getLatestEntry();
-        var entry = new LinkFileEntryV1(link, System.currentTimeMillis(), md5, Math.max(minSerial, getNextSerial()),
+        var entry = new LinkFileEntryV1(link, System.currentTimeMillis(), md5, latestEntry != null ? latestEntry.serial() + 1 : 1,
                 LinkFileEntryInfo.normalizeUserInfo(info));
         validateEntry(entry, latestEntry, reader);
         entry = handleRepeatedEntries(entry, latestEntry, reader);
@@ -67,30 +66,24 @@ public class LinkFileV1 extends LinkFile {
         var latest = getLatestEntry();
         var info = LinkFileEntryInfo.parse(latest.info());
         var originalSerial = info.remove(LinkFileEntryInfo.KEY_ORIGINAL_SERIAL);
-        var identicalUpdates = info.remove(LinkFileEntryInfo.KEY_IDENTICAL_UPDATES);
         if (originalSerial == null) {
             return 0;
         }
-        // Don't guess on invalid values: removing the entry instead would change the data the link serves.
-        int serial = parseManagedInt(LinkFileEntryInfo.KEY_ORIGINAL_SERIAL, originalSerial);
-        int undone = identicalUpdates != null
-                ? parseManagedInt(LinkFileEntryInfo.KEY_IDENTICAL_UPDATES, identicalUpdates)
-                : latest.serial() - serial;  // Written before the count was kept (serials had no gaps then).
+        int serial;
+        try {
+            serial = Integer.parseInt(originalSerial.trim());
+        } catch (NumberFormatException e) {
+            // Don't guess: removing the entry instead would change the data the link serves.
+            throw new GorResourceException("Invalid %s '%s' in latest entry of link file".formatted(
+                    LinkFileEntryInfo.KEY_ORIGINAL_SERIAL, originalSerial), source.getFullPath(), e);
+        }
+        int undone = latest.serial() - serial;
         if (undone <= 0) {
             return 0;
         }
         entries.set(entries.size() - 1, new LinkFileEntryV1(latest.url(), latest.timestamp(), latest.md5(),
                 serial, LinkFileEntryInfo.format(info)));
         return undone;
-    }
-
-    private int parseManagedInt(String key, String value) {
-        try {
-            return Integer.parseInt(value.trim());
-        } catch (NumberFormatException e) {
-            throw new GorResourceException("Invalid %s '%s' in latest entry of link file".formatted(key, value),
-                    source.getFullPath(), e);
-        }
     }
 
     /**
@@ -165,7 +158,6 @@ public class LinkFileV1 extends LinkFile {
             // The new info is merged in, and the serial before the first identical update is kept for rollback.
             var info = LinkFileEntryInfo.parse(latestEntry.info());
             info.putIfAbsent(LinkFileEntryInfo.KEY_ORIGINAL_SERIAL, Integer.toString(latestEntry.serial()));
-            info.put(LinkFileEntryInfo.KEY_IDENTICAL_UPDATES, Integer.toString(identicalUpdates(info, latestEntry) + 1));
             info.putAll(LinkFileEntryInfo.parse(newEntry.info()));
             entries.set(entries.size() - 1, new LinkFileEntryV1(latestEntry.url(), latestEntry.timestamp(),
                     latestEntry.md5(), newEntry.serial(), LinkFileEntryInfo.format(info)));
@@ -175,19 +167,6 @@ public class LinkFileV1 extends LinkFile {
             // Reuse the data, create new entry with same URL but new timestamp, serial and info.
             return new LinkFileEntryV1(existingEntry.url(), newEntry.timestamp(), existingEntry.md5(), newEntry.serial(), newEntry.info());
         }
-    }
-
-    /**
-     * Identical updates recorded on the entry so far.  Entries written before the count was kept: the serial
-     * difference (serials had no gaps then).
-     */
-    private int identicalUpdates(Map<String, String> info, LinkFileEntry entry) {
-        var count = info.get(LinkFileEntryInfo.KEY_IDENTICAL_UPDATES);
-        if (count != null) {
-            return parseManagedInt(LinkFileEntryInfo.KEY_IDENTICAL_UPDATES, count);
-        }
-        var originalSerial = info.get(LinkFileEntryInfo.KEY_ORIGINAL_SERIAL);
-        return entry.serial() - parseManagedInt(LinkFileEntryInfo.KEY_ORIGINAL_SERIAL, originalSerial);
     }
 
     /**

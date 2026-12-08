@@ -130,13 +130,13 @@ public abstract class TableInfoBase implements TableInfo {
     }
 
     /**
-     * Commit support: bump the serial, to at least minSerial.  Under idLock, as getId reads the serial under it.
+     * Commit support: bump the serial.  Under idLock, as getId reads the serial under it.
      */
-    void incrementSerial(long minSerial) {
+    void incrementSerial() {
         synchronized (idLock) {
             String oldSerial = this.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
-            long serial = oldSerial != null ? Long.parseLong(oldSerial) + 1 : 1;
-            this.header.setProperty(TableHeader.HEADER_SERIAL_KEY, String.valueOf(Math.max(serial, minSerial)));
+            this.header.setProperty(TableHeader.HEADER_SERIAL_KEY,
+                    oldSerial != null ? String.valueOf(Long.parseLong(oldSerial) + 1) : "1");
             resetId();
         }
     }
@@ -330,8 +330,8 @@ public abstract class TableInfoBase implements TableInfo {
                 log.debug("Link table {} moved from {} to {}", getName(), this.path, latest);
                 this.path = latest;
                 // Serial unknown until reload reads the new version: readers then drop what they loaded for the old
-                // one (as reloadForce), even if both versions have the same serial (link rollback over versions
-                // written before table and link serials were aligned).
+                // one (as reloadForce), even if both versions have the same serial (a link rollback followed by a
+                // commit from the version before can reuse the rolled back version's serial).
                 this.header.setProperty(TableHeader.HEADER_SERIAL_KEY, TableHeader.NO_SERIAL);
                 resetId();  // The id is based on the version path.
             }

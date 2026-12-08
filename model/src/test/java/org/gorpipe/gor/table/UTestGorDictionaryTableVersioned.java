@@ -442,8 +442,8 @@ public class UTestGorDictionaryTableVersioned {
 
     @Test
     public void testRollbackOverOlderVersionClearsReaderEntries() throws IOException {
-        // Versions written before link and table serials were aligned: table serials (5000, 5001) far ahead of the
-        // link serials (1, 2).  A recommit after rolling back v2 gets table serial 5001 again.
+        // Table serials (5000, 5001) independent of the link serials (1, 2): a recommit after rolling back v2 gets
+        // table serial 5001 again.
         Path gordFile = createLinkTable("gortable_rollback_older");
         Files.write(gordFile.resolve("version.v1.gord.meta"), "## SERIAL = 5000\n".getBytes());
         Files.write(gordFile.resolve("version.v2.gord"), "a.gor\ttagA\nc.gor\ttagC\n".getBytes());

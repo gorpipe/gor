@@ -870,8 +870,8 @@ public class LinkFileTest {
         assertEquals(latestBefore.timestamp(), latestAfter.timestamp());
         assertEquals("A once more", infoText(latestAfter));  // Latest non-empty INFO kept.
         assertEquals(latestBefore.serial() + 2, latestAfter.serial());
-        assertEquals(Integer.toString(latestBefore.serial()), originalSerial(latestAfter));
-        assertEquals("2", LinkFileEntryInfo.parse(latestAfter.info()).get(LinkFileEntryInfo.KEY_IDENTICAL_UPDATES));
+        // Identical updates = serial - ORIGINAL_SERIAL.
+        assertEquals(Integer.toString(latestAfter.serial() - 2), originalSerial(latestAfter));
         assertTrue(linkFile.checkIntegrity().isEmpty());
     }
 
@@ -887,8 +887,7 @@ public class LinkFileTest {
         var saved = LinkFile.load(source);
         assertEquals(2, saved.getEntriesCount());
         assertEquals(linkFile.getSerial(), saved.getSerial());
-        // The first save raised the file serial to 3 (above the latest entry, 2), so the update gets 4.
-        assertLatestSerialBumped(latestBefore, saved.getLatestEntry(), "same data", 4);
+        assertLatestSerialBumped(latestBefore, saved.getLatestEntry(), "same data");
     }
 
     @Test
@@ -1041,8 +1040,7 @@ public class LinkFileTest {
         linkFile.appendEntry(v2.url(), v2.md5(), "", fileReader);
         linkFile.appendEntry(v2.url(), v2.md5(), "", fileReader);
         linkFile.save(fileReader);
-        // The first save raised the file serial to 3, so the updates get 4 and 5.
-        assertEquals(5, LinkFile.load(source).getLatestEntry().serial());
+        assertEquals(v2.serial() + 2, LinkFile.load(source).getLatestEntry().serial());
 
         linkFile = LinkFile.load(source);
         assertTrue(linkFile.rollbackLatestEntry());
@@ -1102,9 +1100,9 @@ public class LinkFileTest {
         LinkFile linkFile = LinkFile.createV1(source, "");
         linkFile.appendEntry("a.gor", "X", "RUN=1;INFO=first", fileReader);
         linkFile.appendEntry("a.gor", "X", "RUN=2", fileReader);
-        linkFile.appendEntry("a.gor", "X", "ORIGINAL_SERIAL=99;IDENTICAL_UPDATES=99;INFO=third", fileReader);  // User can't set the markers.
+        linkFile.appendEntry("a.gor", "X", "ORIGINAL_SERIAL=99;INFO=third", fileReader);  // User can't set the marker.
 
-        assertEquals("RUN=2;ORIGINAL_SERIAL=1;IDENTICAL_UPDATES=2;INFO=third", linkFile.getLatestEntry().info());
+        assertEquals("RUN=2;ORIGINAL_SERIAL=1;INFO=third", linkFile.getLatestEntry().info());
     }
 
     @Test
@@ -1127,7 +1125,7 @@ public class LinkFileTest {
 
         linkFile.appendEntry("source/v1/ver1.gorz", "ABCDEAF13422", "", fileReader);
 
-        assertEquals("ORIGINAL_SERIAL=1;IDENTICAL_UPDATES=1;INFO=Some info", linkFile.getLatestEntry().info());
+        assertEquals("ORIGINAL_SERIAL=1;INFO=Some info", linkFile.getLatestEntry().info());
         assertEquals(new LinkFile.RollbackResult(false, 1), linkFile.rollbackLatest());
         assertEquals("INFO=Some info", linkFile.getLatestEntry().info());
     }
@@ -1289,73 +1287,6 @@ public class LinkFileTest {
         assertEquals(2, writes.get());
     }
 
-    // --- ENGKNOW-4431: strictly growing serials ---
-
-    @Test
-    public void testAppendAfterRollbackGetsNewSerial() throws IOException {
-        // v1, v2, v3 (serial 3), roll back v3, append v4: v4 must not reuse serial 3.
-        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
-        linkFile.appendEntry("source/v1/ver3.gorz", "AAA", "", fileReader).save(fileReader);
-        linkFile = LinkFile.load(source);
-        assertEquals(3, linkFile.getLatestEntry().serial());
-        assertEquals(3, linkFile.getSerial());
-
-        linkFile.rollbackLatest();
-        linkFile.save(fileReader);
-        linkFile = LinkFile.load(source);
-        assertEquals("Every save raises the file serial", 4, linkFile.getSerial());
-
-        linkFile.appendEntry("source/v1/ver4.gorz", "BBB", "", fileReader).save(fileReader);
-        linkFile = LinkFile.load(source);
-        assertEquals("Serial must be above any serial used before", 5, linkFile.getLatestEntry().serial());
-        assertEquals(5, linkFile.getSerial());
-        assertTrue(linkFile.checkIntegrity().isEmpty());
-    }
-
-    @Test
-    public void testFileSerialNotBelowLatestEntrySerial() throws IOException {
-        // Older file whose header serial lags the entries.
-        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent.replace("## SERIAL = 2", "## SERIAL = 0"));
-        linkFile.appendEntry("source/v1/ver3.gorz", "AAA", "", fileReader).save(fileReader);
-        linkFile = LinkFile.load(source);
-        assertEquals(3, linkFile.getLatestEntry().serial());
-        assertEquals(3, linkFile.getSerial());
-    }
-
-    @Test
-    public void testAppendEntryWithMinSerial() throws IOException {
-        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
-        linkFile.appendEntry("source/v1/ver3.gorz", "AAA", "", 10, fileReader).save(fileReader);
-        linkFile = LinkFile.load(source);
-        assertEquals(10, linkFile.getLatestEntry().serial());
-        assertEquals(10, linkFile.getSerial());
-
-        // A lower minimum does not lower the serial.
-        linkFile.appendEntry("source/v1/ver4.gorz", "BBB", "", 1, fileReader).save(fileReader);
-        assertEquals(11, LinkFile.load(source).getLatestEntry().serial());
-    }
-
-    @Test
-    public void testIdenticalUpdatesCountedAcrossSerialGap() throws IOException {
-        // A rollback leaves a gap between the file serial and the latest entry: identical updates still count 1 each.
-        LinkFile linkFile = LinkFile.create(source, v1LinkFileContent);
-        linkFile.appendEntry("source/v1/ver3.gorz", "AAA", "", fileReader).save(fileReader);
-        linkFile = LinkFile.load(source);
-        linkFile.rollbackLatest();
-        linkFile.save(fileReader);
-
-        linkFile = LinkFile.load(source);
-        var v2 = linkFile.getLatestEntry();
-        linkFile.appendEntry(v2.url(), v2.md5(), "", fileReader);
-        linkFile.appendEntry(v2.url(), v2.md5(), "", fileReader);
-        linkFile.save(fileReader);
-
-        linkFile = LinkFile.load(source);
-        assertTrue("Serial above the rolled back one", linkFile.getLatestEntry().serial() > 4);
-        assertEquals(new LinkFile.RollbackResult(false, 2), linkFile.rollbackLatest());
-        assertEquals(v2.serial(), linkFile.getLatestEntry().serial());
-    }
-
     private static String infoText(LinkFileEntry entry) {
         return LinkFileEntryInfo.parse(entry.info()).getOrDefault(LinkFileEntryInfo.KEY_INFO, "");
     }
@@ -1365,17 +1296,12 @@ public class LinkFileTest {
     }
 
     private static void assertLatestSerialBumped(LinkFileEntry before, LinkFileEntry after, String expectedInfo) {
-        assertLatestSerialBumped(before, after, expectedInfo, before.serial() + 1);
-    }
-
-    private static void assertLatestSerialBumped(LinkFileEntry before, LinkFileEntry after, String expectedInfo,
-                                                 int expectedSerial) {
         assertEquals(before.url(), after.url());
         assertEquals(before.timestamp(), after.timestamp());
         assertEquals(before.md5(), after.md5());
         assertEquals(expectedInfo, infoText(after));
         assertEquals(Integer.toString(before.serial()), originalSerial(after));
-        assertEquals(expectedSerial, after.serial());
+        assertEquals(before.serial() + 1, after.serial());
     }
 
     private ReuseStrategySetupResult setupReuseStrategyTest(LinkFileV1.LinkReuseStrategy reuseStrategy, boolean lifecycleManaged) throws IOException {

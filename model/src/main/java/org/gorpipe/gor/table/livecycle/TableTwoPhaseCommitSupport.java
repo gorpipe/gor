@@ -22,8 +22,6 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
 
     private static final Logger log = LoggerFactory.getLogger(TableTwoPhaseCommitSupport.class);
 
-    private int linkSerial;  // Serial for the link entry, set (and range checked) in commitRequest.
-
     /**
      * Main constructor.
      *
@@ -50,7 +48,7 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
         // sees serial N always sees content >= N).  Otherwise readers that only reload on serial change can keep
         // stale lines until the next commit.
         try {
-            if (isLinkTable()) {
+            if (this.table.getLinkPath() != null ||  TableInfoBase.USE_LINKS) {
                 // Already under the table folder (resolving it against the folder again doubled a relative folder).
                 var newVersionPath = table.getNewVersionedFileName();
 
@@ -68,10 +66,10 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
                 }
                 this.table.setPath(newVersionPath);
 
-                // Appending to the link file is what makes the new version visible, so it must stay last.  The entry
-                // gets the table serial, so the table and the link agree.
-                loadLink()
-                    .appendEntry(table.getPath(), "", null, linkSerial, table.fileReader)
+                // Appending to the link file is what makes the new version visible, so it must stay last.
+                LinkFile.load((StreamSource) table.fileReader.resolveDataSource(
+                        table.fileReader.createSourceReference(table.getLinkPath(), true)))
+                    .appendEntry(table.getPath(), "")
                     .save(table.fileReader);
 
             } else {
@@ -104,32 +102,7 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
     }
 
     protected void updateMetaBeforeSave() {
-        // A link table takes the link's next serial too: the link's serials only grow, so every version gets a serial
-        // no other version had, even after a rollback removed the latest version (readers clear their entries on a
-        // serial change, see DictionaryTableReader.reload).
-        table.incrementSerial(table.getLinkPath() != null ? loadLink().getNextSerial() : 0);
-        if (isLinkTable()) {
-            // Link serials are int: check here, before any file is moved, not half way through commit.
-            String serial = table.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
-            try {
-                linkSerial = Math.toIntExact(Long.parseLong(serial));
-            } catch (ArithmeticException e) {
-                throw new GorSystemException("Table serial " + serial + " too large for link file " + table.getLinkPath(), e);
-            }
-        }
-    }
-
-    private boolean isLinkTable() {
-        return this.table.getLinkPath() != null || TableInfoBase.USE_LINKS;
-    }
-
-    private LinkFile loadLink() {
-        try {
-            return LinkFile.load((StreamSource) table.fileReader.resolveDataSource(
-                    table.fileReader.createSourceReference(table.getLinkPath(), true)));
-        } catch (IOException e) {
-            throw new GorSystemException("Could not load link file " + table.getLinkPath(), e);
-        }
+        table.incrementSerial();
     }
 
     protected void saveTempMetaFile() {
