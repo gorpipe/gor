@@ -3,7 +3,6 @@ package org.gorpipe.gor.table.livecycle;
 import org.gorpipe.exceptions.GorSystemException;
 import org.gorpipe.gor.driver.linkfile.LinkFile;
 import org.gorpipe.gor.driver.meta.DataType;
-import org.gorpipe.gor.driver.meta.SourceReference;
 import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
 import org.gorpipe.gor.table.TableHeader;
 import org.gorpipe.gor.table.util.PathUtils;
@@ -50,17 +49,26 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
         // stale lines until the next commit.
         try {
             if (this.table.getLinkPath() != null ||  TableInfoBase.USE_LINKS) {
-                var newVersionPath = PathUtils.resolve(table.getFolderPath(), table.getNewVersionedFileName());
+                // Already under the table folder (resolving it against the folder again doubled a relative folder).
+                var newVersionPath = table.getNewVersionedFileName();
 
                 updateFromTempFile(getTempMainFileName(), newVersionPath);
                 if (!table.isUseEmbeddedHeader()) {
                     updateFromTempFile(getTempMetaFileName(),
                             newVersionPath + DataType.META.suffix);
                 }
+                if (!PathUtils.isAbsolutePath(newVersionPath)) {
+                    // Project relative (relative table path).  Link entries that are relative are read relative to the
+                    // link file, so store the project form, as a reader loading the table gets it from the link.
+                    try (var newVersionSource = table.fileReader.resolveUrl(newVersionPath)) {
+                        newVersionPath = newVersionSource.getProjectLinkFileContent();
+                    }
+                }
                 this.table.setPath(newVersionPath);
 
                 // Appending to the link file is what makes the new version visible, so it must stay last.
-                LinkFile.load((StreamSource) table.fileReader.resolveDataSource(new SourceReference(table.getLinkPath())))
+                LinkFile.load((StreamSource) table.fileReader.resolveDataSource(
+                        table.fileReader.createSourceReference(table.getLinkPath(), true)))
                     .appendEntry(table.getPath(), "")
                     .save(table.fileReader);
 
@@ -73,6 +81,9 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
 
         } catch (IOException e) {
             throw new GorSystemException("Could not commit " + table.getPath(), e);
+        } finally {
+            // Also after a partial failure: an id computed since commitRequest (new serial) may not match the files.
+            table.resetIdAfterCommit();
         }
 
         if (table.isUseHistory()) {
@@ -91,8 +102,7 @@ public abstract class TableTwoPhaseCommitSupport extends TableLifeCycleSupport i
     }
 
     protected void updateMetaBeforeSave() {
-        String oldSerial = table.header.getProperty(TableHeader.HEADER_SERIAL_KEY);
-        table.header.setProperty(TableHeader.HEADER_SERIAL_KEY, oldSerial != null ? String.valueOf(Long.parseLong(oldSerial) + 1) : "1");
+        table.incrementSerial();
     }
 
     protected void saveTempMetaFile() {
