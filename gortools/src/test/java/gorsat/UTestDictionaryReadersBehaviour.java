@@ -105,6 +105,14 @@ public class UTestDictionaryReadersBehaviour {
     }
 
     @Test
+    public void partgorTaggedEntryThenUntagged() throws IOException {
+        // Failed before with ArrayIndexOutOfBoundsException; now names the entry (the mixed case is ENGKNOW-4447).
+        write("mixedtags.gord", "a.gor\tA\tchr1\t0\tchr1\t1000\tT1\nb.gor\tB\n");
+        String e = partitionsError("mixedtags.gord");
+        Assert.assertTrue(e, e.contains("no tags") && e.contains("b.gor"));
+    }
+
+    @Test
     public void partgorTagsWithHeaderLine() throws IOException {
         // Changed with ENGKNOW-4385: partitions follow the tags (what -f filters on), not the aliases.  Before, tags
         // were used only when the first line, header included, had exactly 7 columns: here 'A','B'.

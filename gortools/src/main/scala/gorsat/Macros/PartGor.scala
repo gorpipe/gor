@@ -175,7 +175,7 @@ class PartGor extends MacroInfo("PARTGOR", CommandArguments("-gordfolder", "-s -
 object PartGor {
   /**
    * Buckets and tags of a dictionary, read with the table classes (header lines, links and folders like any other
-   * dictionary read).  The entries are given to [[readDictionaryBucketTags]] in the line form it parses.
+   * dictionary read).  The bucket map is built from the entries, as [[readDictionaryBucketTags]] builds it from lines.
    */
   def readDictionaryBucketTagsFromFile(fileName: String, tags: String, fileReader: FileReader): mutable.Map[String, (List[String], Int)] = {
     val entries = GorDictionaryCache.dictCache.getTable(fileName, fileReader).getEntries.asScala
@@ -191,84 +191,68 @@ object PartGor {
       throw new GorDataException("Dictionary does only have one column and no tags. Check " + fileName)
     }
     if (first.getTags.nonEmpty) {
-      // Lines with a tag column (7 columns): partitions follow the tag combinations.
-      readDictionaryBucketTags(tags, 7, entries.map(e => s"${e.getContentRelative}\t${e.getAlias}\t\t\t\t\t${e.getTags.mkString(",")}").toArray)
+      // Entries with tags: partitions follow the tag combinations.
+      multiTagBucketMap(tags, entries.iterator.map(e => {
+        if (e.getTags.isEmpty) {
+          throw new GorDataException(s"Dictionary entry has no tags: ${e.getContentRelative}. Check $fileName")
+        }
+        e.getTags.mkString(",")
+      }))
     } else {
       // Partitions follow the aliases: an entry without one would be partitioned as 'null' and never read.
       entries.find(e => Strings.isNullOrEmpty(e.getAlias)).foreach(e =>
         throw new GorDataException(s"Dictionary entry has no alias: ${e.getContentRelative}. Check $fileName"))
-      readDictionaryBucketTags(tags, 2, entries.map(e => {
-        val bucket = e.getBucket
-        val file = if (bucket == null) e.getContentRelative else s"${e.getContentRelative}|${if (e.isDeleted) "D|" else ""}$bucket"
-        s"$file\t${e.getAlias}"
-      }).toArray)
+      // Deleted entries of a bucket are left out (their rows are filtered from the bucket).
+      bucketMap(tags, entries.iterator.collect {
+        case e if e.getBucket == null => ("", aliasItems(e.getAlias))
+        case e if !e.isDeleted => (e.getBucket, aliasItems(e.getAlias))
+      })
     }
   }
 
   def readDictionaryBucketTags(tags: String, numColumns: Int, dictContents: Array[String]): mutable.Map[String, (List[String], Int)] = {
     if (numColumns == 7) {
-      getMultiTagBucketMap(tags, dictContents)
+      multiTagBucketMap(tags, dictContents.iterator.map(x => x.split("\t")(6)))
     } else {
-      getBucketMap(tags, dictContents)
+      bucketMap(tags, dictContents.iterator.map(x => {
+        val tempcols = x.split("\t")
+        val bucksep = tempcols(0).indexOf('|')
+        val bucket = if (bucksep != -1) tempcols(0).slice(bucksep + 1, tempcols(0).length) else ""
+        (bucket, aliasItems(tempcols(1)))
+      }).filter(_._1.slice(0, 2) != "D|"))
     }
   }
 
+  private def aliasItems(alias: String): List[String] = if (alias.contains(",")) alias.split(',').toList else List(alias)
 
-  private def getBucketMap(tags: String, dictContents: Array[String]) = {
-    val bucketMap = scala.collection.mutable.HashMap.empty[String, (List[String], Int)]
-    val taglist = tags.split(',').map(x => (x, true)).toMap
-    dictContents.map(x => {
-      val tempcols = x.split("\t")
-      val bucksep = tempcols(0).indexOf('|')
-      var bucket: String = null
-      var rowitem: String = null
-      if (bucksep != -1) {
-        bucket = tempcols(0).slice(bucksep + 1, tempcols(0).length)
-        rowitem = tempcols(1)
-      } else {
-        bucket = ""
-        rowitem = tempcols(1)
-      }
-      val allrowItems = if (rowitem.contains(",")) rowitem.split(',').toList else List(rowitem)
-      (bucket, allrowItems, allrowItems.size)
-    }).collect {
-      case s: (String, List[String], Int) if s._1.slice(0, 2) != "D|" =>
-        if (tags == "") s else (s._1, s._2.filter(taglist.contains), s._3)
-    }.foreach(
-      item => {
-        bucketMap.get(item._1) match {
-          case Some(x) =>
-            bucketMap += (item._1 -> (x._1 ::: item._2, x._2 + item._3))
-          case None =>
-            bucketMap += (item._1 -> (item._2, item._3))
-        }
-      }
-    )
+  /**
+   * Partition items (aliases) per bucket ("" for files without one), with the number of items before tag filtering.
+   * Buckets keep the order they first appear in.
+   */
+  private def bucketMap(tags: String, items: Iterator[(String, List[String])]): mutable.Map[String, (List[String], Int)] = {
+    val taglist = tags.split(',').toSet
+    val collected = mutable.LinkedHashMap.empty[String, (mutable.ListBuffer[String], Array[Int])]
+    items.foreach { case (bucket, rowItems) =>
+      val (buffer, count) = collected.getOrElseUpdate(bucket, (mutable.ListBuffer.empty[String], Array(0)))
+      buffer ++= (if (tags == "") rowItems else rowItems.filter(taglist.contains))
+      count(0) += rowItems.size
+    }
+    val bucketMap = mutable.HashMap.empty[String, (List[String], Int)]
+    collected.foreach { case (bucket, (buffer, count)) => bucketMap += (bucket -> (buffer.toList, count(0))) }
     bucketMap
   }
 
-  private def getMultiTagBucketMap(tags: String, idictContents: Array[String]) = {
-    /* Multi-tag buckets, require chrom range as well */
-    val bucketMap = scala.collection.mutable.HashMap.empty[String, (List[String], Int)]
-    val taglist = tags.split(',').map(x => (x, true)).toMap
-    // Handling dict with multiple files having same tag combination, e.g. using additional chromosome partitions
-    val dictContents = idictContents.map( x => s"\t1\t1\t1\t1\t1\t${x.split("\t")(6)}").distinct.zipWithIndex.map(l => s"${l._2}${l._1}")
-
-    dictContents.map(x => {
-      val tempcols = x.split("\t")
-      val bucket = tempcols(0)
-      val allrowItems = tempcols(6).split(',').toList
-      (bucket, allrowItems, allrowItems.size)
-    }).map(x => if (tags == "") x else (x._1, x._2.filter(taglist.contains), x._3)).foreach(
-      item => {
-        bucketMap.get(item._1) match {
-          case Some(x) =>
-            bucketMap += (item._1 -> (x._1 ::: item._2, x._2 + item._3))
-          case None =>
-            bucketMap += (item._1 -> (item._2, item._3))
-        }
-      }
-    )
+  /**
+   * Multi-tag buckets: one bucket per distinct tag combination (comma-separated tags), named by its index in the order
+   * the combinations first appear.  A combination listed more than once (e.g. one file per chromosome) counts once.
+   */
+  private def multiTagBucketMap(tags: String, tagCombinations: Iterator[String]): mutable.Map[String, (List[String], Int)] = {
+    val taglist = tags.split(',').toSet
+    val bucketMap = mutable.HashMap.empty[String, (List[String], Int)]
+    tagCombinations.distinct.zipWithIndex.foreach { case (combination, index) =>
+      val rowItems = combination.split(',').toList
+      bucketMap += (index.toString -> (if (tags == "") rowItems else rowItems.filter(taglist.contains), rowItems.size))
+    }
     bucketMap
   }
 
