@@ -37,7 +37,7 @@ final class NativeExpressions {
 
     private static final Set<String> FUNCTIONS = Set.of("upper", "lower", "len", "substr", "if", "not",
             InFn.NAME, "float", "int", "isint", "isfloat", "form", "gform", "eform",
-            MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE);
+            MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE, "replace", "contains", "listadd", "listhasany");
 
     /** Whether the function takes this many arguments, as old gorpipe has it. */
     private static boolean arity(String fn, int n) {
@@ -47,6 +47,9 @@ final class NativeExpressions {
             case "float" -> n == 1 || n == 2;
             case "form", "gform", "eform" -> n == 3;
             case MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE -> n == 2;
+            case "replace" -> n == 3;
+            case "listadd" -> n == 2 || n == 3;
+            case "contains", "listhasany" -> n >= 2;
             default -> n == 1;
         };
     }
@@ -127,6 +130,11 @@ final class NativeExpressions {
             case MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE -> f.args().get(0).resolveType(in) == DataType.STRING
                     && f.args().get(1) instanceof Literal l && l.value() instanceof String pattern
                     && compiles(MatchFn.regex(fn, pattern));
+            // Text only: old gorpipe reads a column of numbers as the text written, which gornew
+            // does not hold. Past two arguments, the items are quoted, as old gorpipe has them.
+            case "replace", "listadd" -> f.args().stream().allMatch(a -> a.resolveType(in) == DataType.STRING);
+            case "contains", "listhasany" -> f.args().stream().allMatch(a -> a.resolveType(in) == DataType.STRING)
+                    && (f.args().size() == 2 || f.args().stream().skip(1).allMatch(a -> a instanceof Literal));
             default -> f.args().get(0).resolveType(in) == DataType.STRING
                     && f.args().stream().skip(1).allMatch(a -> isWhole(a.resolveType(in)));
         };

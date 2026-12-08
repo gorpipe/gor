@@ -253,6 +253,10 @@ public class QueryPlanner {
         if (e instanceof FunctionCall fc) {
             GorFunction fn = FunctionRegistry.get(fc.name());
             if (fn == null) throw new IllegalArgumentException("Unknown function: " + fc.name());
+            if (fn instanceof org.gorpipe.gornew.functions.TextFn t) {
+                fn = t.withQuotedItems(fc.args().stream().skip(1)
+                        .allMatch(a -> a instanceof Literal));
+            }
             DataType type = fc.resolveType(input);
             boolean isIf = fc.name().equalsIgnoreCase("if");
             // An IF of whole numbers in a double is a double; it has no long form to widen to.

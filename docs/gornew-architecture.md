@@ -276,6 +276,11 @@ bare. Text LIKE, RLIKE or `~` a quoted pattern is native: old gorpipe matches th
 against a Java regular expression, LIKE turning `*` into `.*` and `?` into `.` and leaving every
 other character to the expression, `~` doing so upper-cased; a pattern that does not compile is
 old gorpipe's (bench case `calc-form-like`: the same rows, 117–164 MB against 362–404).
+REPLACE, CONTAINS, LISTADD and LISTHASANY of text are native: REPLACE as `String.replace`,
+CONTAINS and LISTHASANY ignoring case by upper-casing both sides, an empty answer an empty cell.
+LISTHASANY splits a list it is given in a column on commas but takes quoted items whole — a
+quoted 'a,b' is one item, as old gorpipe's overload for quoted items has it — which the planner
+decides from the call's text, since a CALC of a quoted value yields the same values as the quote.
 Anything else — other functions, `~`, LIKE or RLIKE of a column of numbers, `+` joining text, text compared with
 a number, a CALC whose result is a condition, a quoted value with a backslash (an escape to old
 gorpipe) or in double quotes — becomes an `OldCommand` when old gorpipe is on the classpath;

@@ -24,6 +24,10 @@ public final class FunctionRegistry {
         register(MatchFn.like());
         register(MatchFn.rlike());
         register(MatchFn.tilde());
+        register(TextFn.replace());
+        register(TextFn.contains());
+        register(TextFn.listAdd());
+        register(TextFn.listHasAny());
     }
 
     private FunctionRegistry() {}

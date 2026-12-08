@@ -185,6 +185,22 @@ public class ArithAndCalcTest {
         assertEquals(List.of(), run(ctx, "gor sample.gor | where Chrom like 'chr'"));
     }
 
+    @Test
+    public void replaceContainsListAddAndListHasAnyWorkOnTextAsOldGorpipeDoes() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        assertEquals(List.of("chr1\t100\ta", "chr2\t150\ta"),
+                run(ctx, "gor sample.gor | where Ref = 'A' | top 2 | calc x replace(Ref, 'A', 'a') | select Chrom,Pos,x"));
+        // An empty answer is an empty cell; nothing found leaves the text as it was.
+        assertEquals(List.of("\tA"), run(ctx, "gor sample.gor | where Ref = 'A' | top 1 | calc x replace(Ref, 'A', '') | calc y replace(Ref, 'Q', 'z') | select x,y"));
+        // CONTAINS ignores case and needs every item; LISTADD adds to the end, or starts the list.
+        assertEquals(2, run(ctx, "gor sample.gor | where contains(Ref, 'a') and contains(Ref, 'A', '')").size());
+        assertEquals(List.of("A,x;y\tx"), run(ctx, "gor sample.gor | where Ref = 'A' | top 1 | calc l listadd(Ref, 'x') | calc m listadd(l, 'y', ';') | calc n listadd('', 'x') | select m,n"));
+        // LISTHASANY splits a list it is given in a column, but takes quoted items whole.
+        assertEquals(2, run(ctx, "gor sample.gor | calc l 'b,a' | where listhasany(Ref, l)").size());
+        assertEquals(0, run(ctx, "gor sample.gor | where listhasany(Ref, 'b,a')").size());
+        assertEquals(2, run(ctx, "gor sample.gor | where listhasany(Ref, 'b', 'a')").size());
+    }
+
     private static List<String> run(ExecutionContext ctx, String query) {
         var logical = new QueryParser(ctx).parse(query);
         var optimized = Optimizer.defaults().optimize(logical);

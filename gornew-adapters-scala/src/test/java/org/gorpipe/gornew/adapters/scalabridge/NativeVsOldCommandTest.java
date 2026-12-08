@@ -93,6 +93,10 @@ public class NativeVsOldCommandTest {
             {"where", "gor in.gor | where Word like '*an*' or Word ~ 'X' or Word rlike 'ch.*y'"},
             {"calc", "gor in.gor | calc x if(Word like '?????', 'five', 'other')"},
             {"where", "gor in.gor | where not(Word like '') and Word ~ '*E*'"},
+            // REPLACE, CONTAINS, LISTADD and LISTHASANY of text; quoted LISTHASANY items whole.
+            {"calc", "gor in.gor | calc x replace(Word, 'a', 'AA') | calc y listadd(x, Word, ';')"},
+            {"calc", "gor in.gor | calc l listadd(Word, 'pear') | calc x if(listhasany(l, 'PEAR,x'), 1, 0) | calc y if(listhasany(l, 'apple', 'Pear'), 1, 0)"},
+            {"where", "gor in.gor | where contains(Word, 'AN') or listhasany(Word, 'cherry')"},
             {"select", "gor in.gor | select Chrom,Pos,Word"},
             {"select", "gor in.gor | select Chrom,Pos,Frac,Num"},
             // Sources old gorpipe reads: dictionaries, several files, and GOR and NOR options.
