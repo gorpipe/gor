@@ -184,6 +184,10 @@ public final class QueryParser {
         String rest = s.substring(cmd.length()).trim();
         if (rest.isEmpty()) throw new IllegalArgumentException("Missing path after '" + cmd + "'");
 
+        if (cmd.equals("nor")) {
+            NorFile own = norFileReadNatively(rest);
+            if (own != null) return new Scan(own.path(), new NorFileDataSource(own.source()));
+        }
         if (oldCommands != null && (cmd.equals("gor") || cmd.equals("nor")) && sourceNeedsOld(cmd, rest)) {
             boolean nor = cmd.equals("nor");
             DataSource old = oldCommands.openSource(s, nor);
@@ -361,6 +365,55 @@ public final class QueryParser {
     }
 
     private record SourceOptions(String path, GenomicRange range, Set<String> tags) {}
+
+    private record NorFile(String path, DataSource source) {}
+
+    /** The text files a NOR source is read natively from, by their names. */
+    private static final List<String> NOR_TEXT = List.of(".gor", ".tsv", ".txt", ".nor");
+
+    /**
+     * {@code nor [-h] <file>} read natively, for a local text file — a .gor, .tsv, .txt or .nor —
+     * where gornew reads its header as old gorpipe does: the first line after any {@code ##}
+     * lines. With -h it is the header whether or not it starts with {@code #}; without, a first
+     * line that does not is a row, the columns named col1, col2 and on. Null for anything else:
+     * another option, more than one file, an empty file, an empty header, or a row first after
+     * {@code ##} lines.
+     */
+    private NorFile norFileReadNatively(String rest) {
+        boolean header = false;
+        String path = null;
+        for (String t : tokenizeArgs(rest)) {
+            if (t.equals("-h")) header = true;
+            else if (t.startsWith("-") || path != null) return null;
+            else path = t;
+        }
+        if (path == null || path.startsWith("[") || path.contains("://")) return null;
+        String lower = path.toLowerCase(java.util.Locale.ROOT);
+        if (NOR_TEXT.stream().noneMatch(lower::endsWith)) return null;
+        java.nio.file.Path local;
+        try {
+            local = java.nio.file.Paths.get(inProject(path));
+        } catch (java.nio.file.InvalidPathException notAPath) {
+            return null;
+        }
+        if (!java.nio.file.Files.isRegularFile(local)) return null;
+        String first;
+        int pragmas = 0;
+        try (java.io.BufferedReader r = java.nio.file.Files.newBufferedReader(local)) {
+            first = r.readLine();
+            while (first != null && first.startsWith("##")) {
+                pragmas++;
+                first = r.readLine();
+            }
+        } catch (java.io.IOException | java.io.UncheckedIOException e) {
+            return null;
+        }
+        if (first == null || first.isEmpty()) return null;
+        if (header || first.startsWith("#")) return new NorFile(path, new org.gorpipe.gornew.sources.GorFileDataSource(local));
+        if (pragmas > 0) return null;
+        return new NorFile(path, org.gorpipe.gornew.sources.GorFileDataSource.headerless(local,
+                first.split("\t", -1).length));
+    }
 
     /**
      * Whether old gorpipe reads this GOR or NOR source rather than gornew: a dictionary, more than
@@ -991,6 +1044,8 @@ public final class QueryParser {
             throw new IllegalArgumentException("group requires a bin size");
         }
         if (oldCommands != null && groupNeedsOld(parts)) return oldCommand(input, "group", args);
+        // GROUP on NOR rows takes no bin and groups them all; gornew's groups genomic rows only.
+        if (oldCommands != null && !input.schema().genomicOrdered()) return oldCommand(input, "group", args);
         BinMode mode;
         int binSize;
         String head = parts.get(0).toLowerCase();

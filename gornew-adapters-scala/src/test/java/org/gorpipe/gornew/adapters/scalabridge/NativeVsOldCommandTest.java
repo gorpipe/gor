@@ -127,6 +127,8 @@ public class NativeVsOldCommandTest {
             {"source", "nor nohead.tsv"},
             {"source", "nor nohead.tsv | select col2"},
             {"source", "nor -h nohead.tsv | where V = 2"},
+            {"source", "nor -h nohead.tsv | group -gc Word -count"},
+            {"source", "nor words.tsv | group -gc Word -sum -ic Score"},
             // A nested query handed to a command old gorpipe runs.
             {"join", "gor in.gor | join -snpseg <(gor in.gor | where Num > 2 | calc stop pos+5)"},
             {"inset", "gor in.gor | inset -c Word <(nor words.tsv | where Score > 1)"},

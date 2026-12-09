@@ -34,6 +34,19 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
         this.delegate = new TsvFileDataSource(path, schema, result.headerLines());
     }
 
+    /**
+     * A file with no header, as old gorpipe's NOR reads one: its {@code columns} columns named
+     * {@code col1}, {@code col2} and on, and its first line a row.
+     */
+    public static GorFileDataSource headerless(Path path, int columns) {
+        List<org.gorpipe.gornew.api.Field> fields = new java.util.ArrayList<>(columns);
+        for (int i = 1; i <= columns; i++) {
+            fields.add(new org.gorpipe.gornew.api.Field("col" + i, org.gorpipe.gornew.api.DataType.STRING));
+        }
+        Schema schema = new Schema(fields, false);
+        return new GorFileDataSource(schema, new TsvFileDataSource(path, schema, 0), false, path, 0);
+    }
+
     /** The same file, its columns read as the given types. */
     @Override
     public DataSource withTypes(Schema typed) {
@@ -56,9 +69,12 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
         return typesDeclared;
     }
 
-    /** Whether the file is a GOR file by its name, rather than a TSV file read through this. */
+    /**
+     * Whether the file is a GOR file by its name, rather than a TSV, NOR or text file read through
+     * this: only a GOR file's second column is its position whatever the header calls it.
+     */
     private static boolean isGorFile(Path path) {
-        return !path.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".tsv");
+        return path.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".gor");
     }
 
     private static NativeSchemaInference.SchemaResult inferSchema(Path path) {

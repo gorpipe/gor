@@ -21,6 +21,11 @@ public final class NorFileDataSource implements DataSource {
         this.delegate = delegate;
     }
 
+    /** The source the rows are read from. */
+    public DataSource delegate() {
+        return delegate;
+    }
+
     @Override
     public Schema schema() {
         return schema;
