@@ -100,18 +100,30 @@ public record ArithExpr(PhysicalExpr left, BinaryOp op, PhysicalExpr right, Data
      *
      * One loop per operator, so each is a plain loop over arrays the JIT can vectorise.
      */
+    private static boolean fitInts(long[] values, int n) {
+        for (int i = 0; i < n; i++) {
+            if (values[i] != (int) values[i]) return false;
+        }
+        return true;
+    }
+
     private ColumnVector evaluateArrays(ColumnVector l, ColumnVector r, int n) {
         if (n == 0) return null;
         boolean constant = Columnar.isConstant(r) && r.type().isNumeric();
         if (type == DataType.INT || type == DataType.LONG) {
             long[] a = longs(l, n);
             if (a == null) return null;
+            // An INT operand is read here as a long, so one held as text past an int's range
+            // would be added as the wider number and the sum cut to an int: a different number.
+            // The general path reads it as an int, which fails on it as every other reader does.
+            if (type == DataType.INT && !fitInts(a, n)) return null;
             long[] out = new long[n];
             if (constant) {
                 longLoop(a, r.getLong(0), out, n);
             } else {
                 long[] b = longs(r, n);
                 if (b == null) return null;
+                if (type == DataType.INT && !fitInts(b, n)) return null;
                 longLoop(a, b, out, n);
             }
             if (type == DataType.LONG) return new LongColumn(out, new NullBitmap(n));
