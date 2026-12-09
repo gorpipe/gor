@@ -15,7 +15,6 @@ import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GenomicIterator;
 import org.gorpipe.gor.model.GenomicIteratorBase;
 import org.gorpipe.gor.model.GorOptions;
-import org.gorpipe.gor.table.provider.TableProviders;
 import org.gorpipe.gor.table.util.PathUtils;
 import org.gorpipe.gor.util.DataUtil;
 
@@ -59,16 +58,13 @@ public class GordIteratorFactory implements StreamSourceIteratorFactory {
     /**
      * A dictionary is a file, or a folder with the folder dictionary (or its versioned link) in it.  The folder is
      * found by its dictionary: not all sources report folders as existing (object stores only have the keys in it).
-     * A table provider may serve a table that has no file: with an active provider, the reader asks it (and falls
-     * back to the file, which it checks).  The folder is the resolved source (a link's target), probed through the
+     * A table provider may serve a table that has no file: then it exists if a provider serves it, asked as the read
+     * asks (the read reuses the answer).  The folder is the resolved source (a link's target), probed through the
      * query's file reader when there is one, so its access rules apply.
      */
     @Override
     public boolean exists(StreamSource source) throws IOException {
         if (source.exists()) {
-            return true;
-        }
-        if (TableProviders.isActive(source.getSourceReference().getUrl())) {
             return true;
         }
         DictionarySourceReference dictionary = DictionarySourceReference.find(source.getSourceReference());
@@ -77,7 +73,9 @@ public class GordIteratorFactory implements StreamSourceIteratorFactory {
         String url = source.getSourceReference().getUrl();
         return childExists(source, reader, PathUtils.resolve(url,
                         DataUtil.toFile(GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME, DataType.GORD_INTERNAL_LINK)))
-                || childExists(source, reader, PathUtils.resolve(url, GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME));
+                || childExists(source, reader, PathUtils.resolve(url, GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME))
+                // A table without a file exists if a provider serves it.
+                || (dictionary != null && GordReader.isServedByProvider(dictionary));
     }
 
     private static boolean childExists(StreamSource parent, FileReader reader, String url) throws IOException {

@@ -8,10 +8,12 @@ import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTableMeta;
 import org.gorpipe.gor.table.provider.TableProviders;
 import org.gorpipe.gor.table.provider.TableSelection;
 import org.gorpipe.gor.table.util.PathUtils;
+import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -48,21 +50,38 @@ public interface NordSource {
     boolean loadedFromFile();
 
     /**
-     * Open a nor dictionary: table providers first, the .nord file if none serves it (default).
-     */
-    /**
-     * A table provider's selection if one serves the table, the table file otherwise.
+     * A table provider's selection if one serves the table, the table file otherwise.  A selection with no entries
+     * and no columns has no header to give (the file read takes it from the first entry file): the file is read.
      *
      * @param requestId the query's request id (per-query provider cache), or null.
      */
     static NordSource open(String path, FileReader fileReader, String[] filterEntries, boolean ignoreMissing, String requestId) {
-        var selection = TableProviders.select(path, fileReader,
-                filterEntries != null ? new HashSet<>(Arrays.asList(filterEntries)) : null, false, ignoreMissing, requestId);
+        Optional<TableSelection> selection = providerSelection(path, fileReader, filterEntries, ignoreMissing, requestId);
         if (selection.isPresent()) {
-            // The resolved path, like the table's path in the file read: nested-nord recursion checks compare them.
-            return new FromSelection(fileReader.resolveUrl(path).getFullPath(), selection.get());
+            if (!selection.get().sources().isEmpty() || selection.get().columns().length > 0) {
+                // The resolved path, like the table's path in the file read: nested-nord recursion checks compare them.
+                return new FromSelection(fileReader.resolveUrl(path).getFullPath(), selection.get());
+            }
+            LoggerFactory.getLogger(NordSource.class).warn(
+                    "Table provider selection for {} has no entries and no columns, reading the table file instead", path);
         }
         return new FromTable(new NorDictionaryTable(path, fileReader));
+    }
+
+    /**
+     * A table provider serves the table (a table without a file may be served).  Asked as {@link #open} asks, so the
+     * read reuses the answer.
+     */
+    static boolean isServedByProvider(String path, FileReader fileReader, String[] filterEntries, boolean ignoreMissing,
+                                      String requestId) {
+        return TableProviders.isActive(path)
+                && providerSelection(path, fileReader, filterEntries, ignoreMissing, requestId).isPresent();
+    }
+
+    private static Optional<TableSelection> providerSelection(String path, FileReader fileReader, String[] filterEntries,
+                                                              boolean ignoreMissing, String requestId) {
+        return TableProviders.select(path, fileReader,
+                filterEntries != null ? new HashSet<>(Arrays.asList(filterEntries)) : null, false, ignoreMissing, requestId);
     }
 
     static NordSource of(NorDictionaryTable table) {

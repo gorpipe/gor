@@ -55,16 +55,13 @@ public final class GordReader {
      */
     public static GenomicIterator iterator(DictionarySourceReference reference) {
         GorSession session = reference.getSession();
-        FileReader fileReader = session != null ? session.getProjectContext().getFileReader()
-                : new DriverBackedFileReader(reference.getSecurityContext(), reference.getCommonRoot(), reference.queryTime);
+        FileReader fileReader = fileReader(reference);
         String path = reference.getUrl();
         DictionaryOptions options = reference.getOptions();
 
         // A table provider first, the table file otherwise.  Selecting may wait on table locks, storage or the
         // provider: let the seek pool add a thread meanwhile.
-        String requestId = session != null ? session.getRequestId() : null;
-        Selection selection = blocking(() -> TableProviders.select(path, fileReader, options.tags(),
-                        options.allowBucketAccess(), options.silentTagFilter(), requestId)
+        Selection selection = blocking(() -> providerSelection(reference, fileReader)
                 .map(served -> fromProvider(path, served, options, fileReader))
                 .orElseGet(() -> select(path, options, fileReader, session)));
 
@@ -320,6 +317,31 @@ public final class GordReader {
      * Run {@code task}; on a ForkJoin worker as a managed block, so the pool can add a thread while it waits on
      * locks or I/O.
      */
+    /** The query's file reader, or a reader of its own for a read outside a query session. */
+    private static FileReader fileReader(DictionarySourceReference reference) {
+        GorSession session = reference.getSession();
+        return session != null ? session.getProjectContext().getFileReader()
+                : new DriverBackedFileReader(reference.getSecurityContext(), reference.getCommonRoot(), reference.queryTime);
+    }
+
+    /** A table provider's selection for the read, asked with the read's options and request id. */
+    private static java.util.Optional<TableSelection> providerSelection(DictionarySourceReference reference,
+                                                                        FileReader fileReader) {
+        GorSession session = reference.getSession();
+        DictionaryOptions options = reference.getOptions();
+        return TableProviders.select(reference.getUrl(), fileReader, options.tags(), options.allowBucketAccess(),
+                options.silentTagFilter(), session != null ? session.getRequestId() : null);
+    }
+
+    /**
+     * A table provider serves the dictionary (a table without a file may be served).  Asked as the read asks, so in a
+     * query the read reuses the answer.
+     */
+    static boolean isServedByProvider(DictionarySourceReference reference) {
+        return TableProviders.isActive(reference.getUrl())
+                && blocking(() -> providerSelection(reference, fileReader(reference)).isPresent());
+    }
+
     private static <T> T blocking(Supplier<T> task) {
         if (!(Thread.currentThread() instanceof ForkJoinWorkerThread)) {
             return task.get();

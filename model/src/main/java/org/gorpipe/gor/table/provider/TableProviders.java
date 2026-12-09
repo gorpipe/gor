@@ -1,6 +1,7 @@
 package org.gorpipe.gor.table.provider;
 
 import com.github.benmanes.caffeine.cache.AsyncCache;
+import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import org.gorpipe.exceptions.GorUserException;
 import org.gorpipe.gor.model.FileReader;
@@ -30,7 +31,10 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p>Before a provider is asked, the table path is resolved by the query's file reader, so its access checks apply as
  * they do for the file read.  A query's selections are cached for {@value #DEFAULT_CACHE_SECONDS} s by request id,
- * table and selection, so the partitions of a pgor and the steps of a query ask once.
+ * table and selection, so the partitions of a pgor and the steps of a query ask once.  A cached selection is dropped
+ * when a later ask in this process (a query cache signature included) has seen another version of the table, so a
+ * request id that is reused after the table changed does not read the old version under the new version's signature.
+ * The cache is bounded by the number of selected sources; a selection larger than the bound is not kept.
  *
  * <p>Config (system properties):
  * <ul>
@@ -38,6 +42,8 @@ import java.util.concurrent.atomic.AtomicLong;
  *     <li>{@code gor.table.provider.timeout.ms} (default 5000): deadline passed to providers.</li>
  *     <li>{@code gor.table.provider.cache.seconds} (default {@value #DEFAULT_CACHE_SECONDS}): per-query cache time,
  *     0 disables it.</li>
+ *     <li>{@code gor.table.provider.cache.max.sources} (default {@value #DEFAULT_CACHE_MAX_SOURCES}): bound of the
+ *     per-query cache, in selected sources.</li>
  * </ul>
  */
 public final class TableProviders {
@@ -48,6 +54,8 @@ public final class TableProviders {
     public static final String TIMEOUT_PROPERTY = "gor.table.provider.timeout.ms";
     public static final String CACHE_SECONDS_PROPERTY = "gor.table.provider.cache.seconds";
     public static final long DEFAULT_CACHE_SECONDS = 60;
+    public static final String CACHE_MAX_SOURCES_PROPERTY = "gor.table.provider.cache.max.sources";
+    public static final long DEFAULT_CACHE_MAX_SOURCES = 200_000;
 
     private static final List<TableReadProvider> providers = new CopyOnWriteArrayList<>();
     private static volatile boolean loaded = false;
@@ -55,11 +63,32 @@ public final class TableProviders {
     // Test/debug only: rethrow provider failures instead of falling back to the file.
     private static volatile boolean strict = false;
 
+    /** A cached answer and when the ask for it started (System.nanoTime). */
+    private record Cached(Optional<TableSelection> selection, long askStart) {
+        int weight() {
+            return 1 + selection.map(s -> s.sources().size()).orElse(0);
+        }
+    }
+
+    /** The latest version of a table seen by an ask, and when that ask started (System.nanoTime). */
+    private record Seen(String versionId, long askStart) {}
+
+    private static long cacheSeconds() {
+        return Math.max(0, Long.getLong(CACHE_SECONDS_PROPERTY, DEFAULT_CACHE_SECONDS));
+    }
+
     // Futures, so concurrent asks (the partitions of a pgor) wait for the first one instead of all asking.
-    private static final AsyncCache<String, Optional<TableSelection>> queryCache = Caffeine.newBuilder()
-            .expireAfterWrite(Duration.ofSeconds(Math.max(0, Long.getLong(CACHE_SECONDS_PROPERTY, DEFAULT_CACHE_SECONDS))))
-            .maximumSize(10_000)
+    private static final AsyncCache<String, Cached> queryCache = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofSeconds(cacheSeconds()))
+            .maximumWeight(Math.max(1, Long.getLong(CACHE_MAX_SOURCES_PROPERTY, DEFAULT_CACHE_MAX_SOURCES)))
+            .weigher((String key, Cached value) -> value.weight())
             .buildAsync();
+
+    // Per table (resolved path and root): the latest version an ask has seen, to drop older cached selections.
+    private static final Cache<String, Seen> seenVersions = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofSeconds(cacheSeconds()))
+            .maximumSize(10_000)
+            .build();
 
     private static final AtomicLong served = new AtomicLong();
     private static final AtomicLong notServed = new AtomicLong();
@@ -82,31 +111,64 @@ public final class TableProviders {
             return Optional.empty();
         }
         TableSelectRequest request = request(path, fileReader, tags, allowBucketAccess, silentTagFilter);
-        if (!isQueryRequestId(requestId) || Long.getLong(CACHE_SECONDS_PROPERTY, DEFAULT_CACHE_SECONDS) <= 0) {
-            return ask(request);
+        if (!isQueryRequestId(requestId) || cacheSeconds() <= 0) {
+            return ask(request, System.nanoTime());
         }
-        String key = String.join("\u0001", requestId, request.resolvedPath(), String.valueOf(fileReader.getCommonRoot()),
-                tagKey(tags), String.valueOf(allowBucketAccess), String.valueOf(silentTagFilter));
-        CompletableFuture<Optional<TableSelection>> mine = new CompletableFuture<>();
-        CompletableFuture<Optional<TableSelection>> first = queryCache.asMap().putIfAbsent(key, mine);
-        if (first != null) {
-            cacheHits.incrementAndGet();
+        String table = tableKey(request);
+        String key = String.join("\u0001", requestId, table, tagKey(tags), String.valueOf(allowBucketAccess),
+                String.valueOf(silentTagFilter));
+        while (true) {
+            CompletableFuture<Cached> mine = new CompletableFuture<>();
+            CompletableFuture<Cached> first = queryCache.asMap().putIfAbsent(key, mine);
+            if (first != null) {
+                Cached cached;
+                try {
+                    cached = first.join();
+                } catch (CompletionException e) {
+                    throw e.getCause() instanceof RuntimeException re ? re : e;
+                }
+                if (isOutdated(table, cached)) {
+                    // Another version was seen after this one was selected: ask again (one ask, the others wait).
+                    queryCache.asMap().remove(key, first);
+                    continue;
+                }
+                cacheHits.incrementAndGet();
+                return cached.selection();
+            }
+            long askStart = System.nanoTime();
             try {
-                return first.join();
-            } catch (CompletionException e) {
-                throw e.getCause() instanceof RuntimeException re ? re : e;
+                Optional<TableSelection> selection = ask(request, askStart);
+                mine.complete(new Cached(selection, askStart));
+                return selection;
+            } catch (RuntimeException | Error e) {
+                // The query's error (or strict mode): the waiting asks get it too, a later ask tries again.
+                mine.completeExceptionally(e);
+                queryCache.asMap().remove(key, mine);
+                throw e;
             }
         }
-        try {
-            Optional<TableSelection> selection = ask(request);
-            mine.complete(selection);
-            return selection;
-        } catch (RuntimeException | Error e) {
-            // The query's error (or strict mode): the waiting asks get it too, a later ask tries again.
-            mine.completeExceptionally(e);
-            queryCache.asMap().remove(key, mine);
-            throw e;
+    }
+
+    /** The table of a request: resolved path and the reader's root. */
+    private static String tableKey(TableSelectRequest request) {
+        return request.resolvedPath() + "\u0001" + request.fileReader().getCommonRoot();
+    }
+
+    /** Record the version an ask that started at {@code askStart} has seen; a later-started ask's version wins. */
+    private static void seen(TableSelectRequest request, String versionId, long askStart) {
+        if (versionId == null || cacheSeconds() <= 0) {
+            return;
         }
+        seenVersions.asMap().merge(tableKey(request), new Seen(versionId, askStart),
+                (old, now) -> now.askStart() - old.askStart() >= 0 ? now : old);
+    }
+
+    /** An ask that started after the cached one has seen another version of the table. */
+    private static boolean isOutdated(String table, Cached cached) {
+        Seen seen = seenVersions.getIfPresent(table);
+        return seen != null && cached.selection().isPresent()
+                && seen.askStart() - cached.askStart() > 0
+                && !seen.versionId().equals(cached.selection().get().versionId());
     }
 
     /** Request ids shared by unrelated queries (CLI and default sessions use "-1") must not share selections. */
@@ -129,10 +191,12 @@ public final class TableProviders {
             return Optional.empty();
         }
         TableSelectRequest request = request(path, fileReader, tags, true, true);
+        long askStart = System.nanoTime();
         for (TableReadProvider provider : getProviders()) {
             try {
                 Optional<String> version = provider.versionId(request);
                 if (version != null && version.isPresent()) {
+                    seen(request, version.get(), askStart);
                     return version;
                 }
             } catch (GorUserException e) {
@@ -160,13 +224,14 @@ public final class TableProviders {
         return new TableSelectRequest(path, resolved, fileReader, tags, allowBucketAccess, silentTagFilter, timeoutMs());
     }
 
-    private static Optional<TableSelection> ask(TableSelectRequest request) {
+    private static Optional<TableSelection> ask(TableSelectRequest request, long askStart) {
         for (TableReadProvider provider : getProviders()) {
             long start = System.nanoTime();
             try {
                 Optional<TableSelection> selection = provider.select(request);
                 if (selection != null && selection.isPresent()) {
                     served.incrementAndGet();
+                    seen(request, selection.get().versionId(), askStart);
                     log.debug("Table {} served by provider {} in {} ms ({} sources, version {})",
                             request.path(), provider.getName(), (System.nanoTime() - start) / 1_000_000,
                             selection.get().sources().size(), selection.get().versionId());
@@ -213,12 +278,14 @@ public final class TableProviders {
         ensureLoaded();
         providers.add(provider);
         queryCache.synchronous().invalidateAll();
+        seenVersions.invalidateAll();
         log.info("Registered table provider {}", provider.getName());
     }
 
     public static void unregister(TableReadProvider provider) {
         providers.remove(provider);
         queryCache.synchronous().invalidateAll();
+        seenVersions.invalidateAll();
     }
 
     public static List<TableReadProvider> getProviders() {
@@ -269,6 +336,7 @@ public final class TableProviders {
         userErrors.set(0);
         cacheHits.set(0);
         queryCache.synchronous().invalidateAll();
+        seenVersions.invalidateAll();
     }
 
     private static void ensureLoaded() {

@@ -40,6 +40,10 @@ public class TableClassesTableProvider implements TableReadProvider {
     @Override
     public Optional<TableSelection> select(TableSelectRequest request) {
         String lower = request.path().toLowerCase();
+        if (!request.fileReader().exists(request.path())) {
+            // An unknown table is not served (as a table service answers): GOR then reads, and reports, the file.
+            return Optional.empty();
+        }
         if (DataUtil.isGord(lower)) {
             return Optional.of(selectGord(request));
         } else if (DataUtil.isNord(lower)) {

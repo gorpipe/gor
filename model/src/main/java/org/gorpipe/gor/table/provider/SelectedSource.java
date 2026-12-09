@@ -10,7 +10,8 @@ import java.util.Collections;
  *                          absolute).
  * @param alias             alias of the entry (null for buckets).
  * @param tags              tags of the entry as written (column 7 on), empty if the entry has only an alias; for a
- *                          bucket, the tags of the entries in it.
+ *                          bucket, the tags and the aliases of the entries in it (the bucket's rows are filtered by
+ *                          both, as in the file read).
  * @param startChr          range start chromosome, null if not set.
  * @param startPos          range start position, {@link #NO_POS} if not set.
  * @param stopChr           range stop chromosome, null if not set (the range is then open-ended).

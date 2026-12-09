@@ -24,8 +24,8 @@ import java.util.Optional;
  *     <li>Return what GOR's file read returns for the same table version, tags and bucket access (see
  *     {@link TableSelection} and {@link SelectedSource}).  When nothing is selected (silent tag filter), return for
  *     a .gord the table's first active entry, like the file read (its header is the query's header; the line
- *     filter decides which of its rows are kept, none when it is off), and for a .nord no sources (nor does not filter
- *     rows by tag).</li>
+ *     filter decides which of its rows are kept, none when it is off), and for a .nord no sources and the table's
+ *     columns (nor does not filter rows by tag).</li>
  *     <li>The path in the request has passed the query's access checks; serve only that table.</li>
  * </ul>
  */
@@ -62,7 +62,8 @@ public interface TableReadProvider {
 
     /**
      * The version of the table the provider serves, for query cache signatures.  Must change when the table changes.
-     * The default makes a selection; a provider can answer more cheaply.
+     * Override it: GOR asks for it (uncached) for each query signature of a table with many or no tags, and the
+     * default makes a full selection.
      *
      * @return the version id, or empty if the table is not served by this provider.
      */

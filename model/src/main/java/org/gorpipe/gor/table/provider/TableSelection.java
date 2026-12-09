@@ -15,7 +15,8 @@ import java.util.Set;
  *                          dictionary file), for a .nord its root.
  * @param properties        effective table header properties (SOURCE_COLUMN, COLUMNS, LINE_FILTER,
  *                          VALIDATE_FILES, ...), as the table classes' getProperty returns them.
- * @param columns           table columns (may be empty if unknown).
+ * @param columns           table columns (may be empty if unknown).  Required for a .nord with no sources selected:
+ *                          without them there is no header, and GOR reads the table file instead.
  * @param sources           selected sources, in the order the table classes select them.  A bucket is one source with
  *                          {@link SelectedSource#sourceInserted()} true.
  * @param hasDeletedEntries the table has deleted entries (their rows are still in buckets).

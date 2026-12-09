@@ -212,6 +212,146 @@ public class UTestTableProviders {
         Assert.assertEquals("Chrom\tPos\tval\tSource\nchr1\t3\tchanged\tB\n", TestUtils.runGorPipe(query));
     }
 
+    /**
+     * A provider that serves the test tables (from the table files) under a version the test sets, and counts its
+     * selections.
+     */
+    private static class Versioned extends TableClassesTableProvider {
+        final java.util.concurrent.atomic.AtomicReference<String> version = new java.util.concurrent.atomic.AtomicReference<>("v1");
+        final java.util.concurrent.atomic.AtomicInteger selects = new java.util.concurrent.atomic.AtomicInteger();
+
+        @Override
+        public Optional<TableSelection> select(TableSelectRequest request) {
+            selects.incrementAndGet();
+            return super.select(request).map(s -> new TableSelection(version.get(), s.rootPath(), s.properties(),
+                    s.columns(), s.sources(), s.hasDeletedEntries(), s.hasActiveTags(), s.allActiveTags()));
+        }
+    }
+
+    private static String version(Optional<TableSelection> selection) {
+        return selection.map(TableSelection::versionId).orElse(null);
+    }
+
+    /**
+     * Review of #192, finding 1: a query signature that sees a new table version must not be followed by a read of
+     * the selection cached for the same request id under the old version (the result cache would store old rows
+     * under the new signature).  Signature with a few tags: it selects.
+     */
+    @Test
+    public void signatureOfNewVersionDropsCachedSelectionFewTags() throws Exception {
+        Versioned versioned = new Versioned();
+        provider = versioned;
+        TableProviders.register(provider);
+        var reader = new org.gorpipe.gor.model.DriverBackedFileReader("", workDir.getRoot().toString());
+        String path = gord.toString();
+        java.util.Set<String> tags = java.util.Set.of("B");
+
+        Assert.assertEquals("v1", version(TableProviders.select(path, reader, tags, true, false, "job-1")));
+        versioned.version.set("v2");
+        reader.getDictionarySignature(path, new String[]{"B"});
+        Assert.assertEquals("v2", version(TableProviders.select(path, reader, tags, true, false, "job-1")));
+
+        // Asked again once after the drop, then served from the cache.
+        int selects = versioned.selects.get();
+        Assert.assertEquals("v2", version(TableProviders.select(path, reader, tags, true, false, "job-1")));
+        Assert.assertEquals(selects, versioned.selects.get());
+    }
+
+    /** As above, with the signature for all tags: it asks the provider for the version only. */
+    @Test
+    public void signatureOfNewVersionDropsCachedSelectionVersionOnly() throws Exception {
+        java.util.concurrent.atomic.AtomicInteger versionAsks = new java.util.concurrent.atomic.AtomicInteger();
+        Versioned versioned = new Versioned() {
+            @Override
+            public Optional<String> versionId(TableSelectRequest request) {
+                versionAsks.incrementAndGet();
+                return Optional.of(version.get());
+            }
+        };
+        provider = versioned;
+        TableProviders.register(provider);
+        var reader = new org.gorpipe.gor.model.DriverBackedFileReader("", workDir.getRoot().toString());
+        String path = gord.toString();
+
+        Assert.assertEquals("v1", version(TableProviders.select(path, reader, null, true, false, "job-1")));
+        versioned.version.set("v2");
+        reader.getDictionarySignature(path, null);
+        Assert.assertEquals(1, versionAsks.get());
+        Assert.assertEquals("v2", version(TableProviders.select(path, reader, null, true, false, "job-1")));
+    }
+
+    /** A cached selection of the version the signature saw is kept. */
+    @Test
+    public void signatureOfSameVersionKeepsCachedSelection() throws Exception {
+        Versioned versioned = new Versioned();
+        provider = versioned;
+        TableProviders.register(provider);
+        var reader = new org.gorpipe.gor.model.DriverBackedFileReader("", workDir.getRoot().toString());
+        String path = gord.toString();
+
+        TableProviders.select(path, reader, null, true, false, "job-1");
+        reader.getDictionarySignature(path, new String[]{"B"});
+        int selects = versioned.selects.get();
+        TableProviders.select(path, reader, null, true, false, "job-1");
+        Assert.assertEquals(selects, versioned.selects.get());
+    }
+
+    /**
+     * Review of #192, nit 3: a missing .gord that no provider serves is missing, as without providers (it was
+     * reported as existing once any provider was registered).
+     */
+    @Test
+    public void missingGordNotServedIsMissing() {
+        String missing = workDir.getRoot().toPath().resolve("missing.gord").toString();
+        String expected = errorMessage("gor " + missing);
+        provider = new Fixed(r -> Optional.empty());
+        TableProviders.register(provider);
+        Assert.assertEquals(expected, errorMessage("gor " + missing));
+    }
+
+    /** A served-only table's user error is the query's error (not "does not exist"). */
+    @Test
+    public void servedOnlyGordUserError() {
+        String missing = workDir.getRoot().toPath().resolve("served_only.gord").toString();
+        provider = new Fixed(r -> { throw new GorDataException("provider says: no such tag"); });
+        TableProviders.register(provider);
+        String e = errorMessage("gor " + missing + " -f Z");
+        Assert.assertTrue(e, e.contains("provider says: no such tag"));
+    }
+
+    /** Review of #192, nit 4: a .nord served by a provider is read without a table file, like a .gord. */
+    @Test
+    public void servedQueryDoesNotNeedNordFile() {
+        Path root = workDir.getRoot().toPath();
+        String missing = root.resolve("served_only.nord").toString();
+        String expected = TestUtils.runGorPipe("nor " + nord + " -f B");
+        provider = new Fixed(r -> Optional.of(new TableSelection("v1", root.toString(), java.util.Map.of(),
+                new String[0], java.util.List.of(new SelectedSource("b.tsv", "B", new String[]{"B"},
+                null, SelectedSource.NO_POS, null, SelectedSource.NO_POS, false, null)), false, true, java.util.Set.of())));
+        TableProviders.register(provider);
+        Assert.assertEquals(expected, TestUtils.runGorPipe("nor " + missing + " -f B"));
+        Assert.assertEquals(1, TableProviders.getServedCount());
+    }
+
+    /**
+     * Review of #192, nit 5: a .nord selection with nothing selected and no columns has no header to give: the table
+     * file is read instead (its header comes from the first entry file).
+     */
+    @Test
+    public void nordSelectionWithoutColumnsOrSourcesReadsFile() {
+        String query = "nor -fs -f Z " + nord;
+        String expected = TestUtils.runGorPipe(query);
+        Assert.assertEquals("ChromNOR\tPosNOR\tcol\tval\tSource\n", expected);
+        provider = new Fixed(r -> Optional.of(new TableSelection("v1", workDir.getRoot().toString(), java.util.Map.of(),
+                new String[0], java.util.List.of(), false, true, java.util.Set.of())));
+        TableProviders.register(provider);
+        Assert.assertEquals(expected, TestUtils.runGorPipe(query));
+    }
+
+    private static String errorMessage(String query) {
+        return Assert.assertThrows(Exception.class, () -> TestUtils.runGorPipe(query)).getMessage();
+    }
+
     private interface Select {
         Optional<TableSelection> apply(TableSelectRequest r) throws Exception;
     }

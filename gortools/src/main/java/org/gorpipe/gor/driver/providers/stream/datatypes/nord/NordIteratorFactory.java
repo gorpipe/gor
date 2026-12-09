@@ -47,15 +47,36 @@ public class NordIteratorFactory implements StreamSourceIteratorFactory {
                     reference.getUrl());
         }
         DictionaryOptions options = dictionary.getOptions();
-        FileReader fileReader = dictionary.getSession().getProjectContext().getFileReader();
-        String[] tags = options.tags() != null ? options.tags().toArray(String[]::new) : null;
+        String[] tags = tags(options);
         // The reload time includes building the table (link resolution, header read).
         long loadStart = System.nanoTime();
         // A table provider's selection if one serves the table, the table file otherwise.
-        NordSource source = NordSource.open(dictionary.getUrl(), fileReader, tags, options.silentTagFilter(),
-                dictionary.getSession().getRequestId());
+        NordSource source = NordSource.open(dictionary.getUrl(), dictionary.getSession().getProjectContext().getFileReader(),
+                tags, options.silentTagFilter(), dictionary.getSession().getRequestId());
         return new NordIterator(source, tags, options.sourceColumnName() != null ? options.sourceColumnName() : "",
                 options.silentTagFilter(), options.readEntryHeaders(), true).loadStartedAt(loadStart);
+    }
+
+    private static String[] tags(DictionaryOptions options) {
+        return options.tags() != null ? options.tags().toArray(String[]::new) : null;
+    }
+
+    /**
+     * The .nord file exists, or (as for a .gord) a table provider serves the table in a query, asked as the read asks
+     * (the read reuses the answer).
+     */
+    @Override
+    public boolean exists(StreamSource source) throws IOException {
+        if (source.exists()) {
+            return true;
+        }
+        DictionarySourceReference dictionary = DictionarySourceReference.find(source.getSourceReference());
+        if (dictionary == null || dictionary.getSession() == null) {
+            return false;
+        }
+        DictionaryOptions options = dictionary.getOptions();
+        return NordSource.isServedByProvider(dictionary.getUrl(), dictionary.getSession().getProjectContext().getFileReader(),
+                tags(options), options.silentTagFilter(), dictionary.getSession().getRequestId());
     }
 
     @Override
