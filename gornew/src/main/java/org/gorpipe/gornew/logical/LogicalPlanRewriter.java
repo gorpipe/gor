@@ -65,6 +65,10 @@ public final class LogicalPlanRewriter {
             return new MapLookup(children.get(0), m.file(), m.keyCols(), m.outNames(), m.outIdx(),
                     m.missing(), m.caseInsensitive(), m.table());
         }
+        if (plan instanceof RowNumber r) return new RowNumber(children.get(0), r.groupCols());
+        if (plan instanceof Granno g) {
+            return new Granno(children.get(0), g.mode(), g.binSize(), g.aggs(), g.groupCols(), g.setLen(), g.sep());
+        }
         if (plan instanceof ThrowIf t) {
             return new ThrowIf(children.get(0), t.predicate(), t.message(), t.retriable(), t.source());
         }

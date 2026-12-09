@@ -238,18 +238,34 @@
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
-- id: old-command
-  behavior: "a command gornew does not implement, run by old gorpipe through the adapter: every
-    row handed to it as text and its output rebuilt into the row model"
+- id: rownum
+  behavior: "a column added to every row: each row handed on as the line it was read, its
+    number after it"
   query: "gor ${DS} | rownum"
   shapes: [uniform, wide]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
-- id: old-granno
-  behavior: "an old command that hands a bin's rows on when it closes, each with the bin's
-    aggregates: shown only the column it sums, its rows paired back with the input's in order"
+- id: granno
+  behavior: "a bin's rows held until it closes, then handed on in order, each with its group's
+    aggregates after it"
   query: "gor ${DS} | granno 1000 -sum -ic Count"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: old-command
+  behavior: "a command gornew does not implement, run by old gorpipe through the adapter: every
+    row handed to it as text and its output rebuilt into the row model"
+  query: "gor ${DS} | distinct"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: old-traced
+  behavior: "an old command that passes rows on in order, shown only the columns it reads, its
+    rows paired back with the input's"
+  query: "gor ${DS} | rank 1000 Count"
   shapes: [uniform, wide]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]

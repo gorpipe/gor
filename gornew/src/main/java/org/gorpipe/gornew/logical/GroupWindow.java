@@ -78,7 +78,7 @@ public record GroupWindow(LogicalPlan input, BinMode mode, int binSize, List<Agg
      * Result type per aggregate. Old gorpipe keeps integer columns integral for min/max/med/sum,
      * promotes avg and std to double, and renders set/lis as text; dis and the counters are ints.
      */
-    private static DataType resultType(AggSpec a) {
+    static DataType resultType(AggSpec a) {
         return switch (a.fn()) {
             case COUNT, CDIST, DIS -> DataType.INT;
             case SET, LIS -> DataType.STRING;

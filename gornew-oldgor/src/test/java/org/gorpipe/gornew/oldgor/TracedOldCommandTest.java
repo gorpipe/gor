@@ -166,11 +166,12 @@ public class TracedOldCommandTest {
         gorsat.process.PipeInstance.initialize();
         String[][] cases = {
                 {"replace Word reverse(Word)", "TracedOldCommandExec"},
-                {"rownum", "TracedOldCommandExec"},
+                {"rownum", "RowNumberExec"},
                 {"trywhere Num > 2", "TracedOldCommandExec"},
                 {"skip 1", "TracedOldCommandExec"},
                 {"rank 10 Num -gc Word", "TracedOldCommandExec"},
-                {"granno chrom -sum -ic Num", "TracedOldCommandExec"},
+                {"granno chrom -sum -ic Num", "GrannoExec"},
+                {"granno chrom -ordered -sum -ic Num", "TracedOldCommandExec"},
                 {"rank 10 Num -rmax 1", "OldAnalysisAdapter"},
                 {"first 2", "TracedOldCommandExec"},
                 {"colsplit Word 2 W", "TracedOldCommandExec"},

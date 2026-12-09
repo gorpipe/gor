@@ -78,6 +78,14 @@ public class QueryPlanner {
             return new org.gorpipe.gornew.physical.MapExec(plan(m.input()), m.schema(), keys, table,
                     m.missing(), m.outNames().size(), m.caseInsensitive());
         }
+        if (logical instanceof org.gorpipe.gornew.logical.RowNumber rn) {
+            return new org.gorpipe.gornew.physical.RowNumberExec(plan(rn.input()), rn.schema(),
+                    indices(rn.input().schema(), rn.groupCols()));
+        }
+        if (logical instanceof org.gorpipe.gornew.logical.Granno g) {
+            return new org.gorpipe.gornew.physical.GrannoExec(plan(g.input()), g.schema(), g.mode(), g.binSize(),
+                    g.aggs(), indices(g.input().schema(), g.groupCols()), g.setLen(), g.sep());
+        }
         if (logical instanceof org.gorpipe.gornew.logical.ThrowIf t) {
             PhysicalPlan child = plan(t.input());
             PhysicalExpr pe = compileExpr(t.predicate(), t.input().schema());
@@ -362,5 +370,11 @@ public class QueryPlanner {
     @SuppressWarnings("unused")
     private static boolean isNumeric(DataType t) {
         return t == DataType.INT || t == DataType.LONG || t == DataType.DOUBLE;
+    }
+
+    private static int[] indices(Schema in, List<String> columns) {
+        int[] idx = new int[columns.size()];
+        for (int i = 0; i < idx.length; i++) idx[i] = in.indexOf(columns.get(i));
+        return idx;
     }
 }

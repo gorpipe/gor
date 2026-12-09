@@ -585,6 +585,8 @@ public final class QueryParser {
             case "atmin" -> parseAtExtrema(input, args, false);
             case "write" -> parseWrite(input, args);
             case "sort" -> parseSort(input, args);
+            case "rownum" -> orOld(nativeRowNumber(input, args), input, cmd, args);
+            case "granno" -> orOld(nativeGranno(input, args), input, cmd, args);
             default -> oldCommand(input, cmd, args);
         };
     }
@@ -592,7 +594,7 @@ public final class QueryParser {
     /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
     static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "calcifmissing",
             "throwif", "map", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
-            "sort");
+            "sort", "rownum", "granno");
 
     private LogicalPlan oldCommand(LogicalPlan input, String cmd, String args) {
         if (oldCommands == null) return new OldCommand(input, cmd, args);
@@ -1747,6 +1749,130 @@ public final class QueryParser {
      * ATMAX and ATMIN. gornew implements a numeric, CHROM or GENOME bin with -last, -s and -gc,
      * and hands -ordered and NOR input to old gorpipe through its adapter.
      */
+    /** The step as gornew runs it, or, when it is null, the old gorpipe command. */
+    private LogicalPlan orOld(LogicalPlan plan, LogicalPlan input, String cmd, String args) {
+        if (plan != null) return plan;
+        if (oldCommands == null) {
+            throw new IllegalArgumentException(cmd.toUpperCase() + " " + args
+                    + ": this form is not implemented natively, and old gorpipe is not on the classpath");
+        }
+        return oldCommand(input, cmd, args);
+    }
+
+    /**
+     * ROWNUM {@code [-gc cols]} as gornew runs it, or null when old gorpipe is to run it: with
+     * anything else among its arguments, or columns it cannot find, so that old gorpipe reports
+     * the error.
+     */
+    private LogicalPlan nativeRowNumber(LogicalPlan input, String args) {
+        List<String> toks = tokenizeArgs(args.trim());
+        List<String> gc = List.of();
+        if (toks.size() == 2 && toks.get(0).equals("-gc")) {
+            try {
+                gc = ColumnSpecs.resolve(toks.get(1), input.schema()).stream().distinct().toList();
+            } catch (RuntimeException unresolved) {
+                return null;
+            }
+        } else if (!toks.isEmpty()) {
+            return null;
+        }
+        return new org.gorpipe.gornew.logical.RowNumber(input, gc);
+    }
+
+    private static final Set<String> GRANNO_FLAGS = Set.of("-count", "-cdist", "-min", "-med", "-max", "-dis",
+            "-set", "-lis", "-avg", "-std", "-sum");
+    private static final Set<String> GRANNO_VALUED = Set.of("-gc", "-ac", "-sc", "-ic", "-fc", "-len", "-s");
+
+    /**
+     * GRANNO {@code <binSize>|CHROM|GENOME} with its aggregates as gornew runs it, or null when old
+     * gorpipe is to run it: on NOR rows, with -range, -ordered or -h, with an option given twice,
+     * and wherever old gorpipe would report an error — no aggregate, a -len out of its range, a
+     * column it cannot find.
+     */
+    private LogicalPlan nativeGranno(LogicalPlan input, String args) {
+        Schema in = input.schema();
+        if (!in.genomicOrdered()) return null;
+        List<String> toks = tokenizeArgs(args.trim());
+        List<String> positional = new ArrayList<>();
+        Set<String> flags = new HashSet<>();
+        Map<String, String> valued = new HashMap<>();
+        for (int i = 0; i < toks.size(); i++) {
+            String t = toks.get(i);
+            if (GRANNO_FLAGS.contains(t)) {
+                if (!flags.add(t)) return null;
+            } else if (GRANNO_VALUED.contains(t)) {
+                if (i + 1 >= toks.size() || valued.put(t, toks.get(++i)) != null) return null;
+            } else if (t.startsWith("-")) {
+                return null;
+            } else {
+                positional.add(t);
+            }
+        }
+        if (positional.size() != 1) return null;
+        String bins = positional.get(0).toUpperCase(java.util.Locale.ROOT);
+        BinMode mode;
+        int binSize = 0;
+        if (bins.startsWith("CHR")) {
+            mode = BinMode.CHROM;
+        } else if (bins.startsWith("GEN")) {
+            mode = BinMode.GENOME;
+        } else if (bins.matches("\\d{1,9}") && Integer.parseInt(bins) >= 1) {
+            mode = BinMode.NUMERIC;
+            binSize = Integer.parseInt(bins);
+        } else {
+            return null;
+        }
+        int setLen = 10000;
+        if (valued.containsKey("-len")) {
+            String len = valued.get("-len");
+            if (!len.matches("\\d{1,7}")) return null;
+            setLen = Integer.parseInt(len);
+            if (setLen < 10 || setLen > 1000000) return null;
+        }
+        String sep = valued.containsKey("-s") ? stripQuotes(valued.get("-s")) : ",";
+        List<String> gc;
+        List<String> ac;
+        List<String> ic;
+        List<String> fc;
+        try {
+            gc = columnsOf(valued.get("-gc"), in);
+            ac = columnsOf(valued.containsKey("-ac") ? valued.get("-ac") : valued.get("-sc"), in);
+            ic = columnsOf(valued.get("-ic"), in);
+            fc = columnsOf(valued.get("-fc"), in);
+        } catch (RuntimeException unresolved) {
+            return null;
+        }
+        // Old gorpipe's precedence: a column named more than once counts as the narrowest kind,
+        // and one both grouped by and aggregated is aggregated.
+        gc.removeIf(c -> ic.contains(c) || fc.contains(c) || ac.contains(c));
+        ac.removeIf(c -> ic.contains(c) || fc.contains(c));
+        ic.removeIf(fc::contains);
+        List<AggSpec> aggs = new ArrayList<>();
+        if (flags.contains("-count")) aggs.add(AggSpec.count());
+        if (flags.contains("-cdist")) aggs.add(AggSpec.cdist());
+        for (int c = 0; c < in.size(); c++) {
+            String name = in.field(c).name();
+            AggSpec.ColKind kind;
+            if (ic.contains(name)) kind = AggSpec.ColKind.INT;
+            else if (fc.contains(name)) kind = AggSpec.ColKind.FLOAT;
+            else if (ac.contains(name)) kind = AggSpec.ColKind.ANY;
+            else continue;
+            for (AggFn fn : AggFn.EMIT_ORDER) {
+                if (!flags.contains("-" + fn.prefix())) continue;
+                if (fn.numericOnly() && kind == AggSpec.ColKind.ANY) continue;
+                aggs.add(AggSpec.of(fn, name, kind));
+            }
+        }
+        if (aggs.isEmpty()) return null;
+        return new org.gorpipe.gornew.logical.Granno(input, mode, binSize, aggs, gc, setLen, sep);
+    }
+
+    /** The columns a spec names, each once, in the order named; none for no spec. */
+    private static List<String> columnsOf(String spec, Schema in) {
+        if (spec == null) return new ArrayList<>();
+        return new ArrayList<>(ColumnSpecs.resolve(spec, in).stream().distinct().toList());
+    }
+
     private LogicalPlan parseAtExtrema(LogicalPlan input, String args, boolean isMax) {
         String cmd = isMax ? "atmax" : "atmin";
         LogicalPlan plan = nativeAtExtrema(input, args, isMax);
