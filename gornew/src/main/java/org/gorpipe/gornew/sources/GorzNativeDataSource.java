@@ -337,15 +337,17 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
          * Blocks on their way to the parser, in file order: each a block being inflated, or
          * inflated already, on the shared pool.
          *
-         * Two per inflating thread, so every thread has a block to start on while the parser takes
-         * the one ahead of it. Each holds one block's text — some tens of kilobytes — so the depth
-         * is what reading ahead costs in memory.
+         * One per inflating thread and one more, so every thread has a block to work on while the
+         * parser takes the one ahead. Each holds one block's text — some tens of kilobytes — and a
+         * scan allocates buffers for that many blocks before it starts reusing them, so the depth
+         * is what reading ahead costs in memory: twice the threads cost a PGOR over a .gorz a
+         * quarter more allocation and bought no speed.
          */
-        private final BlockingQueue<Object> ready = new ArrayBlockingQueue<>(2 * INFLATE_THREADS);
+        private final BlockingQueue<Object> ready = new ArrayBlockingQueue<>(INFLATE_THREADS + 1);
         /** Text buffers the parser has finished with, for the pool to fill again. */
-        private final BlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(2 * INFLATE_THREADS + 4);
+        private final BlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(INFLATE_THREADS + 4);
         /** Payload buffers the pool has finished with, for the reader to copy into again. */
-        private final BlockingQueue<byte[]> spareIn = new ArrayBlockingQueue<>(2 * INFLATE_THREADS + 4);
+        private final BlockingQueue<byte[]> spareIn = new ArrayBlockingQueue<>(INFLATE_THREADS + 4);
         /** Reads the file and hands its blocks to the pool, once a second block is wanted. */
         private Thread inflaterThread;
         private volatile boolean stopping;
@@ -539,7 +541,9 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
                     // payload goes to the pool as a copy of its own.
                     int size = off + len - payload;
                     byte[] in = spareIn.poll();
-                    if (in == null || in.length < size) in = new byte[Math.max(size, 64 * 1024)];
+                    // Sized to the payload, a block's compressed bytes, with room for the next to be
+                    // a little larger.
+                    if (in == null || in.length < size) in = new byte[size + (size >> 3)];
                     System.arraycopy(buf, payload, in, 0, size);
                     byte[] block = in;
                     CompletableFuture<Inflated> inflating =
