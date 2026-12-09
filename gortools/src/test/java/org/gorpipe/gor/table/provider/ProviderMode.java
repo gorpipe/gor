@@ -37,5 +37,7 @@ public final class ProviderMode {
         System.out.printf("ProviderMode: served=%d (gord=%d, nord=%d) notServed=%d errors=%d%n",
                 served, provider.gordServed.get(), provider.nordServed.get(), TableProviders.getNotServedCount(), errors);
         Assert.assertTrue("Provider was never used", served > 0);
+        // Outside strict mode a failing provider falls back to the file read, so the queries would still pass.
+        Assert.assertEquals("Provider errors", 0, errors);
     }
 }

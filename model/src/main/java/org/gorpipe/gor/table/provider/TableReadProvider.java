@@ -27,6 +27,10 @@ import java.util.Optional;
  *     filter decides which of its rows are kept, none when it is off), and for a .nord no sources and the table's
  *     columns (nor does not filter rows by tag).</li>
  *     <li>The path in the request has passed the query's access checks; serve only that table.</li>
+ *     <li>Serve the table the table file holds (gor-table rewrites the file on each commit): not all readers ask
+ *     providers.  {@code partgor -dict} builds its partitions from the table file and {@code nor -asdict} lists it;
+ *     only the queries partgor generates read through providers.  While the file and the provider disagree, partgor's
+ *     partitions do not match what its queries read.</li>
  * </ul>
  */
 public interface TableReadProvider {

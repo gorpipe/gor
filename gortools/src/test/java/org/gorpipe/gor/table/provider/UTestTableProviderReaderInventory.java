@@ -14,10 +14,12 @@ import java.nio.file.Path;
 import java.util.*;
 
 /**
- * ENGKNOW-4385 spike: which query shapes still read the table file when a provider serves the table.
+ * ENGKNOW-4385: which query shapes read a dictionary through a table provider, and which read the table file.
  *
  * <p>The provider says the table holds entry B (b.gor / b.tsv).  On disk the table file holds only entry A.  A query
- * that shows A, or fails, read the file instead of (or as well as) using the provider.
+ * that shows A, or fails, read the file instead of (or as well as) using the provider.  {@code partgor -dict} (its
+ * partitions) and {@code nor -asdict} read the file by design: providers must serve what the file holds (see
+ * {@link TableReadProvider}).
  */
 public class UTestTableProviderReaderInventory {
 
@@ -105,8 +107,6 @@ public class UTestTableProviderReaderInventory {
             report.append(String.format("  %-34s %-18s %d/%d/%d%n", e.getKey(), result, TableProviders.getServedCount(),
                     TableProviders.getNotServedCount(), TableProviders.getErrorCount()));
         }
-        System.out.println(report);
-
         // Cache/signature: provider content changes (B -> C, new version id) but the table file does not.
         try {
             Files.writeString(root.resolve("c.gor"), "Chrom\tPos\tval\nchr1\t5\tc\n");
@@ -149,5 +149,17 @@ public class UTestTableProviderReaderInventory {
         }
         // The query cache signature follows the provider's table version, not the table file.
         Assert.assertEquals("provider (C)", results.get("create cache after provider change"));
+        // Read from the table file by design (providers serve what the file holds): nor -asdict lists the file ...
+        Assert.assertEquals("FILE (stale A)", results.get("nor -asdict t.gord"));
+    }
+
+    /** ... and partgor -dict builds its partitions from the table file (its generated queries use the provider). */
+    @Test
+    public void partgorPartitionsFromTableFile() {
+        var reader = new org.gorpipe.gor.model.DriverBackedFileReader("", root.toString());
+        var buckets = gorsat.Macros.PartGor.readDictionaryBucketTagsFromFile(root.resolve("t.gord").toString(), "", reader);
+        Assert.assertEquals(1, buckets.size());
+        Assert.assertEquals("List(A)", buckets.values().head()._1().toString());
+        Assert.assertEquals(0, TableProviders.getServedCount());
     }
 }
