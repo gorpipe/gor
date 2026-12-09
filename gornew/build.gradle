@@ -28,8 +28,8 @@ project(':gornew') {
         // Old gorpipe, for the commands gornew does not implement, is found at run time through
         // ServiceLoader (planner.OldEngine); gornew itself neither compiles nor publishes against
         // it. The bridge ships in the command line's distribution, and the tests run with it.
-        oldEngine project(':gornew-adapters-scala')
-        testRuntimeOnly project(':gornew-adapters-scala')
+        oldEngine project(':gornew-oldgor')
+        testRuntimeOnly project(':gornew-oldgor')
         runtimeOnly "ch.qos.logback:logback-classic:_"
 
         testImplementation project(':test')

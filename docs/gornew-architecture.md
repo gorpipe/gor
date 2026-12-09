@@ -23,10 +23,10 @@ For the old gorpipe architecture see `docs/architecture.md`.
 
 ```
 gornew/                   Pure-Java core engine (Java 17)
-gornew-adapters-scala/    Bridge to old gorpipe's command registry (Java, calling old gorpipe's Scala API)
+gornew-oldgor/            Bridge to old gorpipe's command registry (Java, calling old gorpipe's Scala API)
 ```
 
-`gornew-adapters-scala` depends on `gornew` and on the old engine's `gortools` module.
+`gornew-oldgor` depends on `gornew` and on the old engine's `gortools` module.
 `gornew` has no dependency on `gortools` — the bridge is one-way.
 
 ---
@@ -341,7 +341,7 @@ rules.
 physical counterpart. Expressions are compiled by `compileExpr()`.
 
 `OldCommand` nodes throw `IllegalStateException` from `QueryPlanner` — callers needing old-command
-support must use `BridgedQueryPlanner` from `gornew-adapters-scala`.
+support must use `BridgedQueryPlanner` from `gornew-oldgor`.
 
 ---
 
@@ -487,7 +487,7 @@ writing GOR script text. Used in unit tests and service embeddings.
 
 ---
 
-## Old gorpipe Bridge Module (`gornew-adapters-scala/`)
+## Old gorpipe Bridge Module (`gornew-oldgor/`)
 
 No subpackages.
 
@@ -507,8 +507,9 @@ parsed (see Column Flow and Command Implementations).
 
 The bridge is the only code that knows about old `Analysis` / `GorContext` types. It is written
 in Java, like the rest of gornew, and calls old gorpipe's Scala classes from Java: `|` as
-`$bar`, a `var` through its `name_$eq` setter, Scala lists through `scala.jdk.javaapi`. The module
-keeps its name; it has no Scala sources and is not compiled with the Scala plugin.
+`$bar`, a `var` through its `name_$eq` setter, Scala lists through `scala.jdk.javaapi`. It has
+no Scala sources and is not compiled with the Scala plugin. Its classes are in
+`org.gorpipe.gornew.oldgor`.
 
 ---
 

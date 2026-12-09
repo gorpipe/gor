@@ -18,7 +18,7 @@ import static org.junit.Assert.fail;
  * VARJOIN joins the same variant, as old gorpipe's does: not every right row near the left one,
  * but those whose alleles make the same sequence — written the same way, or a deletion written
  * from one base earlier — and its options choose what goes out. These run natively, without old
- * gorpipe; gornew-adapters-scala compares them with old gorpipe itself.
+ * gorpipe; gornew-oldgor compares them with old gorpipe itself.
  */
 public class VarJoinTest {
 

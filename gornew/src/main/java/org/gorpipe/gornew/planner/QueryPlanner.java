@@ -202,7 +202,7 @@ public class QueryPlanner {
         if (logical instanceof OldCommand oc) {
             throw new IllegalStateException(
                 "Command '" + oc.commandName() + "' is not natively implemented. " +
-                "Use BridgedQueryPlanner from gornew-adapters-scala for old-command support.");
+                "Use BridgedQueryPlanner from gornew-oldgor for old-command support.");
         }
         throw new IllegalStateException("Unknown plan node: " + logical);
     }

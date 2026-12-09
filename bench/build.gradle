@@ -18,7 +18,7 @@ project(':bench') {
         implementation project(':model')
 
         // Old gorpipe's commands, found by gornew through ServiceLoader, as the command line has.
-        runtimeOnly project(':gornew-adapters-scala')
+        runtimeOnly project(':gornew-oldgor')
 
         implementation "org.yaml:snakeyaml:_"
         implementation "com.fasterxml.jackson.core:jackson-databind:_"
