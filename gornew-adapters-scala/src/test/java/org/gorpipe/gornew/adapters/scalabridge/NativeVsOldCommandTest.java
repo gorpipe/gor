@@ -206,6 +206,7 @@ public class NativeVsOldCommandTest {
             {"map", "gor in.gor | map -c Word -h -m NA lookup.tsv"},
             {"map", "gor in.gor | map -c Chrom,Word -m NA pair.tsv"},
             {"map", "gor in.gor | map -c Word -m NA nh.txt"},
+            {"map", "gor in.gor | map -c Word -m NA enc.tsv"},
             {"map", "gor in.gor | map -c Word -m 0 num.tsv | where Len > 4"},
             {"map", "gor in.gor | map -c Word -m 0 num.tsv | calc y Len*2"},
             {"map", "gor in.gor | map -c Word -m 0 num.tsv | group chrom -sum -ic Len"},
@@ -516,6 +517,10 @@ public class NativeVsOldCommandTest {
                 + "banana\t6\t\n" + "x\t\tx1\n" + "x\t7\tx2\n");
         Files.writeString(root.resolve("pair.tsv"), "#Chrom\tWord\tV\n"
                 + "chr1\tapple\t1\n" + "chr2\tapple\t2\n" + "chr2\tx\t3\n");
+        // A byte that is not UTF-8, read as U+FFFD, and one that is.
+        Files.write(root.resolve("enc.tsv"), ("#Word\tA\n" + "x\tcaf\u00e9\n").getBytes(StandardCharsets.UTF_8));
+        Files.write(root.resolve("enc.tsv"), new byte[]{'a', 'p', 'p', 'l', 'e', '\t', 'c', (byte) 0xE9, '\n'},
+                java.nio.file.StandardOpenOption.APPEND);
         Files.writeString(root.resolve("nh.txt"), "apple\t1\nbanana\t2\n");
         Files.writeString(root.resolve("num.tsv"), "#Word\tLen\napple\t5\nbanana\t12\nx\t3\n");
         Files.writeString(root.resolve("numkey.tsv"), "#Num\tN\n1\tone\n-2\tmtwo\n4\tfour\n");

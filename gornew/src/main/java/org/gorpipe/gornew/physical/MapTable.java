@@ -2,6 +2,7 @@ package org.gorpipe.gornew.physical;
 
 import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -67,7 +68,9 @@ public final class MapTable implements Supplier<Map<String, MapTable.Entry>> {
     private Map<String, Entry> load() {
         Map<String, String[]> values = new HashMap<>();
         int need = keys + outIdx.length;
-        try (BufferedReader r = Files.newBufferedReader(file, StandardCharsets.UTF_8)) {
+        // A byte that is not UTF-8 reads as U+FFFD, as old gorpipe reads it, rather than failing.
+        try (BufferedReader r = new BufferedReader(
+                new InputStreamReader(Files.newInputStream(file), StandardCharsets.UTF_8))) {
             for (int i = 0; i < skipLines; i++) r.readLine();
             String line;
             while ((line = r.readLine()) != null) {

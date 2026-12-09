@@ -63,22 +63,28 @@ public class MapLookupTest {
         }
     }
 
-    /** The file is read when the query runs, not when it is planned. */
+    /** The file is read when the query runs, not when it is planned or explained. */
     @Test
-    public void explainingDoesNotReadTheFile() throws IOException {
+    public void planningAndExplainingDoNotReadTheFile() throws IOException {
         Path root = tmp.newFolder("project").toPath();
         Files.writeString(root.resolve("in.gor"), "#Chrom\tPos\tWord\nchr1\t1\tapple\n");
-        Files.writeString(root.resolve("lookup.tsv"), "#Word\tA\napple\t1\n");
-        var table = new org.gorpipe.gornew.physical.MapTable(root.resolve("gone.tsv"), 1, 1, new int[]{1}, false);
+        Path lookup = root.resolve("lookup.tsv");
+        Files.writeString(lookup, "#Word\tA\napple\t1\n");
         try (SimpleContext ctx = new SimpleContext(root, 1, "map")) {
-            var plan = new org.gorpipe.gornew.parser.QueryParser(ctx).parse("gor in.gor | map -c Word lookup.tsv");
-            assertEquals("MapLookup(Word in lookup.tsv)", plan.toString());
-        }
-        try {
-            table.get();
-            throw new AssertionError("a missing file should fail when read");
-        } catch (java.io.UncheckedIOException expected) {
-            // read only on demand
+            var logical = new org.gorpipe.gornew.parser.QueryParser(ctx).parse("gor in.gor | map -c Word lookup.tsv");
+            var physical = new org.gorpipe.gornew.planner.QueryPlanner().plan(
+                    org.gorpipe.gornew.optimizer.Optimizer.defaults().optimize(logical));
+            Files.writeString(lookup, "#Word\tA\napple\t2\n");
+            physical.explainTree();
+            StringBuilder seen = new StringBuilder();
+            try (var it = physical.execute(ctx)) {
+                while (it.hasNext()) {
+                    try (var b = it.next()) {
+                        for (int r = 0; r < b.rowCount(); r++) seen.append(b.column(3).getString(r));
+                    }
+                }
+            }
+            assertEquals("2", seen.toString());
         }
     }
 
