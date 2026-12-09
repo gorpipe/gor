@@ -145,6 +145,11 @@ public class CredentialsHelperMain {
             }
 
             @Override
+            public boolean allowSystemSession() {
+                return false;
+            }
+
+            @Override
             public int getConnectTimeoutMs() {
                 return HttpJsonServiceClient.DEFAULT_CONNECT_TIMEOUT_MS;
             }

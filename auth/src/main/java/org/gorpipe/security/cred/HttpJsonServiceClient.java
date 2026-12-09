@@ -70,7 +70,7 @@ public class HttpJsonServiceClient {
     }
 
     public Map<String, Object> jsonPost(String path, String json) throws IOException {
-        log.debug("jsonPost on path {} with payload {}", path, json);
+        log.debug("jsonPost on path {}", path);
         HttpURLConnection conn = createUrlConnection(path);
         try {
             conn.setDoOutput(true);
@@ -90,7 +90,8 @@ public class HttpJsonServiceClient {
 
     protected Map<String, Object> readJsonInput(HttpURLConnection conn) throws IOException {
         String data = readInput(conn);
-        log.debug("Response data: {}", data);
+        // The body can hold credentials, keep it out of the log.
+        log.debug("Response data length: {}", data.length());
         try {
             return JsonUtils.parseJson(data);
         } catch (IllegalArgumentException e) {
@@ -169,14 +170,14 @@ public class HttpJsonServiceClient {
 
     public void setBearerToken(String token) {
         if (token != null) {
-            log.debug("Using bearer token {}", token);
+            log.debug("Using bearer token");
         }
         this.bearerToken = token;
     }
 
     public void setBasicAuthentication(String user, String password) {
         if (user != null) {
-            log.debug("Using basic authentication with user {}, password {}", user, password);
+            log.debug("Using basic authentication with user {}", user);
         }
         this.user = user;
         this.password = password;
@@ -184,7 +185,7 @@ public class HttpJsonServiceClient {
 
     public void setParameterAuthentication(String par, String val) {
         if (par != null) {
-            log.debug("Using parameter authentication with par {}, val {}", par, val);
+            log.debug("Using parameter authentication with par {}", par);
         }
         this.authPar = par;
         this.authVal = val;

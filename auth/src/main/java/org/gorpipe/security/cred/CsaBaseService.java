@@ -41,19 +41,23 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
     //todo part of the initialization no requiring remote access should not happen lazily (like isConfigured() test) but fail fast instead.
     synchronized void initAuth() {
         if (!initializedAuth) {
-            log.debug("Initializing with config: host: {}, user: {}, pass: {}", config.getAuthApiEndpoint(), config.getUser(), config.getPassword());
+            log.debug("Initializing with config: host: {}, user: {}", config.getAuthApiEndpoint(), config.getUser());
             if (isConfigured()) {
                 setHttpPath(config.getAuthApiEndpoint());
-                if (config.getUser() != null) {
+                // The SYS_ sessions belong to human admins, see CsaAuthConfiguration.allowSystemSession.
+                boolean basicAuth = !Strings.isNullOrEmpty(config.getUser());
+                String token = !basicAuth && config.allowSystemSession() ? getSystemAppSession() : null;
+                if (basicAuth) {
                     setBasicAuthentication(config.getUser(), config.getPassword());
+                } else if (token != null) {
+                    log.warn("CSA service authenticating with a system admin's app session. Configure {} and {} instead.",
+                            CsaAuthConfiguration.USER_KEY, CsaAuthConfiguration.PASSWORD_KEY);
                 } else {
-                    String token = getSystemAppSession();
-                    if (token != null) {
-                        setParameterAuthentication("app_session", token);
-                    } else {
-                        log.warn("CSA Credentialservice active with no authentication information");
-                    }
+                    log.warn("CSA Credentialservice active with no authentication information. Configure {} and {}.",
+                            CsaAuthConfiguration.USER_KEY, CsaAuthConfiguration.PASSWORD_KEY);
                 }
+                // Set last and always, so a re-initialization never keeps a session from an earlier attempt.
+                setParameterAuthentication(token == null ? null : "app_session", token);
             } else {
                 log.warn("CSA Credentialservice not active");
             }
@@ -77,8 +81,11 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
     }
 
     Map<String, Object> initializeAndRetry(String path) throws IOException {
-        initializedAuth = false;
-        initAuth();
+        // Reset and re-initialize under one lock, so a concurrent initAuth can't undo the reset.
+        synchronized (this) {
+            initializedAuth = false;
+            initAuth();
+        }
         return jsonGet(path);
     }
 
