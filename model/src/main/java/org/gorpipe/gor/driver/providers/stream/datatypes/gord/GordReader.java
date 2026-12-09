@@ -313,10 +313,6 @@ public final class GordReader {
         return null;
     }
 
-    /**
-     * Run {@code task}; on a ForkJoin worker as a managed block, so the pool can add a thread while it waits on
-     * locks or I/O.
-     */
     /** The query's file reader, or a reader of its own for a read outside a query session. */
     private static FileReader fileReader(DictionarySourceReference reference) {
         GorSession session = reference.getSession();
@@ -342,6 +338,10 @@ public final class GordReader {
                 && blocking(() -> providerSelection(reference, fileReader(reference)).isPresent());
     }
 
+    /**
+     * Run {@code task}; on a ForkJoin worker as a managed block, so the pool can add a thread while it waits on
+     * locks or I/O.
+     */
     private static <T> T blocking(Supplier<T> task) {
         if (!(Thread.currentThread() instanceof ForkJoinWorkerThread)) {
             return task.get();

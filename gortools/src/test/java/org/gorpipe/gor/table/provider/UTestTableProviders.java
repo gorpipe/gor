@@ -280,6 +280,28 @@ public class UTestTableProviders {
         Assert.assertEquals("v2", version(TableProviders.select(path, reader, null, true, false, "job-1")));
     }
 
+    /**
+     * As above, through queries: the same create query run twice with one request id (a reused request id) around a
+     * table change reads the new table.  The query's signature and its read must see the same table.
+     */
+    @Test
+    public void reusedRequestIdAfterTableChangeReadsNewTable() throws Exception {
+        Versioned versioned = new Versioned();
+        provider = versioned;
+        TableProviders.register(provider);
+        Path root = workDir.getRoot().toPath();
+        String cacheDir = workDir.newFolder("cache").toString();
+        String[] args = {"create #x# = gor " + gord + " -f B; gor [#x#]", "-requestid", "job-1", "-cachedir", cacheDir,
+                "-gorroot", root.toString()};
+
+        Assert.assertEquals("Chrom\tPos\tval\tSource\nchr1\t3\tc\tB\n", TestUtils.runGorPipe(args, false));
+        // The table changes: entry B is now another file, under a new version.
+        Files.writeString(root.resolve("b2.gor"), "Chrom\tPos\tval\nchr1\t4\tnew\n");
+        Files.writeString(gord, "a.gor\tA\nb2.gor\tB\n");
+        versioned.version.set("v2");
+        Assert.assertEquals("Chrom\tPos\tval\tSource\nchr1\t4\tnew\tB\n", TestUtils.runGorPipe(args, false));
+    }
+
     /** A cached selection of the version the signature saw is kept. */
     @Test
     public void signatureOfSameVersionKeepsCachedSelection() throws Exception {

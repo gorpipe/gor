@@ -31,10 +31,13 @@ import java.util.concurrent.atomic.AtomicLong;
  *
  * <p>Before a provider is asked, the table path is resolved by the query's file reader, so its access checks apply as
  * they do for the file read.  A query's selections are cached for {@value #DEFAULT_CACHE_SECONDS} s by request id,
- * table and selection, so the partitions of a pgor and the steps of a query ask once.  A cached selection is dropped
- * when a later ask in this process (a query cache signature included) has seen another version of the table, so a
- * request id that is reused after the table changed does not read the old version under the new version's signature.
- * The cache is bounded by the number of selected sources; a selection larger than the bound is not kept.
+ * table and selection, so the partitions of a pgor and the steps of a query ask once while the table does not change.
+ * A cached selection is dropped when a later ask in this process (any query's, a query cache signature included) has
+ * seen another version of the table, so a request id that is reused after the table changed does not read the old
+ * version under the new version's signature.  A query that is running when the table changes may then read its
+ * remaining partitions from the new version, as the file read does.
+ * The cache is bounded by the number of selected sources; a selection larger than the bound is not kept (each ask of
+ * it goes to the provider, logged once per table).
  *
  * <p>Config (system properties):
  * <ul>
@@ -77,17 +80,27 @@ public final class TableProviders {
         return Math.max(0, Long.getLong(CACHE_SECONDS_PROPERTY, DEFAULT_CACHE_SECONDS));
     }
 
+    private static final long CACHE_MAX_SOURCES = Math.max(1, Long.getLong(CACHE_MAX_SOURCES_PROPERTY, DEFAULT_CACHE_MAX_SOURCES));
+
     // Futures, so concurrent asks (the partitions of a pgor) wait for the first one instead of all asking.
     private static final AsyncCache<String, Cached> queryCache = Caffeine.newBuilder()
             .expireAfterWrite(Duration.ofSeconds(cacheSeconds()))
-            .maximumWeight(Math.max(1, Long.getLong(CACHE_MAX_SOURCES_PROPERTY, DEFAULT_CACHE_MAX_SOURCES)))
+            .maximumWeight(CACHE_MAX_SOURCES)
             .weigher((String key, Cached value) -> value.weight())
             .buildAsync();
 
-    // Per table (resolved path and root): the latest version an ask has seen, to drop older cached selections.
+    // Per table (resolved path and root): the latest version an ask has seen, to drop older cached selections.  Kept
+    // longer than a cached selection can live (its ask may take up to the provider timeout before it is cached), and
+    // for more tables than a minute of queries asks for (entries are small).
     private static final Cache<String, Seen> seenVersions = Caffeine.newBuilder()
-            .expireAfterWrite(Duration.ofSeconds(cacheSeconds()))
-            .maximumSize(10_000)
+            .expireAfterWrite(Duration.ofSeconds(cacheSeconds()).plusMillis(timeoutMs()))
+            .maximumSize(100_000)
+            .build();
+
+    // Tables whose selection was too large to cache, logged once.
+    private static final Cache<String, Boolean> tooLargeLogged = Caffeine.newBuilder()
+            .expireAfterWrite(Duration.ofHours(1))
+            .maximumSize(1_000)
             .build();
 
     private static final AtomicLong served = new AtomicLong();
@@ -138,7 +151,13 @@ public final class TableProviders {
             long askStart = System.nanoTime();
             try {
                 Optional<TableSelection> selection = ask(request, askStart);
-                mine.complete(new Cached(selection, askStart));
+                Cached cached = new Cached(selection, askStart);
+                if (cached.weight() > CACHE_MAX_SOURCES && tooLargeLogged.asMap().putIfAbsent(table, true) == null) {
+                    log.warn("Table {} selection has {} sources, more than the provider cache holds ({}): each ask of it "
+                            + "goes to the provider (set {})", request.path(), cached.weight() - 1, CACHE_MAX_SOURCES,
+                            CACHE_MAX_SOURCES_PROPERTY);
+                }
+                mine.complete(cached);
                 return selection;
             } catch (RuntimeException | Error e) {
                 // The query's error (or strict mode): the waiting asks get it too, a later ask tries again.
@@ -337,6 +356,7 @@ public final class TableProviders {
         cacheHits.set(0);
         queryCache.synchronous().invalidateAll();
         seenVersions.invalidateAll();
+        tooLargeLogged.invalidateAll();
     }
 
     private static void ensureLoaded() {
