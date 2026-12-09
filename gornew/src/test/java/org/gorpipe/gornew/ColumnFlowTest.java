@@ -237,7 +237,7 @@ public class ColumnFlowTest {
 
     @Test
     public void anOldCommandNothingDescribesIsAssumedToReadEverything() throws Exception {
-        StepFlow f = last("gor in.gor | distinct");
+        StepFlow f = last("gor in.gor | verifyorder");
         assertEquals(RowEffect.UNKNOWN, f.rows());
         assertEquals(7, f.inputs().get(0).used().size());
         for (OutColumn c : f.out()) assertEquals(OutColumn.Origin.UNKNOWN, c.origin());

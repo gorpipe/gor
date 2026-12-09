@@ -586,6 +586,8 @@ public final class QueryParser {
             case "write" -> parseWrite(input, args);
             case "sort" -> parseSort(input, args);
             case "rownum" -> orOld(nativeRowNumber(input, args), input, cmd, args);
+            // DISTINCT takes no arguments; with any, old gorpipe reports the error.
+            case "distinct" -> args.isEmpty() ? new org.gorpipe.gornew.logical.Distinct(input) : oldCommand(input, cmd, args);
             case "granno" -> orOld(nativeGranno(input, args), input, cmd, args);
             default -> oldCommand(input, cmd, args);
         };
@@ -594,7 +596,7 @@ public final class QueryParser {
     /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
     static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "calcifmissing",
             "throwif", "map", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
-            "sort", "rownum", "granno");
+            "sort", "rownum", "granno", "distinct");
 
     private LogicalPlan oldCommand(LogicalPlan input, String cmd, String args) {
         if (oldCommands == null) return new OldCommand(input, cmd, args);

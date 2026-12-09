@@ -267,10 +267,19 @@
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
+- id: distinct
+  behavior: "rows compared by their whole text at each position; a filter, as a row's first
+    occurrence is where it stays"
+  query: "gor ${DS} | distinct"
+  timing: true
+  shapes: [uniform, wide, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
 - id: old-command
   behavior: "a command gornew does not implement, run by old gorpipe through the adapter: every
     row handed to it as text and its output rebuilt into the row model"
-  query: "gor ${DS} | distinct"
+  query: "gor ${DS} | verifyorder"
   timing: true
   shapes: [uniform, wide, awkward]
   formats: [gor, gorz, arrow]

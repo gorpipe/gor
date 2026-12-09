@@ -66,6 +66,7 @@ public final class LogicalPlanRewriter {
                     m.missing(), m.caseInsensitive(), m.table());
         }
         if (plan instanceof RowNumber r) return new RowNumber(children.get(0), r.groupCols());
+        if (plan instanceof Distinct) return new Distinct(children.get(0));
         if (plan instanceof Granno g) {
             return new Granno(children.get(0), g.mode(), g.binSize(), g.aggs(), g.groupCols(), g.setLen(), g.sep());
         }

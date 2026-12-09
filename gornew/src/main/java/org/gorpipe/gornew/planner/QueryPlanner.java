@@ -78,6 +78,9 @@ public class QueryPlanner {
             return new org.gorpipe.gornew.physical.MapExec(plan(m.input()), m.schema(), keys, table,
                     m.missing(), m.outNames().size(), m.caseInsensitive());
         }
+        if (logical instanceof org.gorpipe.gornew.logical.Distinct d) {
+            return new org.gorpipe.gornew.physical.DistinctExec(plan(d.input()));
+        }
         if (logical instanceof org.gorpipe.gornew.logical.RowNumber rn) {
             return new org.gorpipe.gornew.physical.RowNumberExec(plan(rn.input()), rn.schema(),
                     indices(rn.input().schema(), rn.groupCols()));

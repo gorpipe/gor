@@ -79,6 +79,8 @@ public class OldCommandFlowTest {
                 {"colsplit Word 2 W | select Chrom,Pos,W_1", "Chrom,Pos,Word"},
                 {"split Word | select Chrom,Pos,Num", "Chrom,Pos,Num,Word"},
                 // A command with no adapter of its own reads everything.
+                {"verifyorder | select Chrom,Pos,Num", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"},
+                // DISTINCT compares whole rows, so it reads every column too.
                 {"distinct | select Chrom,Pos,Num", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"}};
         try (SimpleContext ctx = new SimpleContext(root, 1, "oldflow")) {
             for (String[] c : cases) {

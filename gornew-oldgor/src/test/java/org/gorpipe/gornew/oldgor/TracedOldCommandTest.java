@@ -186,7 +186,7 @@ public class TracedOldCommandTest {
                 {"hide Word", "ProjectionExec"},
                 {"tryselect Chrom,Pos,Word", "ProjectionExec"},
                 {"rename Num N", "ProjectionExec"},
-                {"distinct", "OldAnalysisAdapter"}};
+                {"distinct", "DistinctExec"}};
         try (SimpleContext ctx = new SimpleContext(root, 1, "traced")) {
             var gc = CommandRegistryAdapter.defaultContext(root.toString(), root.resolve("c").toString());
             for (String[] c : cases) {

@@ -4,7 +4,7 @@ import org.gorpipe.gornew.api.Schema;
 
 import java.util.List;
 
-public sealed interface LogicalPlan permits Scan, Selection, Projection, Limit, Calc, Replace, GroupWindow, Merge, Write, Sort, Join, LeftJoin, VarJoin, SegJoin, AtExtrema, ThrowIf, MapLookup, RowNumber, Granno, OldCommand {
+public sealed interface LogicalPlan permits Scan, Selection, Projection, Limit, Calc, Replace, GroupWindow, Merge, Write, Sort, Join, LeftJoin, VarJoin, SegJoin, AtExtrema, ThrowIf, MapLookup, RowNumber, Granno, Distinct, OldCommand {
     Schema schema();
 
     List<LogicalPlan> children();
