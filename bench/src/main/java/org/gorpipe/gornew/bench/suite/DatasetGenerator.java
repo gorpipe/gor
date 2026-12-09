@@ -36,6 +36,12 @@ import java.util.Random;
  *       row count, and where a model that copies strings pays most.</li>
  *   <li><b>skewed</b> — nine rows in ten share one group key, so aggregation degenerates to a
  *       single accumulator and hash distribution stops helping.</li>
+ *   <li><b>awkward</b> — the cells real files have and generated ones do not: one in seven a
+ *       number column holds {@code NA}, a list such as {@code 3,4}, padding, {@code inf} or
+ *       {@code NaN}, or is empty; a Gene is now and then empty, a list, padded, or has bytes that
+ *       are not UTF-8; every line ends CRLF; and there is no {@code ##types} line, so each engine
+ *       works out the types itself. Both engines read every variant, so a case run over it is a
+ *       parity check on them as much as a measurement.</li>
  * </ul>
  *
  * Generation is seeded per shape, so the same row count always produces byte-identical files and a
@@ -49,7 +55,7 @@ public final class DatasetGenerator {
 
     /** The shapes the corpus can ask for. */
     public static final List<String> SHAPES =
-            List.of("uniform", "wide", "nullheavy", "unicode", "longstrings", "skewed", "segments");
+            List.of("uniform", "wide", "nullheavy", "unicode", "longstrings", "skewed", "segments", "awkward");
 
     /** The formats a shape is materialized in. */
     public static final List<String> FORMATS = List.of("gor", "gorz", "arrow");
@@ -135,6 +141,10 @@ public final class DatasetGenerator {
     // -----------------------------------------------------------------------
 
     private void writeText(String shape, Path path) {
+        if (shape.equals("awkward")) {
+            writeAwkward(path);
+            return;
+        }
         Random rnd = new Random(seedFor(shape));
         List<String> names = columnNames(shape);
         String types = typeCodes(shape);
@@ -176,6 +186,53 @@ public final class DatasetGenerator {
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to write " + path, e);
         }
+    }
+
+    /** Stands in a generated line for a byte that is not UTF-8, 0xFF, written as that byte. */
+    private static final char NOT_UTF8 = '\u0001';
+
+    /** The awkward shape: written as bytes, since some of its cells are not UTF-8. */
+    private void writeAwkward(Path path) {
+        Random rnd = new Random(seedFor("awkward"));
+        int perChrom = Math.max(1, rows / CHROMS.size());
+        try (java.io.OutputStream out = new java.io.BufferedOutputStream(Files.newOutputStream(path), 1 << 16)) {
+            write(out, "#Chrom\tPos\tRef\tAlt\tGene\tCount\tVal\r\n");
+            StringBuilder line = new StringBuilder();
+            int written = 0;
+            for (int c = 0; c < CHROMS.size() && written < rows; c++) {
+                String chrom = CHROMS.get(c);
+                int pos = 1000;
+                int last = c == CHROMS.size() - 1 ? rows : Math.min(rows, written + perChrom);
+                for (; written < last; written++) {
+                    pos += 1 + rnd.nextInt(200);
+                    line.setLength(0);
+                    line.append(chrom).append('\t').append(pos)
+                            .append('\t').append(BASES[rnd.nextInt(4)])
+                            .append('\t').append(BASES[rnd.nextInt(4)])
+                            .append('\t').append(awkward(rnd, "GENE" + rnd.nextInt(5000),
+                                    "", "NA", "GENE1,GENE2", " GENE3 ", "G" + NOT_UTF8 + "X"))
+                            .append('\t').append(awkward(rnd, Integer.toString(rnd.nextInt(1000)),
+                                    "NA", "", " 12 ", "3,4", "-5", "1e2", "inf"))
+                            .append('\t').append(awkward(rnd, String.format(Locale.ROOT, "%.4f", rnd.nextDouble()),
+                                    "NaN", "inf", "-Inf", "NA", "", "1e-3", " 0.5"))
+                            .append("\r\n");
+                    write(out, line);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write " + path, e);
+        }
+    }
+
+    /** {@code usual} six times in seven, otherwise one of the odd cells. */
+    private static String awkward(Random rnd, String usual, String... odd) {
+        return rnd.nextInt(7) != 0 ? usual : odd[rnd.nextInt(odd.length)];
+    }
+
+    private static void write(java.io.OutputStream out, CharSequence text) throws IOException {
+        byte[] b = text.toString().getBytes(StandardCharsets.UTF_8);
+        for (int i = 0; i < b.length; i++) if (b[i] == NOT_UTF8) b[i] = (byte) 0xFF;
+        out.write(b);
     }
 
     private void appendRow(StringBuilder line, String shape, String chrom, int pos, int row, Random rnd) {

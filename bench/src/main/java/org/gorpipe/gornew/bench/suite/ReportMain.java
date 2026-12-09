@@ -37,8 +37,11 @@ public final class ReportMain {
             System.out.println();
             System.out.println("Allocation regressed beyond "
                     + Math.round(config.tolerance() * 100) + "% and "
-                    + Math.round(config.floorBytes() / 1048576.0) + " MB. Either fix it, or run"
-                    + " ./gradlew :bench:accept and commit the new numbers.");
+                    + Math.round(config.floorBytes() / 1048576.0) + " MB"
+                    + (config.gateCpu() ? ", or CPU time beyond " + Math.round(config.cpuTolerance() * 100)
+                            + "% and " + Math.round(config.cpuFloorMillis()) + " ms" : "")
+                    + ". Either fix it, or run ./gradlew :bench:" + (config.timingTier() ? "acceptTiming" : "accept")
+                    + " and commit the new numbers.");
             System.exit(1);
         }
     }

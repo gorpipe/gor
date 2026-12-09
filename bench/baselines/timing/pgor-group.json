@@ -1,0 +1,58 @@
+{
+  "case" : "pgor-group",
+  "rows" : 1000000,
+  "variants" : {
+    "uniform.gor" : {
+      "rows" : {
+        "arrow" : 436751,
+        "heap" : 436751,
+        "line" : 436751,
+        "oldgor" : 436751
+      },
+      "heapBytesPerRun" : {
+        "arrow" : 345885040,
+        "heap" : 352442688,
+        "line" : 428630096,
+        "oldgor" : 731901336
+      },
+      "wallMillisAdvisory" : {
+        "arrow" : 373.4,
+        "heap" : 363.4,
+        "line" : 376.7,
+        "oldgor" : 338.8
+      },
+      "cpuMillisAdvisory" : {
+        "arrow" : 957.3,
+        "heap" : 924.1,
+        "line" : 909.4,
+        "oldgor" : 801.6
+      }
+    },
+    "uniform.gorz" : {
+      "rows" : {
+        "arrow" : 436751,
+        "heap" : 436751,
+        "line" : 436751,
+        "oldgor" : 436751
+      },
+      "heapBytesPerRun" : {
+        "arrow" : 348088144,
+        "heap" : 354532824,
+        "line" : 430320240,
+        "oldgor" : 734079984
+      },
+      "wallMillisAdvisory" : {
+        "arrow" : 280.0,
+        "heap" : 256.1,
+        "line" : 292.3,
+        "oldgor" : 326.8
+      },
+      "cpuMillisAdvisory" : {
+        "arrow" : 711.6,
+        "heap" : 685.9,
+        "line" : 658.3,
+        "oldgor" : 884.4
+      }
+    }
+  }
+}

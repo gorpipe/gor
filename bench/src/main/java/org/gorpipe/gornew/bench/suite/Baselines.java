@@ -21,9 +21,9 @@ import java.util.TreeMap;
  *
  * Allocation is what is baselined. It is deterministic to within a rounding error — repeated runs
  * of the same query under the same model land within a fraction of a megabyte — so a change in it
- * is a real change in what the engine does, and worth failing a review over. Wall time is recorded
- * alongside for context but is not compared: its spread across iterations is routinely wider than
- * the differences being measured.
+ * is a real change in what the engine does, and worth failing a review over. Time is recorded
+ * alongside, and compared only in the timing tier: at the default size its spread across
+ * iterations is routinely wider than the differences being measured.
  */
 public final class Baselines {
 
@@ -33,7 +33,7 @@ public final class Baselines {
     private Baselines() {}
 
     /** One baselined variant: how many rows each model produced, and what each allocated. */
-    public record Entry(Map<String, Long> rows, Map<String, Long> heapBytesPerRun) {}
+    public record Entry(Map<String, Long> rows, Map<String, Long> heapBytesPerRun, Map<String, Double> cpuMillis) {}
 
     public static Path fileFor(Path baselineDir, String caseId) {
         return baselineDir.resolve(caseId + ".json");
@@ -65,8 +65,8 @@ public final class Baselines {
                     for (var h : new TreeMap<>(m.heapBytesPerRun()).entrySet()) {
                         heap.put(h.getKey(), h.getValue());
                     }
-                    // Time is recorded for context and never compared: its spread across
-                    // iterations is wider than the differences the suite is about.
+                    // Time is recorded for context. It is compared only in the timing tier, where a
+                    // query runs long enough for it to mean something (BenchConfig.gateCpu).
                     ObjectNode millis = v.putObject("wallMillisAdvisory");
                     for (var t : new TreeMap<>(m.medianMillis()).entrySet()) {
                         millis.put(t.getKey(), Math.round(t.getValue() * 10) / 10.0);
@@ -105,7 +105,10 @@ public final class Baselines {
                 Map<String, Long> rows = new LinkedHashMap<>();
                 JsonNode rw = v.path("rows");
                 rw.fieldNames().forEachRemaining(model -> rows.put(model, rw.get(model).asLong()));
-                out.put(variant, new Entry(rows, heap));
+                Map<String, Double> cpu = new LinkedHashMap<>();
+                JsonNode c = v.path("cpuMillisAdvisory");
+                c.fieldNames().forEachRemaining(model -> cpu.put(model, c.get(model).asDouble()));
+                out.put(variant, new Entry(rows, heap, cpu));
             });
             return out;
         } catch (IOException io) {

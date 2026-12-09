@@ -15,6 +15,9 @@ import java.util.List;
  * {@code ${DS}} in the query is replaced with the dataset file for the variant — in a native case,
  * with each model's own file. A native case may also write: {@code ${OUT}} is a file of each
  * model's own format, so the query goes from a native file through GOR and back to one.
+ *
+ * A case marked {@code timing: true} is also run by the timing tier, at a million rows, where
+ * time is long enough to be compared.
  */
 public record BenchCase(String id,
                         String behavior,
@@ -24,7 +27,8 @@ public record BenchCase(String id,
                         List<String> models,
                         List<String> seeks,
                         int parallelism,
-                        Map<String, String> nativeFormats) {
+                        Map<String, String> nativeFormats,
+                        boolean timing) {
 
     /** The format a native variant is named after: each model reads its own. */
     public static final String NATIVE = "native";
@@ -33,7 +37,12 @@ public record BenchCase(String id,
     public BenchCase(String id, String behavior, String query, List<String> shapes,
                      List<String> formats, List<String> models, List<String> seeks,
                      int parallelism) {
-        this(id, behavior, query, shapes, formats, models, seeks, parallelism, Map.of());
+        this(id, behavior, query, shapes, formats, models, seeks, parallelism, Map.of(), false);
+    }
+
+    /** This case over only the shapes and formats given, as the timing tier runs it. */
+    public BenchCase narrowedTo(List<String> shapes, List<String> formats) {
+        return new BenchCase(id, behavior, query, shapes, formats, models, seeks, parallelism, nativeFormats, timing);
     }
 
     /**

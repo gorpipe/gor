@@ -49,6 +49,7 @@ project(':bench') {
         classpath = sourceSets.main.runtimeClasspath
         jvmArgs arrowJvmArgs
         workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
     }
 
     tasks.register('run', JavaExec) {
@@ -69,6 +70,28 @@ project(':bench') {
         jvmArgs arrowJvmArgs
         workingDir = projectDir
         systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
+    }
+
+    tasks.register('timing', JavaExec) {
+        group = 'bench'
+        description = 'Run the timing cases at a million rows and compare allocation and CPU time against their baselines'
+        mainClass = 'org.gorpipe.gornew.bench.suite.ReportMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
+        systemProperty 'bench.tier', 'timing'
+    }
+
+    tasks.register('acceptTiming', JavaExec) {
+        group = 'bench'
+        description = 'Re-record the timing tier baselines'
+        mainClass = 'org.gorpipe.gornew.bench.suite.AcceptMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
+        systemProperty 'bench.tier', 'timing'
     }
 
     tasks.register('report', JavaExec) {

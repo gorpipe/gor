@@ -145,6 +145,69 @@ public class BenchSuiteTest {
                 Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of(), formats);
     }
 
+    /** The timing tier runs the cases marked for it, over uniform and wide text, with CPU time gated. */
+    @Test
+    public void theTimingTierRunsTheMarkedCasesOverUniformAndWideText() {
+        BenchConfig timing = timingTier(config.baselineDir().resolve("timing"));
+        List<BenchCase> selected = timing.select(cases);
+        assertFalse(selected.isEmpty());
+        assertEquals(cases.stream().filter(BenchCase::timing).count(), selected.size());
+        for (BenchCase c : selected) {
+            assertTrue(c.id(), BenchConfig.TIMING_SHAPES.containsAll(c.shapes()));
+            assertTrue(c.id(), BenchConfig.TIMING_FORMATS.containsAll(c.formats()));
+        }
+        assertTrue(timing.gateCpu());
+        assertFalse(config.gateCpu());
+    }
+
+    /** Every variant the timing tier runs has a baseline of its own, taken at a million rows. */
+    @Test
+    public void everyTimingVariantHasATimingBaseline() {
+        BenchConfig timing = timingTier(config.baselineDir().resolve("timing"));
+        for (BenchCase c : timing.select(cases)) {
+            assertEquals("timing baselines of " + c.id() + " are not at a million rows",
+                    BenchConfig.TIMING_ROWS, Baselines.baselineRows(timing.baselineDir(), c.id()));
+            Map<String, Baselines.Entry> recorded = Baselines.read(timing.baselineDir(), c.id());
+            for (String shape : c.shapes()) {
+                for (String format : c.variantFormats()) {
+                    assertTrue(c.id() + " has no timing baseline for " + shape + "." + format,
+                            recorded.containsKey(BenchCase.variantId(shape, format)));
+                }
+            }
+        }
+    }
+
+    /** CPU time counts as changed only past both its tolerance and its floor, and only when gated. */
+    @Test
+    public void cpuTimeRegressesOnlyPastBothItsToleranceAndItsFloor() throws IOException {
+        Path dir = Files.createTempDirectory("bench-baselines");
+        Baselines.write(dir, BenchConfig.TIMING_ROWS, List.of(timed(100.0)));
+        BenchConfig timing = timingTier(dir);
+        assertEquals("ok", cpuVerdict(timing, 140.0));         // 40% but only 40 ms
+        assertEquals("REGRESSED", cpuVerdict(timing, 200.0));  // 100% and 100 ms
+        assertEquals("IMPROVED", cpuVerdict(timing, 20.0));    // -80% and 80 ms
+        assertTrue(BenchReport.hasRegression(BenchReport.compare(timing, List.of(timed(200.0)))));
+        BenchConfig untimed = new BenchConfig(config.casesDir(), dir, config.dataDir(), BenchConfig.TIMING_ROWS,
+                1, 3, 0.10, 8L << 20, List.of(), "matrix", "text", false, 0.30, 50.0);
+        assertFalse(BenchReport.hasRegression(BenchReport.compare(untimed, List.of(timed(200.0)))));
+    }
+
+    private static String cpuVerdict(BenchConfig c, double cpu) {
+        return BenchReport.compare(c, List.of(timed(cpu))).stream()
+                .filter(l -> l.metric() == BenchReport.Metric.CPU).findFirst().orElseThrow().verdict();
+    }
+
+    private static BenchConfig timingTier(Path baselineDir) {
+        return new BenchConfig(config.casesDir(), baselineDir, config.dataDir(), BenchConfig.TIMING_ROWS,
+                1, 3, 0.10, 8L << 20, List.of(), "matrix", "text", true, 0.30, 50.0);
+    }
+
+    private static BenchRunner.Measurement timed(double cpuMillis) {
+        return new BenchRunner.Measurement("c", "uniform", "gor", "q", Map.of("heap", 5L), Map.of("heap", 1L),
+                Map.of("heap", 100L << 20), Map.of(), Map.of("heap", cpuMillis), Map.of(), Map.of("heap", cpuMillis),
+                Map.of(), Map.of(), Map.of(), Map.of());
+    }
+
     @Test
     public void datasetShapesHaveThePropertiesTheyClaim() throws IOException {
         new DatasetGenerator(config.dataDir(), SMOKE_ROWS)
@@ -173,6 +236,14 @@ public class BenchSuiteTest {
         long onGene1 = skewed.stream().filter(line -> line.split("\t")[4].equals("GENE1")).count();
         assertTrue("expected a dominant group key, got " + onGene1 + " of " + skewed.size(),
                 onGene1 > skewed.size() * 0.8);
+
+        // awkward: CRLF, no ##types line, cells that are no number, and bytes that are not UTF-8.
+        byte[] awkward = Files.readAllBytes(config.dataDir().resolve(DatasetGenerator.fileName("awkward", "gor")));
+        String text = new String(awkward, StandardCharsets.ISO_8859_1);
+        assertTrue(text.startsWith("#Chrom\tPos\t"));
+        assertTrue(text.contains("\r\n") && !text.replace("\r\n", "").contains("\n"));
+        assertTrue(text.contains("\tNA\t") && text.contains("\t3,4\t") && text.contains("\tNaN\r\n"));
+        assertTrue("awkward has no byte that is not UTF-8", text.indexOf('\u00FF') >= 0);
     }
 
     @Test

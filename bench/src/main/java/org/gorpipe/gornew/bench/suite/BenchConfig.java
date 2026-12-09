@@ -15,14 +15,24 @@ import java.util.List;
  */
 public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
                           int rows, int warmup, int iterations, double tolerance,
-                          long floorBytes, List<String> only, String view, String output) {
+                          long floorBytes, List<String> only, String view, String output,
+                          boolean timingTier, double cpuTolerance, double cpuFloorMillis) {
+
+    /** The rows the timing tier runs at: enough that a query takes long enough to time. */
+    public static final int TIMING_ROWS = 1_000_000;
+    /** The shapes and formats the timing tier runs a case over, of those it names. */
+    public static final List<String> TIMING_SHAPES = List.of("uniform", "wide");
+    public static final List<String> TIMING_FORMATS = List.of("gor", "gorz");
 
     public static BenchConfig fromProperties() {
         Path project = Paths.get("").toAbsolutePath();
-        int rows = intProperty("bench.rows", 100_000);
+        // -Dbench.tier=timing: the cases marked timing, at a million rows, with CPU time gated
+        // as well as allocation, against baselines of their own.
+        boolean timing = "timing".equalsIgnoreCase(System.getProperty("bench.tier", ""));
+        int rows = intProperty("bench.rows", timing ? TIMING_ROWS : 100_000);
         return new BenchConfig(
                 project.resolve("cases"),
-                project.resolve("baselines"),
+                timing ? project.resolve("baselines").resolve("timing") : project.resolve("baselines"),
                 project.resolve("build").resolve("data").resolve("rows" + rows),
                 rows,
                 intProperty("bench.warmup", 1),
@@ -31,14 +41,26 @@ public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
                 (long) (doubleProperty("bench.floorMb", 8.0) * 1048576),
                 listProperty("bench.only"),
                 System.getProperty("bench.view", "matrix"),
-                System.getProperty("bench.output", "text"));
+                System.getProperty("bench.output", "text"),
+                timing,
+                doubleProperty("bench.cpuTolerance", 0.30),
+                doubleProperty("bench.cpuFloorMs", 50.0));
     }
 
     /** The same layout at a smaller size, for the smoke test. */
     public BenchConfig withRows(int rows, int warmup, int iterations) {
         return new BenchConfig(casesDir, baselineDir,
                 dataDir.getParent().resolve("rows" + rows), rows, warmup, iterations, tolerance,
-                floorBytes, only, view, output);
+                floorBytes, only, view, output, timingTier, cpuTolerance, cpuFloorMillis);
+    }
+
+    /**
+     * Whether CPU time is compared with the baseline as well as allocation: in the timing tier,
+     * where a query runs long enough that its time says something. At a hundred thousand rows a
+     * query takes tens of milliseconds, mostly the JIT and the JVM, and its time is noise.
+     */
+    public boolean gateCpu() {
+        return timingTier || Boolean.getBoolean("bench.gateCpu");
     }
 
     /**
@@ -57,6 +79,11 @@ public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
 
     /** The cases this run covers: everything, unless {@code -Dbench.only} named some. */
     public List<BenchCase> select(List<BenchCase> cases) {
+        if (timingTier) {
+            cases = cases.stream().filter(BenchCase::timing)
+                    .map(c -> c.narrowedTo(within(c.shapes(), TIMING_SHAPES), within(c.formats(), TIMING_FORMATS)))
+                    .toList();
+        }
         if (only.isEmpty()) return cases;
         List<BenchCase> out = cases.stream().filter(c -> only.contains(c.id())).toList();
         if (out.isEmpty()) {
@@ -64,6 +91,12 @@ public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
                     + "; corpus has " + cases.stream().map(BenchCase::id).toList());
         }
         return out;
+    }
+
+    /** Those of {@code names} that are in {@code allowed}; the first of them when none is. */
+    private static List<String> within(List<String> names, List<String> allowed) {
+        List<String> out = names.stream().filter(allowed::contains).toList();
+        return out.isEmpty() ? List.of(names.get(0)) : out;
     }
 
     private static int intProperty(String key, int fallback) {

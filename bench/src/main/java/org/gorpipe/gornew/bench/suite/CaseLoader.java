@@ -54,7 +54,8 @@ public final class CaseLoader {
                         strings(e.get("models"), DEFAULT_MODELS),
                         strings(e.get("seeks"), List.of()),
                         e.get("parallelism") == null ? 1 : ((Number) e.get("parallelism")).intValue(),
-                        formatsByModel(e.get("native"))));
+                        formatsByModel(e.get("native")),
+                        Boolean.TRUE.equals(e.get("timing"))));
             }
             return out;
         } catch (IOException e) {

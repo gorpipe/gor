@@ -17,9 +17,11 @@ Each measurement reports:
 | `arrow MB` | peak off-heap held by the Arrow allocator |
 
 **Memory is the figure the suite gates on.** It is reproducible to a fraction of
-a percent, so a change in it is a real change in what the engine does. Time is
-printed and recorded but never compared: its spread across iterations is
-routinely wider than the differences being measured.
+a percent, so a change in it is a real change in what the engine does. At the
+default size time is printed and recorded but not compared: a query takes tens of
+milliseconds, mostly the JVM and the JIT, and its spread across iterations is
+routinely wider than the differences being measured. The timing tier (below)
+runs long enough for time to be compared.
 
 Allocation is taken as the *minimum* across iterations rather than the mean.
 It is read from the JVM's total over every thread, exited ones included
@@ -42,7 +44,23 @@ without that every measured PGOR read back what the warm-up had computed.
 ./gradlew :bench:report     # measure and compare against the committed baselines
 ./gradlew :bench:accept     # re-record the baselines
 ./gradlew :bench:test       # fast smoke: corpus loads, cases run, models agree
+./gradlew :bench:timing     # the timing tier: measure and compare, CPU time included
+./gradlew :bench:acceptTiming  # re-record the timing tier's baselines
 ```
+
+## The timing tier
+
+`:bench:timing` (`-Dbench.tier=timing`) runs the cases marked `timing: true` at a
+million rows, over their uniform and wide shapes as `.gor` and `.gorz`, against
+baselines of their own in `baselines/timing/`. At that size a query runs for
+seconds rather than milliseconds, so CPU time is compared as well as allocation:
+a variant regresses when its CPU time is more than `bench.cpuTolerance` (30%)
+*and* `bench.cpuFloorMs` (50 ms) over its baseline. The tolerance is wide on
+purpose — even at a million rows a run on a shared machine moves by a tenth —
+so what it catches is a step change, not drift. CPU time rather than wall time,
+as it is what the engine spends, whatever the machine is doing besides; the
+timings are taken on whatever machine records the baselines, so re-record them
+there before comparing.
 
 Every task takes overrides:
 
@@ -58,6 +76,9 @@ Every task takes overrides:
 | `bench.tolerance` | 0.10 | relative allocation change `:bench:report` accepts |
 | `bench.floorMb` | 8 | absolute allocation change it accepts, whatever the percentage |
 | `bench.only` | — | comma-separated case ids to run, instead of the whole corpus |
+| `bench.tier` | — | `timing` for the timing tier: a million rows by default, the timing cases, CPU time gated |
+| `bench.cpuTolerance` | 0.30 | relative CPU time change the timing tier accepts |
+| `bench.cpuFloorMs` | 50 | absolute CPU time change it accepts, whatever the percentage |
 
 A regression has to breach both the tolerance and the floor. The floor is there
 because the same query in two JVMs can differ by a few megabytes with no change
@@ -83,6 +104,16 @@ over easy and awkward data rather than over one convenient table.
 `${DS}` is replaced with the dataset file. `models` defaults to `[heap, arrow]`,
 `render: true` drains through the real text sink instead of reading cells, and
 `parallelism` sizes the executor.
+
+The `awkward` shape has the cells real files have and generated ones do not:
+`NA`, lists such as `3,4`, padded cells, `inf` and `NaN` in the number columns,
+empty and padded Genes, bytes that are not UTF-8, CRLF line ends, and no
+`##types` line. Every model reads each variant, old gorpipe included, and their
+outputs are compared, so a case run over it is a parity check as much as a
+measurement. It is on the cases both engines answer over such cells; a query that
+reads `Count` as a number in an expression fails on `NA` in both, and is not.
+
+A case marked `timing: true` is also in the timing tier.
 
 A case may also carry `seeks`, a list of genomic ranges. The query then runs
 once per range with `${RANGE}` bound to each, all inside one measured iteration

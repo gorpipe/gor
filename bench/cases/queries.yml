@@ -1,7 +1,10 @@
 # Benchmark cases. Each is expanded into one measurement per shape and format.
 #   ${DS}       the dataset file for the variant
 #   shapes      data shapes from DatasetGenerator: uniform, wide, nullheavy,
-#               unicode, longstrings, skewed
+#               unicode, longstrings, skewed, segments, awkward (NA, lists, padding,
+#               bytes that are not UTF-8, CRLF: a parity check as much as a measurement)
+#   timing      true to run the case in the timing tier too (:bench:timing), at a million
+#               rows over its uniform and wide shapes as .gor and .gorz, with CPU time gated
 #   formats     gor (plain text), gorz (compressed), arrow (Arrow IPC)
 #   models      heap and arrow are gornew's row models; oldgor is the old engine,
 #               which has no Arrow reader and is skipped on .arrow variants
@@ -12,20 +15,22 @@
 - id: scan
   behavior: "read every row and column, no operators"
   query: "gor ${DS}"
-  shapes: [uniform, wide, nullheavy, unicode, longstrings, skewed]
+  timing: true
+  shapes: [uniform, wide, nullheavy, unicode, longstrings, skewed, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
 - id: project
   behavior: "three columns of the input, so pruning has something to prune on the wide shape"
   query: "gor ${DS} | select Chrom,Pos,Gene"
-  shapes: [uniform, wide]
+  shapes: [uniform, wide, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
 - id: where
   behavior: "selection on a numeric column; a third of the values are null in nullheavy"
   query: "gor ${DS} | where Count > 500"
+  timing: true
   shapes: [uniform, nullheavy, wide]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
@@ -42,14 +47,16 @@
 - id: group-gc
   behavior: "grouped aggregation; the skewed shape puts nine rows in ten on one key"
   query: "gor ${DS} | group 1000000 -gc Gene -count"
-  shapes: [uniform, skewed, nullheavy]
+  timing: true
+  shapes: [uniform, skewed, nullheavy, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
 - id: sort-genome
   behavior: "whole-input sort, the operator that has to materialize every row"
   query: "gor ${DS} | sort genome"
-  shapes: [uniform, wide, longstrings]
+  timing: true
+  shapes: [uniform, wide, longstrings, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
@@ -63,6 +70,7 @@
 - id: pgor-group
   behavior: "the same aggregation spread over four threads"
   query: "pgor ${DS} | group 1000000 -gc Gene -count"
+  timing: true
   parallelism: 4
   shapes: [uniform, skewed]
   formats: [gor, gorz, arrow]
@@ -72,14 +80,14 @@
   behavior: "ordering a text column against a literal, the comparison Arrow answers buffer to
     buffer; >= rather than = so that it matches at any row count, including the smoke test's"
   query: "gor ${DS} | where Gene >= 'GENE5'"
-  shapes: [uniform, skewed, unicode]
+  shapes: [uniform, skewed, unicode, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
 - id: fn-strings
   behavior: "string functions over a text column: length, case folding and a substring"
   query: "gor ${DS} | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,4)"
-  shapes: [uniform, unicode, longstrings]
+  shapes: [uniform, unicode, longstrings, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
@@ -117,6 +125,7 @@
 - id: calc-select
   behavior: "add a column, then narrow — projection has to reach the scan through the calc"
   query: "gor ${DS} | calc Twice Count * 2 | select Chrom,Pos,Twice"
+  timing: true
   shapes: [uniform, wide, nullheavy]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
@@ -124,7 +133,8 @@
 - id: group-sum
   behavior: "aggregation without -gc, where a bin's rows form a run the model can aggregate whole"
   query: "gor ${DS} | group 1000000 -sum -avg -min -max -ic Count"
-  shapes: [uniform, wide, nullheavy]
+  timing: true
+  shapes: [uniform, wide, nullheavy, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
@@ -154,7 +164,8 @@
 - id: merge
   behavior: "two inputs interleaved in genomic order, which compares keys on every row of both"
   query: "gor ${DS} | merge ${DS}"
-  shapes: [uniform, wide]
+  timing: true
+  shapes: [uniform, wide, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
@@ -171,7 +182,7 @@
   behavior: "a merge whose rows level in position are ordered by a column, as text, which every
     row of a self merge is"
   query: "gor ${DS} | merge -c Gene ${DS}"
-  shapes: [uniform, wide]
+  shapes: [uniform, wide, awkward]
   formats: [gor, arrow]
   models: [heap, arrow, line, oldgor]
 
@@ -189,7 +200,8 @@
 - id: join
   behavior: "self join on position, which reads each side's key several times per row"
   query: "gor ${DS} | join -snpsnp ${DS}"
-  shapes: [uniform, skewed]
+  timing: true
+  shapes: [uniform, skewed, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
@@ -242,7 +254,7 @@
   behavior: "a column added to every row: each row handed on as the line it was read, its
     number after it"
   query: "gor ${DS} | rownum"
-  shapes: [uniform, wide]
+  shapes: [uniform, wide, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
@@ -250,7 +262,8 @@
   behavior: "a bin's rows held until it closes, then handed on in order, each with its group's
     aggregates after it"
   query: "gor ${DS} | granno 1000 -sum -ic Count"
-  shapes: [uniform, wide]
+  timing: true
+  shapes: [uniform, wide, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
@@ -258,7 +271,8 @@
   behavior: "a command gornew does not implement, run by old gorpipe through the adapter: every
     row handed to it as text and its output rebuilt into the row model"
   query: "gor ${DS} | distinct"
-  shapes: [uniform, wide]
+  timing: true
+  shapes: [uniform, wide, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
@@ -321,6 +335,7 @@
   behavior: "every row's Gene looked up in a text file of genes; a seventh of the genes are not
     there and get -m's value, and some are there twice, their values joined"
   query: "gor ${DS} | map -c Gene -m NA genes.tsv"
-  shapes: [uniform, skewed]
+  timing: true
+  shapes: [uniform, skewed, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
