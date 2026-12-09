@@ -247,6 +247,7 @@ public final class SegJoinExec implements PhysicalPlan {
 
         /** Output row {@code outIdx} of the left row under the cursor. */
         private void write(RowModel.BatchBuilder builder, int n) {
+            if (writeAsLine(builder, n)) return;
             if (mode == VarJoin.Mode.INVERSE) {
                 int wr = matches[outIdx];
                 for (int c = 0; c < rightCols; c++) window.writeCell(builder, c, wr, c, n);
@@ -273,6 +274,89 @@ public final class SegJoinExec implements PhysicalPlan {
                 case COUNT -> builder.setInt(leftCols, n, matchCount);
                 default -> { }
             }
+        }
+
+        /** The output row being put together as one line, and where each of its cells ends. */
+        private byte[] line = new byte[256];
+        private int[] lineEnds;
+        private byte[] emptyBytes;
+
+        /**
+         * Writes output row {@code outIdx} as one line, where the builder takes lines and every
+         * part of it is text already: the left row's line as it was read, then each added cell
+         * after a tab. A cell at a time, the left row's cells were copied one by one into the
+         * builder, which laid them out into a line again. Declines, writing nothing, where a part
+         * is not text in hand or the builder does not take the line.
+         */
+        private boolean writeAsLine(RowModel.BatchBuilder builder, int n) {
+            if (mode == VarJoin.Mode.INVERSE || !LineRows.has(leftBatch)) return false;
+            int outCols = outSchema.size();
+            if (lineEnds == null) lineEnds = new int[outCols];
+            byte[] src = LineRows.block(leftBatch);
+            int from = LineRows.rowStart(leftBatch, leftRow);
+            int len = LineRows.cellEnd(leftBatch, leftCols - 1, leftRow) - from;
+            int at = ensureLine(0, len);
+            System.arraycopy(src, from, line, 0, len);
+            for (int c = 0; c < leftCols; c++) lineEnds[c] = LineRows.cellEnd(leftBatch, c, leftRow) - from;
+            at = len;
+            int col = leftCols;
+            switch (mode) {
+                case COUNT -> {
+                    at = ensureLine(at, 21);
+                    line[at++] = '\t';
+                    at += Digits.write(matchCount, line, at);
+                    lineEnds[col++] = at;
+                }
+                case JOIN, LEFT -> {
+                    if (matchCount == 0) {
+                        if (emptyBytes == null) {
+                            emptyBytes = options.emptyValue() == null ? new byte[0]
+                                    : options.emptyValue().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                        }
+                        for (; col < outCols; col++) {
+                            at = ensureLine(at, emptyBytes.length + 1);
+                            line[at++] = '\t';
+                            System.arraycopy(emptyBytes, 0, line, at, emptyBytes.length);
+                            at += emptyBytes.length;
+                            lineEnds[col] = at;
+                        }
+                    } else {
+                        if (distance) {
+                            at = ensureLine(at, 21);
+                            line[at++] = '\t';
+                            at += Digits.write(SegJoinExec.distance(leftStart, leftStop,
+                                    matchStart[outIdx], matchStop[outIdx]), line, at);
+                            lineEnds[col++] = at;
+                        }
+                        int wr = matches[outIdx];
+                        for (int k = 0; k < rightOut.length; k++) {
+                            int c = rightOut[k];
+                            if (!window.holdsText(c)) return false;
+                            at = ensureLine(at, 1);
+                            line[at++] = '\t';
+                            if (!window.isNull(c, wr)) {
+                                int s = window.textStart(c, wr);
+                                int e = window.textEnd(c, wr);
+                                at = ensureLine(at, e - s);
+                                System.arraycopy(window.textBytes(c), s, line, at, e - s);
+                                at += e - s;
+                            }
+                            lineEnds[col++] = at;
+                        }
+                    }
+                }
+                default -> {
+                    return false;
+                }
+            }
+            if (col != outCols) return false;
+            return builder.appendLine(n, line, 0, lineEnds, 0);
+        }
+
+        /** Makes room for {@code more} bytes after {@code at} in the line; returns {@code at}. */
+        private int ensureLine(int at, int more) {
+            if (at + more > line.length) line = Arrays.copyOf(line, Math.max(line.length * 2, at + more));
+            return at;
         }
 
         /** The text of a row's {@code -xl}/{@code -xr} columns, tab-separated, as old gorpipe keys it. */
