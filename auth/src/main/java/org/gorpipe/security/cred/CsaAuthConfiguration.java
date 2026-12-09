@@ -13,8 +13,8 @@ public interface CsaAuthConfiguration extends Config {
     String USER_KEY = "csa.auth.service.user";
     String PASSWORD_KEY = "csa.auth.service.password";
     /** Environment variables the user and password default to, as dotted names do not survive every shell. */
-    String USER_ENV = "CSA_API_USERNAME";
-    String PASSWORD_ENV = "CSA_API_PASSWORD";
+    String USER_ENV = "CSA_API_USER";
+    String PASSWORD_ENV = "CSA_API_PASS";
     String ALLOW_SYSTEM_SESSION_KEY = "csa.auth.service.allow.system.session";
     String CONNECT_TIMEOUT_KEY = "csa.auth.service.connect.timeout.ms";
     String READ_TIMEOUT_KEY = "csa.auth.service.read.timeout.ms";
