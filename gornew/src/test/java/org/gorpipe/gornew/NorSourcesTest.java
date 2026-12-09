@@ -56,6 +56,16 @@ public class NorSourcesTest {
         }
     }
 
+    /** A carriage return before a line's end is not part of its last cell, as old gorpipe reads it. */
+    @Test
+    public void crlfLineEndsAreReadAsOldGorpipeReadsThem() throws IOException {
+        Path root = tmp.newFolder("project").toPath();
+        Files.writeString(root.resolve("crlf.nor"), "#a\tb\r\n1\t2\r\n3\t4");
+        Files.writeString(root.resolve("crlf.gor"), "#Chrom\tPos\tA\r\nchr1\t1\tx\r\n");
+        assertEquals("#a\tb\n1\t2\n3\t4\n", run(root, "nor crlf.nor"));
+        assertEquals("Chrom\tPos\tA\nchr1\t1\tx\n", run(root, "gor crlf.gor"));
+    }
+
     /** NOR rows are grouped whole, with no bin, as old gorpipe groups them. */
     @Test
     public void groupOnNorRowsTakesNoBin() throws IOException {

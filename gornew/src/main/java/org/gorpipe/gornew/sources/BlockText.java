@@ -85,7 +85,10 @@ public final class BlockText {
             return lineStart;
         }
 
-        /** The length of the next line, or -1 at end of input. */
+        /**
+         * The length of the next line, or -1 at end of input. A carriage return before the line's
+         * end is not part of it, as old gorpipe reads a line.
+         */
         public int next() {
             while (true) {
                 for (int i = pos; i < limit; i++) {
@@ -93,7 +96,7 @@ public final class BlockText {
                         lineStart = pos;
                         int len = i - pos;
                         pos = i + 1;
-                        return len;
+                        return withoutCr(len);
                     }
                 }
                 if (eof) {
@@ -101,10 +104,14 @@ public final class BlockText {
                     lineStart = pos;
                     int len = limit - pos;
                     pos = limit;
-                    return len;
+                    return withoutCr(len);
                 }
                 fill();
             }
+        }
+
+        private int withoutCr(int len) {
+            return len > 0 && buf[lineStart + len - 1] == '\r' ? len - 1 : len;
         }
 
         private void fill() {
