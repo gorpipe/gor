@@ -139,7 +139,7 @@ Bridge old gorpipe's `GenomicIterator` API into the new-engine `DataSource`.
 |---|---|
 | `OldSessionBridge` | Entry point. `openDataSource(path)` tries native sources first; falls back to `PluggableGorDriver`. `openDataSourceWithAuth(path, auth)` injects `GorAuth` into `GorSession` thread-local before adapter access. |
 | `OldGenomicIteratorDataSource` | Wraps a `GenomicIterator` as a `DataSource`; pulls rows one-at-a-time into `RecordBatch` |
-| `PartitionedGenomicDataSource` | Enumerates per-chromosome partitions for PGOR/PARTGOR; `tryNativeGorz()` short-circuits to native `GorzFileDataSource` for BGZF files with a `.gori` companion |
+| `PartitionedGenomicDataSource` | Enumerates per-chromosome partitions for PGOR/PARTGOR. A local file gornew reads itself with range pushdown (`.gor`, `.gorz`, `.arrow`) is split over that reader, each partition one chromosome bounded by `RangeBoundedDataSource`; other sources go through old gorpipe's seekable iterator; `tryNativeGorz()` short-circuits to native `GorzFileDataSource` for BGZF files with a `.gori` companion |
 | `GordDictionaryDataSource` | Reads `.gord` dictionary files for PARTGOR; maps tags/buckets to partitions |
 | `OldQueryDataSource` | A GOR or NOR source old gorpipe reads (`PipeInstance`), with a fresh old iterator for each scan, since a source is scanned once to infer its types and again for its rows; NOR rows without old gorpipe's ChromNOR and PosNOR |
 | `ChromBoundedIterator` | Post-filter wrapper that stops a `GenomicIterator` at a chromosome boundary |

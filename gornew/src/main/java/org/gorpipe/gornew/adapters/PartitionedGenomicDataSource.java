@@ -29,14 +29,37 @@ public final class PartitionedGenomicDataSource implements DataSource {
     private final List<String> chromosomes;
     private final Schema schema;
     private final GorzFileDataSource nativeGorz;
+    /**
+     * The file as gornew reads it itself, when it can and can read one chromosome of it: each
+     * partition is then that chromosome of this source, not old gorpipe's iterator. Null otherwise.
+     */
+    private final DataSource nativeRanged;
 
     public PartitionedGenomicDataSource(String path) {
         this(path, StandardChromosomes.HUMAN);
     }
 
+    /**
+     * Partitioned by chromosome over {@code own}, the file as gornew reads it, which has to be able
+     * to read one chromosome of it ({@link org.gorpipe.gornew.api.SupportsRangePushdown}). A
+     * partition then reads its chromosome natively, rather than through old gorpipe's iterator,
+     * which made a row object and a String per cell for every row it read.
+     */
+    public PartitionedGenomicDataSource(String path, DataSource own) {
+        if (!(own instanceof org.gorpipe.gornew.api.SupportsRangePushdown)) {
+            throw new IllegalArgumentException(path + " cannot be read one chromosome at a time");
+        }
+        this.path = path;
+        this.chromosomes = StandardChromosomes.HUMAN;
+        this.nativeGorz = null;
+        this.nativeRanged = own;
+        this.schema = own.schema();
+    }
+
     public PartitionedGenomicDataSource(String path, List<String> chromosomes) {
         this.path = path;
         this.chromosomes = List.copyOf(chromosomes);
+        this.nativeRanged = null;
         GorzFileDataSource native_ = tryNativeGorz(path);
         if (native_ != null) {
             this.nativeGorz = native_;
@@ -86,6 +109,11 @@ public final class PartitionedGenomicDataSource implements DataSource {
     }
 
     @Override
+    public boolean declaresTypes() {
+        return nativeRanged != null && nativeRanged.declaresTypes();
+    }
+
+    @Override
     public List<Partition> partitions() {
         if (nativeGorz != null) {
             return nativeGorz.partitions();
@@ -121,6 +149,16 @@ public final class PartitionedGenomicDataSource implements DataSource {
         @Override
         public org.gorpipe.gornew.api.CloseableBatchIterator scan(
                 List<String> projection, org.gorpipe.gornew.api.RowModel model, int batchRows) {
+            if (nativeRanged != null) {
+                // The range is pushed down as far as the format allows and the rows outside it are
+                // filtered: an Arrow file hands over the batches the chromosome is in, whole.
+                DataSource chrom = new RangeBoundedDataSource(nativeRanged, chr, 0, Integer.MAX_VALUE);
+                List<Partition> parts = chrom.partitions();
+                if (parts.size() != 1) {
+                    throw new IllegalStateException(path + " read for " + chr + " in " + parts.size() + " parts");
+                }
+                return parts.get(0).scan(projection, model, batchRows);
+            }
             GenomicIterator raw;
             try {
                 raw = PluggableGorDriver.instance().createIterator(new SourceReference(path));

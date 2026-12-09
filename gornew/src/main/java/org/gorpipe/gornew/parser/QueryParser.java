@@ -1,5 +1,7 @@
 package org.gorpipe.gornew.parser;
 
+import org.gorpipe.gornew.sources.StandardChromosomes;
+
 import org.gorpipe.gornew.api.DataSource;
 import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.Schema;
@@ -305,6 +307,19 @@ public final class QueryParser {
      * the source itself offers.
      */
     private DataSource partitionedOrNative(String path) {
+        // A local file gornew reads itself, a chromosome at a time: partitioned over that.
+        if (!path.contains("://")) {
+            DataSource own = null;
+            try {
+                own = ctx.open(path);
+            } catch (RuntimeException notGornews) {
+                // Read by old gorpipe below, if it can.
+            }
+            if (own instanceof org.gorpipe.gornew.api.SupportsRangePushdown ranged
+                    && ranged.withRange(StandardChromosomes.HUMAN.get(0), 0, 1) != null) {
+                return new org.gorpipe.gornew.adapters.PartitionedGenomicDataSource(path, own);
+            }
+        }
         DataSource partitioned;
         try {
             partitioned = new org.gorpipe.gornew.adapters.PartitionedGenomicDataSource(path);
