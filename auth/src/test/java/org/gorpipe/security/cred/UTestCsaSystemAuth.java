@@ -70,6 +70,25 @@ public class UTestCsaSystemAuth {
     }
 
     @Test
+    public void userAndPasswordDefaultToEnvironmentVariables() {
+        Map<String, String> env = Map.of(CsaAuthConfiguration.USER_ENV, "envUser",
+                CsaAuthConfiguration.PASSWORD_ENV, "envPass");
+        CsaAuthConfiguration config = ConfigManager.createConfig(CsaAuthConfiguration.class,
+                Map.of(CsaAuthConfiguration.ENDPOINT_KEY, ENDPOINT), env);
+        Assert.assertEquals("envUser", config.getUser());
+        Assert.assertEquals("envPass", config.getPassword());
+
+        CsaApiService service = serviceWithSystemSession(config);
+        service.initAuth();
+        verify(service, never()).getSystemAppSession();
+
+        CsaAuthConfiguration explicit = ConfigManager.createConfig(CsaAuthConfiguration.class,
+                Map.of(CsaAuthConfiguration.USER_KEY, "svcUser", CsaAuthConfiguration.PASSWORD_KEY, "svcPass"), env);
+        Assert.assertEquals("svcUser", explicit.getUser());
+        Assert.assertEquals("svcPass", explicit.getPassword());
+    }
+
+    @Test
     public void retryWithoutSessionDropsOldSession() throws IOException {
         CsaApiService service = serviceWithSystemSession(config(null, null, "true"));
         service.initAuth();

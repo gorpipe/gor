@@ -12,6 +12,9 @@ public interface CsaAuthConfiguration extends Config {
     String ENDPOINT_KEY = "csa.auth.service.endpoint";
     String USER_KEY = "csa.auth.service.user";
     String PASSWORD_KEY = "csa.auth.service.password";
+    /** Environment variables the user and password default to, as dotted names do not survive every shell. */
+    String USER_ENV = "CSA_API_USERNAME";
+    String PASSWORD_ENV = "CSA_API_PASSWORD";
     String ALLOW_SYSTEM_SESSION_KEY = "csa.auth.service.allow.system.session";
     String CONNECT_TIMEOUT_KEY = "csa.auth.service.connect.timeout.ms";
     String READ_TIMEOUT_KEY = "csa.auth.service.read.timeout.ms";
@@ -26,11 +29,16 @@ public interface CsaAuthConfiguration extends Config {
     String getAuthApiEndpoint();
 
     @Key(USER_KEY)
-    @Documentation("Username to authenticate against credential service. Not needed if system can authenticate itself.")
+    @DefaultValue("${" + USER_ENV + "}")
+    @Documentation("Username to authenticate against credential service. Defaults to the environment variable "
+            + USER_ENV + ". Without a user the service falls back to a system app session, see "
+            + ALLOW_SYSTEM_SESSION_KEY + ".")
     String getUser();
 
     @Key(PASSWORD_KEY)
-    @Documentation("Password to authenticate  against credential service. Not needed if system can authenticate itself.")
+    @DefaultValue("${" + PASSWORD_ENV + "}")
+    @Documentation("Password to authenticate against credential service. Defaults to the environment variable "
+            + PASSWORD_ENV + ".")
     String getPassword();
 
     @Key(ALLOW_SYSTEM_SESSION_KEY)
