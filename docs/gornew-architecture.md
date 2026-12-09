@@ -196,7 +196,8 @@ and `children()`.
 |---|---|
 | `Selection` | Filter rows by a `LogicalExpr` predicate |
 | `Projection` | Keep named columns; SELECT with an option (`-s`, `-t`, `-sort`, `-append`) runs on old gorpipe |
-| `Calc` | Append a computed column, named as old gorpipe's header check names it: `\ / * + - ' $ ; ,` become `x`, and a name the input already has (in any case) is refused — or, with `gor.iterators.allowDuplicateColumns`, has `x` added until it is new |
+| `Calc` | Append a computed column, named as old gorpipe's header check names it: `\ / * + - ' $ ; ,` become `x`, and a name the input already has (in any case) is refused — or, with `gor.iterators.allowDuplicateColumns`, has `x` added until it is new. CALC of several columns, and CALCIFMISSING for the columns the input lacks, are one `Calc` per column; an expression reading a column the same step adds is old gorpipe's, as old gorpipe works every expression out against the input |
+| `ThrowIf` | THROWIF: rows pass on untouched until one meets the condition, then the query fails with old gorpipe's `GorDataException` — `-m`'s message or `Gor throw on: <condition>`, the header and the row, `-retriable` marking it for a full retry. Reads only the condition's columns, so where columns nothing after it reads were dropped, the header and row of its failure hold the columns that reach it — old gorpipe's hold the whole row; filters are never moved across it |
 | `Replace` | REPLACE: each named column given its expression's value, worked out from the row as it came in (so columns can swap), in the column's place and under its name, with the expression's type; planned as a CALC per column into a temporary column and a projection that puts each in its place |
 | `Limit` | Stop after N rows |
 | `GroupWindow` | Aggregate within a genomic bin window, as old gorpipe does: numbers pass an empty cell over, text counts it as the empty string, a list keeps each cell as written and a list or set longer than `-len` is cut there and marked `...`; `-ordered`, `-steps` other than 1, `-notruncate` and a `-len` old gorpipe would refuse run on old gorpipe. `-h` is passed over: old gorpipe writes the input's header over the group rows, which no adapter can carry. |
@@ -358,6 +359,7 @@ calls.
 | `SelectionExec` | Row-at-a-time predicate inside batch loop (vectorized eval: Track C Slice 19) |
 | `ProjectionExec` | Column index reordering |
 | `CalcExec` | Appends a computed column to each batch |
+| `ThrowIfExec` | Passes batches on until a row meets the condition; the rows before it go on, and the failure is raised when more is asked |
 | `LimitExec` | Stops after N rows across batches |
 | `GroupWindowExec` | Accumulates rows in a genomic bin; emits aggregate on bin change, the bin's groups sorted by their `-gc` values tab-joined as text, as old gorpipe orders them |
 | `AtExtremaExec` | Tracks max/min within a window; emits on window change |
@@ -586,13 +588,16 @@ refined, its entry here is updated rather than a new one added.
      - a **generic** adapter that fits any command: it reads every column, and nothing is known
        of where its output columns come from (`OpaqueAdapter` + `OldAnalysisAdapter`);
      - **group** adapters for a family of commands that behave alike: header-only commands
-       (RENAME, PREFIX, CALCIFMISSING on an existing column) that only rename columns
-       (`HeaderOnlyAdapter`, run as a renaming `ProjectionExec`); column subsets and reorderings
-       (HIDE, TRYHIDE, TRYSELECT, COLUMNREORDER, COLUMNSORT: read nothing, copy the kept columns —
-       only while every output column is an input column by name and the position stays first);
-       row filters on one expression (TRYWHERE, UNTIL, THROWIF: read what the expression names);
+       (RENAME, PREFIX) that only rename columns (`HeaderOnlyAdapter`, run as a renaming
+       `ProjectionExec`); column subsets and reorderings (HIDE, TRYHIDE, TRYSELECT,
+       COLUMNREORDER, COLUMNSORT: read nothing, copy the kept columns — only while every output
+       column is an input column by name and the position stays first; run as a
+       `ProjectionExec`, NOR input included, old gorpipe never seeing a row);
+       row filters on one expression (TRYWHERE, UNTIL, and THROWIF where gornew does not evaluate
+       its condition: read what the expression names);
        rows skipped or counted (SKIP, ROWNUM: read nothing but ROWNUM's `-gc` columns); commands
-       appending computed columns (CALCIFMISSING: read what the expression names); commands
+       appending computed columns (CALCIFMISSING and CALC of several columns where gornew does
+       not evaluate an expression: read what the expressions name); commands
        appending columns from the columns their options name (RANK, GRANNO: read the column
        ranked and those grouped by or aggregated; rows PRESERVED but for RANK -rmax and GRANNO
        -range; COLSPLIT: reads the column split, rows PRESERVED; MAP, MULTIMAP, INSET: read the

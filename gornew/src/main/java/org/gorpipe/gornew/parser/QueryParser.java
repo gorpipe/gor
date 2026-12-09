@@ -106,7 +106,8 @@ public final class QueryParser {
             }
             return alike ? p : oldCommand(r.input(), "replace", replaceArgs.get(r.exprs()));
         }
-        LogicalExpr e = p instanceof Calc c ? c.expr() : p instanceof Selection s ? s.predicate() : null;
+        LogicalExpr e = p instanceof Calc c ? c.expr() : p instanceof Selection s ? s.predicate()
+                : p instanceof org.gorpipe.gornew.logical.ThrowIf t ? t.predicate() : null;
         String[] old = e == null ? null : provisional.get(e);
         if (old == null) return p;
         LogicalPlan input = p.children().get(0);
@@ -115,7 +116,8 @@ public final class QueryParser {
             // Old gorpipe works a CALC out as a number or text, never as a condition, and a WHERE
             // only as a condition.
             boolean condition = e.resolveType(input.schema()) == org.gorpipe.gornew.api.DataType.BOOLEAN;
-            same = NativeExpressions.supported(e, input.schema()) && condition == (p instanceof Selection);
+            same = NativeExpressions.supported(e, input.schema())
+                    && condition == !(p instanceof Calc);
         } catch (RuntimeException e2) {
             same = false;
         }
@@ -506,6 +508,8 @@ public final class QueryParser {
             case "where" -> parseWhere(input, args);
             case "select" -> parseSelect(input, args);
             case "calc" -> parseCalc(input, args);
+            case "calcifmissing" -> parseCalcs(input, "calcifmissing", args, true);
+            case "throwif" -> parseThrowIf(input, args);
             case "replace" -> parseReplace(input, args);
             case "group" -> parseGroup(input, args);
             case "merge" -> parseMerge(input, args);
@@ -521,8 +525,9 @@ public final class QueryParser {
     }
 
     /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
-    static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "replace", "group",
-            "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write", "sort");
+    static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "calcifmissing",
+            "throwif", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
+            "sort");
 
     private LogicalPlan oldCommand(LogicalPlan input, String cmd, String args) {
         if (oldCommands == null) return new OldCommand(input, cmd, args);
@@ -556,10 +561,140 @@ public final class QueryParser {
     private LogicalPlan parseCalc(LogicalPlan input, String args) {
         int sp = firstSpace(args);
         if (sp < 0) throw new IllegalArgumentException("calc requires <colName> <expr>");
+        if (args.substring(0, sp).indexOf(',') >= 0) return parseCalcs(input, "calc", args, false);
         String col = calcColumnName(args.substring(0, sp).trim(), input.schema());
         String exprText = args.substring(sp + 1).trim();
         LogicalExpr e = nativeExpr(exprText, "calc", args);
         return e != null ? provisionally(new Calc(input, col, e), "calc", args) : oldCommand(input, "calc", args);
+    }
+
+    /**
+     * {@code calc <col>,<col>... <expr>,<expr>...}, and CALCIFMISSING, which adds only the columns
+     * the input does not have yet: one native CALC per column added, in order. Old gorpipe works
+     * every expression out against the input as it came, so one that reads a column added by the
+     * same step is old gorpipe's to refuse, as is a count of expressions that is not the columns',
+     * a column named as a number, and what gornew does not split as old gorpipe does. A CALC that
+     * the types later show gornew would answer otherwise is handed to old gorpipe alone, as
+     * {@code calc <col> <expr>}: its expression reads only the input's columns.
+     */
+    private LogicalPlan parseCalcs(LogicalPlan input, String cmd, String args, boolean ifMissing) {
+        int sp = firstSpace(args);
+        if (sp < 0) return oldCommand(input, cmd, args);
+        String[] names = args.substring(0, sp).split(",", -1);
+        List<String> texts = splitReplaceExprs(args.substring(sp + 1).trim());
+        if (texts == null || texts.size() != names.length) return oldCommand(input, cmd, args);
+        Schema in = input.schema();
+        List<String> cols = new ArrayList<>();
+        List<String> exprTexts = new ArrayList<>();
+        for (int k = 0; k < names.length; k++) {
+            String name = names[k].trim();
+            if (name.isEmpty() || isNumber(name)) return oldCommand(input, cmd, args);
+            if (ifMissing && hasColumnNamed(in, name)) continue;
+            cols.add(name);
+            exprTexts.add(texts.get(k));
+        }
+        if (cols.isEmpty()) return input;
+        List<LogicalExpr> exprs = new ArrayList<>(cols.size());
+        for (String t : exprTexts) {
+            LogicalExpr e;
+            try {
+                e = parseExpr(t);
+            } catch (RuntimeException notGornews) {
+                if (oldCommands == null) throw notGornews;
+                return oldCommand(input, cmd, args);
+            }
+            if (oldCommands != null && !NativeExpressions.shaped(e)) return oldCommand(input, cmd, args);
+            for (String c : cols) {
+                if (!hasColumnNamed(in, c) && readsColumn(e, c)) return oldCommand(input, cmd, args);
+            }
+            exprs.add(e);
+        }
+        LogicalPlan plan = input;
+        for (int k = 0; k < cols.size(); k++) {
+            String one = cols.get(k) + " " + exprTexts.get(k);
+            LogicalExpr e = exprs.get(k);
+            if (oldCommands != null) provisional.put(e, new String[] {"calc", one});
+            plan = provisionally(new Calc(plan, calcColumnName(cols.get(k), plan.schema()), e), "calc", one);
+        }
+        return plan;
+    }
+
+    /** Whether the schema has a column of this name, case ignored, as CALCIFMISSING looks. */
+    private static boolean hasColumnNamed(Schema s, String name) {
+        for (var f : s.fields()) if (f.name().equalsIgnoreCase(name)) return true;
+        return false;
+    }
+
+    /** Whether old gorpipe takes the text for a number, which it refuses as a column's name. */
+    private static boolean isNumber(String s) {
+        try {
+            Double.parseDouble(s.trim());
+            return true;
+        } catch (NumberFormatException notANumber) {
+            return false;
+        }
+    }
+
+    /**
+     * {@code throwif [-retriable] [-m <message>] <condition>}. What gornew does not split as old
+     * gorpipe does — double quotes or braces outside single quotes, unbalanced quotes or
+     * parentheses, an option without its value — is old gorpipe's.
+     */
+    private LogicalPlan parseThrowIf(LogicalPlan input, String args) {
+        List<String> tokens = splitArgsSimply(args);
+        if (tokens == null) return oldCommand(input, "throwif", args);
+        String message = null;
+        boolean retriable = false;
+        List<String> cond = new ArrayList<>();
+        for (int i = 0; i < tokens.size(); i++) {
+            String t = tokens.get(i);
+            if (t.equals("-retriable")) {
+                retriable = true;
+            } else if (t.equals("-m")) {
+                if (i + 1 == tokens.size()) return oldCommand(input, "throwif", args);
+                String m = tokens.get(++i);
+                message = m.length() > 1 && m.startsWith("'") && m.endsWith("'") ? m.substring(1, m.length() - 1) : m;
+            } else {
+                cond.add(t);
+            }
+        }
+        if (cond.isEmpty()) return oldCommand(input, "throwif", args);
+        String source = String.join(" ", cond);
+        LogicalExpr e = nativeExpr(source, "throwif", args);
+        if (e == null) return oldCommand(input, "throwif", args);
+        return provisionally(new org.gorpipe.gornew.logical.ThrowIf(input, e, message, retriable, source),
+                "throwif", args);
+    }
+
+    /**
+     * A command's arguments split on spaces, as old gorpipe splits them, for the arguments gornew
+     * splits alike: a single-quoted value or a parenthesis is kept whole. Null for anything else.
+     */
+    static List<String> splitArgsSimply(String args) {
+        List<String> out = new ArrayList<>();
+        StringBuilder cur = new StringBuilder();
+        boolean quoted = false;
+        int depth = 0;
+        for (int i = 0; i < args.length(); i++) {
+            char c = args.charAt(i);
+            if (c == '\\') return null;
+            if (c == '\'') {
+                quoted = !quoted;
+            } else if (!quoted) {
+                if (c == '"' || c == '{' || c == '}' || c == '[' || c == ']') return null;
+                if (c == '(') depth++;
+                if (c == ')' && --depth < 0) return null;
+                if (Character.isWhitespace(c) && depth == 0) {
+                    if (!cur.isEmpty()) out.add(cur.toString());
+                    cur.setLength(0);
+                    continue;
+                }
+            }
+            cur.append(c);
+        }
+        if (quoted || depth != 0) return null;
+        if (!cur.isEmpty()) out.add(cur.toString());
+        return out;
     }
 
     /** The placeholder {@code #rc} is parsed as, before it is the column replaced. */

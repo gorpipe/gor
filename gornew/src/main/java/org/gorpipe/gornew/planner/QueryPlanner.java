@@ -68,6 +68,11 @@ public class QueryPlanner {
             PhysicalExpr pe = compileExpr(sel.predicate(), sel.input().schema());
             return new SelectionExec(child, pe);
         }
+        if (logical instanceof org.gorpipe.gornew.logical.ThrowIf t) {
+            PhysicalPlan child = plan(t.input());
+            PhysicalExpr pe = compileExpr(t.predicate(), t.input().schema());
+            return new org.gorpipe.gornew.physical.ThrowIfExec(child, pe, t.errorMessage(), t.retriable());
+        }
         if (logical instanceof Projection p) {
             PhysicalPlan child = plan(p.input());
             Schema in = p.input().schema();

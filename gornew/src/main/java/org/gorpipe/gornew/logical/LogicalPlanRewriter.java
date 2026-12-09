@@ -61,6 +61,9 @@ public final class LogicalPlanRewriter {
     public static LogicalPlan withChildren(LogicalPlan plan, List<LogicalPlan> children) {
         if (plan instanceof Scan) return plan;
         if (plan instanceof Selection s) return new Selection(children.get(0), s.predicate());
+        if (plan instanceof ThrowIf t) {
+            return new ThrowIf(children.get(0), t.predicate(), t.message(), t.retriable(), t.source());
+        }
         if (plan instanceof Projection p) return new Projection(children.get(0), p.columns());
         if (plan instanceof Limit l) return new Limit(children.get(0), l.n());
         if (plan instanceof Calc c) return new Calc(children.get(0), c.columnName(), c.expr());

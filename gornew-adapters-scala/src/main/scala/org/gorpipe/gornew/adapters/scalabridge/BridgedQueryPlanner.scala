@@ -72,13 +72,16 @@ class BridgedQueryPlanner(contextOf: () => GorContext) extends QueryPlanner {
       if (r != null && r.step != null) r.step else new Analysis() {}
     }
 
+    // Columns picked and reordered, each row passed on: nothing for old gorpipe to do. NOR rows
+    // too — a pick of columns needs none of the placeholder columns old gorpipe would add.
+    if (oldHeader.described() && !oldHeader.from().contains(null) &&
+        oldHeader.rows() == OldHeader.Rows.PRESERVED) {
+      projection(child, oldHeader, layout, outSchema).foreach(p => return p)
+    }
+
     // A command known to pass each row on, keeping or dropping it, is shown only what it reads
     // and only gives back what it makes; the rest comes from the input as it is.
     if (traceable(oldHeader, nor)) {
-      val carriesAll = !oldHeader.from().contains(null) &&
-        oldHeader.rows() == OldHeader.Rows.PRESERVED
-      // Columns picked and reordered, each row passed on: nothing for old gorpipe to do.
-      if (carriesAll) projection(child, oldHeader, layout, outSchema).foreach(p => return p)
       return new TracedOldCommandExec(child, factory, outSchema, oldHeader, layout,
         oc.commandName() + " " + argsStr, inferred(oc, factory, layout, nor))
     }
