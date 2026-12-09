@@ -239,28 +239,72 @@ public class GorzNativeReadTest {
     }
 
     @Test
+    public void manyScansAtOnceEachReadTheirBlocksInOrder() throws Exception {
+        // Blocks are inflated on a pool every scan shares, several at a time, and must still come
+        // out in file order: each scan here is checked row for row against the old engine while
+        // the others compete for the same threads.
+        Path gorz = writeGorz("shared.gorz", rows(60_000), false, false);
+        Path zstd = writeGorz("shared-zstd.gorz", rows(60_000), true, false);
+        assertTrue(blockCount(gorz) > 10 && blockCount(zstd) > 10);
+        List<String> expected = readWithOldEngine(gorz);
+        List<String> expectedZstd = readWithOldEngine(zstd);
+        var pool = java.util.concurrent.Executors.newFixedThreadPool(6);
+        try {
+            List<java.util.concurrent.Future<Boolean>> runs = new ArrayList<>();
+            for (int i = 0; i < 12; i++) {
+                boolean useZstd = i % 3 == 0;
+                RowModel model = i % 2 == 0 ? RowModels.defaultModel() : new ArrowRowModel();
+                runs.add(pool.submit(() -> useZstd
+                        ? expectedZstd.equals(readNatively(zstd, model))
+                        : expected.equals(readNatively(gorz, model))));
+            }
+            for (var run : runs) assertTrue("a concurrent scan read rows out of order", run.get());
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
+    @Test
+    public void aCorruptBlockPartWayFailsTheScan() throws Exception {
+        // A block inflated on the pool that turns out to be corrupt must fail the scan where it
+        // is reached, not be skipped and not hang the parser waiting for it.
+        Path gorz = writeGorz("corrupt.gorz", rows(40_000), false, false);
+        List<String> lines = Files.readAllLines(gorz, StandardCharsets.ISO_8859_1);
+        assertTrue(lines.size() > 10);
+        String block = lines.get(8);
+        int payload = block.indexOf('\t', block.indexOf('\t') + 1) + 2;
+        lines.set(8, block.substring(0, payload) + "AAAAAAAAAAAAAAAAAAAA");
+        Files.write(gorz, lines, StandardCharsets.ISO_8859_1);
+
+        IllegalStateException failure = org.junit.Assert.assertThrows(IllegalStateException.class,
+                () -> readNatively(gorz, RowModels.defaultModel()));
+        assertEquals("Corrupt GORZ block", failure.getMessage());
+    }
+
+    @Test
     public void aScanAbandonedPartWayLeavesNoInflaterBehind() throws Exception {
-        // Blocks are inflated a little ahead of the parser on a thread of its own. A query that
-        // stops early — top, or a consumer that throws — must not leave that thread reading a
-        // file nobody is listening to.
+        // Blocks are read ahead of the parser on a thread of its own. A query that stops early —
+        // top, or a consumer that throws — must not leave that thread reading a file nobody is
+        // listening to.
         Path gorz = writeGorz("abandoned.gorz", rows(60_000), false, false);
         DataSource src = new GorzNativeDataSource(gorz);
         try (CloseableBatchIterator it = src.partitions().get(0).scan(List.of(),
                 RowModels.defaultModel())) {
-            // Two batches is enough to have started it; the file holds far more.
-            for (int i = 0; i < 2 && it.hasNext(); i++) it.next().close();
+            // Reading ahead starts with the second block, which four batches reach; the file
+            // holds far more.
+            for (int i = 0; i < 4 && it.hasNext(); i++) it.next().close();
             assertTrue("expected the inflater to have started", inflaterThreads() > 0);
         }
         assertEquals("inflater still running after close", 0, inflaterThreads());
     }
 
-    /** How many GORZ inflater threads are alive right now. */
+    /** How many GORZ reading-ahead threads are alive right now; the shared pool's are not counted. */
     private static int inflaterThreads() {
         Thread[] all = new Thread[Thread.activeCount() * 2 + 16];
         int n = Thread.enumerate(all);
         int found = 0;
         for (int i = 0; i < n; i++) {
-            if (all[i] != null && all[i].getName().startsWith("gornew-gorz-inflate")
+            if (all[i] != null && all[i].getName().startsWith("gornew-gorz-read")
                     && all[i].isAlive()) {
                 found++;
             }

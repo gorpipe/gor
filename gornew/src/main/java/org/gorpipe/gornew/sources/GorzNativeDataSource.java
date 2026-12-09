@@ -24,6 +24,11 @@ import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.zip.DataFormatException;
 
 /**
@@ -53,6 +58,14 @@ import java.util.zip.DataFormatException;
  *
  * Blocks are keyed but not indexed here, so the whole file is one sequential partition — the same
  * as a .gorz with no .gori companion.
+ *
+ * <h2>Inflating in parallel</h2>
+ * Inflating is most of the cost of reading this format: on a wide file it took 0.9 of the 1.06
+ * seconds a scan took, on one thread, while the same rows as plain text scanned in 0.35. Blocks are
+ * independent of each other, so they are inflated on a small shared pool, several at a time, and
+ * handed to the parser in file order. One thread still reads the file, since block boundaries are
+ * only found by reading it; it copies each payload out and submits it, and the parser waits on the
+ * blocks in the order they were submitted.
  */
 public final class GorzNativeDataSource implements DataSource, SupportsRangePushdown {
 
@@ -71,6 +84,41 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
      */
     private static final java.util.concurrent.atomic.LongAdder BLOCKS_DECOMPRESSED =
             new java.util.concurrent.atomic.LongAdder();
+
+    /**
+     * How many blocks are inflated at once, across every scan: {@code gornew.gorz.inflateThreads},
+     * by default half the processors, between two and eight. The rest are left for parsing the
+     * blocks and for the query itself; past eight the parser, not inflation, is what a scan waits on.
+     */
+    static final int INFLATE_THREADS = Integer.getInteger("gornew.gorz.inflateThreads",
+            Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors() / 2)));
+
+    /**
+     * The shared inflating pool. Its tasks never wait on anything — a block in, its text out — so
+     * scans sharing it cannot deadlock each other, only queue behind each other.
+     */
+    private static final ExecutorService INFLATE_POOL = Executors.newFixedThreadPool(INFLATE_THREADS, task -> {
+        Thread t = new Thread(task, "gornew-gorz-pool-" + InflaterThreads.NEXT.incrementAndGet());
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static final class InflaterThreads {
+        static final AtomicInteger NEXT = new AtomicInteger();
+    }
+
+    /** Each pool thread's unzippers, one per compression type, since a zlib one holds an Inflater. */
+    private static final ThreadLocal<Unzipper[]> UNZIPPERS = ThreadLocal.withInitial(() -> new Unzipper[2]);
+
+    private static Unzipper unzipperFor(boolean zstd) {
+        Unzipper[] own = UNZIPPERS.get();
+        int i = zstd ? 1 : 0;
+        if (own[i] == null) {
+            own[i] = new Unzipper();
+            own[i].setType(zstd ? CompressionType.ZSTD : CompressionType.ZLIB);
+        }
+        return own[i];
+    }
 
     private final Path path;
     private final Schema schema;
@@ -271,7 +319,6 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         private final int batchRows;
         /** Whether every source column is read, in order, so a line can go into a batch whole. */
         private final boolean wholeLine;
-        private final Unzipper unzipper = new Unzipper();
 
         /** Decompressed block text, reused and grown as blocks demand. */
         private byte[] plain = new byte[64 * 1024];
@@ -283,20 +330,27 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         private int byteCount;
         private int cursor;
 
+        /** The unzipper for blocks inflated on the caller's thread: the first one. */
+        private final Unzipper unzipper = new Unzipper();
+
         /**
-         * Blocks waiting to be parsed, already decompressed.
+         * Blocks on their way to the parser, in file order: each a block being inflated, or
+         * inflated already, on the shared pool.
          *
-         * Inflating a block and parsing its rows are the two halves of reading this format, and
-         * done one after the other they add up: a wide scan spent as long inflating as the whole
-         * plain-text scan takes. The halves are independent — a block decompresses without
-         * knowing anything about the rows of the one before it — so inflating runs a block or two
-         * ahead on a thread of its own and the two halves overlap instead.
+         * Two per inflating thread, so every thread has a block to start on while the parser takes
+         * the one ahead of it. Each holds one block's text — some tens of kilobytes — so the depth
+         * is what reading ahead costs in memory.
          */
-        private final BlockingQueue<Object> ready = new ArrayBlockingQueue<>(2);
-        /** Decompressed buffers the parser has finished with, for the inflater to fill again. */
-        private final BlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(4);
+        private final BlockingQueue<Object> ready = new ArrayBlockingQueue<>(2 * INFLATE_THREADS);
+        /** Text buffers the parser has finished with, for the pool to fill again. */
+        private final BlockingQueue<byte[]> spare = new ArrayBlockingQueue<>(2 * INFLATE_THREADS + 4);
+        /** Payload buffers the pool has finished with, for the reader to copy into again. */
+        private final BlockingQueue<byte[]> spareIn = new ArrayBlockingQueue<>(2 * INFLATE_THREADS + 4);
+        /** Reads the file and hands its blocks to the pool, once a second block is wanted. */
         private Thread inflaterThread;
         private volatile boolean stopping;
+        /** Whether the first block, inflated on the caller's thread, has been loaded. */
+        private boolean firstLoaded;
 
         private final int[] starts;
         private final int[] ends;
@@ -407,18 +461,17 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         /**
          * Makes the next block's rows available. False when there are none left.
          *
-         * The first block is inflated on the caller's thread and starts the inflater afterwards,
-         * so a lookup that reads one block and stops — which is what a range query over a large
-         * file does — never starts a thread or reads ahead of itself.
+         * The first block is inflated on the caller's thread, and reading ahead starts only when a
+         * second is wanted, so a lookup that reads one block and stops — which is what a range
+         * query over a large file does — never starts a thread or reads ahead of itself.
          */
         private boolean loadBlock() {
             if (exhausted) return false;
-            if (inflaterThread == null) {
-                boolean any = inflateNext();
-                if (!any) return false;
-                startInflater();
-                return true;
+            if (!firstLoaded) {
+                firstLoaded = true;
+                return inflateNext();
             }
+            if (inflaterThread == null) startInflater();
             Object next;
             try {
                 next = ready.take();
@@ -435,7 +488,14 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
                 exhausted = true;
                 throw f.cause();
             }
-            Inflated block = (Inflated) next;
+            Inflated block;
+            try {
+                block = ((CompletableFuture<?>) next).thenApply(Inflated.class::cast).join();
+            } catch (CompletionException e) {
+                exhausted = true;
+                throw e.getCause() instanceof RuntimeException r ? r
+                        : new IllegalStateException("Failed to inflate a GORZ block", e.getCause());
+            }
             // The buffer just finished with goes back for the inflater to fill again.
             spare.offer(plain);
             plain = block.data();
@@ -445,13 +505,14 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
         }
 
         private void startInflater() {
-            inflaterThread = new Thread(this::inflateAhead, "gornew-gorz-inflate");
+            inflaterThread = new Thread(this::inflateAhead, "gornew-gorz-read");
             inflaterThread.setDaemon(true);
             inflaterThread.start();
         }
 
         /**
-         * Inflates blocks until the file, the range, or the reader runs out.
+         * Reads blocks until the file, the range, or the reader runs out, and has the pool inflate
+         * each.
          *
          * Handing a block over waits for the parser to have room, which is what keeps the reader
          * from running away with the file; a closed iterator is noticed between attempts rather
@@ -462,18 +523,43 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
             Object terminal = END;
             try {
                 while (!stopping) {
-                    byte[] into = spare.poll();
-                    if (into == null) into = new byte[64 * 1024];
-                    int len = inflateNextInto(into);
-                    if (len == NO_BLOCK) continue;
-                    if (len == NO_MORE) break;
-                    if (!handOver(new Inflated(inflated, len))) return;
+                    int len = lines.next();
+                    if (len < 0) break;
+                    byte[] buf = lines.buffer();
+                    int off = lines.offset();
+                    int payload = payloadStart(buf, off, len);
+                    if (payload < 0) continue;
+                    if (rangeChrom != null) {
+                        int verdict = blockVerdict(buf, off, len);
+                        if (verdict == PAST_RANGE) break;
+                        if (verdict == BEFORE_RANGE) continue;
+                    }
+                    boolean zstd = (buf[payload - 1] & ZSTD) != 0;
+                    // The line buffer is the reader's and is about to be read into again, so the
+                    // payload goes to the pool as a copy of its own.
+                    int size = off + len - payload;
+                    byte[] in = spareIn.poll();
+                    if (in == null || in.length < size) in = new byte[Math.max(size, 64 * 1024)];
+                    System.arraycopy(buf, payload, in, 0, size);
+                    byte[] block = in;
+                    CompletableFuture<Inflated> inflating =
+                            CompletableFuture.supplyAsync(() -> inflateOnPool(block, size, zstd), INFLATE_POOL);
+                    if (!handOver(inflating)) return;
                     if (lastInRange) break;
                 }
             } catch (RuntimeException e) {
                 terminal = new Failed(e);
             }
             handOver(terminal);
+        }
+
+        /** One block, inflated on a pool thread, into a buffer the parser has finished with. */
+        private Inflated inflateOnPool(byte[] in, int size, boolean zstd) {
+            byte[] into = spare.poll();
+            if (into == null) into = new byte[64 * 1024];
+            Inflated out = inflate(unzipperFor(zstd), in, 0, size, into);
+            spareIn.offer(in);
+            return out;
         }
 
         /** Offers to the parser, giving up if the iterator is closed while we wait. */
@@ -488,58 +574,39 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
             return false;
         }
 
-        private static final int NO_BLOCK = -1;
-        private static final int NO_MORE = -2;
-
-        /** Where {@link #inflateNextInto} left the block it inflated. */
-        private byte[] inflated;
-
         /**
-         * Reads one block line and inflates it, reusing {@code into} when it is big enough.
-         *
-         * Returns the decompressed length, {@link #NO_BLOCK} for a line that is not a block — a
-         * stray blank one must not end the scan — or {@link #NO_MORE} at the end of the file or
-         * the range.
+         * The first block, read and inflated on the caller's thread straight into the parser's
+         * buffer, so a lookup that reads one block and stops — which is what a range query over a
+         * large file does — never starts a thread or reads ahead of itself.
          */
-        private int inflateNextInto(byte[] into) {
-            int len = lines.next();
-            if (len < 0) return NO_MORE;
-            byte[] buf = lines.buffer();
-            int off = lines.offset();
-            int payload = payloadStart(buf, off, len);
-            if (payload < 0) return NO_BLOCK;
-            if (rangeChrom != null) {
-                int verdict = blockVerdict(buf, off, len);
-                if (verdict == PAST_RANGE) return NO_MORE;
-                // A block whose last row is before the range starts is not decompressed at all.
-                if (verdict == BEFORE_RANGE) return NO_BLOCK;
-            }
-            if (!typeKnown) {
-                unzipper.setType((buf[payload - 1] & ZSTD) == 0 ? CompressionType.ZLIB : CompressionType.ZSTD);
-                typeKnown = true;
-            }
-            inflated = into;
-            int n = unzipInto(buf, payload, off + len - payload);
-            // A block's rows are text: what is not UTF-8 is read as old gorpipe reads it, U+FFFD.
-            byte[] text = BlockText.wellFormedBlock(inflated, n);
-            if (text != inflated) {
-                inflated = text;
-                n = text.length;
-            }
-            return n;
-        }
-
-        /** The first block, inflated on the caller's thread straight into the parser's buffer. */
         private boolean inflateNext() {
             while (true) {
-                int len = inflateNextInto(plain);
-                if (len == NO_MORE) {
+                int len = lines.next();
+                if (len < 0) {
                     exhausted = true;
                     return false;
                 }
-                if (len == NO_BLOCK) continue;
-                plain = inflated;
-                byteCount = len;
+                byte[] buf = lines.buffer();
+                int off = lines.offset();
+                int payload = payloadStart(buf, off, len);
+                // A line that is not a block — a stray blank one — must not end the scan.
+                if (payload < 0) continue;
+                if (rangeChrom != null) {
+                    int verdict = blockVerdict(buf, off, len);
+                    if (verdict == PAST_RANGE) {
+                        exhausted = true;
+                        return false;
+                    }
+                    // A block whose last row is before the range starts is not decompressed at all.
+                    if (verdict == BEFORE_RANGE) continue;
+                }
+                if (!typeKnown) {
+                    unzipper.setType((buf[payload - 1] & ZSTD) == 0 ? CompressionType.ZLIB : CompressionType.ZSTD);
+                    typeKnown = true;
+                }
+                Inflated block = inflate(unzipper, buf, payload, off + len - payload, plain);
+                plain = block.data();
+                byteCount = block.length();
                 cursor = 0;
                 if (lastInRange) exhausted = true;
                 return true;
@@ -604,28 +671,33 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
             return -1;
         }
 
-        /** Inflates into {@link #inflated}, growing it as the block demands. */
-        private int unzipInto(byte[] buf, int from, int len) {
+        /**
+         * Inflates one block into {@code into}, growing it as the block demands, and makes its
+         * text well-formed UTF-8: what is not is read as old gorpipe reads it, U+FFFD.
+         */
+        private static Inflated inflate(Unzipper unzipper, byte[] buf, int from, int len, byte[] into) {
             BLOCKS_DECOMPRESSED.increment();
             // setInput converts the seven-bit payload back to eight bits in place, which is why the
-            // line buffer is ours to scribble on.
+            // buffer has to be ours to scribble on.
             unzipper.setInput(buf, from, len);
             int total = 0;
             try {
                 while (true) {
                     int read;
-                    while ((read = unzipper.decompress(inflated, total, inflated.length - total)) > 0) {
+                    while ((read = unzipper.decompress(into, total, into.length - total)) > 0) {
                         total += read;
                     }
-                    if (total == inflated.length) {
-                        inflated = Arrays.copyOf(inflated, inflated.length * 2);
+                    if (total == into.length) {
+                        into = Arrays.copyOf(into, into.length * 2);
                     } else {
-                        return total;
+                        break;
                     }
                 }
             } catch (DataFormatException | IOException e) {
                 throw new IllegalStateException("Corrupt GORZ block", e);
             }
+            byte[] text = BlockText.wellFormedBlock(into, total);
+            return text == into ? new Inflated(into, total) : new Inflated(text, text.length);
         }
 
         @Override

@@ -123,6 +123,7 @@ Read data directly without invoking the old gorpipe engine.
 |---|---|
 | `GorFileDataSource` | Plain `.gor` / `.tsv` text; delegates to `TsvFileDataSource` |
 | `GorzFileDataSource` | BGZF-compressed `.gorz`; per-chromosome seek via `.gori` index |
+| `GorzNativeDataSource` | `.gorz` in old gorpipe's format, one compressed block per line keyed by its last row; a range bisects on the keys and skips blocks it cannot hold. Inflating is most of a scan's cost, so blocks are inflated on a shared pool several at a time (`gornew.gorz.inflateThreads`, half the processors, 2..8) and parsed in file order: one thread reads block lines and submits copies of their payloads, and the parser waits on them in order, two per pool thread ahead. The first block is inflated on the caller's thread and reading ahead starts with the second, so a one-block lookup starts no thread. The pool's tasks never wait, so scans sharing it cannot deadlock |
 | `TsvFileDataSource` | Generic tab-delimited reader; supports multi-line headers (`##types`) |
 | `NorFileDataSource` | Decorator over any `DataSource`; forces `schema.genomicOrdered = false`. `nor [-h] <file>` of a local `.gor`, `.tsv`, `.txt` or `.nor` file is read by `GorFileDataSource`, the header as old gorpipe reads it: with `-h` the first line after any `##` lines, `#` or not; without, a first line with no `#` is a row and the columns are `col1`, `col2`, … (`GorFileDataSource.headerless`). Another option, an empty file or header, or a row first after `##` lines is read by old gorpipe. Like every text file gornew reads itself, a row is made to fit the header: a blank line is passed over, a row with fewer cells is given empty ones and cells past the header's are dropped, where old gorpipe passes the line on as it is. The shape of a row shows only as it is read, so it cannot be routed to old gorpipe |
 | `BlockText` | Reads text as bytes, a line at a time, and splits rows on tabs where they lie. Text that is not UTF-8 is read as old gorpipe reads it: each malformed sequence is U+FFFD, the JDK decoder's reading. A `.gor`/`.tsv`/`.nor` line is checked as its end is looked for, so all-ASCII text pays nothing more; a `.gorz` block is checked once inflated, as its file's lines are compressed bytes. A line or block that is not well-formed is re-encoded through the decoder; any reading of a file's first lines (header, NOR detection, MAP's header) is lenient too, where the JDK's buffered reader fails |
@@ -153,6 +154,7 @@ open(path)
   ├─ URL (contains "://") ──────────────────────────────────┐
   ├─ local .gor / .tsv  ──► GorFileDataSource               │
   ├─ local .gorz + BGZF magic  ──► GorzFileDataSource       │
+  ├─ local .gorz, old gorpipe's format ──► GorzNativeDataSource
   └─ everything else  ─────────────────────────────────────►┤
                                                              ▼
                                                PluggableGorDriver
@@ -161,7 +163,8 @@ open(path)
 ```
 
 BGZF detection reads four magic bytes (`0x1f 0x8b 0x08 0x04`) from the file before committing to
-the native path; proprietary-format `.gorz` files fall through to the old driver.
+the native path; a `.gorz` in old gorpipe's own format is read by `GorzNativeDataSource`, unless
+its columns are encoded against a lookup table, which falls through to the old driver.
 
 A GOR or NOR source is read natively only when it names one file, not a dictionary, with no
 option but `-p`, and, for NOR, a file whose first line is a `#` header. Anything else —
