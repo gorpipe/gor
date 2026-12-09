@@ -38,7 +38,10 @@ public interface CsaAuthConfiguration extends Config {
     @Documentation("When no user is configured, authenticate with a system admin's SYS_ app session read from the "
             + "CSA database. Off by default: those sessions belong to human admins, and CSA treats every call made "
             + "with one as that admin's client being active. Configure a user and password instead.")
-    boolean allowSystemSession();
+    default boolean allowSystemSession() {
+        // Only for hand-written implementations; a config built by ConfigManager reads the key above.
+        return false;
+    }
 
     @Key(CONNECT_TIMEOUT_KEY)
     @DefaultValue("5000")
