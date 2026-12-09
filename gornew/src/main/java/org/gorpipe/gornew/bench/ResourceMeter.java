@@ -10,9 +10,8 @@ import java.util.Map;
  * burned.
  *
  * <h2>Why it is not simply a counter read</h2>
- * JDK 21 has {@code getTotalThreadAllocatedBytes}, a JVM-wide cumulative figure that would make
- * half of this class unnecessary. This project targets 17, where the only counters available are
- * per thread — and a per-thread counter is unreadable once its thread has exited. Both engines do
+ * Before Java 21 the only counters available are per thread — and a per-thread counter is
+ * unreadable once its thread has exited. Both engines do
  * their reading on threads the caller does not own: gornew on its executor pool, the old engine on
  * a {@code ReaderThread} that exits when the query does. Reading the threads at the end of a run
  * therefore missed most of what a query cost, and an earlier attempt that summed the absolute
@@ -25,6 +24,14 @@ import java.util.Map;
  * undercount is bounded by one sampling interval of that thread's work. Threads present when the
  * meter started contribute their delta; threads that appeared during the run contribute their whole
  * total.
+ *
+ * <h2>Heap from the JVM's own total</h2>
+ * Sampling still misses a thread that starts and exits between two polls, and old gorpipe's PGOR
+ * runs each chromosome on such a thread: its partitions' reading went almost entirely uncounted,
+ * so a parallel query appeared to cost less than the same query on one thread. Where the JVM keeps
+ * a total over every thread, exited ones included ({@code getTotalThreadAllocatedBytes}, from
+ * Java 21), heap is taken from that, less what the sampler itself allocated. CPU time has no such
+ * total and is still sampled.
  *
  * <h2>What it cannot separate</h2>
  * The sampler excludes itself, but anything else in the JVM active during the window is counted:
@@ -47,11 +54,14 @@ public final class ResourceMeter implements AutoCloseable {
     private final Thread sampler;
     private volatile boolean running = true;
     private long samplerId;
+    /** The JVM's total allocated bytes when the meter started; -1 where it keeps no total. */
+    private final long totalBefore;
 
     private ResourceMeter(ThreadMXBean bean, com.sun.management.ThreadMXBean sun) {
         this.bean = bean;
         this.sun = sun;
         this.cpuSupported = sun != null && bean.isThreadCpuTimeSupported() && bean.isThreadCpuTimeEnabled();
+        this.totalBefore = sun == null ? -1 : totalAllocated(sun);
         if (sun != null) {
             synchronized (lastSeen) {
                 sample(before);
@@ -87,6 +97,11 @@ public final class ResourceMeter implements AutoCloseable {
                 long[] start = before.get(e.getKey());
                 heap += e.getValue()[0] - (start == null ? 0 : start[0]);
                 cpu += e.getValue()[1] - (start == null ? 0 : start[1]);
+            }
+            long total = totalBefore < 0 ? -1 : totalAllocated(sun);
+            if (total >= 0) {
+                long[] samplerSeen = lastSeen.get(samplerId);
+                heap = total - totalBefore - (samplerSeen == null ? 0 : samplerSeen[0]);
             }
         }
         return new Usage(heap, cpuSupported ? cpu : -1);
@@ -144,6 +159,15 @@ public final class ResourceMeter implements AutoCloseable {
                 if (heap[i] > seen[0]) seen[0] = heap[i];
                 if (cpuValue > seen[1]) seen[1] = cpuValue;
             }
+        }
+    }
+
+    /** Bytes allocated by every thread the JVM has run, exited ones included; -1 if not kept. */
+    private static long totalAllocated(com.sun.management.ThreadMXBean sun) {
+        try {
+            return sun.getTotalThreadAllocatedBytes();
+        } catch (UnsupportedOperationException e) {
+            return -1;
         }
     }
 

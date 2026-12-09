@@ -22,10 +22,17 @@ printed and recorded but never compared: its spread across iterations is
 routinely wider than the differences being measured.
 
 Allocation is taken as the *minimum* across iterations rather than the mean.
-Measuring across every thread is what makes the old engine's reader thread and
-gornew's executor pool countable at all, but it also means a background thread
-another case left running is counted too — and contamination only ever adds, so
-the smallest observation is closest to the query's own cost.
+It is read from the JVM's total over every thread, exited ones included
+(`getTotalThreadAllocatedBytes`), which is what makes the old engine's reader
+thread, its PGOR partition threads and gornew's executor pool countable at all.
+Sampling the live threads instead missed any thread that started and exited
+between two samples, and with it most of what a PGOR cost. The total also counts
+a background thread another case left running — and contamination only ever
+adds, so the smallest observation is closest to the query's own cost.
+
+The old engine gets an empty cache directory for every run. It keeps what a PGOR
+partition or a CREATE produced and answers the same query again from there, so
+without that every measured PGOR read back what the warm-up had computed.
 
 ## Commands
 
@@ -51,11 +58,6 @@ Every task takes overrides:
 | `bench.tolerance` | 0.10 | relative allocation change `:bench:report` accepts |
 | `bench.floorMb` | 8 | absolute allocation change it accepts, whatever the percentage |
 | `bench.only` | — | comma-separated case ids to run, instead of the whole corpus |
-
-`pgor-group` is known to be bimodal: its work is spread over four threads and
-the allocation attributed to each run varies, so the same variant has measured
-between 10 and 22 MB with no change to the engine. Read a change there with
-suspicion and repeat the run before believing it.
 
 A regression has to breach both the tolerance and the floor. The floor is there
 because the same query in two JVMs can differ by a few megabytes with no change
@@ -134,11 +136,8 @@ reads back as text, so the typed paths are not exercised and gornew refuses
 arithmetic that old gorpipe would coerce. The `calc` case therefore computes on
 `Pos`, the one column typed from its name in every format.
 
-`pgor-group` is the one case whose `.arrow` variant has a single partition:
-PGOR's chromosome partitioning comes from the old driver, which has no Arrow
-reader, so that variant falls back to the plain native source and runs
-unpartitioned. It is measured anyway — the comparison against the partitioned
-formats is the interesting part.
+`pgor-group` is partitioned by chromosome in every format: a file gornew reads
+itself is split over its own reader, a chromosome at a time.
 
 Generation is seeded per shape, so a given row count always produces
 byte-identical files and a measurement can be repeated. The datasets are large

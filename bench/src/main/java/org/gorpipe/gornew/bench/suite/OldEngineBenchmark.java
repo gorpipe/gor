@@ -33,6 +33,12 @@ import java.util.List;
  * run missed nearly all of it — 100,000 rendered rows appeared to cost 0.3 MB. The meter samples
  * while the query runs, so an exiting thread still contributes what it used.
  *
+ * Each run gets an empty cache directory of its own. Old gorpipe keeps what a PGOR partition, a
+ * CREATE or a nested query produced in its cache directory, the system's temporary directory by
+ * default, and answers the same query again from there: after the warm-up, every measured PGOR
+ * read its partitions' results back instead of computing them, and appeared to cost a fifth of the
+ * same query on one thread. The directory is made before and deleted after the measured window.
+ *
  * The reader thread is also why CPU time is worth having beside wall time here: the old engine
  * overlaps reading with consuming, so its CPU total exceeds its wall clock even on a query that
  * looks single-threaded.
@@ -132,18 +138,22 @@ public final class OldEngineBenchmark {
     /** Runs a group of queries as one measured unit, the way the gornew side does. */
     public Result run(List<String> queries) {
         for (int i = 0; i < warmup; i++) {
-            executeAll(queries);
+            Path cache = freshCache();
+            executeAll(queries, cache);
+            delete(cache);
         }
         List<Long> nanos = new ArrayList<>(iterations);
         List<Long> heap = new ArrayList<>(iterations);
         List<Long> cpu = new ArrayList<>(iterations);
         for (int i = 0; i < iterations; i++) {
+            Path cache = freshCache();
             ResourceMeter meter = ResourceMeter.start();
             long start = System.nanoTime();
-            executeAll(queries);
+            executeAll(queries, cache);
             nanos.add(System.nanoTime() - start);
             ResourceMeter.Usage usage = meter.usage();
             meter.close();
+            delete(cache);
             heap.add(usage.heapBytes());
             cpu.add(usage.cpuNanos());
         }
@@ -153,7 +163,7 @@ public final class OldEngineBenchmark {
     }
 
     /** One iteration: every query, its output written to the file. */
-    private void executeAll(List<String> queries) {
+    private void executeAll(List<String> queries, Path cache) {
         try (OutputStream file = new BufferedOutputStream(Files.newOutputStream(output), 1 << 16)) {
             // The engine closes the stream it writes to when a query finishes; the file stays open
             // for the next query of the iteration.
@@ -163,11 +173,35 @@ public final class OldEngineBenchmark {
             };
             for (String query : queries) {
                 PipeOptions options = new PipeOptions();
-                options.parseOptions(new String[]{query, "-gorroot", projectRoot.toAbsolutePath().toString()});
+                options.parseOptions(new String[]{query, "-gorroot", projectRoot.toAbsolutePath().toString(),
+                        "-cachedir", cache.toString()});
                 new CLIGorExecutionEngine(options, null, null, kept).execute();
             }
         } catch (IOException e) {
             throw new UncheckedIOException("Failed to write " + output, e);
+        }
+    }
+
+    /** An empty cache directory for one run, beside the output. */
+    private Path freshCache() {
+        try {
+            return Files.createTempDirectory(output.getParent(), "oldgor-cache");
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to create a cache directory in " + output.getParent(), e);
+        }
+    }
+
+    private static void delete(Path dir) {
+        try (var paths = Files.walk(dir)) {
+            paths.sorted(Comparator.reverseOrder()).forEach(p -> {
+                try {
+                    Files.deleteIfExists(p);
+                } catch (IOException e) {
+                    throw new UncheckedIOException("Failed to delete " + p, e);
+                }
+            });
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to delete " + dir, e);
         }
     }
 
