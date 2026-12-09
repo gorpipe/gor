@@ -181,7 +181,40 @@ public class PathUtils {
     }
 
     public static String normalize(String uri) {
-        return URI.create(fixFileSchema(convertSlashes(uri))).normalize().toString();
+        String fixed = fixFileSchema(convertSlashes(uri));
+        // Parsing a URI per path is the main cost of loading a large dictionary, so skip it for paths it would
+        // return unchanged.
+        return isPlainNormalPath(fixed) ? fixed : URI.create(fixed).normalize().toString();
+    }
+
+    /**
+     * Is {@code path} a plain path that URI normalization returns unchanged?  That is: no scheme, query, fragment or
+     * escapes, only characters that are legal in a URI path, no empty segments and no "." or ".." segments.
+     * A conservative check, {@code false} only means that the path must be parsed.
+     */
+    static boolean isPlainNormalPath(String path) {
+        int segmentStart = 0;
+        final int length = path.length();
+        for (int i = 0; i <= length; i++) {
+            char c = i < length ? path.charAt(i) : '/';
+            if (c == '/') {
+                int segmentLength = i - segmentStart;
+                if (segmentLength == 0) {
+                    // Empty segment ("//"), allowed only as the leading slash of an absolute path and at the end.
+                    if (i != 0 && i != length) {
+                        return false;
+                    }
+                } else if (path.charAt(segmentStart) == '.'
+                        && (segmentLength == 1 || (segmentLength == 2 && path.charAt(segmentStart + 1) == '.'))) {
+                    return false;
+                }
+                segmentStart = i + 1;
+            } else if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+                    || c == '.' || c == '_' || c == '-' || c == '~' || c == '+' || c == '=' || c == ',' || c == '@')) {
+                return false;
+            }
+        }
+        return true;
     }
 
     public static Path normalize(Path path) {
