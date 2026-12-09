@@ -107,7 +107,8 @@ public final class ScriptExecutor {
             if (Files.exists(cacheFile)) {
                 // Cache hit: register existing file and return
                 org.gorpipe.gornew.sources.NativeSchemaInference.SchemaResult cacheResult;
-                try (java.io.BufferedReader r = Files.newBufferedReader(cacheFile, StandardCharsets.UTF_8)) {
+                try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(
+                        Files.newInputStream(cacheFile), StandardCharsets.UTF_8))) {
                     cacheResult = org.gorpipe.gornew.sources.NativeSchemaInference.readSchema(r,
                             cacheFile.getFileName().toString().endsWith(".gor"));
                 } catch (IOException e) {

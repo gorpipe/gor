@@ -250,7 +250,8 @@ public final class TsvFileDataSource implements DataSource {
             } catch (IOException e) {
                 throw new UncheckedIOException("Failed to open " + path, e);
             }
-            this.lines = new BlockText.ByteLines(in, READ_BUFFER);
+            // Text: a line that is not UTF-8 is read as old gorpipe reads it, U+FFFD for what is not.
+            this.lines = new BlockText.ByteLines(in, READ_BUFFER, true);
             if (offset == 0) {
                 // Header lines were consumed externally for schema inference.
                 for (int i = 0; i < headerLines; i++) {

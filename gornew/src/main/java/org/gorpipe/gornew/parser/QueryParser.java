@@ -410,7 +410,7 @@ public final class QueryParser {
         if (!java.nio.file.Files.isRegularFile(local)) return null;
         String first;
         int pragmas = 0;
-        try (java.io.BufferedReader r = java.nio.file.Files.newBufferedReader(local)) {
+        try (java.io.BufferedReader r = lenientReader(local)) {
             first = r.readLine();
             while (first != null && first.startsWith("##")) {
                 pragmas++;
@@ -448,7 +448,7 @@ public final class QueryParser {
         if (cmd.equals("nor")) {
             java.nio.file.Path local = java.nio.file.Paths.get(inProject(path));
             if (java.nio.file.Files.isRegularFile(local) && !lower.endsWith(".gorz")) {
-                try (java.io.BufferedReader r = java.nio.file.Files.newBufferedReader(local)) {
+                try (java.io.BufferedReader r = lenientReader(local)) {
                     String first = r.readLine();
                     return first != null && !first.startsWith("#");
                 } catch (java.io.IOException | java.io.UncheckedIOException e) {
@@ -745,7 +745,7 @@ public final class QueryParser {
         if (!java.nio.file.Files.isRegularFile(local)) return oldCommand(input, "map", args);
         String first;
         int pragmas = 0;
-        try (java.io.BufferedReader r = java.nio.file.Files.newBufferedReader(local)) {
+        try (java.io.BufferedReader r = lenientReader(local)) {
             first = r.readLine();
             while (first != null && first.startsWith("##")) {
                 pragmas++;
@@ -2198,5 +2198,14 @@ public final class QueryParser {
             }
             throw new IllegalArgumentException("Unexpected token " + tk.type() + " at pos " + tk.pos());
         }
+    }
+
+    /**
+     * A file's lines as old gorpipe reads them: a byte that is not UTF-8 is U+FFFD. The JDK's own
+     * buffered reader fails on one instead, and with it every look at the file's first lines.
+     */
+    private static java.io.BufferedReader lenientReader(java.nio.file.Path file) throws java.io.IOException {
+        return new java.io.BufferedReader(new java.io.InputStreamReader(java.nio.file.Files.newInputStream(file),
+                java.nio.charset.StandardCharsets.UTF_8));
     }
 }

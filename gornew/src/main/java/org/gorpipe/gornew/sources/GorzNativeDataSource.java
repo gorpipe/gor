@@ -519,7 +519,14 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
                 typeKnown = true;
             }
             inflated = into;
-            return unzipInto(buf, payload, off + len - payload);
+            int n = unzipInto(buf, payload, off + len - payload);
+            // A block's rows are text: what is not UTF-8 is read as old gorpipe reads it, U+FFFD.
+            byte[] text = BlockText.wellFormedBlock(inflated, n);
+            if (text != inflated) {
+                inflated = text;
+                n = text.length;
+            }
+            return n;
         }
 
         /** The first block, inflated on the caller's thread straight into the parser's buffer. */

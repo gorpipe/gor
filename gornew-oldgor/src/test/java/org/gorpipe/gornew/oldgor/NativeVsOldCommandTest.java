@@ -211,6 +211,9 @@ public class NativeVsOldCommandTest {
             {"group", "gor nn.gor | group chrom -gc G -min -max -avg -sum -med -std -ic V"},
             {"group", "gor nn.gor | group chrom -gc G -count -dis -set -lis -fc V"},
             {"group", "gor nn.gor | group genome -sum -fc V"},
+            {"select", "gor bad.gor | select Chrom,Pos,W"},
+            {"group", "gor bad.gor | group chrom -gc W -count"},
+            {"rownum", "nor bad.tsv | rownum"},
             {"rownum", "gor in.gor | rownum"},
             {"rownum", "gor in.gor | rownum -gc Word | where rownum > 1"},
             {"rownum", "gor in.gor | where Num > 2 | rownum -gc Word,Num"},
@@ -535,6 +538,13 @@ public class NativeVsOldCommandTest {
         Files.write(root.resolve("enc.tsv"), ("#Word\tA\n" + "x\tcaf\u00e9\n").getBytes(StandardCharsets.UTF_8));
         Files.write(root.resolve("enc.tsv"), new byte[]{'a', 'p', 'p', 'l', 'e', '\t', 'c', (byte) 0xE9, '\n'},
                 java.nio.file.StandardOpenOption.APPEND);
+        // Bytes that are not UTF-8, in a .gor with CRLF line ends and in a NOR file without a
+        // header: old gorpipe reads each as U+FFFD.
+        Files.write(root.resolve("bad.gor"), new byte[]{'#', 'C', 'h', 'r', 'o', 'm', '\t', 'P', 'o', 's', '\t',
+                'W', '\r', '\n', 'c', 'h', 'r', '1', '\t', '1', '\t', 'a', (byte) 0xFF, (byte) 0xFE, 'b', '\r', '\n',
+                'c', 'h', 'r', '1', '\t', '2', '\t', 'a', (byte) 0xC3, '\r', '\n'});
+        Files.write(root.resolve("bad.tsv"), new byte[]{'W', '\t', 'N', '\n', 'x', (byte) 0xE2, (byte) 0x82, '\t',
+                '1', '\n'});
         Files.writeString(root.resolve("nn.gor"), "#Chrom\tPos\tV\tG\n" + "chr1\t1\t5\ta\n"
                 + "chr1\t2\t3,4\ta\n" + "chr1\t3\tx\tb\n" + "chr1\t4\t2\ta\n" + "chr1\t5\tNA\tb\n"
                 + "chr1\t6\t 7\ta\n" + "chr1\t7\tinfo\tc\n" + "chr1\t8\t-Inf\tc\n" + "chr1\t9\tnan\tb\n"

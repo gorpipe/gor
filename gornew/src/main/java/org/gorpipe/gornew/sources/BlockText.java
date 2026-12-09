@@ -52,6 +52,58 @@ public final class BlockText {
         return c;
     }
 
+    /**
+     * Whether {@code [from, to)} of {@code b} is well-formed UTF-8, as the JDK's decoder judges
+     * it: no stray continuation byte, no overlong form, no surrogate, nothing past U+10FFFF, and
+     * no sequence cut short.
+     */
+    public static boolean wellFormedUtf8(byte[] b, int from, int to) {
+        int i = from;
+        while (i < to) {
+            int c = b[i] & 0xff;
+            if (c < 0x80) {
+                i++;
+                continue;
+            }
+            int more;
+            if (c >= 0xC2 && c <= 0xDF) more = 1;
+            else if (c >= 0xE0 && c <= 0xEF) more = 2;
+            else if (c >= 0xF0 && c <= 0xF4) more = 3;
+            else return false;
+            if (i + more >= to) return false;
+            int c1 = b[i + 1] & 0xff;
+            if (c == 0xE0 && c1 < 0xA0 || c == 0xED && c1 > 0x9F
+                    || c == 0xF0 && c1 < 0x90 || c == 0xF4 && c1 > 0x8F) {
+                return false;
+            }
+            for (int k = 1; k <= more; k++) {
+                if ((b[i + k] & 0xC0) != 0x80) return false;
+            }
+            i += more + 1;
+        }
+        return true;
+    }
+
+    /**
+     * {@code [from, to)} as old gorpipe reads text that is not well-formed UTF-8: decoded with the
+     * JDK's decoder, each malformed sequence becoming U+FFFD, and encoded again.
+     */
+    public static byte[] repairedUtf8(byte[] b, int from, int to) {
+        return new String(b, from, to - from, java.nio.charset.StandardCharsets.UTF_8)
+                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    }
+
+    /**
+     * The block {@code [0, len)} of {@code b} itself when it is well-formed UTF-8, which is checked
+     * first for any byte outside ASCII; otherwise a repaired copy, as {@link #repairedUtf8}.
+     */
+    public static byte[] wellFormedBlock(byte[] b, int len) {
+        int i = 0;
+        while (i < len && b[i] >= 0) i++;
+        if (i == len || wellFormedUtf8(b, i, len)) return b;
+        return repairedUtf8(b, 0, len);
+    }
+
     private static int capacityFor(int len) {
         return Math.max(1024, Integer.highestOneBit(len) * 2);
     }
@@ -71,18 +123,33 @@ public final class BlockText {
         private int limit;
         private int lineStart;
         private boolean eof;
+        /** Whether a line that is not well-formed UTF-8 is handed out repaired, as old gorpipe reads it. */
+        private final boolean text;
+        /** The last line, repaired, when it needed to be; null when it is in {@link #buf}. */
+        private byte[] repaired;
 
         public ByteLines(InputStream in, int initialCapacity) {
+            this(in, initialCapacity, false);
+        }
+
+        /**
+         * @param text whether the lines are text to be read as old gorpipe reads it — each
+         *             sequence that is not UTF-8 becoming U+FFFD — rather than bytes handed out
+         *             as they are, as a GORZ file's compressed lines and gornew's own spill files
+         *             are
+         */
+        public ByteLines(InputStream in, int initialCapacity, boolean text) {
             this.in = in;
             this.buf = new byte[initialCapacity];
+            this.text = text;
         }
 
         public byte[] buffer() {
-            return buf;
+            return repaired != null ? repaired : buf;
         }
 
         public int offset() {
-            return lineStart;
+            return repaired != null ? 0 : lineStart;
         }
 
         /**
@@ -90,24 +157,35 @@ public final class BlockText {
          * end is not part of it, as old gorpipe reads a line.
          */
         public int next() {
+            repaired = null;
             while (true) {
+                // Whether the line has a byte outside ASCII, found on the way to its end.
+                int high = 0;
                 for (int i = pos; i < limit; i++) {
-                    if (buf[i] == '\n') {
+                    byte x = buf[i];
+                    if (x == '\n') {
                         lineStart = pos;
                         int len = i - pos;
                         pos = i + 1;
-                        return withoutCr(len);
+                        return checked(withoutCr(len), high);
                     }
+                    high |= x;
                 }
                 if (eof) {
                     if (pos >= limit) return -1;
                     lineStart = pos;
                     int len = limit - pos;
                     pos = limit;
-                    return withoutCr(len);
+                    return checked(withoutCr(len), high);
                 }
                 fill();
             }
+        }
+
+        private int checked(int len, int high) {
+            if (!text || high >= 0 || wellFormedUtf8(buf, lineStart, lineStart + len)) return len;
+            repaired = repairedUtf8(buf, lineStart, lineStart + len);
+            return repaired.length;
         }
 
         private int withoutCr(int len) {

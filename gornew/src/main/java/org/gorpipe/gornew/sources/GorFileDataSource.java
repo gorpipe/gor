@@ -78,7 +78,9 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
     }
 
     private static NativeSchemaInference.SchemaResult inferSchema(Path path) {
-        try (BufferedReader r = Files.newBufferedReader(path, StandardCharsets.UTF_8)) {
+        // Read leniently: a byte that is not UTF-8 is U+FFFD, as old gorpipe reads it, not a failure.
+        try (BufferedReader r = new BufferedReader(new java.io.InputStreamReader(Files.newInputStream(path),
+                StandardCharsets.UTF_8))) {
             return NativeSchemaInference.readSchema(r, isGorFile(path));
         } catch (IOException e) {
             throw new IllegalStateException("Failed to read header from " + path, e);
