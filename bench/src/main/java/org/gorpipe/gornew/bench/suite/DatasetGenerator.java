@@ -92,6 +92,9 @@ public final class DatasetGenerator {
             throw new UncheckedIOException("Failed to create " + dir, e);
         }
         List<Path> out = new ArrayList<>();
+        Path lookup = dir.resolve(LOOKUP);
+        if (!Files.exists(lookup)) writeLookup(lookup);
+        out.add(lookup);
         for (String shape : shapes) {
             Path text = dir.resolve(fileName(shape, "gor"));
             if (!Files.exists(text)) writeText(shape, text);
@@ -104,6 +107,27 @@ public final class DatasetGenerator {
             }
         }
         return out;
+    }
+
+    /** The lookup file MAP cases read, in the data directory beside the datasets. */
+    public static final String LOOKUP = "genes.tsv";
+
+    /**
+     * A lookup of the genes the datasets draw from: GENE0 to GENE4999, every seventh left out so
+     * that some rows find nothing, with a text and a number column. Every fiftieth gene has a
+     * second line, whose values MAP joins to the first's with commas.
+     */
+    private static void writeLookup(Path path) {
+        try (BufferedWriter w = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
+            w.write("#Gene\tDesc\tLen\n");
+            for (int i = 0; i < 5000; i++) {
+                if (i % 7 == 0) continue;
+                w.write("GENE" + i + "\tdesc_gene" + i + "\t" + (i * 13) + "\n");
+                if (i % 50 == 1) w.write("GENE" + i + "\talt_gene" + i + "\t" + (i * 7) + "\n");
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write " + path, e);
+        }
     }
 
     // -----------------------------------------------------------------------

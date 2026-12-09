@@ -68,6 +68,16 @@ public class QueryPlanner {
             PhysicalExpr pe = compileExpr(sel.predicate(), sel.input().schema());
             return new SelectionExec(child, pe);
         }
+        if (logical instanceof org.gorpipe.gornew.logical.MapLookup m) {
+            Schema in = m.input().schema();
+            int[] keys = new int[m.keyCols().size()];
+            for (int i = 0; i < keys.length; i++) keys[i] = in.indexOf(m.keyCols().get(i));
+            @SuppressWarnings("unchecked")
+            java.util.function.Supplier<java.util.Map<String, org.gorpipe.gornew.physical.MapTable.Entry>> table =
+                    (java.util.function.Supplier<java.util.Map<String, org.gorpipe.gornew.physical.MapTable.Entry>>) m.table();
+            return new org.gorpipe.gornew.physical.MapExec(plan(m.input()), m.schema(), keys, table,
+                    m.missing(), m.outNames().size(), m.caseInsensitive());
+        }
         if (logical instanceof org.gorpipe.gornew.logical.ThrowIf t) {
             PhysicalPlan child = plan(t.input());
             PhysicalExpr pe = compileExpr(t.predicate(), t.input().schema());

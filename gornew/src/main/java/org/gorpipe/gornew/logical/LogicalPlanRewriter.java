@@ -61,6 +61,10 @@ public final class LogicalPlanRewriter {
     public static LogicalPlan withChildren(LogicalPlan plan, List<LogicalPlan> children) {
         if (plan instanceof Scan) return plan;
         if (plan instanceof Selection s) return new Selection(children.get(0), s.predicate());
+        if (plan instanceof MapLookup m) {
+            return new MapLookup(children.get(0), m.file(), m.keyCols(), m.outNames(), m.outIdx(),
+                    m.missing(), m.caseInsensitive(), m.table());
+        }
         if (plan instanceof ThrowIf t) {
             return new ThrowIf(children.get(0), t.predicate(), t.message(), t.retriable(), t.source());
         }

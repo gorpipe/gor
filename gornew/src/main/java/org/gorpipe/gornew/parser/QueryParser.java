@@ -87,7 +87,7 @@ public final class QueryParser {
      * sources down, so a step sees the types its input finally has.
      */
     private LogicalPlan oldWhereTypesDiffer(LogicalPlan plan) {
-        if (provisional.isEmpty() && provisionalReplaces.isEmpty()) return plan;
+        if (provisional.isEmpty() && provisionalReplaces.isEmpty() && provisionalMaps.isEmpty()) return plan;
         List<LogicalPlan> kids = plan.children();
         List<LogicalPlan> done = new ArrayList<>(kids.size());
         boolean changed = false;
@@ -105,6 +105,17 @@ public final class QueryParser {
                 alike = false;
             }
             return alike ? p : oldCommand(r.input(), "replace", replaceArgs.get(r.exprs()));
+        }
+        if (p instanceof org.gorpipe.gornew.logical.MapLookup m && provisionalMaps.containsKey(m.table())) {
+            // Old gorpipe matches a key cell as written; gornew only as text it holds as text.
+            Schema in = m.input().schema();
+            for (String k : m.keyCols()) {
+                int i = in.indexOf(k);
+                if (i < 0 || in.field(i).type() != org.gorpipe.gornew.api.DataType.STRING) {
+                    return oldCommand(m.input(), "map", provisionalMaps.get(m.table()));
+                }
+            }
+            return p;
         }
         LogicalExpr e = p instanceof Calc c ? c.expr() : p instanceof Selection s ? s.predicate()
                 : p instanceof org.gorpipe.gornew.logical.ThrowIf t ? t.predicate() : null;
@@ -563,6 +574,7 @@ public final class QueryParser {
             case "calc" -> parseCalc(input, args);
             case "calcifmissing" -> parseCalcs(input, "calcifmissing", args, true);
             case "throwif" -> parseThrowIf(input, args);
+            case "map" -> parseMap(input, args);
             case "replace" -> parseReplace(input, args);
             case "group" -> parseGroup(input, args);
             case "merge" -> parseMerge(input, args);
@@ -579,7 +591,7 @@ public final class QueryParser {
 
     /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
     static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "calcifmissing",
-            "throwif", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
+            "throwif", "map", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
             "sort");
 
     private LogicalPlan oldCommand(LogicalPlan input, String cmd, String args) {
@@ -670,6 +682,143 @@ public final class QueryParser {
             plan = provisionally(new Calc(plan, calcColumnName(cols.get(k), plan.schema()), e), "calc", one);
         }
         return plan;
+    }
+
+    /** The MAP steps built natively while parsing, by their table: old gorpipe's arguments. */
+    private final Map<Object, String> provisionalMaps = new java.util.IdentityHashMap<>();
+
+    /**
+     * {@code map -c <cols> [-m <missing>] [-h] [-n <cols>] [-cis] <file>} of a local text file —
+     * a .gor, .tsv, .txt or .nor, or a CREATE's — on genomic rows, as old gorpipe's MapLookup
+     * answers it. The file's header is read as NOR reads it, -h or -n taking the first line for
+     * the header whatever it starts with. Everything else is old gorpipe's: its other options,
+     * a nested query, NOR rows, a -c column named twice, -n by number, and a file header whose
+     * names old gorpipe would not resolve back alike — one that repeats, case ignored, or is not
+     * a plain name. Whether every key column is text is checked once the types are known.
+     */
+    private LogicalPlan parseMap(LogicalPlan input, String args) {
+        List<String> tokens = splitArgsSimply(bindCreates(args));
+        if (tokens == null || !input.schema().genomicOrdered()) return oldCommand(input, "map", args);
+        String cSpec = null, missing = null, nSpec = null, file = null;
+        boolean header = false, cis = false;
+        for (int i = 0; i < tokens.size(); i++) {
+            String t = tokens.get(i);
+            switch (t) {
+                case "-c", "-m", "-n" -> {
+                    if (i + 1 == tokens.size()) return oldCommand(input, "map", args);
+                    String v = tokens.get(++i);
+                    if (t.equals("-c")) cSpec = v;
+                    else if (t.equals("-n")) nSpec = v;
+                    else missing = v.length() > 1 && v.startsWith("'") && v.endsWith("'") ? v.substring(1, v.length() - 1) : v;
+                }
+                case "-h" -> header = true;
+                case "-cis" -> cis = true;
+                default -> {
+                    if (t.startsWith("-") || file != null) return oldCommand(input, "map", args);
+                    file = t;
+                }
+            }
+        }
+        if (cSpec == null || file == null || file.startsWith("<(") || file.contains("://")) {
+            return oldCommand(input, "map", args);
+        }
+        Schema in = input.schema();
+        List<String> keys;
+        try {
+            keys = org.gorpipe.gornew.logical.ColumnSpecs.resolve(cSpec, in);
+        } catch (RuntimeException notGornews) {
+            return oldCommand(input, "map", args);
+        }
+        if (keys.size() != cSpec.split("[,;]").length || new java.util.HashSet<>(keys).size() != keys.size()) {
+            return oldCommand(input, "map", args);
+        }
+        String lower = file.toLowerCase(java.util.Locale.ROOT);
+        if (NOR_TEXT.stream().noneMatch(lower::endsWith)) return oldCommand(input, "map", args);
+        java.nio.file.Path local;
+        try {
+            local = java.nio.file.Paths.get(inProject(file));
+        } catch (java.nio.file.InvalidPathException notAPath) {
+            return oldCommand(input, "map", args);
+        }
+        if (!java.nio.file.Files.isRegularFile(local)) return oldCommand(input, "map", args);
+        String first;
+        int pragmas = 0;
+        try (java.io.BufferedReader r = java.nio.file.Files.newBufferedReader(local)) {
+            first = r.readLine();
+            while (first != null && first.startsWith("##")) {
+                pragmas++;
+                first = r.readLine();
+            }
+        } catch (java.io.IOException | java.io.UncheckedIOException e) {
+            return oldCommand(input, "map", args);
+        }
+        if (first == null) return oldCommand(input, "map", args);
+        List<String> fileCols;
+        int skip;
+        if (header || nSpec != null || first.startsWith("#")) {
+            if (first.isEmpty()) return oldCommand(input, "map", args);
+            fileCols = List.of((first.startsWith("#") ? first.substring(1) : first).split("\t", -1));
+            skip = pragmas + 1;
+        } else {
+            if (pragmas > 0 || first.isEmpty()) return oldCommand(input, "map", args);
+            int n = first.split("\t", -1).length;
+            fileCols = new ArrayList<>();
+            for (int i = 1; i <= n; i++) fileCols.add("col" + i);
+            skip = 0;
+        }
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (String c : fileCols) {
+            if (!plainColumnName(c) || !seen.add(c.toUpperCase())) return oldCommand(input, "map", args);
+        }
+        int ic = keys.size();
+        if (fileCols.size() <= ic) return oldCommand(input, "map", args);
+        List<String> names = new ArrayList<>();
+        List<Integer> idx = new ArrayList<>();
+        if (nSpec != null) {
+            for (String n : nSpec.split(",", -1)) {
+                int at = -1;
+                for (int i = 0; i < fileCols.size(); i++) if (fileCols.get(i).equalsIgnoreCase(n)) at = i;
+                if (!plainColumnName(n) || at < 0) return oldCommand(input, "map", args);
+                names.add(n);
+                idx.add(at);
+            }
+            if (fileCols.size() - ic < idx.size()) return oldCommand(input, "map", args);
+        } else {
+            for (int i = ic; i < fileCols.size(); i++) {
+                names.add(fileCols.get(i));
+                idx.add(i);
+            }
+        }
+        // The header old gorpipe gives: each name with its odd characters made x, and one the
+        // header has already, case ignored, given x until it is new.
+        java.util.Set<String> used = new java.util.HashSet<>();
+        for (var f : in.fields()) used.add(f.name().toUpperCase());
+        List<String> outNames = new ArrayList<>(names.size());
+        for (String n : names) {
+            String o = calcColumnName(n, Schema.of(List.of()));
+            while (used.contains(o.toUpperCase())) o = o + "x";
+            used.add(o.toUpperCase());
+            outNames.add(o);
+        }
+        int[] outIdx = idx.stream().mapToInt(Integer::intValue).toArray();
+        org.gorpipe.gornew.physical.MapTable table =
+                new org.gorpipe.gornew.physical.MapTable(local, skip, ic, outIdx, cis);
+        org.gorpipe.gornew.logical.MapLookup step = new org.gorpipe.gornew.logical.MapLookup(input,
+                local.toString(), keys, outNames, outIdx, missing, cis, table);
+        if (oldCommands != null) provisionalMaps.put(table, args);
+        return step;
+    }
+
+    /**
+     * A name old gorpipe resolves back to its own column: not a number, which it takes for a
+     * position, and none of the characters its column lists treat specially.
+     */
+    private static boolean plainColumnName(String name) {
+        if (name.isEmpty() || isNumber(name)) return false;
+        for (int i = 0; i < name.length(); i++) {
+            if (",;-*#$[]'\" \t".indexOf(name.charAt(i)) >= 0) return false;
+        }
+        return true;
     }
 
     /** Whether the schema has a column of this name, case ignored, as CALCIFMISSING looks. */

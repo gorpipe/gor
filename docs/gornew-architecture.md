@@ -198,6 +198,7 @@ and `children()`.
 | `Projection` | Keep named columns; SELECT with an option (`-s`, `-t`, `-sort`, `-append`) runs on old gorpipe |
 | `Calc` | Append a computed column, named as old gorpipe's header check names it: `\ / * + - ' $ ; ,` become `x`, and a name the input already has (in any case) is refused — or, with `gor.iterators.allowDuplicateColumns`, has `x` added until it is new. CALC of several columns, and CALCIFMISSING for the columns the input lacks, are one `Calc` per column; an expression reading a column the same step adds is old gorpipe's, as old gorpipe works every expression out against the input |
 | `ThrowIf` | THROWIF: rows pass on untouched until one meets the condition, then the query fails with old gorpipe's `GorDataException` — `-m`'s message or `Gor throw on: <condition>`, the header and the row, `-retriable` marking it for a full retry. Reads only the condition's columns, so where columns nothing after it reads were dropped, the header and row of its failure hold the columns that reach it — old gorpipe's hold the whole row; filters are never moved across it |
+| `MapLookup` | MAP of a local `.gor`, `.tsv`, `.txt` or `.nor` file, or a CREATE's, on genomic rows, with `-c` (one or more columns), `-m`, `-h`, `-n` and `-cis`, as old gorpipe's MapLookup answers it: the key is the `-c` cells joined by tabs (upper-cased with `-cis`), the file's header read as NOR reads it (`-h` or `-n` taking the first line whatever it starts with), a line with fewer cells than the key and the values passed over, and a key on several lines given each value joined by commas. The added columns are text whose type old gorpipe infers, so a step reading one as a number runs on old gorpipe. The file is read when the query first runs (`MapTable`), once, and shared by PGOR's per-chromosome plans. Left to old gorpipe: any other option, a nested query, NOR rows, a `-c` column named twice or that is not text, `-n` by number, and a file header whose names repeat (case ignored) or are not plain names. A value `-n` names past the end of a line that is long enough for the key is empty; old gorpipe fails on it |
 | `Replace` | REPLACE: each named column given its expression's value, worked out from the row as it came in (so columns can swap), in the column's place and under its name, with the expression's type; planned as a CALC per column into a temporary column and a projection that puts each in its place |
 | `Limit` | Stop after N rows |
 | `GroupWindow` | Aggregate within a genomic bin window, as old gorpipe does: numbers pass an empty cell over, text counts it as the empty string, a list keeps each cell as written and a list or set longer than `-len` is cut there and marked `...`; `-ordered`, `-steps` other than 1, `-notruncate` and a `-len` old gorpipe would refuse run on old gorpipe. `-h` is passed over: old gorpipe writes the input's header over the group rows, which no adapter can carry. GROUP of NOR rows, which takes no bin and groups them all, runs on old gorpipe. |
@@ -360,6 +361,7 @@ calls.
 | `ProjectionExec` | Column index reordering |
 | `CalcExec` | Appends a computed column to each batch |
 | `ThrowIfExec` | Passes batches on until a row meets the condition; the rows before it go on, and the failure is raised when more is asked |
+| `MapExec` | Looks each row's key up in the file's `MapTable` and adds the values after its cells; where the input keeps its rows as lines, an output row is the row's line, a tab and the values, handed over whole |
 | `LimitExec` | Stops after N rows across batches |
 | `GroupWindowExec` | Accumulates rows in a genomic bin; emits aggregate on bin change, the bin's groups sorted by their `-gc` values tab-joined as text, as old gorpipe orders them |
 | `AtExtremaExec` | Tracks max/min within a window; emits on window change |
@@ -600,7 +602,8 @@ refined, its entry here is updated rather than a new one added.
        not evaluate an expression: read what the expressions name); commands
        appending columns from the columns their options name (RANK, GRANNO: read the column
        ranked and those grouped by or aggregated; rows PRESERVED but for RANK -rmax and GRANNO
-       -range; COLSPLIT: reads the column split, rows PRESERVED; MAP, MULTIMAP, INSET: read the
+       -range; COLSPLIT: reads the column split, rows PRESERVED; MAP where gornew does not answer
+       it (`MapLookup`), MULTIMAP, INSET: read the
        `-c` columns — INSET FILTERED, or PRESERVED with -b; MAP PRESERVED with -m and without
        -not or -l; neither -ordered nor -cartesian is claimed); SPLIT (reads the columns it splits,
        makes them anew, copies the rest); FIRST, as TOP;

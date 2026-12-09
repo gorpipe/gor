@@ -300,3 +300,11 @@
   shapes: [uniform, wide, longstrings, skewed]
   native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
   models: [heap, arrow, line, oldgor]
+
+- id: map
+  behavior: "every row's Gene looked up in a text file of genes; a seventh of the genes are not
+    there and get -m's value, and some are there twice, their values joined"
+  query: "gor ${DS} | map -c Gene -m NA genes.tsv"
+  shapes: [uniform, skewed]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]

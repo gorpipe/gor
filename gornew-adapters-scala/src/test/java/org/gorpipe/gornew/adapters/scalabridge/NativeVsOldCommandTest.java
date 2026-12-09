@@ -196,6 +196,25 @@ public class NativeVsOldCommandTest {
             {"split", "gor list.gor | split List | select Chrom,Pos,List"},
             {"split", "gor list.gor | split List"},
             {"map", "gor in.gor | map -c Word words.tsv -m none -e"},
+            // MAP of a text file runs natively: a short line passed over, an empty key, values of
+            // a key on two lines joined, -cis, -n, two key columns, a file with no header, and an
+            // added column read as a number after it.
+            {"map", "gor in.gor | map -c Word -m NA lookup.tsv"},
+            {"map", "gor in.gor | map -c Word lookup.tsv"},
+            {"map", "gor in.gor | map -c Word -cis -m 'n a' lookup.tsv"},
+            {"map", "gor in.gor | map -c Word -n Num2 -m NA lookup.tsv"},
+            {"map", "gor in.gor | map -c Word -h -m NA lookup.tsv"},
+            {"map", "gor in.gor | map -c Chrom,Word -m NA pair.tsv"},
+            {"map", "gor in.gor | map -c Word -m NA nh.txt"},
+            {"map", "gor in.gor | map -c Word -m 0 num.tsv | where Len > 4"},
+            {"map", "gor in.gor | map -c Word -m 0 num.tsv | calc y Len*2"},
+            {"map", "gor in.gor | map -c Word -m 0 num.tsv | group chrom -sum -ic Len"},
+            {"map", "gor in.gor | map -c Word -m 0 num.tsv | atmax 100 Len"},
+            {"map", "gor in.gor | map -c Word -m 0 num.tsv | sort 100 -c Len:n"},
+            {"map", "gor in.gor | map -c Num -m NA numkey.tsv"},
+            {"map", "gor in.gor | map -c Word,Word -m NA lookup.tsv"},
+            {"map", "create #l# = nor lookup.tsv; gor in.gor | map -c Word -m NA [#l#]"},
+            {"map", "pgor in.gor | map -c Word -m NA lookup.tsv"},
             {"map", "gor in.gor | map -c Word -n Score words.tsv -b | select Chrom,Pos,Score"},
             {"inset", "gor in.gor | inset -c Word words.tsv -b -not -e"},
             {"inset", "gor in.gor | inset -c Word words.tsv -e | select Chrom,Pos,Word"},
@@ -490,6 +509,16 @@ public class NativeVsOldCommandTest {
         Files.writeString(root.resolve("words.tsv"), "#Word\tScore\tKind\n"
                 + "apple\t1\tfruit\n" + "banana\t2\tfruit\n" + "x\t3\tletter\n" + "apple\t4\tagain\n"
                 + "cherry\t\t\n");
+        // MAP lookups: a short line, an empty key, a key in two cases and on two lines, empty
+        // values; two key columns; no header; a number column; and number keys.
+        Files.writeString(root.resolve("lookup.tsv"), "#Word\tNum2\tTag\n"
+                + "apple\t1\ta\n" + "apple\t2\n" + "\t9\tempty\n" + "Banana\t5\tB\n"
+                + "banana\t6\t\n" + "x\t\tx1\n" + "x\t7\tx2\n");
+        Files.writeString(root.resolve("pair.tsv"), "#Chrom\tWord\tV\n"
+                + "chr1\tapple\t1\n" + "chr2\tapple\t2\n" + "chr2\tx\t3\n");
+        Files.writeString(root.resolve("nh.txt"), "apple\t1\nbanana\t2\n");
+        Files.writeString(root.resolve("num.tsv"), "#Word\tLen\napple\t5\nbanana\t12\nx\t3\n");
+        Files.writeString(root.resolve("numkey.tsv"), "#Num\tN\n1\tone\n-2\tmtwo\n4\tfour\n");
         // in.gor split in two by chromosome, a dictionary of the halves, a tag file, and a NOR
         // file whose first line is no header.
         StringBuilder half1 = new StringBuilder("#Chrom\tPos\tNum\tFrac\tWord\n");
