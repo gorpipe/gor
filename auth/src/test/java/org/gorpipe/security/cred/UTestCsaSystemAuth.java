@@ -19,7 +19,7 @@ import static org.mockito.Mockito.verify;
 /**
  * How the CSA services authenticate themselves. The SYS_ app sessions in the CSA database belong to human
  * system admins, and CSA marks a session as active on every call made with it, so sending one as the system
- * identity blocks that admin's client launch. A service must only do so when explicitly told to.
+ * identity blocks that admin's client launch. Configuring a user avoids it, and the fallback can be turned off.
  */
 public class UTestCsaSystemAuth {
 
@@ -27,28 +27,28 @@ public class UTestCsaSystemAuth {
     private static final String BORROWED_SESSION = "SYS_borrowed";
 
     @Test
-    public void doesNotBorrowAppSessionByDefault() {
+    public void doesNotBorrowAppSessionWhenTurnedOff() {
+        CsaApiService service = serviceWithSystemSession(config(null, null, "false"));
+
+        service.initAuth();
+
+        verify(service, never()).getSystemAppSession();
+        Assert.assertEquals(ENDPOINT + "api/projects/p", service.makeUrl("api/projects/p"));
+    }
+
+    @Test
+    public void configuredUserNeverBorrowsAppSession() {
+        CsaApiService service = serviceWithSystemSession(config("svcUser", "svcPass", null));
+
+        service.initAuth();
+
+        verify(service, never()).getSystemAppSession();
+        Assert.assertEquals(ENDPOINT + "api/projects/p", service.makeUrl("api/projects/p"));
+    }
+
+    @Test
+    public void borrowsAppSessionByDefaultWithoutUser() {
         CsaApiService service = serviceWithSystemSession(config(null, null, null));
-
-        service.initAuth();
-
-        verify(service, never()).getSystemAppSession();
-        Assert.assertEquals(ENDPOINT + "api/projects/p", service.makeUrl("api/projects/p"));
-    }
-
-    @Test
-    public void configuredUserWinsOverAllowedAppSession() {
-        CsaApiService service = serviceWithSystemSession(config("svcUser", "svcPass", "true"));
-
-        service.initAuth();
-
-        verify(service, never()).getSystemAppSession();
-        Assert.assertEquals(ENDPOINT + "api/projects/p", service.makeUrl("api/projects/p"));
-    }
-
-    @Test
-    public void borrowsAppSessionOnlyWhenExplicitlyAllowed() {
-        CsaApiService service = serviceWithSystemSession(config(null, null, "true"));
 
         service.initAuth();
 
@@ -58,15 +58,15 @@ public class UTestCsaSystemAuth {
 
     @Test
     public void emptyUserCountsAsUnset() {
-        CsaApiService notAllowed = serviceWithSystemSession(config("", "", null));
-        notAllowed.initAuth();
-        verify(notAllowed, never()).getSystemAppSession();
-        Assert.assertEquals(ENDPOINT + "api/projects/p", notAllowed.makeUrl("api/projects/p"));
+        CsaApiService turnedOff = serviceWithSystemSession(config("", "", "false"));
+        turnedOff.initAuth();
+        verify(turnedOff, never()).getSystemAppSession();
+        Assert.assertEquals(ENDPOINT + "api/projects/p", turnedOff.makeUrl("api/projects/p"));
 
-        CsaApiService allowed = serviceWithSystemSession(config("", "", "true"));
-        allowed.initAuth();
+        CsaApiService byDefault = serviceWithSystemSession(config("", "", null));
+        byDefault.initAuth();
         Assert.assertEquals(ENDPOINT + "api/projects/p?app_session=" + BORROWED_SESSION,
-                allowed.makeUrl("api/projects/p"));
+                byDefault.makeUrl("api/projects/p"));
     }
 
     @Test

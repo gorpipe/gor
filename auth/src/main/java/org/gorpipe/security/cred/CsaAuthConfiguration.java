@@ -34,13 +34,14 @@ public interface CsaAuthConfiguration extends Config {
     String getPassword();
 
     @Key(ALLOW_SYSTEM_SESSION_KEY)
-    @DefaultValue("false")
+    @DefaultValue("true")
     @Documentation("When no user is configured, authenticate with a system admin's SYS_ app session read from the "
-            + "CSA database. Off by default: those sessions belong to human admins, and CSA treats every call made "
-            + "with one as that admin's client being active. Configure a user and password instead.")
+            + "CSA database. Those sessions belong to human admins, and CSA treats every call made with one as that "
+            + "admin's client being active, so configure a user and password instead. Still on by default, so "
+            + "deployments can be configured before the fallback is turned off.")
     default boolean allowSystemSession() {
         // Only for hand-written implementations; a config built by ConfigManager reads the key above.
-        return false;
+        return true;
     }
 
     @Key(CONNECT_TIMEOUT_KEY)

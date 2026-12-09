@@ -145,6 +145,12 @@ public class CredentialsHelperMain {
             }
 
             @Override
+            public boolean allowSystemSession() {
+                // No CSA database configuration here to read a session from.
+                return false;
+            }
+
+            @Override
             public int getConnectTimeoutMs() {
                 return HttpJsonServiceClient.DEFAULT_CONNECT_TIMEOUT_MS;
             }
