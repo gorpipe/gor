@@ -23,7 +23,7 @@ For the old gorpipe architecture see `docs/architecture.md`.
 
 ```
 gornew/                   Pure-Java core engine (Java 17)
-gornew-adapters-scala/    Scala bridge to old gorpipe command registry (Scala 2.13)
+gornew-adapters-scala/    Bridge to old gorpipe's command registry (Java, calling old gorpipe's Scala API)
 ```
 
 `gornew-adapters-scala` depends on `gornew` and on the old engine's `gortools` module.
@@ -64,7 +64,7 @@ gornew-adapters-scala/    Scala bridge to old gorpipe command registry (Scala 2.
 ┌────────────────────────────▼─────────────────────────────────────────┐
 │  Query Planner  (LogicalPlan → PhysicalPlan)                         │
 │    QueryPlanner (Java, native operators only)                        │
-│    BridgedQueryPlanner (Scala — adds OldCommand → OldAnalysisAdapter)│
+│    BridgedQueryPlanner (bridge — adds OldCommand → OldAnalysisAdapter)│
 └────────────────────────────┬─────────────────────────────────────────┘
                              │
 ┌────────────────────────────▼─────────────────────────────────────────┐
@@ -73,7 +73,7 @@ gornew-adapters-scala/    Scala bridge to old gorpipe command registry (Scala 2.
 │    GroupWindowExec · LimitExec · MergeExec · SortExec · WriteExec    │
 │    JoinExec · VarJoinExec · AtExtremaExec                            │
 │    PartitionedPlanExec  (parallel merge over per-chromosome plans)   │
-│    OldAnalysisAdapter   (Scala — wraps old-engine Analysis step)     │
+│    OldAnalysisAdapter   (bridge — wraps old-engine Analysis step)    │
 └────────────────────────────┬─────────────────────────────────────────┘
                              │  CloseableBatchIterator<RecordBatch>
 ┌────────────────────────────▼─────────────────────────────────────────┐
@@ -487,7 +487,7 @@ writing GOR script text. Used in unit tests and service embeddings.
 
 ---
 
-## Scala Bridge Module (`gornew-adapters-scala/`)
+## Old gorpipe Bridge Module (`gornew-adapters-scala/`)
 
 No subpackages.
 
@@ -505,8 +505,10 @@ input's batches go on unchanged, under the new names, and old gorpipe never sees
 `OldCommandHeaderResolver` asks old gorpipe for a command's output header when the query is
 parsed (see Column Flow and Command Implementations).
 
-The bridge is the only code that knows about old `Analysis` / `GorContext` types. Isolating it in
-a separate Scala module limits the Scala toolchain to that module alone.
+The bridge is the only code that knows about old `Analysis` / `GorContext` types. It is written
+in Java, like the rest of gornew, and calls old gorpipe's Scala classes from Java: `|` as
+`$bar`, a `var` through its `name_$eq` setter, Scala lists through `scala.jdk.javaapi`. The module
+keeps its name; it has no Scala sources and is not compiled with the Scala plugin.
 
 ---
 
@@ -636,7 +638,7 @@ refined, its entry here is updated rather than a new one added.
      What is known about an old command is worked out once, when the query is parsed, and kept
      on the plan in `OldHeader`: the header old gorpipe gave, and — for a described command —
      which input column each output column copies unchanged and which input columns it reads
-     (Scala `OldCommandAdapters` describes them). The schema's types and the column flow
+     (the bridge's `OldCommandAdapters` describes them). The schema's types and the column flow
      (`DescribedOldCommandAdapter`) both come from that one record. A copied column keeps its
      type and identity; a column the command makes — computed or replaced — is text of unknown
      type, since old gorpipe works its type out from the expression. Knowing what an old command
@@ -679,7 +681,7 @@ refined, its entry here is updated rather than a new one added.
    plus whatever it carries that is needed. What a source must deliver is passed to the driver
    reading the data (file, database, object store), which then reads only those columns.
 8. **Old commands describe their headers at parse time.** The parser asks old gorpipe (through an
-   `OldCommandResolver` supplied by the Scala bridge) what header an old command gives, so later
+   `OldCommandResolver` supplied by the bridge) what header an old command gives, so later
    steps can name columns it renamed or added. Types are not stored with that header; they are
    taken from the input each time, since source types can still be inferred after parsing.
 9. **The core does not depend on old gorpipe.** gornew compiles and publishes without it, and
@@ -698,8 +700,8 @@ refined, its entry here is updated rather than a new one added.
 | Both passes | `flow/ColumnFlowAnalyzer` (forward, assigns ids), `flow/PlanFlow` (backward: `liveColumns`, `typedNeeded`, `assumedFromSources`) |
 | Native steps' columns | `LogicalPlan.flow` on each node (`Scan`, `Selection`, `Calc`, `Merge`, ...; the joins share `logical/Joins`) |
 | Old commands' columns | `flow/CommandAdapters.forOldCommand` → `HeaderOnlyAdapter` / `DescribedOldCommandAdapter` for an old command old gorpipe described, else an adapter registered for it, else `OpaqueAdapter` |
-| Old-command header and description | `parser/OldCommandResolver`, `logical/OldHeader`; Scala `OldCommandHeaderResolver`, `OldCommandAdapters` |
-| Finding old gorpipe | `planner/OldEngine` (ServiceLoader); Scala `BridgedOldEngine`, in the CLI distribution's `lib`, the benchmark's and the tests' runtime classpath — not in gornew's POM |
+| Old-command header and description | `parser/OldCommandResolver`, `logical/OldHeader`; the bridge's `OldCommandHeaderResolver`, `OldCommandAdapters` |
+| Finding old gorpipe | `planner/OldEngine` (ServiceLoader); the bridge's `BridgedOldEngine`, in the CLI distribution's `lib`, the benchmark's and the tests' runtime classpath — not in gornew's POM |
 | Pruning to the driver | `optimizer/ColumnPruningRule` → `Scan.withProjection` → `ScanExec` → `DataSource.scan(columns)` |
 | Typing undeclared sources | `QueryParser.inferUndeclaredTypes` → `InferredTypesDataSource` / `DataSource.withTypes` |
 
@@ -770,9 +772,13 @@ All permitted nodes are listed at the interface. Adding a node requires editing 
 declaration — the plan taxonomy is explicit and exhaustive.
 
 **`OldCommand` as a first-class logical node**  
-Unknown parser tokens become `OldCommand` nodes rather than failing. `QueryPlanner` (Java, no
-Scala dep) throws when it sees one; `BridgedQueryPlanner` (Scala) handles them. The Java core
-stays independent of the old engine.
+Unknown parser tokens become `OldCommand` nodes rather than failing. `QueryPlanner` (no old
+engine dependency) throws when it sees one; `BridgedQueryPlanner`, in the bridge module, handles
+them. The core stays independent of the old engine.
+
+**gornew is Java only**  
+Every gornew module, the bridge to old gorpipe included, is written in Java. Old gorpipe's
+commands stay in Scala and are called from Java; no gornew code is Scala.
 
 **Capability markers as interfaces**  
 `SupportsFilterPushdown` etc. are plain interfaces. Optimizer rules use `instanceof` checks — no

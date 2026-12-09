@@ -1,6 +1,5 @@
 plugins {
     id 'gor.java-library'
-    id 'gor.scala-common'
 }
 
 project(':gornew-adapters-scala') {
