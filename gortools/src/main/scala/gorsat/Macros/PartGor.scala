@@ -192,12 +192,13 @@ object PartGor {
     }
     if (first.getTags.nonEmpty) {
       // Entries with tags: partitions follow the tag combinations.
+      // The entry's tags (empty tags already dropped) are the combination; no join and re-split.
       multiTagBucketMap(tags, entries.iterator.map(e => {
         if (e.getTags.isEmpty) {
           throw new GorDataException(s"Dictionary entry has no tags: ${e.getContentRelative}. Check $fileName")
         }
-        e.getTags.mkString(",")
-      }))
+        java.util.Arrays.asList(e.getTags: _*)
+      }), entries.size)(_.asScala.toList)
     } else {
       // Partitions follow the aliases: an entry without one would be partitioned as 'null' and never read.
       entries.find(e => Strings.isNullOrEmpty(e.getAlias)).foreach(e =>
@@ -212,7 +213,7 @@ object PartGor {
 
   def readDictionaryBucketTags(tags: String, numColumns: Int, dictContents: Array[String]): mutable.Map[String, (List[String], Int)] = {
     if (numColumns == 7) {
-      multiTagBucketMap(tags, dictContents.iterator.map(x => x.split("\t")(6)))
+      multiTagBucketMap(tags, dictContents.iterator.map(x => x.split("\t")(6)), dictContents.length)(_.split(',').toList)
     } else {
       bucketMap(tags, dictContents.iterator.map(x => {
         val tempcols = x.split("\t")
@@ -238,6 +239,7 @@ object PartGor {
       count(0) += rowItems.size
     }
     val bucketMap = mutable.HashMap.empty[String, (List[String], Int)]
+    bucketMap.sizeHint(collected.size)
     collected.foreach { case (bucket, (buffer, count)) => bucketMap += (bucket -> (buffer.toList, count(0))) }
     bucketMap
   }
@@ -245,12 +247,20 @@ object PartGor {
   /**
    * Multi-tag buckets: one bucket per distinct tag combination (comma-separated tags), named by its index in the order
    * the combinations first appear.  A combination listed more than once (e.g. one file per chromosome) counts once.
+   * The set and the map are sized up front (at most `size` combinations); the map ends at the same table size as
+   * when grown, so its iteration order is unchanged.
    */
-  private def multiTagBucketMap(tags: String, tagCombinations: Iterator[String]): mutable.Map[String, (List[String], Int)] = {
+  private def multiTagBucketMap[C](tags: String, tagCombinations: Iterator[C], size: Int)
+                                  (items: C => List[String]): mutable.Map[String, (List[String], Int)] = {
     val taglist = tags.split(',').toSet
+    val seen = mutable.HashSet.empty[C]
+    seen.sizeHint(size)
+    val combinations = mutable.ArrayBuffer.empty[C]
+    tagCombinations.foreach(c => if (seen.add(c)) combinations += c)
     val bucketMap = mutable.HashMap.empty[String, (List[String], Int)]
-    tagCombinations.distinct.zipWithIndex.foreach { case (combination, index) =>
-      val rowItems = combination.split(',').toList
+    bucketMap.sizeHint(combinations.size)
+    combinations.iterator.zipWithIndex.foreach { case (combination, index) =>
+      val rowItems = items(combination)
       bucketMap += (index.toString -> (if (tags == "") rowItems else rowItems.filter(taglist.contains), rowItems.size))
     }
     bucketMap
