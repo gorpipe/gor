@@ -24,7 +24,9 @@ import java.util.Set;
  * IN a list of quoted values, FLOAT and INT of a number or text, FLOAT of text with a number for
  * a default, ISINT and ISFLOAT of text, FORM, GFORM and EFORM of a number with a width and a
  * precision written out, text LIKE, RLIKE or ~ a quoted pattern, REPLACE, CONTAINS, LISTADD and
- * LISTHASANY of text, and LISTFILTER of text with a quoted filter of the item and its place. SUBSTR answers alike wherever old gorpipe answers; where old
+ * LISTHASANY of text, LISTFILTER of text with a quoted filter of the item and its place, TRIM,
+ * MD5 and POSOF of text, LEFT and RIGHT of text with a count written out, DECODE of text with its
+ * map written out, MIN and MAX of two numbers or two texts, and ROUND of a number. SUBSTR answers alike wherever old gorpipe answers; where old
  * gorpipe fails — a start past the stop or the end of the text — gornew cuts to what there is.
  * Anything else — another function, '+' joining text, a comparison of text with a number, a
  * quoted value with a backslash, which old gorpipe reads as an escape — is old gorpipe's, which
@@ -40,7 +42,7 @@ final class NativeExpressions {
     private static final Set<String> FUNCTIONS = Set.of("upper", "lower", "len", "substr", "if", "not",
             InFn.NAME, "float", "int", "isint", "isfloat", "form", "gform", "eform",
             MatchFn.LIKE, MatchFn.RLIKE, MatchFn.TILDE, "replace", "contains", "listadd", "listhasany",
-            ListFilterFn.NAME);
+            ListFilterFn.NAME, "trim", "left", "right", "posof", "md5", "decode", "min", "max", "round");
 
     /** Whether the function takes this many arguments, as old gorpipe has it. */
     private static boolean arity(String fn, int n) {
@@ -53,6 +55,7 @@ final class NativeExpressions {
             case "replace" -> n == 3;
             case "listadd", ListFilterFn.NAME -> n == 2 || n == 3;
             case "contains", "listhasany" -> n >= 2;
+            case "left", "right", "posof", "decode", "min", "max" -> n == 2;
             default -> n == 1;
         };
     }
@@ -150,6 +153,22 @@ final class NativeExpressions {
                         && filter.resolveType(ListFilterFn.ITEMS) == DataType.BOOLEAN
                         && !has(filter, x -> mayFail(x, ListFilterFn.ITEMS));
             }
+            // Text, as old gorpipe reads a column of numbers as the text written. LEFT and RIGHT
+            // with a count written out, which old gorpipe fails on when it is negative; DECODE with
+            // its map written out, of at least two items, which old gorpipe refuses otherwise.
+            case "trim", "md5", "posof" -> f.args().stream().allMatch(a -> a.resolveType(in) == DataType.STRING);
+            case "left", "right" -> f.args().get(0).resolveType(in) == DataType.STRING
+                    && f.args().get(1) instanceof Literal n && n.value() instanceof Integer count && count >= 0;
+            case "decode" -> f.args().get(0).resolveType(in) == DataType.STRING
+                    && f.args().get(1) instanceof Literal m && m.value() instanceof String map
+                    && map.split(",", -1).length >= 2;
+            // Two texts or two numbers; old gorpipe refuses a number and text.
+            case "min", "max" -> {
+                DataType a = f.args().get(0).resolveType(in);
+                DataType b = f.args().get(1).resolveType(in);
+                yield a == DataType.STRING ? b == DataType.STRING : a.isNumeric() && b.isNumeric();
+            }
+            case "round" -> f.args().get(0).resolveType(in).isNumeric();
             default -> f.args().get(0).resolveType(in) == DataType.STRING
                     && f.args().stream().skip(1).allMatch(a -> isWhole(a.resolveType(in)));
         };

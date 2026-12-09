@@ -42,14 +42,14 @@ public class OldCommandFlowTest {
                 {"tryhide Word,Nope | select Chrom,Pos,Num", "Chrom,Pos,Num"},
                 // REPLACE, here of what only old gorpipe evaluates, reads the column it replaces, wanted
                 // after it or not.
-                {"replace Word left(Word,1) | select Chrom,Pos,Num", "Chrom,Pos,Num,Word"},
+                {"replace Word reverse(Word) | select Chrom,Pos,Num", "Chrom,Pos,Num,Word"},
                 {"replace Word upper(Frac) | select Chrom,Pos,Word", "Chrom,Pos,Frac,Word"},
                 {"calcifmissing Extra Num+1 | select Chrom,Pos,Extra", "Chrom,Pos,Num"},
                 // A column that is there already is not computed: CALCIFMISSING only renames.
                 {"calcifmissing Num Frac+1 | select Chrom,Pos,Num", "Chrom,Pos,Num"},
                 // Columns reached by number, or the whole row, are not named: everything is read.
                 {"calcifmissing Extra #3 | select Chrom,Pos,Extra", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"},
-                {"replace Word left(#rc,1) | select Chrom,Pos,Word", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"},
+                {"replace Word reverse(#rc) | select Chrom,Pos,Word", "Chrom,Pos,Num,Frac,Word,1000G_AF,gnomAD.AF"},
                 // A name that is not a plain word is still found in the expression.
                 {"calcifmissing Extra 1000G_AF+1 | select Chrom,Pos,Extra", "Chrom,Pos,1000G_AF"},
                 {"replace Word gnomAD.AF | select Chrom,Pos,Word", "Chrom,Pos,Word,gnomAD.AF"},
@@ -95,7 +95,7 @@ public class OldCommandFlowTest {
         Path root = fixture();
         try (SimpleContext ctx = new SimpleContext(root, 1, "oldflow")) {
             for (String step : List.of("hide Word | where Num > 2",
-                    "replace Word left(Word,1) | where Num > 2",
+                    "replace Word reverse(Word) | where Num > 2",
                     "calcifmissing Extra 1 | where Num > 2")) {
                 LogicalPlan plan = parse(ctx, root, "gor in.gor | " + step);
                 Scan scan = scan(plan);
@@ -109,7 +109,7 @@ public class OldCommandFlowTest {
     public void anOldCommandStaysDescribedOnceColumnsBeforeItAreDropped() throws IOException {
         Path root = fixture();
         try (SimpleContext ctx = new SimpleContext(root, 1, "oldflow")) {
-            for (String step : List.of("replace Word left(Word,1) | select Chrom,Pos,Word",
+            for (String step : List.of("replace Word reverse(Word) | select Chrom,Pos,Word",
                     "hide Word | select Chrom,Pos,Num",
                     "calcifmissing Extra Num+1 | select Chrom,Pos,Extra")) {
                 LogicalPlan optimized = org.gorpipe.gornew.optimizer.Optimizer.defaults()

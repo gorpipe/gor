@@ -97,6 +97,12 @@ public class NativeVsOldCommandTest {
             {"calc", "gor in.gor | calc x replace(Word, 'a', 'AA') | calc y listadd(x, Word, ';')"},
             {"calc", "gor in.gor | calc l listadd(Word, 'pear') | calc x if(listhasany(l, 'PEAR,x'), 1, 0) | calc y if(listhasany(l, 'apple', 'Pear'), 1, 0)"},
             {"where", "gor in.gor | where contains(Word, 'AN') or listhasany(Word, 'cherry')"},
+            // TRIM, LEFT, RIGHT, POSOF, MD5 and DECODE of text; MIN and MAX of two numbers, an empty
+            // cell 0 in a whole number and NaN in a double, or of two texts; ROUND of a number.
+            {"calc", "gor in.gor | calc t ' ' + Word + ' ' | calc a trim(t) | calc b left(Word, 3) | calc c right(Word, 2) | calc d posof(Word, 'an') | calc e md5(Word)"},
+            {"calc", "gor in.gor | calc a decode(Word, 'apple, A ,banana,B') | calc b decode(Word, 'x,1,none')"},
+            {"calc", "gor in.gor | calc a min(Num, 3) | calc b max(Frac, Num) | calc c max(Word, 'b') | calc d min(Pos, 2.5) | calc e round(Frac * 1.5) | calc f round(Num)"},
+            {"where", "gor in.gor | where max(Num, 1) > 3 or left(Word, 1) = 'c'"},
             // LISTFILTER of a list's items and places, split by a comma, by each character, and
             // with empty items between and after.
             {"calc", "gor in.gor | calc l listadd(Word, ',a,,b,') | calc x listfilter(l, 'x != \"\" and i > 1') | calc y listfilter(Word, 'x in (\"a\",\"n\") or i = 1', '')"},

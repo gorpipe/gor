@@ -29,6 +29,15 @@ public final class FunctionRegistry {
         register(TextFn.listAdd());
         register(TextFn.listHasAny());
         register(new ListFilterFn());
+        register(StringFn.trim());
+        register(StringFn.left());
+        register(StringFn.right());
+        register(StringFn.posOf());
+        register(StringFn.md5());
+        register(StringFn.decode());
+        register(MinMaxFn.min());
+        register(MinMaxFn.max());
+        register(new RoundFn());
     }
 
     private FunctionRegistry() {}

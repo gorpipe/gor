@@ -250,6 +250,43 @@ public class ArithAndCalcTest {
         }
     }
 
+    @Test
+    public void textFunctionsAnswerAsOldGorpipeDoes() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        // MD5 as old gorpipe writes it: the digest's magnitude in base 26.
+        assertEquals(List.of("chr\t1\t3\ta b\t11f7hm1jeo43jj64obo3h3e8gpl3\tx"),
+                run(ctx, "gor sample.gor | top 1 | calc a left(Chrom, 3) | calc b right(Chrom, 1) | calc c posof(Chrom, '1') "
+                        + "| calc d trim('  a b ') | calc e md5(Ref) | calc f decode(Ref, 'A,x, C , y ,z') | select a,b,c,d,e,f"));
+        // DECODE trims its items; an odd one out is the answer when nothing matches.
+        assertEquals(List.of("x", "y", "z"), run(ctx, "gor sample.gor | top 3 | calc f decode(Ref, 'A,x, C , y ,z') | select f"));
+        assertEquals(List.of("-1\t9c9c5amjfc5a991bkm8dhc8mdjg\tchr1"),
+                run(ctx, "gor sample.gor | top 1 | calc a posof(Ref, 'Q') | calc b md5('') | calc c left(Chrom, 99) | select a,b,c"));
+    }
+
+    @Test
+    public void leftAndRightFailOnANegativeCountAsOldGorpipeDoes() {
+        var text = new org.gorpipe.gornew.api.StringColumn(new String[]{"abc"});
+        var negative = new org.gorpipe.gornew.api.IntColumn(new int[]{-1});
+        for (var fn : List.of(org.gorpipe.gornew.functions.StringFn.left(), org.gorpipe.gornew.functions.StringFn.right())) {
+            try {
+                fn.evaluate(List.of(text, negative), 1);
+                org.junit.Assert.fail(fn.name() + " took a negative count");
+            } catch (IllegalArgumentException expected) {
+                // as old gorpipe
+            }
+        }
+    }
+
+    @Test
+    public void minMaxAndRoundAreTypedAsOldGorpipeTypesThem() {
+        var ctx = ctxFor(TestSources.sampleGor());
+        // Two whole numbers an int, a whole number and a double a double; two texts compared as text.
+        // ROUND rounds half up.
+        assertEquals(List.of("100\t2.5\tB\t33\t-2", "150\t2.5\tC\t67\t-2"),
+                run(ctx, "gor sample.gor | top 2 | calc a min(Pos, 150) | calc b min(Pos, 2.5) | calc c max(Ref, 'B') "
+                        + "| calc d round(Pos / 3.0) | calc e round(-2.5) | select a,b,c,d,e"));
+    }
+
     private static List<String> run(ExecutionContext ctx, String query) {
         var logical = new QueryParser(ctx).parse(query);
         var optimized = Optimizer.defaults().optimize(logical);

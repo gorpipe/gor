@@ -447,7 +447,8 @@ through unchanged.
 
 Native: `upper`, `lower`, `len`, `substr`, `if`, `not`, `in`, `float`, `int`, `isint`,
 `isfloat`, `form`, `gform`, `eform`, `like`, `rlike`, `~`, `replace`, `contains`, `listadd`,
-`listhasany`, `listfilter` — each only where `NativeExpressions` finds it answers as old gorpipe
+`listhasany`, `listfilter`, `trim`, `left`, `right`, `posof`, `md5`, `decode`, `min`, `max`,
+`round` — each only where `NativeExpressions` finds it answers as old gorpipe
 does (see **CALC and WHERE** above). Any other old gorpipe `CalcLib` function, or a native one
 outside those bounds, runs on old gorpipe through an `OldCommand` step.
 
