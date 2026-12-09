@@ -100,6 +100,25 @@ final class LineSeek {
     }
 
     /** Whether the line at {@code lineStart} sorts before {@code (chrom, pos)}. */
+    /**
+     * Orders a chromosome name in {@code [from, to)} of {@code line} against {@code target} as
+     * this search does — as text, byte by byte — which is the order old gorpipe's seek takes a
+     * file to be in: negative when the line's sorts first.
+     *
+     * A reader that has sought into a file uses it to tell, from the first row it meets, that
+     * its chromosome is not in the file at all: the search lands where the chromosome would be,
+     * and a row there whose chromosome sorts after it means there is none.
+     */
+    static int compareChrom(byte[] line, int from, int to, byte[] target) {
+        int n = Math.min(to - from, target.length);
+        for (int i = 0; i < n; i++) {
+            int a = line[from + i] & 0xff;
+            int b = target[i] & 0xff;
+            if (a != b) return a - b;
+        }
+        return (to - from) - target.length;
+    }
+
     private static boolean before(FileChannel channel, long lineStart, byte[] chrom, int pos,
                                   ByteBuffer buffer) throws IOException {
         buffer.clear();

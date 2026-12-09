@@ -625,16 +625,19 @@ public final class GorzNativeDataSource implements DataSource, SupportsRangePush
          * the blocks after this one are as well — this one still has to be read, since its
          * earlier rows may fall inside.
          *
-         * Chromosomes are compared by name only for equality, never for order: the file's
-         * chromosome order is its own, so leaving the range's chromosome is recognised by having
-         * been in it, not by deciding which name sorts first.
+         * Before the range's chromosome is reached, a block of another one is passed over if its
+         * chromosome sorts first, and ends the scan if it sorts after: the bisection lands where
+         * the chromosome would be, in the text order old gorpipe's seek takes a file to be in, so
+         * a later one there means the file has none. A block holds rows of one chromosome, as the
+         * format writes them, so its key's chromosome is all of its rows'.
          */
         private int blockVerdict(byte[] buf, int off, int len) {
             int end = off + len;
             int chromEnd = off;
             while (chromEnd < end && buf[chromEnd] != '\t') chromEnd++;
             if (!sameChrom(buf, off, chromEnd)) {
-                return insideChrom ? PAST_RANGE : BEFORE_RANGE;
+                if (insideChrom) return PAST_RANGE;
+                return LineSeek.compareChrom(buf, off, chromEnd, rangeChrom) > 0 ? PAST_RANGE : BEFORE_RANGE;
             }
             insideChrom = true;
             int pos = 0;

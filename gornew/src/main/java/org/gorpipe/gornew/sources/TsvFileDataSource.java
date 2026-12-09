@@ -189,6 +189,8 @@ public final class TsvFileDataSource implements DataSource {
         private final int rangeStop;
         /** Whether the range's chromosome has been seen, so leaving it means the end. */
         private boolean insideChrom;
+        /** The range's chromosome as bytes, to order rows against it. */
+        private final byte[] rangeChromBytes;
         /** Set once the scan has passed the end of the range. */
         private boolean pastRange;
 
@@ -204,6 +206,7 @@ public final class TsvFileDataSource implements DataSource {
             this.rangeChrom = rangeChrom;
             this.rangeStart = rangeStart;
             this.rangeStop = rangeStop;
+            this.rangeChromBytes = rangeChrom == null ? null : rangeChrom.getBytes(StandardCharsets.UTF_8);
             this.starts = new int[schema.size()];
             this.ends = new int[schema.size()];
             open(rangeChrom == null ? 0 : seekOffset());
@@ -269,13 +272,23 @@ public final class TsvFileDataSource implements DataSource {
          *
          * Rows are ordered, so a position past the end of the range means the rest of the
          * chromosome is too, and a chromosome that changes after the range's own has been seen
-         * means the file is done. Chromosomes are compared for equality only: which name sorts
-         * first is the bisection's business, not this loop's.
+         * means the file is done.
+         *
+         * Before the range's chromosome is reached, a row of another one is passed over if its
+         * chromosome sorts first, and ends the scan if it sorts after: the bisection lands where
+         * the chromosome would be, in the text order old gorpipe's seek takes a file to be in, so
+         * a later one there means the file has none. Without that, a PGOR partition for a
+         * chromosome the file does not hold read on to the end of the file. The bisection may
+         * land a line or two early, on the last rows of the chromosome before, which is why a row that
+         * sorts first is passed over rather than taken to mean the same.
          */
         private int rowVerdict() {
             int from = starts[0];
             int to = ends[0];
-            if (!sameChrom(from, to)) return insideChrom ? PAST_RANGE : BEFORE_RANGE;
+            if (!sameChrom(from, to)) {
+                if (insideChrom) return PAST_RANGE;
+                return LineSeek.compareChrom(line, from, to, rangeChromBytes) > 0 ? PAST_RANGE : BEFORE_RANGE;
+            }
             insideChrom = true;
             int pos = 0;
             for (int i = starts[1]; i < ends[1]; i++) {
