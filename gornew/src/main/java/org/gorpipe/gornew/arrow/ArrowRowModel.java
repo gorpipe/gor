@@ -982,37 +982,4 @@ public final class ArrowRowModel implements RowModel {
         }
     }
 
-    /** True when the range spells "true", case-insensitively. */
-    private static boolean isTrue(CharSequence line, int from, int to) {
-        if (to - from != 4) return false;
-        return (line.charAt(from) | 0x20) == 't'
-                && (line.charAt(from + 1) | 0x20) == 'r'
-                && (line.charAt(from + 2) | 0x20) == 'u'
-                && (line.charAt(from + 3) | 0x20) == 'e';
-    }
-
-    /** Range-parsing counterpart of {@link #parseIntegral(String)}. */
-    private static long parseIntegral(CharSequence line, int from, int to) {
-        try {
-            return Long.parseLong(line, from, to, 10);
-        } catch (NumberFormatException notAnInteger) {
-            return parseIntegral(line.subSequence(from, to).toString());
-        }
-    }
-
-    /**
-     * Parses an integer column's text, accepting a decimal rendering such as "42.0" — a LONG that
-     * travelled through a double-backed column arrives in that form. Real fractions are an error.
-     */
-    private static long parseIntegral(String text) {
-        try {
-            return Long.parseLong(text);
-        } catch (NumberFormatException notAnInteger) {
-            double d = Double.parseDouble(text);
-            if (d != Math.rint(d) || Double.isInfinite(d)) {
-                throw new NumberFormatException("Not an integer value for an integral column: " + text);
-            }
-            return (long) d;
-        }
-    }
 }

@@ -382,12 +382,7 @@ public final class MergeExec implements PhysicalPlan {
                 if (t == DataType.DOUBLE) return v.getDouble(row);
             }
             String s = v.getString(row);
-            if (s == null || s.isEmpty()) return Double.NaN;
-            try {
-                return Double.parseDouble(s);
-            } catch (NumberFormatException e) {
-                throw new IllegalArgumentException("MERGE -c: '" + s + "' is not a number", e);
-            }
+            return org.gorpipe.gornew.api.CellValues.orFail(s, () -> "MERGE -c: '" + s + "' is not a number");
         }
 
         /** The batches {@link #tieA} and {@link #tieB} were read from. */

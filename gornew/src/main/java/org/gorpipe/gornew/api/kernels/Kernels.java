@@ -268,7 +268,7 @@ public final class Kernels {
             for (int i = from; i < to; i++) {
                 if (column.isNull(i)) continue;
                 // As old gorpipe's GROUP: a cell it reads no number from is passed over.
-                double d = org.gorpipe.gornew.api.AsciiDoubles.asOldGorpipe(column, i);
+                double d = org.gorpipe.gornew.api.CellValues.forAggregate(column, i);
                 if (Double.isNaN(d)) continue;
                 total += d;
                 if (count == 0) {

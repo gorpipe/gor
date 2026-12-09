@@ -224,13 +224,8 @@ public final class SortExec implements PhysicalPlan {
      * path ({@link #numericKey}). Non-numeric text sorts as 0.
      */
     private static double toDouble(Object v) {
-        if (v == null) return Double.NaN;
         if (v instanceof Number n) return n.doubleValue();
-        try {
-            return Double.parseDouble(v.toString());
-        } catch (NumberFormatException e) {
-            return 0;
-        }
+        return org.gorpipe.gornew.api.CellValues.forNumericSort(v == null ? null : v.toString());
     }
 
     /** The row indexes of {@code buf} in sorted order. */
@@ -1010,11 +1005,8 @@ public final class SortExec implements PhysicalPlan {
         /** The cell as a numeric sort reads it: NaN when empty, 0 when not a number. */
         double numericKey(int c) {
             if (isNull(c)) return Double.NaN;
-            try {
-                return Double.parseDouble(new String(row, starts[c], ends[c] - starts[c], StandardCharsets.UTF_8));
-            } catch (NumberFormatException notANumber) {
-                return 0;
-            }
+            return org.gorpipe.gornew.api.CellValues.forNumericSort(
+                    new String(row, starts[c], ends[c] - starts[c], StandardCharsets.UTF_8));
         }
 
         void writeTo(RowModel.BatchBuilder builder, int dstRow) {

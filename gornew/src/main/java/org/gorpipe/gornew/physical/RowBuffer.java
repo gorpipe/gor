@@ -275,11 +275,16 @@ final class RowBuffer {
         if (from >= to) return 0;
         boolean negative = block[from] == '-';
         int k = negative || block[from] == '+' ? from + 1 : from;
+        // Past 18 digits a long can overflow, which the rule makes an error instead.
+        if (to - k > 18) {
+            return org.gorpipe.gornew.api.CellValues.integral(new String(block, from, to - from,
+                    java.nio.charset.StandardCharsets.UTF_8));
+        }
         long value = 0;
         for (; k < to; k++) {
             int digit = block[k] - '0';
             if (digit < 0 || digit > 9) {
-                return parseIntegral(new String(block, from, to - from,
+                return org.gorpipe.gornew.api.CellValues.integral(new String(block, from, to - from,
                         java.nio.charset.StandardCharsets.UTF_8));
             }
             value = value * 10 + digit;
@@ -492,7 +497,7 @@ final class RowBuffer {
     }
 
     long getLong(int col, int row) {
-        if (asText[col]) return parseIntegral(textValue(col, row));
+        if (asText[col]) return org.gorpipe.gornew.api.CellValues.integral(textValue(col, row));
         return ((long[]) columns[col])[row];
     }
 
@@ -552,23 +557,6 @@ final class RowBuffer {
         starts[row] = from;
         starts[row + 1] = from + written;
         textUsed[col] = from + written;
-    }
-
-    /**
-     * An integral column may be handed a decimal rendering — a value that travelled through a
-     * double column arrives as "42.0" — which is accepted, while a real fraction is not.
-     */
-    private static long parseIntegral(String text) {
-        try {
-            return Long.parseLong(text);
-        } catch (NumberFormatException notAnInteger) {
-            double d = Double.parseDouble(text);
-            if (d != Math.rint(d) || Double.isInfinite(d)) {
-                throw new NumberFormatException(
-                        "Not an integer value for an integral column: " + text);
-            }
-            return (long) d;
-        }
     }
 
     /** The key value of a genomic row: its position, as a long. */

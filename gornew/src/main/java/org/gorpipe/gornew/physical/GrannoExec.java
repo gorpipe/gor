@@ -300,7 +300,7 @@ public final class GrannoExec implements PhysicalPlan {
                     ns[i]++;
                     continue;
                 }
-                double d = v.isNull(r) ? Double.NaN : AsciiDoubles.asOldGorpipe(v, r);
+                double d = org.gorpipe.gornew.api.CellValues.forAggregate(v, r);
                 if (Double.isNaN(d)) continue;
                 if (collectLists) {
                     double[] l = fList[i];

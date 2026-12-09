@@ -420,7 +420,7 @@ public final class ArrowColumns {
 
         @Override
         public int getInt(int i) {
-            return (int) getLong(i);
+            return org.gorpipe.gornew.api.CellValues.toInt(getLong(i));
         }
 
         @Override
@@ -473,6 +473,9 @@ public final class ArrowColumns {
             if (end == start) return 0;
             boolean negative = data.getByte(start) == '-';
             int p = negative || data.getByte(start) == '+' ? start + 1 : start;
+            // Past 18 digits a long can overflow, which the rule turns into an error rather than a
+            // different number.
+            if (end - p > 18) return parseIntegralText(i);
             long value = 0;
             for (; p < end; p++) {
                 int digit = data.getByte(p) - '0';
@@ -517,23 +520,9 @@ public final class ArrowColumns {
                     && (data.getByte(start + 3) | 0x20) == 'e';
         }
 
-        /**
-         * An integral column may be handed a decimal rendering — a value that travelled through a
-         * double column arrives as "42.0" — which is accepted, while a real fraction is not. Same
-         * rule as the heap model applies when it parses at read time.
-         */
+        /** An integral column's text, by {@link org.gorpipe.gornew.api.CellValues#integral}. */
         private long parseIntegralText(int i) {
-            String s = asString(i);
-            try {
-                return java.lang.Long.parseLong(s);
-            } catch (NumberFormatException notAnInteger) {
-                double d = java.lang.Double.parseDouble(s);
-                if (d != Math.rint(d) || java.lang.Double.isInfinite(d)) {
-                    throw new NumberFormatException(
-                            "Not an integer value for an integral column: " + s);
-                }
-                return (long) d;
-            }
+            return org.gorpipe.gornew.api.CellValues.integral(asString(i));
         }
 
         private String asString(int i) {

@@ -370,14 +370,9 @@ public final class AtExtremaExec implements PhysicalPlan {
                 return v.getDouble(curRow);
             }
             String text = v.getString(curRow).trim();
-            if (text.isEmpty()) return Double.NaN;
-            try {
-                return Double.parseDouble(text);
-            } catch (NumberFormatException e) {
-                throw new IllegalArgumentException((isMax ? "ATMAX" : "ATMIN") + ": '" + text
-                        + "' in column " + curBatch.schema().field(targetCol).name()
-                        + " is not a number; use -s to compare as text");
-            }
+            return org.gorpipe.gornew.api.CellValues.orFail(text, () -> (isMax ? "ATMAX" : "ATMIN") + ": '" + text
+                    + "' in column " + curBatch.schema().field(targetCol).name()
+                    + " is not a number; use -s to compare as text");
         }
     }
 }

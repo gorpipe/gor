@@ -206,7 +206,7 @@ public final class LineColumn implements ColumnVector {
 
     @Override
     public int getInt(int i) {
-        return (int) getLong(i);
+        return org.gorpipe.gornew.api.CellValues.toInt(getLong(i));
     }
 
     @Override
@@ -216,12 +216,15 @@ public final class LineColumn implements ColumnVector {
         if (len == 0) throw new NumberFormatException("Empty value for an integral column");
         boolean negative = block[from] == '-';
         int k = negative || block[from] == '+' ? 1 : 0;
+        // Past 18 digits a long can overflow, which the rule turns into an error rather than a
+        // different number.
+        if (len - k > 18) return org.gorpipe.gornew.api.CellValues.integral(getString(i));
         long value = 0;
         for (; k < len; k++) {
             int digit = block[from + k] - '0';
             // Not a plain integer — a decimal rendering of a whole number, say — so let the
             // slower route decide whether it is acceptable.
-            if (digit < 0 || digit > 9) return parseIntegral(getString(i));
+            if (digit < 0 || digit > 9) return org.gorpipe.gornew.api.CellValues.integral(getString(i));
             value = value * 10 + digit;
         }
         return negative ? -value : value;
@@ -236,27 +239,7 @@ public final class LineColumn implements ColumnVector {
     @Override
     public boolean getBoolean(int i) {
         int from = start(i);
-        if (length(i) != 4) return false;
-        return (block[from] | 0x20) == 't'
-                && (block[from + 1] | 0x20) == 'r'
-                && (block[from + 2] | 0x20) == 'u'
-                && (block[from + 3] | 0x20) == 'e';
+        return org.gorpipe.gornew.api.CellValues.isTrue(block, from, from + length(i));
     }
 
-    /**
-     * An integral column may be handed a decimal rendering — a value that travelled through a
-     * double column arrives as "42.0" — which is accepted, while a real fraction is not.
-     */
-    private static long parseIntegral(String text) {
-        try {
-            return Long.parseLong(text);
-        } catch (NumberFormatException notAnInteger) {
-            double d = Double.parseDouble(text);
-            if (d != Math.rint(d) || Double.isInfinite(d)) {
-                throw new NumberFormatException(
-                        "Not an integer value for an integral column: " + text);
-            }
-            return (long) d;
-        }
-    }
 }

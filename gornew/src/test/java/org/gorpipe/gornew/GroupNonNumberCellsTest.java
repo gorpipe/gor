@@ -54,12 +54,12 @@ public class GroupNonNumberCellsTest {
 
     @Test
     public void textIsReadAsOldGorpipeReadsIt() {
-        assertEquals(2.0, AsciiDoubles.asOldGorpipe(" 2 "), 0);
-        assertEquals(100.0, AsciiDoubles.asOldGorpipe("1e2"), 0);
-        assertEquals(Double.POSITIVE_INFINITY, AsciiDoubles.asOldGorpipe("info"), 0);
-        assertEquals(Double.NEGATIVE_INFINITY, AsciiDoubles.asOldGorpipe("-Inf"), 0);
+        assertEquals(2.0, org.gorpipe.gornew.api.CellValues.forAggregate(" 2 "), 0);
+        assertEquals(100.0, org.gorpipe.gornew.api.CellValues.forAggregate("1e2"), 0);
+        assertEquals(Double.POSITIVE_INFINITY, org.gorpipe.gornew.api.CellValues.forAggregate("info"), 0);
+        assertEquals(Double.NEGATIVE_INFINITY, org.gorpipe.gornew.api.CellValues.forAggregate("-Inf"), 0);
         for (String none : new String[]{"", "  ", "NA", "3,4", "x", "nan", "NaNa", null}) {
-            assertTrue(String.valueOf(none), Double.isNaN(AsciiDoubles.asOldGorpipe(none)));
+            assertTrue(String.valueOf(none), Double.isNaN(org.gorpipe.gornew.api.CellValues.forAggregate(none)));
         }
     }
 
