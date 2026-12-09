@@ -394,7 +394,9 @@ public final class GroupWindowExec implements PhysicalPlan {
                 // which old gorpipe lists, counts and compares like any other.
                 if (v.isNull(r) && spec.isNumeric()) continue;
                 if (spec.isNumeric()) {
-                    double d = v.getDouble(r);
+                    double d = org.gorpipe.gornew.api.AsciiDoubles.asOldGorpipe(v, r);
+                    // A cell old gorpipe reads no number from, NaN included, is passed over.
+                    if (Double.isNaN(d)) continue;
                     if (ns[a] == 0) {
                         fMin[a] = d;
                         fMax[a] = d;
@@ -691,4 +693,5 @@ public final class GroupWindowExec implements PhysicalPlan {
         return "GroupWindowExec(bin=" + binDesc + ", gc=" + groupColIdx.length
                 + ", aggs=" + aggs.size() + ")";
     }
+
 }

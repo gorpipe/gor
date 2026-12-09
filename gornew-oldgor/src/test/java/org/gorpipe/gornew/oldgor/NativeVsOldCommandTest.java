@@ -207,6 +207,11 @@ public class NativeVsOldCommandTest {
             {"map", "gor in.gor | map -c Chrom,Word -m NA pair.tsv"},
             {"map", "gor in.gor | map -c Word -m NA nh.txt"},
             {"map", "gor in.gor | map -c Word -m NA enc.tsv"},
+            // GROUP passes over a cell old gorpipe reads no number from: NA, a list, NaN, text.
+            {"group", "gor nn.gor | group chrom -gc G -min -max -avg -sum -med -std -ic V"},
+            {"group", "gor nn.gor | group chrom -gc G -count -dis -set -lis -fc V"},
+            {"group", "gor nn.gor | group genome -sum -fc V"},
+            {"map", "gor in.gor | map -c Word -m NA num.tsv | group chrom -sum -ic Len"},
             {"map", "gor in.gor | map -c Word -m 0 num.tsv | where Len > 4"},
             {"map", "gor in.gor | map -c Word -m 0 num.tsv | calc y Len*2"},
             {"map", "gor in.gor | map -c Word -m 0 num.tsv | group chrom -sum -ic Len"},
@@ -521,6 +526,10 @@ public class NativeVsOldCommandTest {
         Files.write(root.resolve("enc.tsv"), ("#Word\tA\n" + "x\tcaf\u00e9\n").getBytes(StandardCharsets.UTF_8));
         Files.write(root.resolve("enc.tsv"), new byte[]{'a', 'p', 'p', 'l', 'e', '\t', 'c', (byte) 0xE9, '\n'},
                 java.nio.file.StandardOpenOption.APPEND);
+        Files.writeString(root.resolve("nn.gor"), "#Chrom\tPos\tV\tG\n" + "chr1\t1\t5\ta\n"
+                + "chr1\t2\t3,4\ta\n" + "chr1\t3\tx\tb\n" + "chr1\t4\t2\ta\n" + "chr1\t5\tNA\tb\n"
+                + "chr1\t6\t 7\ta\n" + "chr1\t7\tinfo\tc\n" + "chr1\t8\t-Inf\tc\n" + "chr1\t9\tnan\tb\n"
+                + "chr1\t10\t 6 \tb\n" + "chr1\t11\t1e2\ta\n" + "chr1\t12\t\tb\n" + "chr2\t1\tNA\td\n");
         Files.writeString(root.resolve("nh.txt"), "apple\t1\nbanana\t2\n");
         Files.writeString(root.resolve("num.tsv"), "#Word\tLen\napple\t5\nbanana\t12\nx\t3\n");
         Files.writeString(root.resolve("numkey.tsv"), "#Num\tN\n1\tone\n-2\tmtwo\n4\tfour\n");

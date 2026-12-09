@@ -60,4 +60,40 @@ public final class AsciiDoubles {
     private static double slow(byte[] b, int from, int to) {
         return Double.parseDouble(new String(b, from, to - from, StandardCharsets.UTF_8));
     }
+
+    /**
+     * A cell as the number old gorpipe reads from it with {@code colAsDouble}, or NaN where it reads
+     * none: the column's own number when it has one; otherwise its text, as
+     * {@link #asOldGorpipe(String)} reads it. A NaN the column holds is NaN too.
+     */
+    public static double asOldGorpipe(ColumnVector v, int r) {
+        try {
+            return v.getDouble(r);
+        } catch (RuntimeException notANumber) {
+            return asOldGorpipe(v.getString(r));
+        }
+    }
+
+    /**
+     * Text as the number old gorpipe's {@code colAsDouble} reads from it, or NaN where it reads
+     * none: spaces around it dropped, text starting with inf, -inf or nan (case ignored) infinite
+     * or not a number, otherwise what {@link Double#parseDouble} reads, and anything else NaN.
+     */
+    public static double asOldGorpipe(String text) {
+        if (text == null) return Double.NaN;
+        int start = 0;
+        int stop = text.length();
+        while (start < stop && text.charAt(start) == ' ') start++;
+        while (stop > start && text.charAt(stop - 1) == ' ') stop--;
+        if (stop == start) return Double.NaN;
+        String t = text.substring(start, stop);
+        if (t.regionMatches(true, 0, "inf", 0, 3)) return Double.POSITIVE_INFINITY;
+        if (t.regionMatches(true, 0, "nan", 0, 3)) return Double.NaN;
+        if (t.regionMatches(true, 0, "-inf", 0, 4)) return Double.NEGATIVE_INFINITY;
+        try {
+            return Double.parseDouble(t);
+        } catch (NumberFormatException notANumber) {
+            return Double.NaN;
+        }
+    }
 }

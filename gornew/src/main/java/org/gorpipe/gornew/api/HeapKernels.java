@@ -36,7 +36,8 @@ final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel, Cop
     public Stats stats(ColumnVector column, int from, int to) {
         if (from >= to) return null;
         if (column instanceof DoubleColumn c && !c.anyNull()) {
-            return walk(c.values(), from, to);
+            Stats s = walk(c.values(), from, to);
+            if (s != null) return s;
         }
         if (column instanceof IntColumn c && !c.anyNull()) {
             int[] values = c.values();
@@ -73,6 +74,8 @@ final class HeapKernels implements AggregateKernel, RunKernel, FilterKernel, Cop
         double max = min;
         for (int i = from; i < to; i++) {
             double d = values[i];
+            // A NaN is passed over, as old gorpipe's GROUP passes it over; the generic path does.
+            if (Double.isNaN(d)) return null;
             total += d;
             if (d < min) min = d;
             else if (d > max) max = d;

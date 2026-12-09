@@ -109,13 +109,16 @@ final class ArrowKernels implements AggregateKernel, RunKernel, FilterKernel,
             double total = 0;
             double min = v.get(from);
             double max = min;
-            for (int i = from; i < to; i++) {
+            boolean nan = false;
+            for (int i = from; i < to && !nan; i++) {
                 double d = v.get(i);
+                nan = Double.isNaN(d);
                 total += d;
                 if (d < min) min = d;
                 else if (d > max) max = d;
             }
-            return new Stats(to - from, total, min, max);
+            // A NaN is passed over, as old gorpipe's GROUP passes it over; the generic path does.
+            if (!nan) return new Stats(to - from, total, min, max);
         }
         if (vector instanceof org.apache.arrow.vector.IntVector v && v.getNullCount() == 0) {
             double total = 0;
