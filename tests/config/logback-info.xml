@@ -31,7 +31,6 @@
 
     <logger name="com.nextcode" level="TRACE"/>
     <logger name="org.gorpipe.gor.table" level="TRACE"/>
-    <logger name="org.gorpipe.gor.table.Dictionary" level="TRACE"/>
     <logger name="org.gorpipe.gor.manager" level="TRACE"/>
 
     <root level="INFO">

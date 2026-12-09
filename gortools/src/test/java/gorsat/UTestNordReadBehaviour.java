@@ -1,5 +1,8 @@
 package gorsat;
 
+import org.gorpipe.exceptions.GorResourceException;
+import org.gorpipe.gor.driver.GorDriverFactory;
+import org.gorpipe.gor.driver.meta.DictionarySourceReference;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Rule;
@@ -132,6 +135,42 @@ public class UTestNordReadBehaviour {
     @Test
     public void serverMode() {
         Assert.assertEquals(run("nor t.nord"), TestUtils.runGorPipe("nor t.nord", root.toString(), true));
+    }
+
+    @Test
+    public void linkToTargetNotNamedNord() throws IOException {
+        // A .nord link may point to a file with any name (e.g. a versioned dict_v2.txt): the reader is chosen from
+        // the name in the query, as before ENGKNOW-4385.  Broke with #190 ("No driver can read source").
+        write("dict_v2.txt", "a.tsv\tA\nb.tsv\tB\n");
+        write("odd.nord.link", root.resolve("dict_v2.txt") + "\n");
+        write("ok.nord.link", root.resolve("t.nord") + "\n");
+        String expected = run("nor t.nord");
+        Assert.assertEquals(expected, run("nor ok.nord"));
+        Assert.assertEquals(expected, run("nor ok.nord.link"));
+        Assert.assertEquals(expected, run("nor odd.nord"));
+        Assert.assertEquals(expected, run("nor odd.nord.link"));
+        Assert.assertEquals(run("nor -f B t.nord"), run("nor -f B odd.nord"));
+    }
+
+    @Test
+    public void readWithoutQueryOptions() {
+        // ENGKNOW-4385: a .nord is read with the query's dictionary options (nor).  Opened through the driver
+        // without them (e.g. gor x.nord) it is refused: before #190 the driver had no .nord reader and returned null.
+        String e = error("gor t.nord");
+        Assert.assertTrue(e, e.contains("A dictionary is read through a query, not on its own") && e.contains("t.nord"));
+    }
+
+    @Test
+    public void driverReadWithoutSession() throws IOException {
+        // The entries are read with the query session's file reader: a reference without a session is refused.
+        var reference = new DictionarySourceReference(root.resolve("t.nord").toString(), null, root.toString(),
+                Long.MAX_VALUE, null, null, null);
+        try {
+            GorDriverFactory.fromConfig().createIterator(reference);
+            Assert.fail("expected an error");
+        } catch (GorResourceException e) {
+            Assert.assertTrue(e.getMessage(), e.getMessage().contains("A .nord dictionary is read in a query session"));
+        }
     }
 
     @Test

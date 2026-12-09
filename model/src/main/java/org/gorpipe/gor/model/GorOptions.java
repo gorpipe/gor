@@ -40,7 +40,7 @@ import org.gorpipe.gor.session.GorContext;
 import org.gorpipe.gor.session.GorSession;
 import org.gorpipe.gor.session.GorSessionCache;
 import org.gorpipe.gor.session.SystemContext;
-import org.gorpipe.gor.table.Dictionary;
+import org.gorpipe.gor.table.dictionary.gor.GorDictionaryEntry;
 import org.gorpipe.gor.table.util.PathUtils;
 import org.gorpipe.gor.util.DataUtil;
 import org.gorpipe.gor.util.StringUtil;
@@ -677,12 +677,28 @@ public class GorOptions {
                 addSourceRef(file, projectContext, allowBucketAccess, alltags);
             }
         } else {
-            Dictionary.DictionaryLine sf = Dictionary.parseDictionaryLine(file, null, file);
-
-            if (sf != null) {
-            hasLocalDictonaryFile = hasLocalDictonaryFile || !Strings.isNullOrEmpty(sf.alias) || (sf.tags != null && !sf.tags.isEmpty()) ;
-            addSourceRef(sf.fileRef.physical, sf.fileRef.logical, sf.fileRef.isAcceptedAbsoluteRef, projectContext,
-                    sf.alias, sf.startChr, sf.startPos, sf.stopChr, sf.stopPos, sf.tags, allowBucketAccess, alltags, isSilentTagFilter);
+            // A dictionary line given as input: file, alias[, range[, tags]].
+            GorDictionaryEntry entry;
+            try {
+                entry = GorDictionaryEntry.parseEntry(file, "");
+            } catch (GorDataException e) {
+                // Name the line (the legacy reader's messages did); the type is kept.
+                throw new GorDataException(String.format("Error parsing dictionary line: %s (%s)", file, e.getMessage()), e);
+            } catch (GorException e) {
+                // Other GOR errors keep their type and message, as in the legacy reader.
+                throw e;
+            } catch (Exception e) {
+                throw new GorDataException(String.format("Error parsing dictionary line: %s (%s)", file, e.getMessage()), e);
+            }
+            if (entry != null && !entry.isDeleted()) {
+                String alias = entry.getAlias();
+                Set<String> tags = new HashSet<>(Arrays.asList(entry.getFilterTags()));
+                hasLocalDictonaryFile = hasLocalDictonaryFile || !Strings.isNullOrEmpty(alias) || !tags.isEmpty();
+                org.gorpipe.gor.table.util.GenomicRange range = entry.getRange() != null ? entry.getRange()
+                        : org.gorpipe.gor.table.util.GenomicRange.EMPTY_RANGE;
+                String content = entry.getContentRelative();
+                addSourceRef(content, content, false, projectContext, alias, range.getStartChr(), range.getStartPosAsSet(),
+                        range.getStopChrAsSet(), range.getStopPosAsSet(), tags, allowBucketAccess, alltags, isSilentTagFilter);
             }
         }
     }

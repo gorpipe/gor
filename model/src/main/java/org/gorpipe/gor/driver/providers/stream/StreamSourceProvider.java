@@ -151,7 +151,8 @@ public abstract class StreamSourceProvider implements SourceProvider {
      */
     @Override
     public boolean exists(DataSource source) throws IOException {
-        StreamSourceIteratorFactory factory = source.getDataType() != null ? dataTypeToFactory.get(source.getDataType()) : null;
+        DataType type = readerDataType(source);
+        StreamSourceIteratorFactory factory = type != null ? dataTypeToFactory.get(type) : null;
         return factory != null ? factory.exists((StreamSource) source) : source.exists();
     }
 
@@ -257,14 +258,33 @@ public abstract class StreamSourceProvider implements SourceProvider {
         return factory != null ? factory.resolveFile((StreamSource) source) : null;
     }
 
+    private static final DataType[] DICTIONARY_TYPES = {DataType.GORD, DataType.NORD};
+
+    /**
+     * The data type that picks the reader.  A dictionary named in a query ({@link DictionarySourceReference}) is read
+     * as that dictionary type whatever its link resolves to, e.g. {@code x.nord.link} -> {@code dict_v2.txt}: the
+     * table classes follow the link themselves (ENGKNOW-4385).  Otherwise the source's own data type.
+     */
+    static DataType readerDataType(DataSource source) {
+        DictionarySourceReference dictionary = DictionarySourceReference.find(source.getSourceReference());
+        if (dictionary != null && dictionary.getUrl() != null) {
+            for (DataType type : DICTIONARY_TYPES) {
+                if (DataType.isOfTypeOrLinksToType(dictionary.getUrl(), type)) {
+                    return type;
+                }
+            }
+        }
+        return source.getDataType();
+    }
+
     private StreamSourceIteratorFactory getFactory(DataSource source) {
-        DataType type = source.getDataType();
+        DataType type = readerDataType(source);
         if (type == null) {
             log.warn("Unknown DataType for {}", source.getName());
             return null;
         }
         log.debug("GorDriver: Datatype of {} is {}", source.getName(), type);
-        StreamSourceIteratorFactory factory = dataTypeToFactory.get(source.getDataType());
+        StreamSourceIteratorFactory factory = dataTypeToFactory.get(type);
         if (factory == null) {
             log.warn("Unsupported datatype {} for source {}", type, source.getName());
             return null;
