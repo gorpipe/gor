@@ -131,8 +131,10 @@ class GtTranspose extends CommandInfo("GTTRANSPOSE",
       pnAbsIdx += 1
     }
     for ((name, idx) <- pbt.buckNameToIdx) yield {
+      // In bucket order: the -sep analysis reads a bucket's values in a single forward scan.
       val (absIds, relIds) = bucketToIdxLists(idx)
-      (name, (absIds.toArray, relIds.toArray))
+      val (sortedRelIds, sortedAbsIds) = relIds.zip(absIds).sortBy(_._1).unzip
+      (name, (sortedAbsIds.toArray, sortedRelIds.toArray))
     }
   }
 

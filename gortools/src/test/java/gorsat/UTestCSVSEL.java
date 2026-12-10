@@ -25,7 +25,9 @@ package gorsat;
 import org.gorpipe.test.GorDictionarySetup;
 import org.junit.Assert;
 import org.junit.Ignore;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
 
 import java.io.File;
 import java.io.IOException;
@@ -38,6 +40,9 @@ import java.util.Arrays;
  * Created by sigmar on 19/12/2016.
  */
 public class UTestCSVSEL {
+    @Rule
+    public TemporaryFolder workDir = new TemporaryFolder();
+
     String[] BASIC_TAGBUCKET = {
             "#PN\tbucket",
             "1\tbucket1",
@@ -461,5 +466,46 @@ public class UTestCSVSEL {
         Assert.assertEquals(normalLines, inflatedLines);
     }
 
+    private static final String VCF_TAGBUCKETS = "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb2\nPN004\tb2\n";
+    private static final String VCF_TAGS = "#PN\nPN001\nPN002\nPN003\nPN004\n";
+
+    private String runVcfQuery(String values, String tags, String csvselOptions) throws IOException {
+        Path dir = workDir.getRoot().toPath();
+        Files.writeString(dir.resolve("h.gor"), values);
+        Files.writeString(dir.resolve("tb.tsv"), VCF_TAGBUCKETS);
+        Files.writeString(dir.resolve("sel.tsv"), tags);
+        return TestUtils.runGorPipe("gor " + dir.resolve("h.gor") + " | CSVSEL " + csvselOptions + " "
+                + dir.resolve("tb.tsv") + " " + dir.resolve("sel.tsv"));
+    }
+
+    @Test
+    public void vcfDoseWritesOneDsColumnPerTag() throws IOException {
+        // Two Phred-like characters per tag for Pr(gt=1) and Pr(gt=2): '~' is 0, '!' is 1, 'P' is 46/93.
+        String values = "Chrom\tPos\tbucket\tvalues\nchr1\t100\tb1\t~~,!~\nchr1\t100\tb2\t~!,P~\n";
+        String expected = "Chrom\tPos\tQUAL\tFILTER\tINFO\tFORMAT\tPN001\tPN002\tPN003\tPN004\n" +
+                "chr1\t100\t.\t.\t.\tDS\t0.0\t1.0\t2.0\t0.4946236559139785\n";
+        Assert.assertEquals(expected, runVcfQuery(values, VCF_TAGS, "-s , -vcf -dose"));
+    }
+
+    @Test
+    public void vcfMissingBucketWritesTheUnknownGenotype() throws IOException {
+        // At chr1:200 bucket b2 has no row, so PN003 and PN004 get the -u symbol, decoded as a genotype.
+        String values = "Chrom\tPos\tbucket\tvalues\nchr1\t100\tb1\t01\nchr1\t100\tb2\t23\nchr1\t200\tb1\t12\n";
+        String tags = "#PN\nPN004\nPN001\nPN003\n";
+        String header = "Chrom\tPos\tQUAL\tFILTER\tINFO\tFORMAT\tPN004\tPN001\tPN003\n";
+        Assert.assertEquals(header + "chr1\t100\t.\t.\t.\tGT\t./.\t0/0\t1/1\n" + "chr1\t200\t.\t.\t.\tGT\t./.\t0/1\t./.\n",
+                runVcfQuery(values, tags, "-vs 1 -vcf -u 3"));
+        Assert.assertEquals(header + "chr1\t100\t.\t.\t.\tGT\t./.\t0/0\t1/1\n" + "chr1\t200\t.\t.\t.\tGT\t0/0\t0/1\t0/0\n",
+                runVcfQuery(values, tags, "-vs 1 -vcf -u 0"));
+    }
+
+    @Test
+    public void vcfThresholdCallsAGenotypeAtExactlyTheThreshold() throws IOException {
+        // As CHARS2GT: a genotype is called if its probability is >= the threshold.
+        String values = "Chrom\tPos\tbucket\tvalues\nchr1\t100\tb1\t~~!~\nchr1\t100\tb2\t~!PP\n";
+        String expected = "Chrom\tPos\tQUAL\tFILTER\tINFO\tFORMAT\tPN001\tPN002\tPN003\tPN004\n" +
+                "chr1\t100\t.\t.\t.\tGT:GP\t0/0:1;0;0\t0/1:0;1;0\t1/1:0;0;1\t./.:0.011;0.495;0.495\n";
+        Assert.assertEquals(expected, runVcfQuery(values, VCF_TAGS, "-vs 2 -vcf -threshold 1.0"));
+    }
 
 }

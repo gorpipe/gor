@@ -26,7 +26,8 @@ Options
 =======
 
 +--------------+------------------------------------------------------------------------------------+
-| ``-seg``     | The variant is denoted as segment, e.g. (chr,bpstart,bpstop,ref,call).             |
+| ``-seg``     | The variant is denoted as segment, e.g. (chr,bpstart,bpstop,ref,call), with a      |
+|              | zero-based bpstart.                                                                |
 +--------------+------------------------------------------------------------------------------------+
 | ``-left``    | Normalise the variation data to the left.                                          |
 +--------------+------------------------------------------------------------------------------------+

@@ -191,7 +191,10 @@ case class VarNormAnalysis(refCol: Int, alleleCol: Int, vcfForm: Boolean, seg: B
             case Some(normVar) => normVar
             case None =>
               newAlleles = alleles
-              val normVar = if (leftnormalize) normalizeVariant(rr.chr, rr.pos, rrRef, newAlleles, leftnormalize = true) else normalizeVariant(rr.chr, rr.pos, rrRef, newAlleles, leftnormalize = false)
+              // A segment start (bpStart) is zero-based: normalize the variant at its one-based position.
+              val pos = if (seg) rr.pos + 1 else rr.pos
+              val (nRef, nPos, nAlleles) = normalizeVariant(rr.chr, pos, rrRef, newAlleles, leftnormalize)
+              val normVar = (nRef, if (seg) nPos - 1 else nPos, nAlleles)
               normVarMap += (lookup -> normVar)
               normVar
           }

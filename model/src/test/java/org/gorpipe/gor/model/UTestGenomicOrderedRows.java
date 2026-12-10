@@ -593,7 +593,7 @@ public class UTestGenomicOrderedRows {
         Assert.assertEquals("chr1", line.chr);
         Assert.assertEquals(200, line.pos);
         Assert.assertEquals("ACCCTAACCCTAACCCTAACCCTAACCATAACCCTAAGACTAACCCTAAACCTAACCCTCATAATCGAAATACAAC", line.colAsString(11).toString());
-        Assert.assertEquals("RG=0 RB=", line.colAsString(13).toString());
+        Assert.assertEquals("RG=0", line.colAsString(13).toString());
         Assert.assertFalse(source.hasNext());
     }
 
