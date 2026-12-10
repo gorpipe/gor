@@ -70,7 +70,7 @@ public class HttpJsonServiceClient {
     }
 
     public Map<String, Object> jsonPost(String path, String json) throws IOException {
-        log.debug("jsonPost on path {} with payload {}", path, json);
+        log.debug("jsonPost on path {}", path);
         HttpURLConnection conn = createUrlConnection(path);
         try {
             conn.setDoOutput(true);
@@ -90,11 +90,13 @@ public class HttpJsonServiceClient {
 
     protected Map<String, Object> readJsonInput(HttpURLConnection conn) throws IOException {
         String data = readInput(conn);
-        log.debug("Response data: {}", data);
+        // The body can hold credentials, keep it out of the log.
+        log.debug("Response data length: {}", data.length());
         try {
             return JsonUtils.parseJson(data);
         } catch (IllegalArgumentException e) {
-            throw new IOException("Cannot parse as json - response body is:" + data);
+            // Not the body itself: it can hold credentials.
+            throw new IOException("Cannot parse response as json, response length: " + data.length());
         } finally {
             conn.disconnect();
         }
@@ -129,8 +131,25 @@ public class HttpJsonServiceClient {
             InputStream ie = conn.getErrorStream();
             String headerinfo = conn.getHeaderFields().entrySet().stream().map(entry -> entry.getKey() + ": " + entry.getValue()).collect(Collectors.joining("\n"));
             String str = ie == null ? headerinfo : headerinfo + "\n" + new BufferedReader(new InputStreamReader(ie)).lines().collect(Collectors.joining());
-            throw new IOException(conn.getResponseMessage() + ": " + str, e);
+            throw new IOException(conn.getResponseMessage() + ": " + str, withoutQueryString(e));
         }
+    }
+
+    /**
+     * The same failure with the query string cut from its message: HttpURLConnection puts the url there, and the
+     * query string can hold the authentication parameter. A failure without one is returned as is, and a
+     * FileNotFoundException (a 404) stays one, as callers tell failures apart by type.
+     */
+    static IOException withoutQueryString(IOException e) {
+        if (e.getMessage() == null || !e.getMessage().contains("?")) {
+            return e;
+        }
+        String message = e.getMessage().replaceAll("\\?\\S*", "?...");
+        IOException clean = e instanceof FileNotFoundException
+                ? new FileNotFoundException(message)
+                : new IOException(e.getClass().getName() + ": " + message);
+        clean.setStackTrace(e.getStackTrace());
+        return clean;
     }
 
     private static String readString(InputStream stream, int maxLength) throws IOException {
@@ -169,14 +188,14 @@ public class HttpJsonServiceClient {
 
     public void setBearerToken(String token) {
         if (token != null) {
-            log.debug("Using bearer token {}", token);
+            log.debug("Using bearer token");
         }
         this.bearerToken = token;
     }
 
     public void setBasicAuthentication(String user, String password) {
         if (user != null) {
-            log.debug("Using basic authentication with user {}, password {}", user, password);
+            log.debug("Using basic authentication with user {}", user);
         }
         this.user = user;
         this.password = password;
@@ -184,7 +203,7 @@ public class HttpJsonServiceClient {
 
     public void setParameterAuthentication(String par, String val) {
         if (par != null) {
-            log.debug("Using parameter authentication with par {}, val {}", par, val);
+            log.debug("Using parameter authentication with par {}", par);
         }
         this.authPar = par;
         this.authVal = val;

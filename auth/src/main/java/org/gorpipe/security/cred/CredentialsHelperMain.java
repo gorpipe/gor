@@ -79,7 +79,9 @@ public class CredentialsHelperMain {
                     options.apiUrl = url.replaceFirst("/csa/api.*$", "/csa/");
                 }
             }
-            if (options.apiUser == null) options.apiUser = env.getenv("CSA_API_USER");
+            if (options.apiUser == null) options.apiUser = env.getenv(CsaAuthConfiguration.USER_ENV);
+            if (options.apiPassword == null) options.apiPassword = env.getenv(CsaAuthConfiguration.PASSWORD_ENV);
+            // The name this tool used before it shared CSA_API_PASS with the services.
             if (options.apiPassword == null) options.apiPassword = env.getenv("CSA_API_PASSWORD");
 
             if (options.apiUrl == null) help("Unable to resolve api url");
@@ -103,7 +105,7 @@ public class CredentialsHelperMain {
                             "apiUrl: url of credential service with trailing slash - e.g. https://dev.nextcode.com/csa/\n" +
                             "             If not specified - will derive it from environment variable CSA_API_ENDPOINT\n" +
                             "apiUser: Api user (falls back to env variable CSA_API_USER\n" +
-                            "apiPassword: Api passsword (falls back to env variable CSA_API_PASSWORD"
+                            "apiPassword: Api passsword (falls back to env variable CSA_API_PASS, then CSA_API_PASSWORD"
             );
             System.exit(-1);
         }
@@ -145,6 +147,12 @@ public class CredentialsHelperMain {
             }
 
             @Override
+            public boolean allowSystemSession() {
+                // No CSA database configuration here to read a session from.
+                return false;
+            }
+
+            @Override
             public int getConnectTimeoutMs() {
                 return HttpJsonServiceClient.DEFAULT_CONNECT_TIMEOUT_MS;
             }
@@ -154,7 +162,13 @@ public class CredentialsHelperMain {
                 return HttpJsonServiceClient.DEFAULT_READ_TIMEOUT_MS;
             }
         };
-        CsaCredentialService service = new CsaCredentialService(config, null, new CredentialsParser(), null);
+        CsaCredentialService service = new CsaCredentialService(config, null, new CredentialsParser(), null) {
+            @Override
+            String getenv(String name) {
+                // The options already fell back to the environment; an argument given here must win over it.
+                return null;
+            }
+        };
         BundledCredentials bundle = service.getCredentialsBundle(options.forProject, options.forUsername, options.forUserid, options.forService, options.lookupKey);
         if (options.sec) {
             System.out.println("cred_bundle=" + bundle.toBase64String());

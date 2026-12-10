@@ -78,6 +78,10 @@ public class UTestCredentialsHelperMain {
         Assert.assertEquals("test", opts.apiUser);
         Assert.assertEquals("password", opts.apiPassword);
 
+        mine.myEnv.put("CSA_API_PASS", "pass");
+        opts = CredentialsHelperMain.Options.processArgs(new String[]{"--for-project", "clinical2"});
+        Assert.assertEquals("pass", opts.apiPassword);
+
         mine.myEnv.put("CSA_API_ENDPOINT", "http://csa.dev/csa/api/");
         opts = CredentialsHelperMain.Options.processArgs(new String[]{"--for-project", "clinical2"});
         Assert.assertEquals("http://csa.dev/csa/", opts.apiUrl);
