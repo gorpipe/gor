@@ -143,7 +143,7 @@ abstract class RegressionAnalysis[T: Manifest](lookUpSignature: String, session:
       var tfIdx = 0
       var vIdx = 0
       while (tfIdx < len) {
-        dos(tfIdx) = values(vIdx).toDouble
+        dos(tfIdx) = (values(vIdx) - '0').toDouble
         filter(tfIdx) = values(vIdx) != '3' //3 denotes missing value.
         vIdx += 1
         tfIdx += 1

@@ -55,4 +55,14 @@ object StringUtilities {
     val md5RepresentedAsByteString = BigInt(MD5.digest(s.getBytes)).abs.toString(26)
     md5RepresentedAsByteString
   }
+
+  /**
+    * The MD5 digest of s as an unsigned 128-bit number in base 26. Unlike createMD5, which is kept
+    * as it is because it names cache files and signatures, a digest with the top bit set is not
+    * folded onto 2^128 - D.
+    */
+  def createUnsignedMD5(s: String): String = {
+    val MD5 = MessageDigest.getInstance("MD5")
+    BigInt(1, MD5.digest(s.getBytes)).toString(26)
+  }
 }

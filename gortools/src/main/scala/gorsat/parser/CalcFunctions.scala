@@ -46,9 +46,11 @@ object CalcFunctions {
     functions.register("SLEEP", getSignatureInt2String(sleep), sleep _)
     functions.register("MD5", getSignatureString2String(md5), md5 _)
     functions.register("DECODE", getSignatureStringString2String(decode), decode _)
+    // Variants are tried in reverse order of registration and a double parameter accepts any number,
+    // so the int variant is registered after the double one to be tried first (then double, then string).
     functions.register("CATCH", getSignatureStringString2String(calccatchString), calccatchString _)
-    functions.register("CATCH", getSignatureIntString2String(calccatchInt), calccatchInt _)
     functions.register("CATCH", getSignatureDoubleString2String(calccatchDouble), calccatchDouble _)
+    functions.register("CATCH", getSignatureIntString2String(calccatchInt), calccatchInt _)
     functions.registerWithOwner("TIMESIGNATURE", getSignatureString2String(removeOwner(timeSignature)), timeSignature _)
     functions.registerWithOwner("SYSTEM", getSignatureString2String(removeOwner(systemFunction)), systemFunction _)
     functions.registerWithOwner("EVAL", getSignatureString2String(removeOwner(evalFunc)), evalFunc _)
@@ -148,7 +150,7 @@ object CalcFunctions {
 
   def md5(ex: sFun): sFun = {
     cvp => {
-      StringUtilities.createMD5(ex(cvp))
+      StringUtilities.createUnsignedMD5(ex(cvp))
     }
   }
 
