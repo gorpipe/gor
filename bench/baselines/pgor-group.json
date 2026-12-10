@@ -9,19 +9,19 @@
         "line" : 9108
       },
       "heapBytesPerRun" : {
-        "arrow" : 17477432,
-        "heap" : 15858816,
-        "line" : 18504088
+        "arrow" : 17493176,
+        "heap" : 15876984,
+        "line" : 18521784
       },
       "wallMillisAdvisory" : {
-        "arrow" : 6.9,
-        "heap" : 5.7,
-        "line" : 6.3
+        "arrow" : 9.7,
+        "heap" : 7.1,
+        "line" : 6.6
       },
       "cpuMillisAdvisory" : {
-        "arrow" : 20.1,
-        "heap" : 16.9,
-        "line" : 17.6
+        "arrow" : 21.3,
+        "heap" : 18.8,
+        "line" : 18.4
       }
     },
     "skewed.gor" : {
@@ -32,22 +32,22 @@
         "oldgor" : 9108
       },
       "heapBytesPerRun" : {
-        "arrow" : 18087720,
-        "heap" : 19082360,
-        "line" : 20679200,
-        "oldgor" : 56683232
+        "arrow" : 18079736,
+        "heap" : 19083064,
+        "line" : 20679312,
+        "oldgor" : 56637104
       },
       "wallMillisAdvisory" : {
-        "arrow" : 7.4,
-        "heap" : 6.7,
-        "line" : 6.5,
-        "oldgor" : 58.8
+        "arrow" : 8.0,
+        "heap" : 7.1,
+        "line" : 7.1,
+        "oldgor" : 59.9
       },
       "cpuMillisAdvisory" : {
-        "arrow" : 16.9,
-        "heap" : 17.9,
-        "line" : 17.4,
-        "oldgor" : 83.6
+        "arrow" : 21.7,
+        "heap" : 20.5,
+        "line" : 20.1,
+        "oldgor" : 93.8
       }
     },
     "skewed.gorz" : {
@@ -58,22 +58,22 @@
         "oldgor" : 9108
       },
       "heapBytesPerRun" : {
-        "arrow" : 24433352,
-        "heap" : 25130096,
-        "line" : 26458016,
-        "oldgor" : 58428752
+        "arrow" : 24446376,
+        "heap" : 25150968,
+        "line" : 26332072,
+        "oldgor" : 58353056
       },
       "wallMillisAdvisory" : {
-        "arrow" : 9.3,
-        "heap" : 8.0,
-        "line" : 7.5,
-        "oldgor" : 82.4
+        "arrow" : 10.1,
+        "heap" : 10.9,
+        "line" : 8.1,
+        "oldgor" : 54.3
       },
       "cpuMillisAdvisory" : {
-        "arrow" : 37.4,
-        "heap" : 35.6,
-        "line" : 32.6,
-        "oldgor" : 98.0
+        "arrow" : 35.2,
+        "heap" : 36.3,
+        "line" : 34.6,
+        "oldgor" : 105.8
       }
     },
     "uniform.arrow" : {
@@ -83,19 +83,19 @@
         "line" : 43547
       },
       "heapBytesPerRun" : {
-        "arrow" : 38294776,
-        "heap" : 36695480,
-        "line" : 45353640
+        "arrow" : 38363296,
+        "heap" : 36713656,
+        "line" : 45372144
       },
       "wallMillisAdvisory" : {
-        "arrow" : 15.8,
-        "heap" : 14.1,
-        "line" : 12.3
+        "arrow" : 15.0,
+        "heap" : 13.8,
+        "line" : 13.4
       },
       "cpuMillisAdvisory" : {
         "arrow" : 47.2,
-        "heap" : 40.5,
-        "line" : 40.9
+        "heap" : 42.1,
+        "line" : 44.5
       }
     },
     "uniform.gor" : {
@@ -106,22 +106,22 @@
         "oldgor" : 43547
       },
       "heapBytesPerRun" : {
-        "arrow" : 38900208,
-        "heap" : 39611688,
-        "line" : 47521144,
-        "oldgor" : 90780504
+        "arrow" : 38889912,
+        "heap" : 39612048,
+        "line" : 47522368,
+        "oldgor" : 90716672
       },
       "wallMillisAdvisory" : {
-        "arrow" : 13.6,
-        "heap" : 17.6,
-        "line" : 14.3,
-        "oldgor" : 84.9
+        "arrow" : 14.5,
+        "heap" : 18.3,
+        "line" : 13.4,
+        "oldgor" : 81.0
       },
       "cpuMillisAdvisory" : {
-        "arrow" : 46.9,
-        "heap" : 49.5,
-        "line" : 42.9,
-        "oldgor" : 170.4
+        "arrow" : 47.8,
+        "heap" : 58.2,
+        "line" : 44.6,
+        "oldgor" : 152.8
       }
     },
     "uniform.gorz" : {
@@ -132,22 +132,22 @@
         "oldgor" : 43547
       },
       "heapBytesPerRun" : {
-        "arrow" : 45122136,
-        "heap" : 45915264,
-        "line" : 53301232,
-        "oldgor" : 92543232
+        "arrow" : 45292744,
+        "heap" : 45751608,
+        "line" : 53399424,
+        "oldgor" : 92475040
       },
       "wallMillisAdvisory" : {
-        "arrow" : 14.7,
-        "heap" : 17.6,
-        "line" : 14.7,
-        "oldgor" : 71.8
+        "arrow" : 14.1,
+        "heap" : 16.7,
+        "line" : 14.4,
+        "oldgor" : 81.9
       },
       "cpuMillisAdvisory" : {
-        "arrow" : 59.2,
-        "heap" : 61.3,
-        "line" : 57.8,
-        "oldgor" : 158.4
+        "arrow" : 60.3,
+        "heap" : 62.3,
+        "line" : 59.5,
+        "oldgor" : 168.0
       }
     }
   }
