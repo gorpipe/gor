@@ -10,7 +10,7 @@ The **MAX** function compares two numbers and returns the maximum of the two. Th
 Usage
 =====
 
-``MIN(number,number) : float``
+``MAX(number,number) : float``
 
 
 Example

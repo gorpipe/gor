@@ -4,7 +4,7 @@
 LN
 ==
 
-The **LOG** function is used to calculate the natural logarithm.
+The **LN** function is used to calculate the natural logarithm.
 
 Usage
 =====

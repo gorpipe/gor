@@ -49,8 +49,7 @@ public class GorSeekableIterator extends GenomicIteratorBase {
         } catch (IOException e) {
             throw wrapIOException(e);
         }
-        final String headerAsString = this.iterator.getHeader();
-        setGorHeader(headerAsString);
+        setGorHeader(headerWithoutByteOrderMark(this.iterator.getHeaderBytes()));
     }
 
     private GorException wrapIOException(IOException e) {
@@ -99,6 +98,16 @@ public class GorSeekableIterator extends GenomicIteratorBase {
         } catch (IOException e) {
             log.warn(e.getMessage());
         }
+    }
+
+    /**
+     * The header line as a string, without a leading UTF-8 byte order mark, which is an encoding signature and not
+     * part of the first column name. Checked on the bytes so it does not depend on the default charset.
+     */
+    static String headerWithoutByteOrderMark(byte[] header) {
+        int start = header.length >= 3 && (header[0] & 0xFF) == 0xEF && (header[1] & 0xFF) == 0xBB
+                && (header[2] & 0xFF) == 0xBF ? 3 : 0;
+        return new String(header, start, header.length - start);
     }
 
     private void setGorHeader(String headerAsString) {
