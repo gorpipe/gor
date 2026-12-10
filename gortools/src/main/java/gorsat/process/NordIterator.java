@@ -31,10 +31,12 @@ import org.gorpipe.gor.session.GorSession;
 import org.gorpipe.gor.table.NorDictionaryTable;
 import org.gorpipe.gor.table.provider.SelectedSource;
 import org.gorpipe.gor.table.util.PathUtils;
-import org.gorpipe.gor.table.view.TableView;
+import org.gorpipe.gor.table.provider.TableProviders;
+import org.gorpipe.gor.table.provider.TableSelection;
 import org.gorpipe.gor.util.DataUtil;
 import org.gorpipe.model.gor.RowObj;
 import org.gorpipe.gor.util.StringUtil;
+import org.slf4j.LoggerFactory;
 
 import java.io.File;
 import java.io.IOException;
@@ -70,12 +72,17 @@ import java.util.*;
  */
 public class NordIterator extends GenomicIteratorBase {
 
-    private final TableView nordDict;
+    private final String path;
+    // The table, read from its file; or a table provider's selection of it.
+    private final NorDictionaryTable table;
+    private TableSelection selection;
     private String sourceColumnName;
     private FileReader fileReader;
     private final boolean ignoreMissingEntries;
     private final boolean forceReadOfHeader;
     private final boolean countReload;
+    private boolean lineFilter;
+    private boolean validateFiles;
     private boolean addSourceColumn;
     private GenomicIterator activeIterator;
     private Iterator<SelectedSource> nordEntriesIterator;
@@ -100,30 +107,56 @@ public class NordIterator extends GenomicIteratorBase {
                         String sourceColumnName,
                         boolean ignoreMissingEntries,
                         boolean forceReadOfHeader) {
-        this(NordSource.of(nordDict, filterEntries, ignoreMissingEntries), filterEntries, sourceColumnName, ignoreMissingEntries, forceReadOfHeader, false);
+        this(nordDict.getPath(), nordDict, null, filterEntries, sourceColumnName, ignoreMissingEntries, forceReadOfHeader,
+                false, new HashSet<>());
+    }
+
+    /**
+     * The iterator of a .nord file: over a table provider's selection if one serves the table, over the table file
+     * otherwise.  The load of the table file is counted as a dictionary reload (ENGKNOW-4386).
+     */
+    public static NordIterator open(String path, FileReader fileReader, String[] filterEntries, String sourceColumnName,
+                                    boolean ignoreMissingEntries, boolean forceReadOfHeader, String requestId) {
+        return open(path, fileReader, filterEntries, sourceColumnName, ignoreMissingEntries, forceReadOfHeader, requestId,
+                new HashSet<>());
+    }
+
+    private static NordIterator open(String path, FileReader fileReader, String[] filterEntries, String sourceColumnName,
+                                     boolean ignoreMissingEntries, boolean forceReadOfHeader, String requestId,
+                                     Set<String> nestedIterators) {
+        // The reload time includes building the table (link resolution, header read).
+        long loadStart = System.nanoTime();
+        Optional<TableSelection> served = TableProviders.select(path, fileReader, tagSet(filterEntries), false,
+                ignoreMissingEntries, requestId);
+        if (served.isPresent()) {
+            if (!served.get().sources().isEmpty() || served.get().columns().length > 0) {
+                return new NordIterator(fileReader.resolveUrl(path).getFullPath(), null, served.get(), filterEntries,
+                        sourceColumnName, ignoreMissingEntries, forceReadOfHeader, true, nestedIterators);
+            }
+            LoggerFactory.getLogger(NordIterator.class).warn(
+                    "Table provider selection for {} has no entries and no columns, reading the table file instead", path);
+        }
+        NorDictionaryTable table = new NorDictionaryTable(path, fileReader);
+        return new NordIterator(table.getPath(), table, null, filterEntries, sourceColumnName, ignoreMissingEntries,
+                forceReadOfHeader, true, nestedIterators).loadStartedAt(loadStart);
     }
 
     /**
      * @param countReload the table is read from a .nord file: count its load as a dictionary reload (ENGKNOW-4386).
      *                    False for a table built in memory, e.g. from the file list of {@code nor a.tsv b.tsv}.
      */
-    public NordIterator(TableView nordDict,
-                        String[] filterEntries,
-                        String sourceColumnName,
-                        boolean ignoreMissingEntries,
-                        boolean forceReadOfHeader,
-                        boolean countReload) {
-        this(nordDict, filterEntries, sourceColumnName, ignoreMissingEntries, forceReadOfHeader, countReload, new HashSet<>());
-    }
-
-    private NordIterator(TableView nordDict,
+    private NordIterator(String path,
+                         NorDictionaryTable table,
+                         TableSelection selection,
                          String[] filterEntries,
                          String sourceColumnName,
                          boolean ignoreMissingEntries,
                          boolean forceReadOfHeader,
                          boolean countReload,
                          Set<String> nestedIterators) {
-        this.nordDict = nordDict;
+        this.path = path;
+        this.table = table;
+        this.selection = selection;
         this.countReload = countReload;
         this.filterEntries = filterEntries;
         this.ignoreMissingEntries = ignoreMissingEntries;
@@ -132,11 +165,15 @@ public class NordIterator extends GenomicIteratorBase {
         this.nestedIterators = nestedIterators;
     }
 
+    private static Set<String> tagSet(String[] filterEntries) {
+        return filterEntries != null ? new HashSet<>(Arrays.asList(filterEntries)) : null;
+    }
+
     /**
      * When the table's load started ({@link System#nanoTime()}), for the reload time: the caller built the table
      * before this iterator.  Without it the time starts in {@link #init}.
      */
-    public NordIterator loadStartedAt(long nanoTime) {
+    private NordIterator loadStartedAt(long nanoTime) {
         this.loadStart = nanoTime;
         return this;
     }
@@ -165,7 +202,7 @@ public class NordIterator extends GenomicIteratorBase {
     public Row next() {
         if (activeIterator != null && activeIterator.hasNext()) {
              String extraColumn = "";
-             if (this.nordDict.lineFilter() && addSourceColumn) extraColumn = "\t" + activeEntry.alias();
+             if (lineFilter && addSourceColumn) extraColumn = "\t" + activeEntry.alias();
 
              return RowObj.StoR(activeIterator.next() + extraColumn);
         }
@@ -183,32 +220,32 @@ public class NordIterator extends GenomicIteratorBase {
         gorSession = session;
         this.fileReader = gorSession.getProjectContext().getFileReader();
 
-        addToNested(nordDict.path());
-
-
-        if (StringUtil.isEmpty(this.sourceColumnName)) {
-            this.sourceColumnName = nordDict.sourceColumn();
-        }
+        addToNested(path);
 
         // A table file is loaded per query, so every .nord read from the file is a reload (ENGKNOW-4386), also when the
         // selection fails after the load (an unknown tag, a missing entry); a table provider's selection is served, not
         // loaded.
-        long start = loadStart >= 0 ? loadStart : System.nanoTime();
-        List<SelectedSource> entries;
-        try {
-            entries = nordDict.sources();
-        } finally {
-            if (countReload && nordDict.loadedFromFile()
-                    && !DictionaryReloadMetrics.inQueryCache(session, nordDict.path())) {
-                DictionaryReloadMetrics.reload(session, DictionaryReloadMetrics.NORD, System.nanoTime() - start);
+        if (selection == null) {
+            long start = loadStart >= 0 ? loadStart : System.nanoTime();
+            try {
+                selection = TableSelection.ofNord(table, tagSet(filterEntries), ignoreMissingEntries);
+            } finally {
+                if (countReload && table.isLoaded() && !DictionaryReloadMetrics.inQueryCache(session, path)) {
+                    DictionaryReloadMetrics.reload(session, DictionaryReloadMetrics.NORD, System.nanoTime() - start);
+                }
             }
         }
-
-        if (nordDict.columns() != null && nordDict.columns().length > 0) {
-            setHeader(addOptionalSourceColumn("ChromNOR\tPosNOR\t" +  String.join("\t", nordDict.columns())));
+        lineFilter = selection.lineFilter();
+        validateFiles = selection.validateFiles();
+        if (StringUtil.isEmpty(this.sourceColumnName)) {
+            this.sourceColumnName = selection.sourceColumn();
         }
 
-        nordEntriesIterator = entries.iterator();
+        if (selection.columns().length > 0) {
+            setHeader(addOptionalSourceColumn("ChromNOR\tPosNOR\t" +  String.join("\t", selection.columns())));
+        }
+
+        nordEntriesIterator = selection.sources().iterator();
 
         prepareNextIterator();
     }
@@ -238,12 +275,10 @@ public class NordIterator extends GenomicIteratorBase {
             activeEntry = nordEntriesIterator.next();
 
             // Get the file path from entry
-            String fileName = PathUtils.resolve(nordDict.rootPath(), activeEntry.content());
+            String fileName = PathUtils.resolve(selection.rootPath(), activeEntry.content());
             if (DataUtil.isNord(fileName)) {
-                long nestedLoadStart = System.nanoTime();
-                var newnordDict = NordSource.open(fileName, this.fileReader, filterEntries, ignoreMissingEntries, gorSession.getRequestId());
-                activeIterator = new NordIterator(newnordDict, filterEntries, "", ignoreMissingEntries, forceReadOfHeader, true, nestedIterators)
-                        .loadStartedAt(nestedLoadStart);
+                activeIterator = open(fileName, this.fileReader, filterEntries, "", ignoreMissingEntries, forceReadOfHeader,
+                        gorSession.getRequestId(), nestedIterators);
             } else {
                 activeIterator = new NorInputSource(fileName, this.fileReader, false, this.forceReadOfHeader, 0, false, false, true);
             }
@@ -272,7 +307,7 @@ public class NordIterator extends GenomicIteratorBase {
 
         if (getHeader().isEmpty()) {
             setHeader(iteratorHeader);
-        } else if (nordDict.validateFiles() && !iteratorHeader.equalsIgnoreCase(expectedHeader)) {
+        } else if (validateFiles && !iteratorHeader.equalsIgnoreCase(expectedHeader)) {
             String message = String.format("Headers do not match between dictionary files for: %s\n" +
                     "Expected header: %s\n" +
                     "     Got header: %s", activeEntry.alias(), expectedHeader, iteratorHeader);
@@ -283,7 +318,7 @@ public class NordIterator extends GenomicIteratorBase {
     private String addOptionalSourceColumn(String iteratorHeader) {
         this.addSourceColumn = false;
         if (!iteratorHeader.contains("\t" + this.sourceColumnName)) {
-            if (this.nordDict.lineFilter()) iteratorHeader += "\t" + this.sourceColumnName;
+            if (lineFilter) iteratorHeader += "\t" + this.sourceColumnName;
             this.addSourceColumn = true;
         }
         return iteratorHeader;

@@ -21,9 +21,6 @@ import org.gorpipe.gor.table.provider.SelectedSource;
 import org.gorpipe.gor.table.provider.TableProviders;
 import org.gorpipe.gor.table.provider.TableSelection;
 import org.gorpipe.gor.table.util.PathUtils;
-import org.gorpipe.gor.table.view.ServedTableView;
-import org.gorpipe.gor.table.view.TableFileView;
-import org.gorpipe.gor.table.view.TableView;
 
 import java.util.AbstractSet;
 import java.util.Arrays;
@@ -36,7 +33,7 @@ import java.util.concurrent.ForkJoinWorkerThread;
 import java.util.function.Supplier;
 
 /**
- * Reads a .gord dictionary: selects the sources for the read options (a {@link TableView} of a table provider's
+ * Reads a .gord dictionary: selects the sources for the read options (a {@link TableSelection}: a table provider's
  * selection or of the table file) and merges them.
  *
  * <p>Entries are opened through the driver framework like any other source, so a nested dictionary entry is read
@@ -59,9 +56,8 @@ public final class GordReader {
 
         // A table provider first, the table file otherwise.  Selecting may wait on table locks, storage or the
         // provider: let the seek pool add a thread meanwhile.
-        TableView view = blocking(() -> providerSelection(reference, fileReader)
-                .map(served -> (TableView) new ServedTableView(path, served, options.tags()))
-                .orElseGet(() -> fileView(path, options, fileReader, session)));
+        TableSelection view = blocking(() -> providerSelection(reference, fileReader)
+                .orElseGet(() -> fileSelection(path, options, fileReader, session)));
 
         boolean noLineFilter = options.noLineFilter() || !view.lineFilter();
         Set<String> tags = options.tags() != null ? new HashSet<>(options.tags()) : null;
@@ -72,7 +68,7 @@ public final class GordReader {
         // Nothing selected (silent or empty tag filter): the view holds the first active entry, read for its header.
         // The line filter decides which of its rows the tag filter keeps; without the line filter, or with no tags
         // to keep, none.
-        boolean headerOnly = (noLineFilter || (tags != null && tags.isEmpty())) && view.nothingSelected();
+        boolean headerOnly = (noLineFilter || (tags != null && tags.isEmpty())) && view.nothingSelected(options.tags());
         boolean insertSource = options.sourceColumnName() != null
                 || (!noLineFilter && (options.tags() != null || view.hasActiveTags()));
         String sourceColumnName = options.sourceColumnName() != null ? options.sourceColumnName()
@@ -86,7 +82,7 @@ public final class GordReader {
                 columns != null ? columns.replace(',', '\t') : null, securityKey, commonRoot);
 
         String projectPath = commonRoot != null ? commonRoot : PathUtils.getCurrentAbsolutePath();
-        boolean remote = isRemote(path, view.path(), view.rootPath());
+        boolean remote = isRemote(path, view.rootPath());
         for (SelectedSource source : view.sources()) {
             checkEntryPath(remote, source.content(), path);
             // Relative to the project or absolute.
@@ -95,7 +91,8 @@ public final class GordReader {
             if (source.sourceInserted()) {
                 // A bucket: the source column is in the file, rows of deleted entries are filtered out.
                 entryOptions.addSource(new SourceRef(content, source.alias(), null, null, source.startChr(),
-                        source.startPos(), source.stopChr(), source.stopPos(), sourceTags, source.bucketDeletedTags(),
+                        source.startPos(), source.stopChr(), source.stopPos(), sourceTags,
+                        source.bucketDeletedTags().isEmpty() ? null : source.bucketDeletedTags(),
                         true, securityKey, commonRoot));
             } else {
                 entryOptions.addSource(content, source.alias(), source.startChr(), source.startPos(), source.stopChr(),
@@ -110,7 +107,8 @@ public final class GordReader {
     }
 
     /** The selection from the table file, read with the table classes. */
-    private static TableView fileView(String path, DictionaryOptions options, FileReader fileReader, GorSession session) {
+    private static TableSelection fileSelection(String path, DictionaryOptions options, FileReader fileReader,
+                                                GorSession session) {
         GorDictionaryTable table = GorDictionaryCache.dictCache.getTable(path, fileReader);
         if (!fileReader.exists(table.getPath())) {
             // Same message as for a missing dictionary (the driver checks that it exists before it is read).
@@ -118,16 +116,22 @@ public final class GordReader {
         }
         long start = System.nanoTime();
 
-        TableFileView view = TableFileView.gord(table, options.tags() != null ? new HashSet<>(options.tags()) : null,
-                options.allowBucketAccess(), options.silentTagFilter());
-        view.sources();
+        TableSelection selection = TableSelection.ofGord(table,
+                options.tags() != null ? new HashSet<>(options.tags()) : null, options.allowBucketAccess(),
+                options.silentTagFilter());
         // A new table instance (first use, or its file changed) was loaded by the selection.  Counted once it succeeded,
         // so a failed first selection does not hide the load of a later one.  Dictionaries in the query cache (pgor /
         // partgor results) are query output, not reloads.
         if (!DictionaryReloadMetrics.inQueryCache(session, table.getPath()) && DictionaryReloadMetrics.firstUse(table)) {
             DictionaryReloadMetrics.reload(session, DictionaryReloadMetrics.GORD, System.nanoTime() - start);
         }
-        return view;
+        if (isRemote(table.getPath())) {
+            // Remote as read (a link's target).
+            for (SelectedSource source : selection.sources()) {
+                checkEntryPath(true, source.content(), path);
+            }
+        }
+        return selection;
     }
 
     /** The header (and source column state) of the entries, no rows. */
