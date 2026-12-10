@@ -514,9 +514,12 @@ object  JoinAnalysis {
     val leftHeader = forcedInputHeader
 
     rightFile = iargs(0).trim
+    // The source column option must reach the source provider, as in VARJOIN, or a dictionary gets the default name.
+    // A nested query sets its own source column (<(gor dict.gord -s name)), so it is left as it is.
+    val rightSourceArg = if (hasOption(args, "-s") && !rightFile.startsWith("<(")) rightFile + " -s " + stringValueOfOption(args, "-s") else rightFile
 
     try {
-      val inputSource = SourceProvider(rightFile, context, executeNor = executeNor, isNor = false)
+      val inputSource = SourceProvider(rightSourceArg, context, executeNor = executeNor, isNor = false)
       segSource = inputSource.source
       usedFiles = ListBuffer.empty[String] ++ inputSource.usedFiles
       rightHeader = inputSource.header
@@ -526,8 +529,6 @@ object  JoinAnalysis {
         if (segSource != null) segSource.close()
         throw e
     }
-
-    if (hasOption(args, "-s")) rightFile += " -s " + stringValueOfOption(args, "-s")
 
     var leq: List[Int] = Nil
     var req: List[Int] = Nil
@@ -584,7 +585,7 @@ object  JoinAnalysis {
 
     try {
       if (!isSourceSet && !hasOption(args, "-maxseg") && !(hasOption(args, "-snpsnp") || hasOption(args, "-segsnp") || hasOption(args, "-segvar"))) { // check the size of segments if maxseg is not specified
-        maxSegSize = getFileMaxSegSize(rightFile, lstop, context)
+        maxSegSize = getFileMaxSegSize(rightFile, rstop, context) // the right segments end in the -rstop column
       }
 
 
@@ -636,9 +637,19 @@ object  JoinAnalysis {
 
       if (inclusOnly) combinedHeader = leftHeader
 
-      var missingSEG = Range(0, combinedHeader.split("\t").length - leftHeader.split("\t").length).toList.map(_ => emptyString).mkString("\t")
+      // With -t -c the overlap count is added by ToList, so it is not part of the fill of an unmatched row
+      val fillCols = combinedHeader.split("\t").length - leftHeader.split("\t").length - (if (useCount) 1 else 0)
+      var missingSEG = Range(0, fillCols).toList.map(_ => emptyString).mkString("\t")
+      val missingNeedsSeparator = leftHeader.split("\t").length != 2 || (joinType == "snpseg" && missingSEG.isEmpty)
 
-      if (leftHeader.split("\t").length != 2 || (joinType == "snpseg" && missingSEG.isEmpty)) missingSEG = "\t" + missingSEG
+      // A left-join row that matched nothing carries a marker through to ToList, which counts it as 0 overlaps
+      var toListFill: String = null
+      if (useCount && doLeftJoin) {
+        toListFill = missingSEG
+        missingSEG = ToList.FILL_MARKER
+      }
+
+      if (missingNeedsSeparator) missingSEG = "\t" + missingSEG
 
       if (hasOption(args, "-ic")) combinedHeader = leftHeader + "\tOverlapCount"
       if (hasOption(args, "-ir")) combinedHeader = rightHeader
@@ -669,13 +680,13 @@ object  JoinAnalysis {
             aPipeStep = SegJoinSegOverlapInclusOnly(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, rstop, leq, req, maxSegSize)
           } else if (onlyMin) {
             if (useToList) {
-              aPipeStep = SegJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, rstop, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos) | ToList(groupCols, useCount)
+              aPipeStep = SegJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, rstop, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos) | ToList(groupCols, useCount, toListFill)
             } else {
               aPipeStep = SegJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, rstop, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos)
             }
           } else {
             if (useToList) {
-              aPipeStep = SegJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, rstop, leq, req, maxSegSize, plain) | Analysis.ToList(groupCols, useCount)
+              aPipeStep = SegJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, rstop, leq, req, maxSegSize, plain) | Analysis.ToList(groupCols, useCount, toListFill)
             }
             else {
               aPipeStep = SegJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, rstop, leq, req, maxSegSize, plain)
@@ -686,14 +697,14 @@ object  JoinAnalysis {
             aPipeStep = SegJoinSnpOverlapInclusOnly(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, leq, req, maxSegSize)
           } else if (onlyMin) {
             if (useToList) {
-              aPipeStep = SegJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos) | Analysis.ToList(groupCols, useCount)
+              aPipeStep = SegJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos) | Analysis.ToList(groupCols, useCount, toListFill)
             }
             else {
               aPipeStep = SegJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos)
             }
           } else {
             if (useToList) {
-              aPipeStep = SegJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, leq, req, maxSegSize, plain) | Analysis.ToList(groupCols, useCount)
+              aPipeStep = SegJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, leq, req, maxSegSize, plain) | Analysis.ToList(groupCols, useCount, toListFill)
             } else {
               aPipeStep = SegJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, lstop, leq, req, maxSegSize, plain)
             }
@@ -704,13 +715,13 @@ object  JoinAnalysis {
             aPipeStep = SnpJoinSegOverlapInclusOnly(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, rstop, leq, req, maxSegSize)
           } else if (onlyMin) {
             if (useToList) {
-              aPipeStep = SnpJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, rstop, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos) | Analysis.ToList(groupCols, useCount)
+              aPipeStep = SnpJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, rstop, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos) | Analysis.ToList(groupCols, useCount, toListFill)
             } else {
               aPipeStep = SnpJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, rstop, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos)
             }
           } else {
             if (useToList) {
-              aPipeStep = SnpJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, rstop, leq, req, maxSegSize, plain) | Analysis.ToList(groupCols, useCount)
+              aPipeStep = SnpJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, rstop, leq, req, maxSegSize, plain) | Analysis.ToList(groupCols, useCount, toListFill)
             } else {
               aPipeStep = SnpJoinSegOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, rstop, leq, req, maxSegSize, plain)
             }
@@ -721,13 +732,13 @@ object  JoinAnalysis {
             aPipeStep = SnpJoinSnpOverlapInclusOnly(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, leq, req, maxSegSize)
           } else if (onlyMin) {
             if (useToList) {
-              aPipeStep = SnpJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos) | Analysis.ToList(groupCols, useCount)
+              aPipeStep = SnpJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos) | Analysis.ToList(groupCols, useCount, toListFill)
             } else {
               aPipeStep = SnpJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, leq, req, maxSegSize, plain) | NClosest(groupCols, nClos)
             }
           } else {
             if (useToList) {
-              aPipeStep = SnpJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, leq, req, maxSegSize, plain) | Analysis.ToList(groupCols, useCount)
+              aPipeStep = SnpJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, leq, req, maxSegSize, plain) | Analysis.ToList(groupCols, useCount, toListFill)
             } else {
               aPipeStep = SnpJoinSnpOverlap(ph, segSource, missingSEG, doLeftJoin, fuzzFactor, leq, req, maxSegSize, plain)
             }
@@ -746,8 +757,9 @@ object  JoinAnalysis {
     }
   } // end processArguments
 
-  def getFileMaxSegSize(extFilename: String, lStop: Int, context: GorContext): Int = synchronized {
-    Option(context.getSession.getCache.getFileSegMap.get(extFilename)) match {
+  def getFileMaxSegSize(extFilename: String, stopCol: Int, context: GorContext): Int = synchronized {
+    val cacheKey = extFilename + "#stopcol=" + stopCol
+    Option(context.getSession.getCache.getFileSegMap.get(cacheKey)) match {
       case Some(theSize) => return theSize
       case None =>
         var maxSegSize = 0
@@ -756,7 +768,7 @@ object  JoinAnalysis {
           var counter = 0
           while (segSource.hasNext && counter < 10000000) {
             val r = segSource.next()
-            val segSize = r.colAsInt(lStop) - r.pos
+            val segSize = r.colAsInt(stopCol) - r.pos
             maxSegSize = maxSegSize.max(segSize)
             counter += 1
           }
@@ -767,7 +779,7 @@ object  JoinAnalysis {
         finally {
           segSource.close()
         }
-        context.getSession.getCache.getFileSegMap.put(extFilename, maxSegSize)
+        context.getSession.getCache.getFileSegMap.put(cacheKey, maxSegSize)
         return maxSegSize
     }
   }

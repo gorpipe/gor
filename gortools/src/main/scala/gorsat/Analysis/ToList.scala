@@ -26,13 +26,33 @@ import gorsat.Commands.Analysis
 import org.gorpipe.gor.GorConstants
 import org.gorpipe.gor.model.Row
 
-case class ToList(groupCols: Int, withCount: Boolean = false) extends Analysis {
+object ToList {
+  // Stands in for the right columns of a left-join row that matched nothing, so that it is not counted as an overlap
+  val FILL_MARKER = "gorjoin#fill"
+}
+
+/**
+  * Collapses the joined rows of each left row into comma separated lists.
+  *
+  * @param fill when not null, a group whose right part is [[ToList.FILL_MARKER]] is an unmatched left-join row:
+  *             it is output with a count of 0 (with -c) and this fill as its right columns
+  */
+case class ToList(groupCols: Int, withCount: Boolean = false, fill: String = null) extends Analysis {
   var lastKey: String = GorConstants.FIRST_POSSIBLE_CHROMOSOME_VALUE
   var lastRow: Row = _
   var rightRows: List[Row] = Nil
 
+  def isFillRow(rightRows: List[Row]): Boolean = {
+    // Identical left rows are grouped together and have the same matches, so the first row decides
+    fill != null && rightRows.nonEmpty &&
+      rightRows.head.colsSlice(2 + groupCols, rightRows.head.numCols).toString == ToList.FILL_MARKER
+  }
+
   def outputRows(r: Row, rightRows: List[Row]) = {
-    if (rightRows.size > 1) {
+    if (isFillRow(rightRows)) {
+      val added = if (withCount) { if (fill.isEmpty) "0" else s"0\t$fill" } else fill
+      super.process(r.rowWithAddedColumns(added))
+    } else if (rightRows.size > 1) {
       val allCols = rightRows.head.colsSlice(2 + groupCols, rightRows.head.numCols).toString.split("\t", -1)
       rightRows.tail.foreach(y => {
         var i = 2 + groupCols
