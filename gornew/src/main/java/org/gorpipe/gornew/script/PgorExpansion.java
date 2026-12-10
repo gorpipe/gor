@@ -25,6 +25,12 @@ import java.util.List;
  * partition merged in all of a MERGE's file: {@code pgor a.gor | merge b.gor} gave each row of
  * b.gor once per partition. A JOIN and the like seek their other source by the rows they match,
  * so they read only the partition's chromosome of it already.
+ *
+ * A WRITE that ends the query writes once, what the partitions gave between them, as old
+ * gorpipe takes it off the query it runs per partition and writes the merged rows; copied into
+ * each partition, every partition wrote the file anew and the last to finish was what was left.
+ * Old gorpipe's WRITE to a dictionary folder ({@code -d}, a {@code .gord}) or of a file per value
+ * ({@code -f}) is written per partition, as old gorpipe writes it.
  */
 public final class PgorExpansion {
 
@@ -35,6 +41,28 @@ public final class PgorExpansion {
         if (pgorScan == null) {
             return planner.plan(logical);
         }
+        LogicalPlan written = writtenOnce(logical);
+        if (written != null) {
+            return planner.planOver(logical, written, expand(written, pgorScan, planner));
+        }
+        return expand(logical, pgorScan, planner);
+    }
+
+    /** What the WRITE that ends {@code logical} writes, when it writes it once; else null. */
+    private static LogicalPlan writtenOnce(LogicalPlan logical) {
+        if (logical instanceof org.gorpipe.gornew.logical.Write w) return w.input();
+        if (logical instanceof org.gorpipe.gornew.logical.OldCommand oc
+                && oc.commandName().equalsIgnoreCase("write")) {
+            for (String t : oc.args().trim().split("\\s+")) {
+                String a = t.toLowerCase(java.util.Locale.ROOT).replace("'", "").replace("\"", "");
+                if (a.equals("-d") || a.equals("-f") || a.endsWith(".gord") || a.endsWith(".gord/")) return null;
+            }
+            return oc.input();
+        }
+        return null;
+    }
+
+    private static PhysicalPlan expand(LogicalPlan logical, Scan pgorScan, QueryPlanner planner) {
         PartitionedGenomicDataSource pds = (PartitionedGenomicDataSource) pgorScan.source();
         List<Partition> parts = pds.partitions();
         List<PhysicalPlan> subPlans = new ArrayList<>(parts.size());

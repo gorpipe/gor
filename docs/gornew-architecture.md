@@ -212,7 +212,7 @@ and `children()`.
 | `GroupWindow` | Aggregate within a genomic bin window, as old gorpipe does: numbers pass over a cell old gorpipe reads no number from — empty, `NA`, a list such as `3,4`, `NaN` — reading the rest as its `colAsDouble` does (`CellValues.forAggregate`), text counts it as the empty string, a list keeps each cell as written and a list or set longer than `-len` is cut there and marked `...`; `-ordered`, `-steps` other than 1, `-notruncate` and a `-len` old gorpipe would refuse run on old gorpipe. `-h` is passed over: old gorpipe writes the input's header over the group rows, which no adapter can carry. GROUP of NOR rows, which takes no bin and groups them all, runs on old gorpipe. |
 | `AtExtrema` | Emit row(s) with max/min column value within a window |
 | `Sort` | Global external sort |
-| `Write` | Runs on old gorpipe when it is on the classpath, so the file and its side files (`.meta`, index, link file) are old gorpipe's own; natively only a `.arrow` file, which old gorpipe does not write, and without old gorpipe one file with no options (no `.meta`, a `##types` line above the header) |
+| `Write` | Runs on old gorpipe when it is on the classpath, so the file and its side files (`.meta`, index, link file) are old gorpipe's own; natively only a `.arrow` file, which old gorpipe does not write, and without old gorpipe one file with no options (no `.meta`, a `##types` line above the header). A query that does not finish leaves no file that reads as a whole one: the native write goes to a hidden `.partial` file beside the target and is moved into place at the end, so a file that was there stays as it was; old gorpipe's plain `write <file>` (`DiscardPartialWriteExec`) has the file and its `.meta` deleted when they changed while the query ran, as old gorpipe writes the target itself. Old gorpipe leaves what it got to |
 | `OldCommand` | Placeholder for non-native commands; carries command name + raw arg string, and why gornew does not run it itself (`Why`): no native implementation, a form of a native command that is not native, asked for with `--as-old`, native typing that would answer differently, or types not known while parsing. Every step the parser hands to old gorpipe goes through one method and gives its reason; a plan prints it, and the bridge logs the command and reason at debug when it plans one, never the arguments, which may name files. The choice itself stays in the parser: each step is parsed against the schema the step before it was chosen to give, the native forms parse nested queries, and some choices are made again once types are known, so moving it to the planner needs an unresolved step node and a resolver that calls back into the parser, worth it when the planner has something to choose by (cost, row model) |
 
 ### Two-input nodes
@@ -382,7 +382,7 @@ calls.
 | `VarJoinExec` | Port of old gorpipe's VARJOIN: right rows kept by allele-count key until no later left variant reaches them, the right side read forward by a cursor that answers as old gorpipe's seeking source does (`VariantAlleles` compares the alleles) |
 | `SegJoinExec` | Port of old gorpipe's `SegOverlap`: right spans kept, by `-xl`/`-xr` text, until no later left row reaches them, read forward by the same cursor as VARJOIN's (`OldRightCursor`) |
 | `SortExec` | Materialises all batches, sorts, re-emits; input already in order is passed on as it came. Past its memory budget it sorts runs and spills each as text lines, each cell as the query would write it (an empty cell null; a tab, newline, carriage return or backslash in a value, and empty text that is not null, escaped, the run marked as having escapes). A run is written a chunk of rows at a time, column by column, as rows in sorted order lie all over the column buffers; the merge reads the runs as bytes, compares cells where they lie and hands each row on as its line |
-| `WriteExec` | Materialises to `.gor` file; emits `##types` header line |
+| `WriteExec` | Materialises to `.gor` file; emits `##types` header line; writes a hidden `.partial` file beside the target and moves it into place once every row is written, deleting it when the query fails |
 | `PartitionedPlanExec` | Runs N sub-plans in parallel via `ExecutorService`; merges ordered output |
 
 ### Expression layer (`physical/expr/`)
@@ -446,6 +446,15 @@ genomic sources a MERGE brings in for its partition's chromosome only (`Partitio
 `RangeBoundedDataSource`), as old gorpipe reads every source of a PGOR query for its range; read
 whole, each partition merged in all of the other file. A JOIN seeks its other source by the rows
 it matches, so it needs no bound.
+
+A WRITE that ends the query is planned once, over what the partitions gave
+(`QueryPlanner.planOver`), as old gorpipe takes a final WRITE off the query it runs per
+partition. Copied into every partition, each wrote the file anew and the last to finish was left
+— an empty one for a chromosome with no rows. Old gorpipe's own CLI gets the same wrong file for
+`pgor ... | write <file>` (each partition's query keeps the WRITE, and its result cache can skip
+the write altogether), so gornew differs from it there, writing every row. A WRITE to a
+dictionary folder (`-d`, a `.gord`) or of a file per value (`-f`) is written per partition, as
+old gorpipe writes it.
 
 ---
 
@@ -731,6 +740,12 @@ refined, its entry here is updated rather than a new one added.
 | Typing undeclared sources | `QueryParser.inferUndeclaredTypes` → `InferredTypesDataSource` / `DataSource.withTypes` |
 
 ### Open items
+
+- A PGOR query that fails has printed the rows of the partitions before the failing one, where
+  old gorpipe, which writes each partition to a cache file before joining them, prints none.
+  A plain GOR query prints what it has in both, and the exit status says the query failed.
+  Holding PGOR's output back would take spilling every partition to disk; a file WRITE is
+  where a partial result could pass for a whole one, and it is taken care of (see `Write`).
 
 - ATMAX/ATMIN with -ordered runs on old gorpipe. With -gc they read every column: a bin's rows
   at the same position go out in the order of the rest of their text, as old gorpipe has them.

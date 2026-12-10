@@ -64,6 +64,8 @@ public class BridgedQueryPlanner extends QueryPlanner {
 
     @Override
     public PhysicalPlan plan(LogicalPlan logical) {
+        PhysicalPlan pre = preplanned(logical);
+        if (pre != null) return pre;
         if (logical instanceof OldCommand oc) return planOldCommand(oc);
         return super.plan(logical);
     }
@@ -71,6 +73,15 @@ public class BridgedQueryPlanner extends QueryPlanner {
     private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(BridgedQueryPlanner.class);
 
     private PhysicalPlan planOldCommand(OldCommand oc) {
+        PhysicalPlan p = planOldStep(oc);
+        String[] args = CommandRegistryAdapter.splitArgs(oc.args());
+        if (oc.commandName().equalsIgnoreCase("write") && DiscardPartialWriteExec.writesOneFile(args)) {
+            return new DiscardPartialWriteExec(p, args[0]);
+        }
+        return p;
+    }
+
+    private PhysicalPlan planOldStep(OldCommand oc) {
         // The command and why only: its arguments may name files, and a file name may identify
         // a person.
         LOG.debug("Running {} on old gorpipe: {}", oc.commandName().toUpperCase(java.util.Locale.ROOT), oc.why());

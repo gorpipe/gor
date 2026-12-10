@@ -56,7 +56,31 @@ import java.util.List;
 
 public class QueryPlanner {
 
+    /** Steps already planned, by identity, that {@link #plan} hands back as they are. */
+    private final java.util.Map<LogicalPlan, PhysicalPlan> preplanned =
+            java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+
+    /**
+     * {@code plan}, with {@code input} — a step somewhere in it — taken to be planned already as
+     * {@code inputPlan}: so PGOR can run a WRITE once over what its partitions gave.
+     */
+    public PhysicalPlan planOver(LogicalPlan plan, LogicalPlan input, PhysicalPlan inputPlan) {
+        preplanned.put(input, inputPlan);
+        try {
+            return plan(plan);
+        } finally {
+            preplanned.remove(input);
+        }
+    }
+
+    /** The step's plan when {@link #planOver} gave it, or null. */
+    protected PhysicalPlan preplanned(LogicalPlan logical) {
+        return preplanned.get(logical);
+    }
+
     public PhysicalPlan plan(LogicalPlan logical) {
+        PhysicalPlan pre = preplanned(logical);
+        if (pre != null) return pre;
         // Trigger type resolution for validation.
         logical.schema();
 
