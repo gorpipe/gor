@@ -1,6 +1,7 @@
 package gorsat;
 
 import org.gorpipe.gor.driver.providers.stream.datatypes.DictionaryReloadMetrics;
+import org.gorpipe.gor.table.provider.ProviderMode;
 import org.junit.Assert;
 import org.junit.Before;
 import org.junit.Rule;
@@ -66,6 +67,25 @@ public class UTestDictionaryReloadMetrics {
         // A .nord table is not cached: the unchanged dictionary is read again.
         Assert.assertEquals(2, count("nor reload.nord"));
         Assert.assertEquals(before + 2, nordReloads(), 0.0);
+    }
+
+    @Test
+    public void providerServedDictionariesAreNotReloads() throws IOException {
+        Files.writeString(root.resolve("a.tsv"), "#Name\tValue\nx\t1\n");
+        Files.writeString(root.resolve("served.nord"), "a.tsv\ta\n");
+        Files.writeString(root.resolve("served.gord"), "a.gor\tA\nb.gor\tB\n");
+        double gordBefore = gordReloads();
+        double nordBefore = nordReloads();
+
+        ProviderMode.enable(true);
+        try {
+            Assert.assertEquals(3, count("gor served.gord"));
+            Assert.assertEquals(1, count("nor served.nord"));
+        } finally {
+            ProviderMode.disableAndCheck();
+        }
+        Assert.assertEquals(gordBefore, gordReloads(), 0.0);
+        Assert.assertEquals(nordBefore, nordReloads(), 0.0);
     }
 
     @Test

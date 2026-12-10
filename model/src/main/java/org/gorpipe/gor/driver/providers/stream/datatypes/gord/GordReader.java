@@ -19,6 +19,9 @@ import org.gorpipe.gor.table.dictionary.gor.GorDictionaryCache;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryEntry;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTableMeta;
+import org.gorpipe.gor.table.provider.SelectedSource;
+import org.gorpipe.gor.table.provider.TableProviders;
+import org.gorpipe.gor.table.provider.TableSelection;
 import org.gorpipe.gor.table.util.GenomicRange;
 import org.gorpipe.gor.table.util.PathUtils;
 
@@ -52,13 +55,15 @@ public final class GordReader {
      */
     public static GenomicIterator iterator(DictionarySourceReference reference) {
         GorSession session = reference.getSession();
-        FileReader fileReader = session != null ? session.getProjectContext().getFileReader()
-                : new DriverBackedFileReader(reference.getSecurityContext(), reference.getCommonRoot(), reference.queryTime);
+        FileReader fileReader = fileReader(reference);
         String path = reference.getUrl();
         DictionaryOptions options = reference.getOptions();
 
-        // Loading and selecting may wait on table locks and storage: let the seek pool add a thread meanwhile.
-        Selection selection = blocking(() -> select(path, options, fileReader, session));
+        // A table provider first, the table file otherwise.  Selecting may wait on table locks, storage or the
+        // provider: let the seek pool add a thread meanwhile.
+        Selection selection = blocking(() -> providerSelection(reference, fileReader)
+                .map(served -> fromProvider(path, served, options, fileReader))
+                .orElseGet(() -> select(path, options, fileReader, session)));
 
         String securityKey = reference.getSecurityContext();
         String commonRoot = fileReader.getCommonRoot();
@@ -137,15 +142,11 @@ public final class GordReader {
 
         String contentRoot = table.getContentRootPath();
         String projectPath = table.getProjectPath();
-        // A remote dictionary must not read local files (the legacy Dictionary.resetFilePath refused them too).  Remote
-        // as the query named it, as read, or where its entries resolve (a link's target).
-        boolean remote = !PathUtils.isLocal(path) || !PathUtils.isLocal(table.getPath()) || !PathUtils.isLocal(contentRoot);
+        boolean remote = isRemote(path, table.getPath(), contentRoot);
         List<Entry> entries = new ArrayList<>(selected.size());
         for (DictionaryEntry e : selected) {
             String written = e.getContentRelative();
-            if (remote && PathUtils.isLocal(written) && PathUtils.isAbsolutePath(written)) {
-                throw new GorResourceException("Local paths in remote dictionaries not allowed: " + written, path);
-            }
+            checkEntryPath(remote, written, path);
             String content = PathUtils.relativize(projectPath, PathUtils.resolve(contentRoot, written));
             Set<String> entryTags = new TagSet(e.getTags());
             Collection<String> deletedTags = e.isSourceInserted()
@@ -235,6 +236,74 @@ public final class GordReader {
         }
     }
 
+    /** The same selection as {@link #select}, from a provider's selection. */
+    private static Selection fromProvider(String path, TableSelection served, DictionaryOptions options, FileReader fileReader) {
+        boolean noLineFilter = options.noLineFilter()
+                || !Boolean.parseBoolean(served.getProperty(GorDictionaryTableMeta.HEADER_LINE_FILTER_KEY, "true"));
+        Set<String> tags = options.tags() != null ? new HashSet<>(options.tags()) : null;
+        if (tags == null && served.hasDeletedEntries()) {
+            tags = new HashSet<>(served.allActiveTags());
+        }
+        boolean insertSource = options.sourceColumnName() != null
+                || (!noLineFilter && (options.tags() != null || served.hasActiveTags()));
+        String sourceColumnName = options.sourceColumnName() != null ? options.sourceColumnName()
+                : served.getProperty(GorDictionaryTableMeta.HEADER_SOURCE_COLUMN_KEY);
+        String columns = served.getProperty(TableHeader.HEADER_COLUMNS_KEY);
+
+        // Nothing selected: the provider returns the first active entry (see TableReadProvider), read for its header
+        // when the line filter is off or there are no tags to keep (as for the file path).
+        boolean headerOnly = options.tags() != null && (noLineFilter || options.tags().isEmpty())
+                && served.sources().stream().noneMatch(source -> selectedBy(source, options.tags()));
+
+        String projectPath = fileReader.getCommonRoot() != null ? fileReader.getCommonRoot() : PathUtils.getCurrentAbsolutePath();
+        List<Entry> entries = new ArrayList<>(served.sources().size());
+        boolean remote = isRemote(path, served.rootPath());
+        for (SelectedSource source : served.sources()) {
+            checkEntryPath(remote, source.content(), path);
+            String content = PathUtils.relativize(projectPath, PathUtils.resolve(served.rootPath(), source.content()));
+            entries.add(new Entry(content, source.alias(), source.startChr(), source.startPos(),
+                    source.stopChr(), source.stopPos(), new TagSet(source.tags()), source.bucketDeletedTags(),
+                    source.sourceInserted()));
+        }
+        return new Selection(entries, tags, noLineFilter, insertSource,
+                sourceColumnName != null ? sourceColumnName : DEFAULT_SOURCE_COLUMN,
+                columns != null ? columns.replace(',', '\t') : null, headerOnly);
+    }
+
+    /**
+     * A remote dictionary must not read local files (the legacy {@code Dictionary.resetFilePath} refused them too).
+     * Remote as the query named it, as read, or where its entries resolve (a link's target, a provider's root).
+     */
+    private static boolean isRemote(String... paths) {
+        for (String p : paths) {
+            if (p != null && !PathUtils.isLocal(p)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Refuses an absolute local entry path, as written in the dictionary, in a remote dictionary. */
+    private static void checkEntryPath(boolean remote, String written, String dictionary) {
+        if (remote && PathUtils.isLocal(written) && PathUtils.isAbsolutePath(written)) {
+            throw new GorResourceException("Local paths in remote dictionaries not allowed: " + written, dictionary);
+        }
+    }
+
+    /** The source carries one of the requested tags: its tags, or its alias when it has none. */
+    private static boolean selectedBy(SelectedSource source, Collection<String> requested) {
+        String[] tags = source.tags();
+        if (tags != null && tags.length > 0) {
+            for (String tag : tags) {
+                if (requested.contains(tag)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        return source.alias() != null && requested.contains(source.alias());
+    }
+
     private static DictionaryEntry firstActive(GorDictionaryTable table) {
         for (GorDictionaryEntry e : table.getEntries()) {
             if (!e.isDeleted()) {
@@ -242,6 +311,31 @@ public final class GordReader {
             }
         }
         return null;
+    }
+
+    /** The query's file reader, or a reader of its own for a read outside a query session. */
+    private static FileReader fileReader(DictionarySourceReference reference) {
+        GorSession session = reference.getSession();
+        return session != null ? session.getProjectContext().getFileReader()
+                : new DriverBackedFileReader(reference.getSecurityContext(), reference.getCommonRoot(), reference.queryTime);
+    }
+
+    /** A table provider's selection for the read, asked with the read's options and request id. */
+    private static java.util.Optional<TableSelection> providerSelection(DictionarySourceReference reference,
+                                                                        FileReader fileReader) {
+        GorSession session = reference.getSession();
+        DictionaryOptions options = reference.getOptions();
+        return TableProviders.select(reference.getUrl(), fileReader, options.tags(), options.allowBucketAccess(),
+                options.silentTagFilter(), session != null ? session.getRequestId() : null);
+    }
+
+    /**
+     * A table provider serves the dictionary (a table without a file may be served).  Asked as the read asks, so in a
+     * query the read reuses the answer.
+     */
+    static boolean isServedByProvider(DictionarySourceReference reference) {
+        return TableProviders.isActive(reference.getUrl())
+                && blocking(() -> providerSelection(reference, fileReader(reference)).isPresent());
     }
 
     /**
