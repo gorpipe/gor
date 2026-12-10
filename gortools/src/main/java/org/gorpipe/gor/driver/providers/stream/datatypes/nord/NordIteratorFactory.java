@@ -2,6 +2,7 @@ package org.gorpipe.gor.driver.providers.stream.datatypes.nord;
 
 import gorsat.process.NordIterator;
 import gorsat.process.NordSource;
+import org.gorpipe.gor.table.view.TableView;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.meta.DataType;
 import org.gorpipe.gor.driver.meta.DictionaryOptions;
@@ -51,7 +52,7 @@ public class NordIteratorFactory implements StreamSourceIteratorFactory {
         // The reload time includes building the table (link resolution, header read).
         long loadStart = System.nanoTime();
         // A table provider's selection if one serves the table, the table file otherwise.
-        NordSource source = NordSource.open(dictionary.getUrl(), dictionary.getSession().getProjectContext().getFileReader(),
+        TableView source = NordSource.open(dictionary.getUrl(), dictionary.getSession().getProjectContext().getFileReader(),
                 tags, options.silentTagFilter(), dictionary.getSession().getRequestId());
         return new NordIterator(source, tags, options.sourceColumnName() != null ? options.sourceColumnName() : "",
                 options.silentTagFilter(), options.readEntryHeaders(), true).loadStartedAt(loadStart);
