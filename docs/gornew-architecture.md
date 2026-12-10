@@ -877,4 +877,25 @@ Tracked in `docs/gornew-slices.md`. Three tracks:
 |---|---|---|
 | A — Script & Parser Parity | Existing GOR scripts run unchanged | 9–13 (complete) |
 | B — Native Engine Maturity | Performance and format parity, no old-engine fallback | 14–17 (complete) |
-| C — Beyond Old GOR | Statistics optimizer, vectorized expressions, range pushdown | 18–20 (pending) |
+| C — Beyond Old GOR | Statistics optimizer, vectorized expressions, range pushdown | 18–20 (see below) |
+
+### Track C status
+
+Measured against the code as it stands, on a million rows, before building any of it:
+
+- **Range pushdown (slice 20): done.** `SupportsRangePushdown` is on the GOR, GORZ and Arrow
+  sources and `ScanExec.executeFrom` uses it; a PGOR partition of a file gornew reads itself is
+  that chromosome of the native source. `ChromBoundedIterator` is left only for files read through
+  old gorpipe's drivers (BAM, VCF, ...), whose iterators seek but cannot stop at a chromosome's end.
+- **Vectorized expressions (slice 19): comparison done, arithmetic not worth it yet.** WHERE goes
+  through each model's `FilterKernel` and costs what the scan costs. Four chained arithmetic CALCs
+  add 51 ms CPU under the line model, 163 ms under heap and 209 ms under Arrow; of Arrow's, most is
+  results made on the heap and copied into Arrow vectors, and a chained CALC mixing a heap result
+  with an Arrow column falls off the dense path. An arithmetic kernel per model would win back at
+  most that, so it waits until a query needs it.
+- **Statistics optimizer (slice 18): not applicable as planned.** Join reordering does not apply:
+  JOIN is a positional merge of two genomically ordered inputs with no build side, and the left
+  side decides the output's columns and order, so swapping sides changes the answer. Pruning PGOR
+  partitions of chromosomes a file does not hold saves what opening them costs — 40 ms for the
+  two dozen empty partitions of a one-chromosome local file — since the native readers seek each
+  chromosome through the index. Worth revisiting for object storage, where an open is a round trip.
