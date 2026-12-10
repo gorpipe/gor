@@ -213,7 +213,7 @@ and `children()`.
 | `AtExtrema` | Emit row(s) with max/min column value within a window |
 | `Sort` | Global external sort |
 | `Write` | Runs on old gorpipe when it is on the classpath, so the file and its side files (`.meta`, index, link file) are old gorpipe's own; natively only a `.arrow` file, which old gorpipe does not write, and without old gorpipe one file with no options (no `.meta`, a `##types` line above the header) |
-| `OldCommand` | Placeholder for non-native commands; carries command name + raw arg string |
+| `OldCommand` | Placeholder for non-native commands; carries command name + raw arg string, and why gornew does not run it itself (`Why`): no native implementation, a form of a native command that is not native, asked for with `--as-old`, native typing that would answer differently, or types not known while parsing. Every step the parser hands to old gorpipe goes through one method and gives its reason; a plan prints it, and the bridge logs the command and reason at debug when it plans one, never the arguments, which may name files. The choice itself stays in the parser: each step is parsed against the schema the step before it was chosen to give, the native forms parse nested queries, and some choices are made again once types are known, so moving it to the planner needs an unresolved step node and a resolver that calls back into the parser, worth it when the planner has something to choose by (cost, row model) |
 
 ### Two-input nodes
 

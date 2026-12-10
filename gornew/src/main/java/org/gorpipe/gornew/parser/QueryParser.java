@@ -104,7 +104,7 @@ public final class QueryParser {
             } catch (RuntimeException e2) {
                 alike = false;
             }
-            return alike ? p : oldCommand(r.input(), "replace", replaceArgs.get(r.exprs()));
+            return alike ? p : oldCommand(r.input(), "replace", replaceArgs.get(r.exprs()), OldCommand.Why.TYPES_DIFFER);
         }
         if (p instanceof org.gorpipe.gornew.logical.MapLookup m && provisionalMaps.containsKey(m.table())) {
             // Old gorpipe matches a key cell as written; gornew only as text it holds as text.
@@ -112,7 +112,7 @@ public final class QueryParser {
             for (String k : m.keyCols()) {
                 int i = in.indexOf(k);
                 if (i < 0 || in.field(i).type() != org.gorpipe.gornew.api.DataType.STRING) {
-                    return oldCommand(m.input(), "map", provisionalMaps.get(m.table()));
+                    return oldCommand(m.input(), "map", provisionalMaps.get(m.table()), OldCommand.Why.TYPES_DIFFER);
                 }
             }
             return p;
@@ -132,7 +132,7 @@ public final class QueryParser {
         } catch (RuntimeException e2) {
             same = false;
         }
-        return same ? p : oldCommand(input, old[0], old[1]);
+        return same ? p : oldCommand(input, old[0], old[1], OldCommand.Why.TYPES_DIFFER);
     }
 
     /** How many rows the old engine looks at to infer types, and so how many are looked at here. */
@@ -565,7 +565,7 @@ public final class QueryParser {
                 throw new IllegalStateException("Cannot run " + cmd.toUpperCase()
                         + " on old gorpipe: old gorpipe is not on the classpath");
             }
-            return oldCommand(input, cmd, args);
+            return oldCommand(input, cmd, args, OldCommand.Why.AS_OLD);
         }
         return switch (cmd) {
             case "top" -> new Limit(input, Long.parseLong(args));
@@ -587,9 +587,9 @@ public final class QueryParser {
             case "sort" -> parseSort(input, args);
             case "rownum" -> orOld(nativeRowNumber(input, args), input, cmd, args);
             // DISTINCT takes no arguments; with any, old gorpipe reports the error.
-            case "distinct" -> args.isEmpty() ? new org.gorpipe.gornew.logical.Distinct(input) : oldCommand(input, cmd, args);
+            case "distinct" -> args.isEmpty() ? new org.gorpipe.gornew.logical.Distinct(input) : oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
             case "granno" -> orOld(nativeGranno(input, args), input, cmd, args);
-            default -> oldCommand(input, cmd, args);
+            default -> oldCommand(input, cmd, args, OldCommand.Why.NOT_NATIVE);
         };
     }
 
@@ -598,14 +598,18 @@ public final class QueryParser {
             "throwif", "map", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
             "sort", "rownum", "granno", "distinct");
 
-    private LogicalPlan oldCommand(LogicalPlan input, String cmd, String args) {
-        if (oldCommands == null) return new OldCommand(input, cmd, args);
+    /**
+     * The step as old gorpipe runs it, saying why: every step the parser hands to old gorpipe
+     * comes through here.
+     */
+    private LogicalPlan oldCommand(LogicalPlan input, String cmd, String args, OldCommand.Why why) {
+        if (oldCommands == null) return new OldCommand(input, cmd, args, why);
         args = bindCreates(args);
         Schema in = input.schema();
         List<String> header = new ArrayList<>(in.size());
         for (int i = 0; i < in.size(); i++) header.add(in.field(i).name());
         return new OldCommand(input, cmd, args,
-                oldCommands.resolve(cmd, header, in.genomicOrdered(), args));
+                oldCommands.resolve(cmd, header, in.genomicOrdered(), args), why);
     }
 
     private static final java.util.regex.Pattern NAMED = java.util.regex.Pattern.compile("\\[([^\\[\\]\\s]+)]");
@@ -634,7 +638,7 @@ public final class QueryParser {
         String col = calcColumnName(args.substring(0, sp).trim(), input.schema());
         String exprText = args.substring(sp + 1).trim();
         LogicalExpr e = nativeExpr(exprText, "calc", args);
-        return e != null ? provisionally(new Calc(input, col, e), "calc", args) : oldCommand(input, "calc", args);
+        return e != null ? provisionally(new Calc(input, col, e), "calc", args) : oldCommand(input, "calc", args, OldCommand.Why.FORM_NOT_NATIVE);
     }
 
     /**
@@ -648,16 +652,16 @@ public final class QueryParser {
      */
     private LogicalPlan parseCalcs(LogicalPlan input, String cmd, String args, boolean ifMissing) {
         int sp = firstSpace(args);
-        if (sp < 0) return oldCommand(input, cmd, args);
+        if (sp < 0) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         String[] names = args.substring(0, sp).split(",", -1);
         List<String> texts = splitReplaceExprs(args.substring(sp + 1).trim());
-        if (texts == null || texts.size() != names.length) return oldCommand(input, cmd, args);
+        if (texts == null || texts.size() != names.length) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         Schema in = input.schema();
         List<String> cols = new ArrayList<>();
         List<String> exprTexts = new ArrayList<>();
         for (int k = 0; k < names.length; k++) {
             String name = names[k].trim();
-            if (name.isEmpty() || isNumber(name)) return oldCommand(input, cmd, args);
+            if (name.isEmpty() || isNumber(name)) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
             if (ifMissing && hasColumnNamed(in, name)) continue;
             cols.add(name);
             exprTexts.add(texts.get(k));
@@ -670,11 +674,11 @@ public final class QueryParser {
                 e = parseExpr(t);
             } catch (RuntimeException notGornews) {
                 if (oldCommands == null) throw notGornews;
-                return oldCommand(input, cmd, args);
+                return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
             }
-            if (oldCommands != null && !NativeExpressions.shaped(e)) return oldCommand(input, cmd, args);
+            if (oldCommands != null && !NativeExpressions.shaped(e)) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
             for (String c : cols) {
-                if (!hasColumnNamed(in, c) && readsColumn(e, c)) return oldCommand(input, cmd, args);
+                if (!hasColumnNamed(in, c) && readsColumn(e, c)) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
             }
             exprs.add(e);
         }
@@ -702,14 +706,14 @@ public final class QueryParser {
      */
     private LogicalPlan parseMap(LogicalPlan input, String args) {
         List<String> tokens = splitArgsSimply(bindCreates(args));
-        if (tokens == null || !input.schema().genomicOrdered()) return oldCommand(input, "map", args);
+        if (tokens == null || !input.schema().genomicOrdered()) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         String cSpec = null, missing = null, nSpec = null, file = null;
         boolean header = false, cis = false;
         for (int i = 0; i < tokens.size(); i++) {
             String t = tokens.get(i);
             switch (t) {
                 case "-c", "-m", "-n" -> {
-                    if (i + 1 == tokens.size()) return oldCommand(input, "map", args);
+                    if (i + 1 == tokens.size()) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
                     String v = tokens.get(++i);
                     if (t.equals("-c")) cSpec = v;
                     else if (t.equals("-n")) nSpec = v;
@@ -718,33 +722,33 @@ public final class QueryParser {
                 case "-h" -> header = true;
                 case "-cis" -> cis = true;
                 default -> {
-                    if (t.startsWith("-") || file != null) return oldCommand(input, "map", args);
+                    if (t.startsWith("-") || file != null) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
                     file = t;
                 }
             }
         }
         if (cSpec == null || file == null || file.startsWith("<(") || file.contains("://")) {
-            return oldCommand(input, "map", args);
+            return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         Schema in = input.schema();
         List<String> keys;
         try {
             keys = org.gorpipe.gornew.logical.ColumnSpecs.resolve(cSpec, in);
         } catch (RuntimeException notGornews) {
-            return oldCommand(input, "map", args);
+            return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         if (keys.size() != cSpec.split("[,;]").length || new java.util.HashSet<>(keys).size() != keys.size()) {
-            return oldCommand(input, "map", args);
+            return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         String lower = file.toLowerCase(java.util.Locale.ROOT);
-        if (NOR_TEXT.stream().noneMatch(lower::endsWith)) return oldCommand(input, "map", args);
+        if (NOR_TEXT.stream().noneMatch(lower::endsWith)) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         java.nio.file.Path local;
         try {
             local = java.nio.file.Paths.get(inProject(file));
         } catch (java.nio.file.InvalidPathException notAPath) {
-            return oldCommand(input, "map", args);
+            return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         }
-        if (!java.nio.file.Files.isRegularFile(local)) return oldCommand(input, "map", args);
+        if (!java.nio.file.Files.isRegularFile(local)) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         String first;
         int pragmas = 0;
         try (java.io.BufferedReader r = lenientReader(local)) {
@@ -754,17 +758,17 @@ public final class QueryParser {
                 first = r.readLine();
             }
         } catch (java.io.IOException | java.io.UncheckedIOException e) {
-            return oldCommand(input, "map", args);
+            return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         }
-        if (first == null) return oldCommand(input, "map", args);
+        if (first == null) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         List<String> fileCols;
         int skip;
         if (header || nSpec != null || first.startsWith("#")) {
-            if (first.isEmpty()) return oldCommand(input, "map", args);
+            if (first.isEmpty()) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
             fileCols = List.of((first.startsWith("#") ? first.substring(1) : first).split("\t", -1));
             skip = pragmas + 1;
         } else {
-            if (pragmas > 0 || first.isEmpty()) return oldCommand(input, "map", args);
+            if (pragmas > 0 || first.isEmpty()) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
             int n = first.split("\t", -1).length;
             fileCols = new ArrayList<>();
             for (int i = 1; i <= n; i++) fileCols.add("col" + i);
@@ -772,21 +776,21 @@ public final class QueryParser {
         }
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (String c : fileCols) {
-            if (!plainColumnName(c) || !seen.add(c.toUpperCase())) return oldCommand(input, "map", args);
+            if (!plainColumnName(c) || !seen.add(c.toUpperCase())) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         int ic = keys.size();
-        if (fileCols.size() <= ic) return oldCommand(input, "map", args);
+        if (fileCols.size() <= ic) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         List<String> names = new ArrayList<>();
         List<Integer> idx = new ArrayList<>();
         if (nSpec != null) {
             for (String n : nSpec.split(",", -1)) {
                 int at = -1;
                 for (int i = 0; i < fileCols.size(); i++) if (fileCols.get(i).equalsIgnoreCase(n)) at = i;
-                if (!plainColumnName(n) || at < 0) return oldCommand(input, "map", args);
+                if (!plainColumnName(n) || at < 0) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
                 names.add(n);
                 idx.add(at);
             }
-            if (fileCols.size() - ic < idx.size()) return oldCommand(input, "map", args);
+            if (fileCols.size() - ic < idx.size()) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
         } else {
             for (int i = ic; i < fileCols.size(); i++) {
                 names.add(fileCols.get(i));
@@ -848,7 +852,7 @@ public final class QueryParser {
      */
     private LogicalPlan parseThrowIf(LogicalPlan input, String args) {
         List<String> tokens = splitArgsSimply(args);
-        if (tokens == null) return oldCommand(input, "throwif", args);
+        if (tokens == null) return oldCommand(input, "throwif", args, OldCommand.Why.FORM_NOT_NATIVE);
         String message = null;
         boolean retriable = false;
         List<String> cond = new ArrayList<>();
@@ -857,17 +861,17 @@ public final class QueryParser {
             if (t.equals("-retriable")) {
                 retriable = true;
             } else if (t.equals("-m")) {
-                if (i + 1 == tokens.size()) return oldCommand(input, "throwif", args);
+                if (i + 1 == tokens.size()) return oldCommand(input, "throwif", args, OldCommand.Why.FORM_NOT_NATIVE);
                 String m = tokens.get(++i);
                 message = m.length() > 1 && m.startsWith("'") && m.endsWith("'") ? m.substring(1, m.length() - 1) : m;
             } else {
                 cond.add(t);
             }
         }
-        if (cond.isEmpty()) return oldCommand(input, "throwif", args);
+        if (cond.isEmpty()) return oldCommand(input, "throwif", args, OldCommand.Why.FORM_NOT_NATIVE);
         String source = String.join(" ", cond);
         LogicalExpr e = nativeExpr(source, "throwif", args);
-        if (e == null) return oldCommand(input, "throwif", args);
+        if (e == null) return oldCommand(input, "throwif", args, OldCommand.Why.FORM_NOT_NATIVE);
         return provisionally(new org.gorpipe.gornew.logical.ThrowIf(input, e, message, retriable, source),
                 "throwif", args);
     }
@@ -917,11 +921,11 @@ public final class QueryParser {
      */
     private LogicalPlan parseReplace(LogicalPlan input, String args) {
         int sp = firstSpace(args);
-        if (sp < 0) return oldCommand(input, "replace", args);
+        if (sp < 0) return oldCommand(input, "replace", args, OldCommand.Why.FORM_NOT_NATIVE);
         String spec = args.substring(0, sp).trim();
         String formula = args.substring(sp + 1).trim();
         List<String> texts = splitReplaceExprs(formula);
-        if (texts == null) return oldCommand(input, "replace", args);
+        if (texts == null) return oldCommand(input, "replace", args, OldCommand.Why.FORM_NOT_NATIVE);
         Schema in = input.schema();
         List<String> columns = new ArrayList<>();
         try {
@@ -930,10 +934,10 @@ public final class QueryParser {
                 if (i >= 2) columns.add(in.field(i).name());
             }
         } catch (RuntimeException notGornews) {
-            return oldCommand(input, "replace", args);
+            return oldCommand(input, "replace", args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         if (columns.isEmpty() || (texts.size() != 1 && texts.size() != columns.size())) {
-            return oldCommand(input, "replace", args);
+            return oldCommand(input, "replace", args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         List<LogicalExpr> parsed = new ArrayList<>(texts.size());
         for (String t : texts) {
@@ -943,9 +947,9 @@ public final class QueryParser {
                 e = parseExpr(withPlaceholder);
             } catch (RuntimeException notGornews) {
                 if (oldCommands == null) throw notGornews;
-                return oldCommand(input, "replace", args);
+                return oldCommand(input, "replace", args, OldCommand.Why.FORM_NOT_NATIVE);
             }
-            if (oldCommands != null && !NativeExpressions.shaped(e)) return oldCommand(input, "replace", args);
+            if (oldCommands != null && !NativeExpressions.shaped(e)) return oldCommand(input, "replace", args, OldCommand.Why.FORM_NOT_NATIVE);
             parsed.add(e);
         }
         List<LogicalExpr> exprs = new ArrayList<>(columns.size());
@@ -1074,7 +1078,7 @@ public final class QueryParser {
 
     private LogicalPlan parseWhere(LogicalPlan input, String args) {
         LogicalExpr e = nativeExpr(args, "where", args);
-        return e != null ? provisionally(new Selection(input, e), "where", args) : oldCommand(input, "where", args);
+        return e != null ? provisionally(new Selection(input, e), "where", args) : oldCommand(input, "where", args, OldCommand.Why.FORM_NOT_NATIVE);
     }
 
     /**
@@ -1089,7 +1093,7 @@ public final class QueryParser {
             step.schema();
             return step;
         } catch (RuntimeException unresolved) {
-            return oldCommand(step.children().get(0), cmd, args);
+            return oldCommand(step.children().get(0), cmd, args, OldCommand.Why.TYPES_UNKNOWN);
         }
     }
 
@@ -1196,9 +1200,9 @@ public final class QueryParser {
         if (parts.isEmpty()) {
             throw new IllegalArgumentException("group requires a bin size");
         }
-        if (oldCommands != null && groupNeedsOld(parts)) return oldCommand(input, "group", args);
+        if (oldCommands != null && groupNeedsOld(parts)) return oldCommand(input, "group", args, OldCommand.Why.FORM_NOT_NATIVE);
         // GROUP on NOR rows takes no bin and groups them all; gornew's groups genomic rows only.
-        if (oldCommands != null && !input.schema().genomicOrdered()) return oldCommand(input, "group", args);
+        if (oldCommands != null && !input.schema().genomicOrdered()) return oldCommand(input, "group", args, OldCommand.Why.FORM_NOT_NATIVE);
         BinMode mode;
         int binSize;
         String head = parts.get(0).toLowerCase();
@@ -1360,7 +1364,7 @@ public final class QueryParser {
             throw new IllegalArgumentException("MERGE " + args
                     + ": this merge is not implemented natively, and old gorpipe is not on the classpath");
         }
-        return oldCommand(input, "merge", args);
+        return oldCommand(input, "merge", args, OldCommand.Why.FORM_NOT_NATIVE);
     }
 
     /** MERGE as gornew runs it, or null when it is to run on old gorpipe. */
@@ -1451,7 +1455,7 @@ public final class QueryParser {
             throw new IllegalArgumentException("WRITE " + args
                     + ": these options are not implemented natively, and old gorpipe is not on the classpath");
         }
-        return oldCommand(input, "write", args);
+        return oldCommand(input, "write", args, OldCommand.Why.FORM_NOT_NATIVE);
     }
 
     private LogicalPlan parseJoin(LogicalPlan input, String args, boolean leftOuter) {
@@ -1463,7 +1467,7 @@ public final class QueryParser {
             throw new IllegalArgumentException(name.toUpperCase(java.util.Locale.ROOT) + " " + args
                     + ": these options are not implemented natively, and old gorpipe is not on the classpath");
         }
-        return oldCommand(input, name, args);
+        return oldCommand(input, name, args, OldCommand.Why.FORM_NOT_NATIVE);
     }
 
     /** The native join, or null if the arguments ask for anything it does not do. */
@@ -1611,7 +1615,7 @@ public final class QueryParser {
             throw new IllegalArgumentException("VARJOIN " + args
                     + ": these options are not implemented natively, and old gorpipe is not on the classpath");
         }
-        return oldCommand(input, "varjoin", args);
+        return oldCommand(input, "varjoin", args, OldCommand.Why.FORM_NOT_NATIVE);
     }
 
     private static final Set<String> VARJOIN_FLAGS = Set.of("-l", "-i", "-n", "-ic", "-ir", "-r", "-norm",
@@ -1758,7 +1762,7 @@ public final class QueryParser {
             throw new IllegalArgumentException(cmd.toUpperCase() + " " + args
                     + ": this form is not implemented natively, and old gorpipe is not on the classpath");
         }
-        return oldCommand(input, cmd, args);
+        return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
     }
 
     /**
@@ -1883,7 +1887,7 @@ public final class QueryParser {
             throw new IllegalArgumentException(cmd.toUpperCase() + " " + args
                     + ": this form is not implemented natively, and old gorpipe is not on the classpath");
         }
-        return oldCommand(input, cmd, args);
+        return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
     }
 
     /**
@@ -1951,7 +1955,7 @@ public final class QueryParser {
             throw new IllegalArgumentException("SELECT " + args
                     + ": these options are not implemented natively, and old gorpipe is not on the classpath");
         }
-        return oldCommand(input, "select", args);
+        return oldCommand(input, "select", args, OldCommand.Why.FORM_NOT_NATIVE);
     }
 
     private static List<String> parseSelectCols(String args, org.gorpipe.gornew.api.Schema schema) {

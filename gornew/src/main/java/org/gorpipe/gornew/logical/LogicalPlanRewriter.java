@@ -104,7 +104,7 @@ public final class LogicalPlanRewriter {
                     a.last(), a.asText(), a.groupCols());
         }
         if (plan instanceof OldCommand oc) {
-            return new OldCommand(children.get(0), oc.commandName(), oc.args(), oc.header());
+            return new OldCommand(children.get(0), oc.commandName(), oc.args(), oc.header(), oc.why());
         }
         throw new IllegalArgumentException("Cannot rebuild " + plan.getClass().getSimpleName());
     }

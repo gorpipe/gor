@@ -68,7 +68,12 @@ public class BridgedQueryPlanner extends QueryPlanner {
         return super.plan(logical);
     }
 
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(BridgedQueryPlanner.class);
+
     private PhysicalPlan planOldCommand(OldCommand oc) {
+        // The command and why only: its arguments may name files, and a file name may identify
+        // a person.
+        LOG.debug("Running {} on old gorpipe: {}", oc.commandName().toUpperCase(java.util.Locale.ROOT), oc.why());
         PhysicalPlan child = plan(oc.input());
         Schema inSchema = oc.input().schema();
         String argsStr = oc.args();
