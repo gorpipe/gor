@@ -162,7 +162,13 @@ public class CredentialsHelperMain {
                 return HttpJsonServiceClient.DEFAULT_READ_TIMEOUT_MS;
             }
         };
-        CsaCredentialService service = new CsaCredentialService(config, null, new CredentialsParser(), null);
+        CsaCredentialService service = new CsaCredentialService(config, null, new CredentialsParser(), null) {
+            @Override
+            String getenv(String name) {
+                // The options already fell back to the environment; an argument given here must win over it.
+                return null;
+            }
+        };
         BundledCredentials bundle = service.getCredentialsBundle(options.forProject, options.forUsername, options.forUserid, options.forService, options.lookupKey);
         if (options.sec) {
             System.out.println("cred_bundle=" + bundle.toBase64String());

@@ -24,6 +24,8 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
     private AuthConfig authConfig;
 
     boolean initializedAuth = false;
+    private boolean warnedAuth = false;
+    private boolean warnedDeprecated = false;
 
     /**
      * Create csa credentials service object
@@ -41,34 +43,81 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
     //todo part of the initialization no requiring remote access should not happen lazily (like isConfigured() test) but fail fast instead.
     synchronized void initAuth() {
         if (!initializedAuth) {
-            log.debug("Initializing with config: host: {}, user: {}", config.getAuthApiEndpoint(), config.getUser());
             if (isConfigured()) {
                 setHttpPath(config.getAuthApiEndpoint());
-                // The SYS_ sessions belong to human admins, see CsaAuthConfiguration.allowSystemSession.
-                // Both or nothing: a user with no password is a half configured account, not one to send.
-                boolean hasUser = !Strings.isNullOrEmpty(config.getUser());
-                boolean basicAuth = hasUser && !Strings.isNullOrEmpty(config.getPassword());
-                if (hasUser && !basicAuth) {
-                    log.warn("CSA service has a user but no password, so the user is ignored. Configure {} or {}.",
-                            CsaAuthConfiguration.PASSWORD_KEY, CsaAuthConfiguration.PASSWORD_ENV);
-                }
-                String token = !basicAuth && config.allowSystemSession() ? getSystemAppSession() : null;
-                if (basicAuth) {
-                    setBasicAuthentication(config.getUser(), config.getPassword());
-                } else if (token != null) {
-                    log.warn("CSA service authenticating with a system admin's app session. Configure {} and {} instead.",
-                            CsaAuthConfiguration.USER_KEY, CsaAuthConfiguration.PASSWORD_KEY);
+                // Drop what an earlier attempt set first, so a failure below can't leave it in use.
+                setBasicAuthentication(null, null);
+                setParameterAuthentication(null, null);
+
+                String[] account = resolveAccount();
+                log.debug("Initializing with config: host: {}, user: {}", config.getAuthApiEndpoint(),
+                        account == null ? null : account[0]);
+                if (account != null) {
+                    setBasicAuthentication(account[0], account[1]);
+                } else if (config.allowSystemSession()) {
+                    // The SYS_ sessions belong to human admins, see CsaAuthConfiguration.allowSystemSession.
+                    String token = getSystemAppSession();
+                    if (token != null) {
+                        setParameterAuthentication("app_session", token);
+                        warnOnce("CSA service authenticating with a system admin's app session. Set {} and {} instead.");
+                    } else {
+                        warnOnce("CSA Credentialservice active with no authentication information. Set {} and {}.");
+                    }
                 } else {
-                    log.warn("CSA Credentialservice active with no authentication information. Configure {} and {}.",
-                            CsaAuthConfiguration.USER_KEY, CsaAuthConfiguration.PASSWORD_KEY);
+                    warnOnce("CSA Credentialservice active with no authentication information. Set {} and {}.");
                 }
-                // Set last and always, so a re-initialization never keeps a session from an earlier attempt.
-                setParameterAuthentication(token == null ? null : "app_session", token);
             } else {
                 log.warn("CSA Credentialservice not active");
             }
             initializedAuth = true;
         }
+    }
+
+    /**
+     * The account to authenticate with as {user, password}, or null if there is none. The environment variables
+     * win; the deprecated properties are the backup. Both or nothing: a user with no password is a half configured
+     * account, not one to send.
+     */
+    private String[] resolveAccount() {
+        String[] fromEnv = completeAccount(getenv(CsaAuthConfiguration.USER_ENV),
+                getenv(CsaAuthConfiguration.PASSWORD_ENV), CsaAuthConfiguration.PASSWORD_ENV);
+        if (fromEnv != null) {
+            return fromEnv;
+        }
+        String[] fromProperties = completeAccount(config.getUser(), config.getPassword(),
+                CsaAuthConfiguration.PASSWORD_KEY);
+        if (fromProperties != null && !warnedDeprecated) {
+            warnedDeprecated = true;
+            log.warn("{} and {} are deprecated. Set {} and {} instead.",
+                    CsaAuthConfiguration.USER_KEY, CsaAuthConfiguration.PASSWORD_KEY,
+                    CsaAuthConfiguration.USER_ENV, CsaAuthConfiguration.PASSWORD_ENV);
+        }
+        return fromProperties;
+    }
+
+    private String[] completeAccount(String user, String password, String passwordName) {
+        if (Strings.isNullOrEmpty(user)) {
+            return null;
+        }
+        if (Strings.isNullOrEmpty(password)) {
+            log.warn("CSA service has a user but no password, so the user is ignored. Set {}.", passwordName);
+            return null;
+        }
+        return new String[]{user, password};
+    }
+
+    /** Auth is re-initialized on every failed request, so say how the service authenticates only once. */
+    private void warnOnce(String message) {
+        if (warnedAuth) {
+            log.debug(message, CsaAuthConfiguration.USER_ENV, CsaAuthConfiguration.PASSWORD_ENV);
+        } else {
+            warnedAuth = true;
+            log.warn(message, CsaAuthConfiguration.USER_ENV, CsaAuthConfiguration.PASSWORD_ENV);
+        }
+    }
+
+    String getenv(String name) {
+        return System.getenv(name);
     }
 
     /**
@@ -82,17 +131,29 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
         } catch (SocketTimeoutException e) {
             throw e;
         } catch (IOException ioe) {
-            return initializeAndRetry(path);
+            return initializeAndRetry(path, ioe);
         }
     }
 
     Map<String, Object> initializeAndRetry(String path) throws IOException {
-        // Reset and re-initialize under one lock, so a concurrent initAuth can't undo the reset.
-        synchronized (this) {
-            initializedAuth = false;
-            initAuth();
+        return initializeAndRetry(path, null);
+    }
+
+    private Map<String, Object> initializeAndRetry(String path, IOException firstFailure) throws IOException {
+        try {
+            // Reset and re-initialize under one lock, so a concurrent initAuth can't undo the reset.
+            synchronized (this) {
+                initializedAuth = false;
+                initAuth();
+            }
+            return jsonGet(path);
+        } catch (IOException | RuntimeException e) {
+            // Keep the failure that started the retry: it is the one that says what went wrong first.
+            if (firstFailure != null && firstFailure != e) {
+                e.addSuppressed(firstFailure);
+            }
+            throw e;
         }
-        return jsonGet(path);
     }
 
     public String getSystemAppSession() {

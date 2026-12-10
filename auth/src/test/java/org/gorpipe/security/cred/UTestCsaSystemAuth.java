@@ -1,16 +1,19 @@
 package org.gorpipe.security.cred;
 
 import org.gorpipe.base.config.ConfigManager;
+import org.gorpipe.exceptions.GorSystemException;
 import org.gorpipe.gor.auth.AuthConfig;
 import org.junit.Assert;
 import org.junit.Test;
 
+import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Map;
 
 import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.spy;
@@ -70,22 +73,93 @@ public class UTestCsaSystemAuth {
     }
 
     @Test
-    public void userAndPasswordDefaultToEnvironmentVariables() {
-        Map<String, String> env = Map.of(CsaAuthConfiguration.USER_ENV, "envUser",
-                CsaAuthConfiguration.PASSWORD_ENV, "envPass");
-        CsaAuthConfiguration config = ConfigManager.createConfig(CsaAuthConfiguration.class,
-                Map.of(CsaAuthConfiguration.ENDPOINT_KEY, ENDPOINT), env);
-        Assert.assertEquals("envUser", config.getUser());
-        Assert.assertEquals("envPass", config.getPassword());
+    public void accountFromEnvironmentNeverBorrowsAppSession() {
+        CsaApiService service = serviceWithSystemSession(config(null, null, null));
+        setEnv(service, "envUser", "envPass");
 
-        CsaApiService service = serviceWithSystemSession(config);
         service.initAuth();
-        verify(service, never()).getSystemAppSession();
 
-        CsaAuthConfiguration explicit = ConfigManager.createConfig(CsaAuthConfiguration.class,
-                Map.of(CsaAuthConfiguration.USER_KEY, "svcUser", CsaAuthConfiguration.PASSWORD_KEY, "svcPass"), env);
-        Assert.assertEquals("svcUser", explicit.getUser());
-        Assert.assertEquals("svcPass", explicit.getPassword());
+        verify(service).setBasicAuthentication("envUser", "envPass");
+        verify(service, never()).getSystemAppSession();
+        Assert.assertEquals(ENDPOINT + "api/projects/p", service.makeUrl("api/projects/p"));
+    }
+
+    @Test
+    public void environmentWinsOverDeprecatedProperties() {
+        CsaApiService service = serviceWithSystemSession(config("svcUser", "svcPass", null));
+        setEnv(service, "envUser", "envPass");
+
+        service.initAuth();
+
+        verify(service).setBasicAuthentication("envUser", "envPass");
+        verify(service, never()).setBasicAuthentication("svcUser", "svcPass");
+    }
+
+    @Test
+    public void halfAccountInEnvironmentFallsBackToProperties() {
+        CsaApiService service = serviceWithSystemSession(config("svcUser", "svcPass", null));
+        setEnv(service, "envUser", null);
+
+        service.initAuth();
+
+        verify(service).setBasicAuthentication("svcUser", "svcPass");
+    }
+
+    @Test
+    public void passwordIsTakenAsIs() {
+        String password = "50%off ${HOME} %s {0}";
+        CsaApiService fromProperty = serviceWithSystemSession(config("svcUser", password, null));
+        fromProperty.initAuth();
+        verify(fromProperty).setBasicAuthentication("svcUser", password);
+
+        CsaApiService fromEnv = serviceWithSystemSession(config(null, null, null));
+        setEnv(fromEnv, "envUser", password);
+        fromEnv.initAuth();
+        verify(fromEnv).setBasicAuthentication("envUser", password);
+    }
+
+    @Test
+    public void accountReplacesSessionFromEarlierAttempt() throws IOException {
+        CsaApiService service = serviceWithSystemSession(config(null, null, null));
+        service.initAuth();
+        Assert.assertEquals(ENDPOINT + "api/projects/p?app_session=" + BORROWED_SESSION,
+                service.makeUrl("api/projects/p"));
+        setEnv(service, "envUser", "envPass");
+        doReturn(Collections.emptyMap()).when(service).jsonGet("api/projects/p");
+
+        service.initializeAndRetry("api/projects/p");
+
+        Assert.assertEquals(ENDPOINT + "api/projects/p", service.makeUrl("api/projects/p"));
+    }
+
+    @Test
+    public void failedSessionLookupOnRetryDropsOldSessionAndKeepsFirstFailure() throws IOException {
+        CsaApiService service = serviceWithSystemSession(config(null, null, null));
+        IOException first = new IOException("first");
+        doThrow(first).when(service).jsonGet("api/projects/p");
+        service.initAuth();
+        doThrow(new GorSystemException("db down", null)).when(service).getSystemAppSession();
+
+        try {
+            service.jsonGetWithRetry("api/projects/p");
+            Assert.fail("expected the lookup failure");
+        } catch (GorSystemException e) {
+            Assert.assertArrayEquals(new Throwable[]{first}, e.getSuppressed());
+        }
+        Assert.assertEquals(ENDPOINT + "api/projects/p", service.makeUrl("api/projects/p"));
+    }
+
+    @Test
+    public void failureMessageHoldsNoQueryString() {
+        IOException clean = HttpJsonServiceClient.withoutQueryString(
+                new IOException("Server returned HTTP response code: 500 for URL: http://h/csa/api/p?app_session=SYS_x"));
+        Assert.assertFalse(clean.getMessage(), clean.getMessage().contains("SYS_x"));
+        Assert.assertTrue(clean.getMessage(), clean.getMessage().contains("http://h/csa/api/p"));
+
+        IOException notFound = HttpJsonServiceClient.withoutQueryString(
+                new FileNotFoundException("http://h/csa/api/p?app_session=SYS_x"));
+        Assert.assertTrue(notFound instanceof FileNotFoundException);
+        Assert.assertFalse(notFound.getMessage(), notFound.getMessage().contains("SYS_x"));
     }
 
     @Test
@@ -113,7 +187,14 @@ public class UTestCsaSystemAuth {
     private static CsaApiService serviceWithSystemSession(CsaAuthConfiguration config) {
         CsaApiService service = spy(new CsaApiService(config, mock(AuthConfig.class)));
         doReturn(BORROWED_SESSION).when(service).getSystemAppSession();
+        // Never the environment of the machine running the test.
+        setEnv(service, null, null);
         return service;
+    }
+
+    private static void setEnv(CsaApiService service, String user, String password) {
+        doReturn(user).when(service).getenv(CsaAuthConfiguration.USER_ENV);
+        doReturn(password).when(service).getenv(CsaAuthConfiguration.PASSWORD_ENV);
     }
 
     private static CsaAuthConfiguration config(String user, String password, String allowSystemSession) {

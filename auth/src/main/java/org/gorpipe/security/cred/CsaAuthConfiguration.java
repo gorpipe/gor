@@ -12,7 +12,7 @@ public interface CsaAuthConfiguration extends Config {
     String ENDPOINT_KEY = "csa.auth.service.endpoint";
     String USER_KEY = "csa.auth.service.user";
     String PASSWORD_KEY = "csa.auth.service.password";
-    /** Environment variables the user and password default to, as dotted names do not survive every shell. */
+    /** Environment variables holding the account. Plain names, as dotted ones do not survive every shell. */
     String USER_ENV = "CSA_API_USER";
     String PASSWORD_ENV = "CSA_API_PASS";
     String ALLOW_SYSTEM_SESSION_KEY = "csa.auth.service.allow.system.session";
@@ -29,16 +29,17 @@ public interface CsaAuthConfiguration extends Config {
     String getAuthApiEndpoint();
 
     @Key(USER_KEY)
-    @DefaultValue("${" + USER_ENV + "}")
-    @Documentation("Username to authenticate against credential service. Defaults to the environment variable "
-            + USER_ENV + ". Used only together with a password; without both the service falls back to a system app session, see "
+    @DisableFeature({DisableableFeature.VARIABLE_EXPANSION, DisableableFeature.PARAMETER_FORMATTING})
+    @Documentation("Deprecated, set the environment variables " + USER_ENV + " and " + PASSWORD_ENV + " instead; "
+            + "they win over this. Username to authenticate against credential service. Used only together with a "
+            + "password; without both the service falls back to a system app session, see "
             + ALLOW_SYSTEM_SESSION_KEY + ".")
     String getUser();
 
+    // Taken as is: no variable expansion or formatting, so a password can hold any character.
     @Key(PASSWORD_KEY)
-    @DefaultValue("${" + PASSWORD_ENV + "}")
-    @Documentation("Password to authenticate against credential service. Defaults to the environment variable "
-            + PASSWORD_ENV + ".")
+    @DisableFeature({DisableableFeature.VARIABLE_EXPANSION, DisableableFeature.PARAMETER_FORMATTING})
+    @Documentation("Deprecated, see " + USER_KEY + ". Password to authenticate against credential service.")
     String getPassword();
 
     @Key(ALLOW_SYSTEM_SESSION_KEY)

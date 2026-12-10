@@ -95,7 +95,8 @@ public class HttpJsonServiceClient {
         try {
             return JsonUtils.parseJson(data);
         } catch (IllegalArgumentException e) {
-            throw new IOException("Cannot parse as json - response body is:" + data);
+            // Not the body itself: it can hold credentials.
+            throw new IOException("Cannot parse response as json, response length: " + data.length());
         } finally {
             conn.disconnect();
         }
@@ -130,8 +131,22 @@ public class HttpJsonServiceClient {
             InputStream ie = conn.getErrorStream();
             String headerinfo = conn.getHeaderFields().entrySet().stream().map(entry -> entry.getKey() + ": " + entry.getValue()).collect(Collectors.joining("\n"));
             String str = ie == null ? headerinfo : headerinfo + "\n" + new BufferedReader(new InputStreamReader(ie)).lines().collect(Collectors.joining());
-            throw new IOException(conn.getResponseMessage() + ": " + str, e);
+            throw new IOException(conn.getResponseMessage() + ": " + str, withoutQueryString(e));
         }
+    }
+
+    /**
+     * The same failure with the query string cut from its message: HttpURLConnection puts the url there, and the
+     * query string can hold the authentication parameter. A FileNotFoundException (a 404) stays one, as callers
+     * tell it apart by type.
+     */
+    static IOException withoutQueryString(IOException e) {
+        String message = e.getMessage() == null ? null : e.getMessage().replaceAll("\\?\\S*", "?...");
+        IOException clean = e instanceof FileNotFoundException
+                ? new FileNotFoundException(message)
+                : new IOException(e.getClass().getName() + ": " + message);
+        clean.setStackTrace(e.getStackTrace());
+        return clean;
     }
 
     private static String readString(InputStream stream, int maxLength) throws IOException {
