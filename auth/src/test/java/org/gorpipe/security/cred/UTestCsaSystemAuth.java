@@ -156,6 +156,9 @@ public class UTestCsaSystemAuth {
         Assert.assertFalse(clean.getMessage(), clean.getMessage().contains("SYS_x"));
         Assert.assertTrue(clean.getMessage(), clean.getMessage().contains("http://h/csa/api/p"));
 
+        IOException refused = new java.net.ConnectException("Connection refused");
+        Assert.assertSame(refused, HttpJsonServiceClient.withoutQueryString(refused));
+
         IOException notFound = HttpJsonServiceClient.withoutQueryString(
                 new FileNotFoundException("http://h/csa/api/p?app_session=SYS_x"));
         Assert.assertTrue(notFound instanceof FileNotFoundException);

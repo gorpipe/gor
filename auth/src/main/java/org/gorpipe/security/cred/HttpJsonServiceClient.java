@@ -137,11 +137,14 @@ public class HttpJsonServiceClient {
 
     /**
      * The same failure with the query string cut from its message: HttpURLConnection puts the url there, and the
-     * query string can hold the authentication parameter. A FileNotFoundException (a 404) stays one, as callers
-     * tell it apart by type.
+     * query string can hold the authentication parameter. A failure without one is returned as is, and a
+     * FileNotFoundException (a 404) stays one, as callers tell failures apart by type.
      */
     static IOException withoutQueryString(IOException e) {
-        String message = e.getMessage() == null ? null : e.getMessage().replaceAll("\\?\\S*", "?...");
+        if (e.getMessage() == null || !e.getMessage().contains("?")) {
+            return e;
+        }
+        String message = e.getMessage().replaceAll("\\?\\S*", "?...");
         IOException clean = e instanceof FileNotFoundException
                 ? new FileNotFoundException(message)
                 : new IOException(e.getClass().getName() + ": " + message);

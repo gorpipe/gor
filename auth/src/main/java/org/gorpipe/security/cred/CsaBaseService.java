@@ -13,6 +13,8 @@ import java.net.SocketTimeoutException;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Call csa auth api to get credentials and auth details stored in csa system.
@@ -24,8 +26,7 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
     private AuthConfig authConfig;
 
     boolean initializedAuth = false;
-    private boolean warnedAuth = false;
-    private boolean warnedDeprecated = false;
+    private final Set<String> warned = ConcurrentHashMap.newKeySet();
 
     /**
      * Create csa credentials service object
@@ -45,27 +46,30 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
         if (!initializedAuth) {
             if (isConfigured()) {
                 setHttpPath(config.getAuthApiEndpoint());
-                // Drop what an earlier attempt set first, so a failure below can't leave it in use.
-                setBasicAuthentication(null, null);
-                setParameterAuthentication(null, null);
-
-                String[] account = resolveAccount();
+                String[] account;
+                String token;
+                try {
+                    account = resolveAccount();
+                    // The SYS_ sessions belong to human admins, see CsaAuthConfiguration.allowSystemSession.
+                    token = account == null && config.allowSystemSession() ? getSystemAppSession() : null;
+                } catch (RuntimeException e) {
+                    // Never keep what an earlier attempt set when this one fails.
+                    setBasicAuthentication(null, null);
+                    setParameterAuthentication(null, null);
+                    throw e;
+                }
                 log.debug("Initializing with config: host: {}, user: {}", config.getAuthApiEndpoint(),
                         account == null ? null : account[0]);
-                if (account != null) {
-                    setBasicAuthentication(account[0], account[1]);
-                } else if (config.allowSystemSession()) {
-                    // The SYS_ sessions belong to human admins, see CsaAuthConfiguration.allowSystemSession.
-                    String token = getSystemAppSession();
-                    if (token != null) {
-                        setParameterAuthentication("app_session", token);
-                        warnOnce("CSA service authenticating with a system admin's app session. Set {} and {} instead.");
-                    } else {
-                        warnOnce("CSA Credentialservice active with no authentication information. Set {} and {}.");
-                    }
-                } else {
-                    warnOnce("CSA Credentialservice active with no authentication information. Set {} and {}.");
+                if (account == null && token != null) {
+                    warnOnce("CSA service authenticating with a system admin's app session. Set {} and {} instead.",
+                            CsaAuthConfiguration.USER_ENV, CsaAuthConfiguration.PASSWORD_ENV);
+                } else if (account == null) {
+                    warnOnce("CSA Credentialservice active with no authentication information. Set {} and {}.",
+                            CsaAuthConfiguration.USER_ENV, CsaAuthConfiguration.PASSWORD_ENV);
                 }
+                // Both set here and always, so a re-initialization never keeps what an earlier attempt set.
+                setBasicAuthentication(account == null ? null : account[0], account == null ? null : account[1]);
+                setParameterAuthentication(token == null ? null : "app_session", token);
             } else {
                 log.warn("CSA Credentialservice not active");
             }
@@ -86,9 +90,8 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
         }
         String[] fromProperties = completeAccount(config.getUser(), config.getPassword(),
                 CsaAuthConfiguration.PASSWORD_KEY);
-        if (fromProperties != null && !warnedDeprecated) {
-            warnedDeprecated = true;
-            log.warn("{} and {} are deprecated. Set {} and {} instead.",
+        if (fromProperties != null) {
+            warnOnce("{} and {} are deprecated. Set {} and {} instead.",
                     CsaAuthConfiguration.USER_KEY, CsaAuthConfiguration.PASSWORD_KEY,
                     CsaAuthConfiguration.USER_ENV, CsaAuthConfiguration.PASSWORD_ENV);
         }
@@ -100,19 +103,18 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
             return null;
         }
         if (Strings.isNullOrEmpty(password)) {
-            log.warn("CSA service has a user but no password, so the user is ignored. Set {}.", passwordName);
+            warnOnce("CSA service has a user but no password, so the user is ignored. Set {}.", passwordName);
             return null;
         }
         return new String[]{user, password};
     }
 
-    /** Auth is re-initialized on every failed request, so say how the service authenticates only once. */
-    private void warnOnce(String message) {
-        if (warnedAuth) {
-            log.debug(message, CsaAuthConfiguration.USER_ENV, CsaAuthConfiguration.PASSWORD_ENV);
+    /** Auth is re-initialized on every failed request, so each message is a warning only the first time. */
+    private void warnOnce(String message, Object... args) {
+        if (warned.add(message)) {
+            log.warn(message, args);
         } else {
-            warnedAuth = true;
-            log.warn(message, CsaAuthConfiguration.USER_ENV, CsaAuthConfiguration.PASSWORD_ENV);
+            log.debug(message, args);
         }
     }
 
