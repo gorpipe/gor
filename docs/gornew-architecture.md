@@ -439,7 +439,13 @@ ScriptContext
 `PgorExpansion.plan(logical, planner)` detects a `Scan` backed by `PartitionedGenomicDataSource`.
 For each chromosome partition it rewrites that `Scan` node to a `SinglePartitionDataSource`, plans
 it independently, and wraps all sub-plans in `PartitionedPlanExec`. Non-PGOR queries pass
-through unchanged.
+through unchanged. The partitions are the build's chromosomes in the text order of their names
+(`StandardChromosomes.HUMAN`: chr1, chr10, ..., chr19, chr2, ...), the order a GOR file holds
+them and old gorpipe's PGOR writes them, so the joined output is in order. A sub-plan reads the
+genomic sources a MERGE brings in for its partition's chromosome only (`Partition.chromosome()`,
+`RangeBoundedDataSource`), as old gorpipe reads every source of a PGOR query for its range; read
+whole, each partition merged in all of the other file. A JOIN seeks its other source by the rows
+it matches, so it needs no bound.
 
 ---
 

@@ -131,6 +131,11 @@ public final class PartitionedGenomicDataSource implements DataSource {
         }
 
         @Override
+        public String chromosome() {
+            return chr;
+        }
+
+        @Override
         public Schema schema() {
             return schema;
         }

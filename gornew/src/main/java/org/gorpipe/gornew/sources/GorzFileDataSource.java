@@ -102,6 +102,11 @@ public final class GorzFileDataSource implements DataSource, SeekableDataSource 
         }
 
         @Override
+        public String chromosome() {
+            return chr;
+        }
+
+        @Override
         public Schema schema() {
             return GorzFileDataSource.this.schema;
         }

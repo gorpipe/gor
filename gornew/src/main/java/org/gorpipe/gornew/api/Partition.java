@@ -5,6 +5,14 @@ import java.util.List;
 public interface Partition {
     Schema schema();
 
+    /**
+     * The chromosome this partition holds alone, for a source partitioned by chromosome — PGOR's —
+     * or null. A PGOR sub-plan reads its other genomic sources for this chromosome only.
+     */
+    default String chromosome() {
+        return null;
+    }
+
     /** Scans under the default row model. */
     CloseableBatchIterator scan(List<String> projection);
 
