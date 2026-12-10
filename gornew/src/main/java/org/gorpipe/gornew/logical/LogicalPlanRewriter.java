@@ -63,7 +63,7 @@ public final class LogicalPlanRewriter {
         if (plan instanceof Selection s) return new Selection(children.get(0), s.predicate());
         if (plan instanceof MapLookup m) {
             return new MapLookup(children.get(0), m.file(), m.keyCols(), m.outNames(), m.outIdx(),
-                    m.missing(), m.caseInsensitive(), m.table());
+                    m.missing(), m.caseInsensitive(), m.table(), m.multi());
         }
         if (plan instanceof RowNumber r) return new RowNumber(children.get(0), r.groupCols());
         if (plan instanceof Distinct) return new Distinct(children.get(0));

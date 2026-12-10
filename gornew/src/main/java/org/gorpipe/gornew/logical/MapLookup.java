@@ -25,12 +25,15 @@ import java.util.function.Supplier;
  * The added columns are text, and their type is old gorpipe's to infer, as for a column an old
  * command makes: a step that reads one as a number runs on old gorpipe.
  *
+ * MULTIMAP ({@code multi}) is the same but for a key on several lines, which gives a row for each,
+ * in the file's order, rather than one row with the values joined.
+ *
  * @param table the file's lines by key, read once when first asked for, and shared by every copy
  *              of the step — PGOR's per-chromosome plans among them
  */
 public record MapLookup(LogicalPlan input, String file, List<String> keyCols, List<String> outNames,
                         int[] outIdx, String missing, boolean caseInsensitive,
-                        Supplier<?> table) implements LogicalPlan {
+                        Supplier<?> table, boolean multi) implements LogicalPlan {
 
     @Override
     public Schema schema() {
@@ -47,7 +50,8 @@ public record MapLookup(LogicalPlan input, String file, List<String> keyCols, Li
 
     @Override
     public String toString() {
-        return "MapLookup(" + String.join(",", keyCols) + " in " + Path.of(file).getFileName() + ")";
+        return (multi ? "MultiMapLookup(" : "MapLookup(") + String.join(",", keyCols) + " in "
+                + Path.of(file).getFileName() + ")";
     }
 
     @Override
@@ -55,8 +59,8 @@ public record MapLookup(LogicalPlan input, String file, List<String> keyCols, Li
         Schema in = inputs.get(0);
         List<OutColumn> out = new ArrayList<>(Flows.carryAll(in, 0));
         for (String n : outNames) out.add(OutColumn.unknown(n));
-        return new StepFlow("map", toString(),
+        return new StepFlow(multi ? "multimap" : "map", toString(),
                 List.of(new InputFlow(Flows.names(in), Flows.inInputOrder(in, keyCols))), out,
-                missing != null ? RowEffect.PRESERVED : RowEffect.FILTERED);
+                multi ? RowEffect.PAIRED : missing != null ? RowEffect.PRESERVED : RowEffect.FILTERED);
     }
 }

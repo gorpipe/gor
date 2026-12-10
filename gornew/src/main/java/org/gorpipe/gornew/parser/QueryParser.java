@@ -112,7 +112,8 @@ public final class QueryParser {
             for (String k : m.keyCols()) {
                 int i = in.indexOf(k);
                 if (i < 0 || in.field(i).type() != org.gorpipe.gornew.api.DataType.STRING) {
-                    return oldCommand(m.input(), "map", provisionalMaps.get(m.table()), OldCommand.Why.TYPES_DIFFER);
+                    String[] old = provisionalMaps.get(m.table());
+                    return oldCommand(m.input(), old[0], old[1], OldCommand.Why.TYPES_DIFFER);
                 }
             }
             return p;
@@ -574,7 +575,8 @@ public final class QueryParser {
             case "calc" -> parseCalc(input, args);
             case "calcifmissing" -> parseCalcs(input, "calcifmissing", args, true);
             case "throwif" -> parseThrowIf(input, args);
-            case "map" -> parseMap(input, args);
+            case "map" -> parseMap(input, args, false);
+            case "multimap" -> parseMap(input, args, true);
             case "replace" -> parseReplace(input, args);
             case "group" -> parseGroup(input, args);
             case "merge" -> parseMerge(input, args);
@@ -595,7 +597,7 @@ public final class QueryParser {
 
     /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
     static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "calcifmissing",
-            "throwif", "map", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
+            "throwif", "map", "multimap", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
             "sort", "rownum", "granno", "distinct");
 
     /**
@@ -693,10 +695,12 @@ public final class QueryParser {
     }
 
     /** The MAP steps built natively while parsing, by their table: old gorpipe's arguments. */
-    private final Map<Object, String> provisionalMaps = new java.util.IdentityHashMap<>();
+    private final Map<Object, String[]> provisionalMaps = new java.util.IdentityHashMap<>();
 
     /**
-     * {@code map -c <cols> [-m <missing>] [-h] [-n <cols>] [-cis] <file>} of a local text file —
+     * {@code map -c <cols> [-m <missing>] [-h] [-n <cols>] [-cis] <file>} — or {@code multimap},
+     * the same with a row for each line of a key rather than the lines' values joined — of a
+     * local text file —
      * a .gor, .tsv, .txt or .nor, or a CREATE's — on genomic rows, as old gorpipe's MapLookup
      * answers it. The file's header is read as NOR reads it, -h or -n taking the first line for
      * the header whatever it starts with. Everything else is old gorpipe's: its other options,
@@ -704,16 +708,17 @@ public final class QueryParser {
      * names old gorpipe would not resolve back alike — one that repeats, case ignored, or is not
      * a plain name. Whether every key column is text is checked once the types are known.
      */
-    private LogicalPlan parseMap(LogicalPlan input, String args) {
+    private LogicalPlan parseMap(LogicalPlan input, String args, boolean multi) {
+        String cmd = multi ? "multimap" : "map";
         List<String> tokens = splitArgsSimply(bindCreates(args));
-        if (tokens == null || !input.schema().genomicOrdered()) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+        if (tokens == null || !input.schema().genomicOrdered()) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         String cSpec = null, missing = null, nSpec = null, file = null;
         boolean header = false, cis = false;
         for (int i = 0; i < tokens.size(); i++) {
             String t = tokens.get(i);
             switch (t) {
                 case "-c", "-m", "-n" -> {
-                    if (i + 1 == tokens.size()) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+                    if (i + 1 == tokens.size()) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
                     String v = tokens.get(++i);
                     if (t.equals("-c")) cSpec = v;
                     else if (t.equals("-n")) nSpec = v;
@@ -722,33 +727,33 @@ public final class QueryParser {
                 case "-h" -> header = true;
                 case "-cis" -> cis = true;
                 default -> {
-                    if (t.startsWith("-") || file != null) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+                    if (t.startsWith("-") || file != null) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
                     file = t;
                 }
             }
         }
         if (cSpec == null || file == null || file.startsWith("<(") || file.contains("://")) {
-            return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+            return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         Schema in = input.schema();
         List<String> keys;
         try {
             keys = org.gorpipe.gornew.logical.ColumnSpecs.resolve(cSpec, in);
         } catch (RuntimeException notGornews) {
-            return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+            return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         if (keys.size() != cSpec.split("[,;]").length || new java.util.HashSet<>(keys).size() != keys.size()) {
-            return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+            return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         String lower = file.toLowerCase(java.util.Locale.ROOT);
-        if (NOR_TEXT.stream().noneMatch(lower::endsWith)) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+        if (NOR_TEXT.stream().noneMatch(lower::endsWith)) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         java.nio.file.Path local;
         try {
             local = java.nio.file.Paths.get(inProject(file));
         } catch (java.nio.file.InvalidPathException notAPath) {
-            return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+            return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         }
-        if (!java.nio.file.Files.isRegularFile(local)) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+        if (!java.nio.file.Files.isRegularFile(local)) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         String first;
         int pragmas = 0;
         try (java.io.BufferedReader r = lenientReader(local)) {
@@ -758,17 +763,17 @@ public final class QueryParser {
                 first = r.readLine();
             }
         } catch (java.io.IOException | java.io.UncheckedIOException e) {
-            return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+            return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         }
-        if (first == null) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+        if (first == null) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         List<String> fileCols;
         int skip;
         if (header || nSpec != null || first.startsWith("#")) {
-            if (first.isEmpty()) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+            if (first.isEmpty()) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
             fileCols = List.of((first.startsWith("#") ? first.substring(1) : first).split("\t", -1));
             skip = pragmas + 1;
         } else {
-            if (pragmas > 0 || first.isEmpty()) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+            if (pragmas > 0 || first.isEmpty()) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
             int n = first.split("\t", -1).length;
             fileCols = new ArrayList<>();
             for (int i = 1; i <= n; i++) fileCols.add("col" + i);
@@ -776,21 +781,21 @@ public final class QueryParser {
         }
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (String c : fileCols) {
-            if (!plainColumnName(c) || !seen.add(c.toUpperCase())) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+            if (!plainColumnName(c) || !seen.add(c.toUpperCase())) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         int ic = keys.size();
-        if (fileCols.size() <= ic) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+        if (fileCols.size() <= ic) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         List<String> names = new ArrayList<>();
         List<Integer> idx = new ArrayList<>();
         if (nSpec != null) {
             for (String n : nSpec.split(",", -1)) {
                 int at = -1;
                 for (int i = 0; i < fileCols.size(); i++) if (fileCols.get(i).equalsIgnoreCase(n)) at = i;
-                if (!plainColumnName(n) || at < 0) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+                if (!plainColumnName(n) || at < 0) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
                 names.add(n);
                 idx.add(at);
             }
-            if (fileCols.size() - ic < idx.size()) return oldCommand(input, "map", args, OldCommand.Why.FORM_NOT_NATIVE);
+            if (fileCols.size() - ic < idx.size()) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         } else {
             for (int i = ic; i < fileCols.size(); i++) {
                 names.add(fileCols.get(i));
@@ -810,10 +815,10 @@ public final class QueryParser {
         }
         int[] outIdx = idx.stream().mapToInt(Integer::intValue).toArray();
         org.gorpipe.gornew.physical.MapTable table =
-                new org.gorpipe.gornew.physical.MapTable(local, skip, ic, outIdx, cis);
+                new org.gorpipe.gornew.physical.MapTable(local, skip, ic, outIdx, cis, multi);
         org.gorpipe.gornew.logical.MapLookup step = new org.gorpipe.gornew.logical.MapLookup(input,
-                local.toString(), keys, outNames, outIdx, missing, cis, table);
-        if (oldCommands != null) provisionalMaps.put(table, args);
+                local.toString(), keys, outNames, outIdx, missing, cis, table, multi);
+        if (oldCommands != null) provisionalMaps.put(table, new String[]{cmd, args});
         return step;
     }
 

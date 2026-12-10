@@ -18,7 +18,8 @@ import java.util.function.Supplier;
 
 /**
  * MAP of a text file: each row's key looked up in the file's {@link MapTable}, and the values
- * added after the row's cells. Where the input keeps its rows as lines, an output row is put
+ * added after the row's cells. For MULTIMAP a key on several lines of the file gives a row for
+ * each, in the file's order. Where the input keeps its rows as lines, an output row is put
  * together as one line — the row as read, then each value after a tab — and handed over whole;
  * otherwise it is written a cell at a time.
  */
@@ -99,27 +100,39 @@ public final class MapExec implements PhysicalPlan {
             private RecordBatch mapped(RecordBatch b) {
                 int rows = b.rowCount();
                 boolean lines = LineRows.has(b);
-                try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, Math.max(1, rows))) {
+                // Each row's entries, looked up once; a MULTIMAP row may make several.
+                MapTable.Entry[] found = new MapTable.Entry[rows];
+                long total = 0;
+                for (int r = 0; r < rows; r++) {
+                    MapTable.Entry e = lookup.get(keyOf(b, r));
+                    if (e == null) e = missing;
+                    found[r] = e;
+                    for (MapTable.Entry x = e; x != null; x = x.more()) total++;
+                }
+                if (total == 0) return null;
+                if (total > Integer.MAX_VALUE - 8) {
+                    throw new IllegalStateException("MULTIMAP makes more rows of a batch than a batch can hold");
+                }
+                try (RowModel.BatchBuilder builder = model.newBuilder(outSchema, (int) total)) {
                     int n = 0;
                     boolean asLines = lines;
                     for (int r = 0; r < rows; r++) {
-                        MapTable.Entry e = lookup.get(keyOf(b, r));
-                        if (e == null) e = missing;
-                        if (e == null) continue;
-                        if (asLines && writeLine(builder, b, r, e, n)) {
+                        for (MapTable.Entry e = found[r]; e != null; e = e.more()) {
+                            if (asLines && writeLine(builder, b, r, e, n)) {
+                                n++;
+                                continue;
+                            }
+                            asLines = false;
+                            for (int c = 0; c < inCols; c++) {
+                                BatchCopy.copyCell(builder, c, n, b.column(c), r, inTypes[c], copy);
+                            }
+                            int from = 0;
+                            for (int k = 0; k < e.ends().length; k++) {
+                                builder.setFromText(inCols + k, n, e.bytes(), from, e.ends()[k]);
+                                from = e.ends()[k] + 1;
+                            }
                             n++;
-                            continue;
                         }
-                        asLines = false;
-                        for (int c = 0; c < inCols; c++) {
-                            BatchCopy.copyCell(builder, c, n, b.column(c), r, inTypes[c], copy);
-                        }
-                        int from = 0;
-                        for (int k = 0; k < e.ends().length; k++) {
-                            builder.setFromText(inCols + k, n, e.bytes(), from, e.ends()[k]);
-                            from = e.ends()[k] + 1;
-                        }
-                        n++;
                     }
                     if (n == 0) return null;
                     rowsOut.addAndGet(n);

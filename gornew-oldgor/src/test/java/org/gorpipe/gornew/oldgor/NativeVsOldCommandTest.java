@@ -207,6 +207,13 @@ public class NativeVsOldCommandTest {
             {"map", "gor in.gor | map -c Chrom,Word -m NA pair.tsv"},
             {"map", "gor in.gor | map -c Word -m NA nh.txt"},
             {"map", "gor in.gor | map -c Word -m NA enc.tsv"},
+            // MULTIMAP is MAP with a row for each line of a key, in the file's order.
+            {"multimap", "gor in.gor | multimap -c Word -m NA lookup.tsv"},
+            {"multimap", "gor in.gor | multimap -c Word lookup.tsv"},
+            {"multimap", "gor in.gor | multimap -c Word -cis -m 'n a' lookup.tsv"},
+            {"multimap", "gor in.gor | multimap -c Word -n Num2 -m NA lookup.tsv"},
+            {"multimap", "gor in.gor | multimap -c Chrom,Word -m NA pair.tsv"},
+            {"multimap", "gor in.gor | multimap -c Word -m NA nh.txt"},
             // GROUP passes over a cell old gorpipe reads no number from: NA, a list, NaN, text.
             {"group", "gor nn.gor | group chrom -gc G -min -max -avg -sum -med -std -ic V"},
             {"group", "gor nn.gor | group chrom -gc G -count -dis -set -lis -fc V"},
