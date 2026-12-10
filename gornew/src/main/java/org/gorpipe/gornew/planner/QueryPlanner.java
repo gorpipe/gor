@@ -92,6 +92,12 @@ public class QueryPlanner {
             PhysicalExpr pe = compileExpr(sel.predicate(), sel.input().schema());
             return new SelectionExec(child, pe);
         }
+        if (logical instanceof org.gorpipe.gornew.logical.Split sp) {
+            Schema in = sp.input().schema();
+            int[] cols = new int[sp.columns().size()];
+            for (int i = 0; i < cols.length; i++) cols[i] = in.indexOf(sp.columns().get(i));
+            return new org.gorpipe.gornew.physical.SplitExec(plan(sp.input()), cols, sp.separator(), sp.empty());
+        }
         if (logical instanceof org.gorpipe.gornew.logical.MapLookup m) {
             Schema in = m.input().schema();
             int[] keys = new int[m.keyCols().size()];

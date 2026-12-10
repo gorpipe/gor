@@ -195,6 +195,22 @@ public class NativeVsOldCommandTest {
             {"inset", "gor in.gor | inset -c Word words.tsv -b | select Chrom,Pos,inSet"},
             {"split", "gor list.gor | split List | select Chrom,Pos,List"},
             {"split", "gor list.gor | split List"},
+            // One column: items trimmed, a cell of one item left as it is. Several: a row is split
+            // only if its text holds the separator as written, short lists padded with -e.
+            {"split", "gor lists.gor | split A"},
+            {"split", "gor lists.gor | split A,B"},
+            {"split", "gor lists.gor | split A,B -e NA"},
+            {"split", "gor lists.gor | split C,A -e NA"},
+            {"split", "gor lists.gor | split A,B -s ' '"},
+            {"split", "gor lists.gor | split A -s '\\s*,\\s*'"},
+            {"split", "gor lists.gor | split A -s '[,;]'"},
+            {"split", "gor lists.gor | split A,B -s '[,;]'"},
+            {"split", "gor lists.gor | split B -s ';' | where B = 'q'"},
+            {"split", "gor lists.gor | split A | calc n len(A) | where n > 1"},
+            {"split", "pgor lists.gor | split B -s ';'"},
+            // A split column of numbers is read as the number old gorpipe infers it to be.
+            {"split", "gor lists.gor | split D | where D > 5"},
+            {"split", "gor lists.gor | split D | calc x D*2 | group chrom -sum -ic D"},
             {"map", "gor in.gor | map -c Word words.tsv -m none -e"},
             // MAP of a text file runs natively: a short line passed over, an empty key, values of
             // a key on two lines joined, -cis, -n, two key columns, a file with no header, and an
@@ -582,6 +598,9 @@ public class NativeVsOldCommandTest {
         Files.writeString(root.resolve("nohead.tsv"), "Word\tV\napple\t1\nx\t2\n");
         Files.writeString(root.resolve("list.gor"), "#Chrom\tPos\tList\tOther\n"
                 + "chr1\t10\ta,b,c\to1\n" + "chr1\t20\t\to2\n" + "chr1\t20\tz\to3\n" + "chr2\t5\tp,q\to4\n");
+        Files.writeString(root.resolve("lists.gor"), "#Chrom\tPos\tA\tB\tC\tD\n"
+                + "chr1\t10\ta, b,c\tx;y\tk\t1,10\n" + "chr1\t20\t\t\tm,n\t7\n" + "chr1\t30\tsolo\tp;q;r\to\t2, 30,4\n"
+                + "chr2\t5\td;e\tu,v\t\t9\n" + "chr2\t7\t sp \tw\tz\t6,1\n");
         Files.writeString(root.resolve("at.gor"), "#Chrom\tPos\tVal\tTxt\n"
                 // a tie for the largest, and a tie for the smallest
                 + "chr1\t10\t5\talpha\n" + "chr1\t20\t9\tzeta\n" + "chr1\t30\t9\tbeta\n"

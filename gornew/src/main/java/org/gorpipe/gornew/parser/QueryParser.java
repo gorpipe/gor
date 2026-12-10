@@ -577,6 +577,7 @@ public final class QueryParser {
             case "throwif" -> parseThrowIf(input, args);
             case "map" -> parseMap(input, args, false);
             case "multimap" -> parseMap(input, args, true);
+            case "split" -> orOld(nativeSplit(input, args), input, cmd, args);
             case "replace" -> parseReplace(input, args);
             case "group" -> parseGroup(input, args);
             case "merge" -> parseMerge(input, args);
@@ -597,7 +598,7 @@ public final class QueryParser {
 
     /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
     static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "calcifmissing",
-            "throwif", "map", "multimap", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
+            "throwif", "map", "multimap", "split", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
             "sort", "rownum", "granno", "distinct");
 
     /**
@@ -1768,6 +1769,61 @@ public final class QueryParser {
                     + ": this form is not implemented natively, and old gorpipe is not on the classpath");
         }
         return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
+    }
+
+    /**
+     * SPLIT {@code cols [-s sep] [-e empty]} as gornew runs it, or null when old gorpipe is to run
+     * it: on NOR rows; with Chrom or Pos among the columns, a column that is not text, a column
+     * named twice or not by name; with a separator holding a tab, which could match across cells,
+     * or one that is not a valid pattern, so that old gorpipe reports the error; and with
+     * anything else among the arguments.
+     */
+    private LogicalPlan nativeSplit(LogicalPlan input, String args) {
+        List<String> toks = splitArgsSimply(args.trim());
+        Schema in = input.schema();
+        if (toks == null || !in.genomicOrdered()) return null;
+        String spec = null;
+        String separator = ",";
+        String empty = "";
+        for (int i = 0; i < toks.size(); i++) {
+            String t = toks.get(i);
+            if (t.equals("-s") || t.equals("-e")) {
+                if (i + 1 == toks.size()) return null;
+                String v = unquoted(toks.get(++i));
+                if (t.equals("-s")) separator = v;
+                else empty = v;
+            } else if (t.startsWith("-") || spec != null) {
+                return null;
+            } else {
+                spec = t;
+            }
+        }
+        if (spec == null || separator.isEmpty() || separator.indexOf('\t') >= 0) return null;
+        try {
+            java.util.regex.Pattern.compile(separator);
+        } catch (java.util.regex.PatternSyntaxException e) {
+            return null;
+        }
+        List<String> cols;
+        try {
+            cols = org.gorpipe.gornew.logical.ColumnSpecs.resolve(spec, in);
+        } catch (RuntimeException notGornews) {
+            return null;
+        }
+        if (cols.isEmpty() || cols.size() != spec.split(",").length
+                || new java.util.HashSet<>(cols).size() != cols.size()) {
+            return null;
+        }
+        for (String c : cols) {
+            int i = in.indexOf(c);
+            if (i < 2 || in.field(i).type() != org.gorpipe.gornew.api.DataType.STRING) return null;
+        }
+        return new org.gorpipe.gornew.logical.Split(input, cols, separator, empty);
+    }
+
+    /** An option's value without the one pair of single quotes old gorpipe takes off it. */
+    private static String unquoted(String v) {
+        return v.length() > 1 && v.startsWith("'") && v.endsWith("'") ? v.substring(1, v.length() - 1) : v;
     }
 
     /**

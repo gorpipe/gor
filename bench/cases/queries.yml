@@ -294,6 +294,15 @@
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
+- id: split
+  behavior: "SPLIT of one column, every row giving two rows, and of two columns, a row split only
+    if its text holds the separator"
+  query: "gor ${DS} | split Gene -s N | split Ref,Gene -s E"
+  timing: true
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
 - id: old-traced
   behavior: "an old command that passes rows on in order, shown only the columns it reads, its
     rows paired back with the input's"
