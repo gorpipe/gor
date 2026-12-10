@@ -191,7 +191,8 @@ public class AdapterPlannerTest {
     }
 
     private static List<String> oldEngine(Path root, String q) {
-        String out = gorsat.TestUtils.runGorPipe(q, root.toString(), false, "");
+        String out = gorsat.TestUtils.runGorPipe(q, root.toString(),
+                oldCache(root), false, "", new String[]{"test", "user_data", "result_cache"});
         List<String> rows = new ArrayList<>(List.of(out.split("\n")));
         rows.remove(0); // header
         return rows;
@@ -288,5 +289,16 @@ public class AdapterPlannerTest {
         }
         Files.writeString(root.resolve(name), sb.toString());
         return root;
+    }
+
+    /** A cache folder for old gorpipe in the test's own folder, so it leaves nothing in the temp directory. */
+    private static String oldCache(java.nio.file.Path root) {
+        java.nio.file.Path dir = root.resolve(".old-cache");
+        try {
+            java.nio.file.Files.createDirectories(dir);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return dir.toString();
     }
 }

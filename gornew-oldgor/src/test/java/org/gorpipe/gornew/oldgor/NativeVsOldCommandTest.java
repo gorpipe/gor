@@ -469,7 +469,8 @@ public class NativeVsOldCommandTest {
 
     /** Old gorpipe's answer, without the ChromNOR and PosNOR its NOR rows lead with, as its CLI writes it. */
     private static List<String> old(Path root, String q) {
-        List<String> out = lines(gorsat.TestUtils.runGorPipe(q, root.toString(), false, ""));
+        List<String> out = lines(gorsat.TestUtils.runGorPipe(q, root.toString(),
+                oldCache(root), false, "", new String[]{"test", "user_data", "result_cache"}));
         if (out.isEmpty() || !out.get(0).startsWith("ChromNOR\tPosNOR\t")) return out;
         List<String> nor = new ArrayList<>(out.size());
         for (String line : out) nor.add(line.split("\t", 3)[2]);
@@ -622,5 +623,16 @@ public class NativeVsOldCommandTest {
         }
         Files.writeString(root.resolve("segs.gor"), seg.toString());
         return root;
+    }
+
+    /** A cache folder for old gorpipe in the test's own folder, so it leaves nothing in the temp directory. */
+    private static String oldCache(java.nio.file.Path root) {
+        java.nio.file.Path dir = root.resolve(".old-cache");
+        try {
+            java.nio.file.Files.createDirectories(dir);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return dir.toString();
     }
 }

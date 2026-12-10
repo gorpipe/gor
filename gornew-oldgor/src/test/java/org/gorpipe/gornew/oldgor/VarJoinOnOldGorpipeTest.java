@@ -158,7 +158,8 @@ public class VarJoinOnOldGorpipeTest {
         for (int round = 0; round < 6 && differences.isEmpty(); round++) {
             Path root = tmp.newFolder().toPath();
             writeRandom(random, root);
-            gorsat.TestUtils.runGorPipe("gor r.gor | write r.gorz", root.toString(), false, "");
+            gorsat.TestUtils.runGorPipe("gor r.gor | write r.gorz", root.toString(),
+                    oldCache(root), false, "", new String[]{"test", "user_data", "result_cache"});
             for (String right : List.of("r.gorz", "<(gor r.gor)")) {
                 for (String option : List.of("", "-maxseg 0 -span 0 ", "-l -r ")) {
                     String q = "gor l.gor | varjoin " + option + right;
@@ -284,7 +285,19 @@ public class VarJoinOnOldGorpipeTest {
     }
 
     private static String old(Path root, String q) {
-        String text = gorsat.TestUtils.runGorPipe(q, root.toString(), false, "");
+        String text = gorsat.TestUtils.runGorPipe(q, root.toString(),
+                    oldCache(root), false, "", new String[]{"test", "user_data", "result_cache"});
         return text.replaceFirst("^#", "");
+    }
+
+    /** A cache folder for old gorpipe in the test's own folder, so it leaves nothing in the temp directory. */
+    private static String oldCache(java.nio.file.Path root) {
+        java.nio.file.Path dir = root.resolve(".old-cache");
+        try {
+            java.nio.file.Files.createDirectories(dir);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return dir.toString();
     }
 }
