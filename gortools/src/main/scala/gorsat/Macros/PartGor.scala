@@ -176,6 +176,7 @@ object PartGor {
   /**
    * Buckets and tags of a dictionary, read with the table classes (header lines, links and folders like any other
    * dictionary read).  The bucket map is built from the entries, as [[readDictionaryBucketTags]] builds it from lines.
+   * Reads the table file, not a table provider: providers must serve what the file holds (see TableReadProvider).
    */
   def readDictionaryBucketTagsFromFile(fileName: String, tags: String, fileReader: FileReader): mutable.Map[String, (List[String], Int)] = {
     val entries = GorDictionaryCache.dictCache.getTable(fileName, fileReader).getEntries.asScala
