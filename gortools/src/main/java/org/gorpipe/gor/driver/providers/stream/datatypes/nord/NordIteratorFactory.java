@@ -1,7 +1,7 @@
 package org.gorpipe.gor.driver.providers.stream.datatypes.nord;
 
 import gorsat.process.NordIterator;
-import gorsat.process.NordSource;
+import org.gorpipe.gor.table.provider.TableProviders;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.gor.driver.meta.DataType;
 import org.gorpipe.gor.driver.meta.DictionaryOptions;
@@ -16,6 +16,8 @@ import org.gorpipe.gor.model.GenomicIterator;
 import org.gorpipe.gor.model.GenomicIteratorBase;
 
 import java.io.IOException;
+import java.util.HashSet;
+import java.util.Set;
 
 /**
  * .nord dictionaries as a data type of the driver framework.  Registered in META-INF/services (gortools has no
@@ -48,13 +50,10 @@ public class NordIteratorFactory implements StreamSourceIteratorFactory {
         }
         DictionaryOptions options = dictionary.getOptions();
         String[] tags = tags(options);
-        // The reload time includes building the table (link resolution, header read).
-        long loadStart = System.nanoTime();
         // A table provider's selection if one serves the table, the table file otherwise.
-        NordSource source = NordSource.open(dictionary.getUrl(), dictionary.getSession().getProjectContext().getFileReader(),
-                tags, options.silentTagFilter(), dictionary.getSession().getRequestId());
-        return new NordIterator(source, tags, options.sourceColumnName() != null ? options.sourceColumnName() : "",
-                options.silentTagFilter(), options.readEntryHeaders(), true).loadStartedAt(loadStart);
+        return NordIterator.open(dictionary.getUrl(), dictionary.getSession().getProjectContext().getFileReader(), tags,
+                options.sourceColumnName() != null ? options.sourceColumnName() : "", options.silentTagFilter(),
+                options.readEntryHeaders(), dictionary.getSession().getRequestId());
     }
 
     private static String[] tags(DictionaryOptions options) {
@@ -75,8 +74,10 @@ public class NordIteratorFactory implements StreamSourceIteratorFactory {
             return false;
         }
         DictionaryOptions options = dictionary.getOptions();
-        return NordSource.isServedByProvider(dictionary.getUrl(), dictionary.getSession().getProjectContext().getFileReader(),
-                tags(options), options.silentTagFilter(), dictionary.getSession().getRequestId());
+        Set<String> tags = options.tags() != null ? new HashSet<>(options.tags()) : null;
+        return TableProviders.isActive(dictionary.getUrl())
+                && TableProviders.select(dictionary.getUrl(), dictionary.getSession().getProjectContext().getFileReader(),
+                tags, false, options.silentTagFilter(), dictionary.getSession().getRequestId()).isPresent();
     }
 
     @Override

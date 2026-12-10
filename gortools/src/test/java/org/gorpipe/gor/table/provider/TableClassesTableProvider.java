@@ -2,13 +2,9 @@ package org.gorpipe.gor.table.provider;
 
 import org.gorpipe.gor.table.NorDictionaryTable;
 import org.gorpipe.gor.table.TableHeader;
-import org.gorpipe.gor.table.dictionary.DictionaryEntry;
 import org.gorpipe.gor.table.dictionary.DictionaryTableMeta;
 import org.gorpipe.gor.table.dictionary.DictionaryTableReader;
-import org.gorpipe.gor.table.dictionary.gor.GorDictionaryEntry;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryTable;
-import org.gorpipe.gor.table.util.GenomicRange;
-import org.gorpipe.gor.table.util.PathUtils;
 import org.gorpipe.gor.util.DataUtil;
 
 import java.util.*;
@@ -54,49 +50,28 @@ public class TableClassesTableProvider implements TableReadProvider {
 
     private TableSelection selectGord(TableSelectRequest request) {
         GorDictionaryTable table = new GorDictionaryTable(request.path(), request.fileReader());
-        List<? extends DictionaryEntry> lines = table.getOptimizedLines(request.tags(), request.allowBucketAccess(),
+        TableSelection selection = TableSelection.ofGord(table, request.tags(), request.allowBucketAccess(),
                 request.silentTagFilter());
-        if (lines.isEmpty()) {
-            // Nothing selected: the first active entry, for the header (as the file read does).
-            lines = table.getEntries().stream().filter(e -> !e.isDeleted()).limit(1).toList();
-        }
-        List<SelectedSource> sources = new ArrayList<>(lines.size());
-        for (DictionaryEntry e : lines) {
-            Collection<String> deleted = e.isSourceInserted()
-                    ? table.getBucketDeletedFiles(PathUtils.getFileName(e.getContent())) : Collections.emptyList();
-            if (e instanceof GorDictionaryEntry ge && ge.getRange() != null) {
-                GenomicRange r = ge.getRange();
-                sources.add(new SelectedSource(e.getContentRelative(), e.getAlias(), e.getTags(), r.getStartChr(),
-                        r.getStartPosAsSet(), r.getStopChrAsSet(), r.getStopPosAsSet(), e.isSourceInserted(), deleted));
-            } else {
-                sources.add(new SelectedSource(e.getContentRelative(), e.getAlias(), e.getTags(), null,
-                        SelectedSource.NO_POS, null, SelectedSource.NO_POS, e.isSourceInserted(), deleted));
-            }
-        }
-        Set<String> activeTags = table.getAllActiveTags();
         gordServed.incrementAndGet();
-        return new TableSelection(table.getId(), table.getContentRootPath(), props(table), table.getColumns(), sources,
-                table.hasDeletedEntries(), !activeTags.isEmpty(), activeTags);
+        return served(table, selection);
     }
 
     private TableSelection selectNord(TableSelectRequest request) {
         NorDictionaryTable table = new NorDictionaryTable(request.path(), request.fileReader());
-        List<SelectedSource> sources = table.getOptimizedLines(request.tags(), false, request.silentTagFilter()).stream()
-                .map(e -> new SelectedSource(e.getContentRelative(), e.getAlias(), e.getTags(),
-                        null, SelectedSource.NO_POS, null, SelectedSource.NO_POS, false, null))
-                .toList();
+        TableSelection selection = TableSelection.ofNord(table, request.tags(), request.silentTagFilter());
         nordServed.incrementAndGet();
-        return new TableSelection(table.getId(), table.getRootPath(), props(table), table.getColumns(), sources,
-                table.hasDeletedEntries(), !table.getAllActiveTags().isEmpty(), Collections.emptySet());
+        return served(table, selection);
     }
 
-    private static Map<String, String> props(DictionaryTableReader<?> table) {
+    /** As a service answers: with the table's version, and its effective header properties. */
+    private static TableSelection served(DictionaryTableReader<?> table, TableSelection selection) {
         Map<String, String> props = new HashMap<>();
         // Effective values, not raw header props: SOURCE_COLUMN falls back to the dictionary's header line.
         for (String key : KEYS) {
             String value = table.getProperty(key);
             if (value != null) props.put(key, value);
         }
-        return props;
+        return new TableSelection(table.getId(), selection.rootPath(), props, selection.columns(), selection.sources(),
+                selection.hasDeletedEntries(), selection.hasActiveTags(), selection.allActiveTags());
     }
 }
