@@ -373,12 +373,20 @@ public final class HeapRowModel implements RowModel {
         }
 
         @Override
+        public void expectLineBytes(long bytes) {
+            expectedLineBytes = bytes;
+        }
+
+        private long expectedLineBytes;
+
+        @Override
         public boolean appendLine(int row, byte[] src, int from, int[] srcEnds, int endsAt) {
             int n = types.length;
             if (mode == CELLS || row != lineRows || n == 0) return false;
             if (mode == NO_ROWS_YET) {
                 mode = LINES;
-                lineBlock = new byte[Math.max(1 << 12, capacity * 16)];
+                lineBlock = new byte[(int) Math.min(Integer.MAX_VALUE - 8,
+                        Math.max(Math.max(1 << 12, capacity * 16L), expectedLineBytes))];
                 cellEnd = new int[n][capacity];
                 rowStart = new int[capacity];
                 rowEnd = new int[capacity];

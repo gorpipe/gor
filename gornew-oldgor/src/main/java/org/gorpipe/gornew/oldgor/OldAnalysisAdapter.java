@@ -9,7 +9,7 @@ import org.gorpipe.gornew.api.CloseableBatchIterator;
 import org.gorpipe.gornew.api.ColumnVector;
 import org.gorpipe.gornew.api.DataType;
 import org.gorpipe.gornew.api.ExecutionContext;
-import org.gorpipe.gornew.api.HeapRecordBatch;
+import org.gorpipe.gornew.api.LinesBatch;
 import org.gorpipe.gornew.api.RecordBatch;
 import org.gorpipe.gornew.api.RowModel;
 import org.gorpipe.gornew.api.Schema;
@@ -276,8 +276,8 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
     /** One row as old gorpipe text, laid out to the header the command was described with. */
     private Row toOldRow(RecordBatch batch, int r, Schema inSchema, StringBuilder sb, RowBytes out) {
         if (wholeLine) {
-            String whole = lineOf(batch, r, layout == null ? inSchema.size() : layout.length);
-            if (whole != null) return new RowBase(whole);
+            RowBase whole = rowOf(batch, r, layout == null ? inSchema.size() : layout.length, out);
+            if (whole != null) return whole;
         }
         // The row's cells as bytes, side by side, decoded once: a column holding text hands its
         // bytes over as they are, where appending it to a builder went a character at a time.
@@ -324,6 +324,14 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
         // A NOR row has the two placeholder columns in front.
         int skip = nor ? 2 : 0;
         try (RowModel.BatchBuilder builder = model.newBuilder(schema, n)) {
+            if (!nor) {
+                // Most rows go in as their lines: room for all of them at once.
+                long bytes = 0;
+                for (int i = 0; i < n; i++) {
+                    if (rows.get(from + i) instanceof RowBase row) bytes += row.getAllCols().length();
+                }
+                builder.expectLineBytes(bytes);
+            }
             for (int i = 0; i < n; i++) {
                 Row any = rows.get(from + i);
                 if (any instanceof RowBase row && !nor && appendWhole(builder, i, row, ncols, out)) {
@@ -440,6 +448,49 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
     }
 
     /**
+     * Row {@code r} as old gorpipe's row of the line the batch already holds, or null when it
+     * holds none.
+     *
+     * The batch knows where each of the line's cells ends, so the row is given them rather than
+     * finding its tabs again, which was a quarter of what an old command cost to feed; rows of one
+     * chromosome share its name. The offsets are the String's only when every byte of the line is
+     * one character of it, which is so exactly when the two are as long: a UTF-8 sequence of
+     * several bytes makes fewer characters, and no byte makes more than one. Otherwise the row
+     * finds its tabs itself, as before.
+     */
+    static RowBase rowOf(RecordBatch batch, int r, int width, RowBytes cache) {
+        byte[] block;
+        int from;
+        int to;
+        if (batch instanceof LineRecordBatch b && b.schema().size() == width && width > 0) {
+            block = b.block();
+            from = b.rowStart(r);
+            to = b.rowEnd(r);
+        } else if (batch instanceof LinesBatch h && h.hasLines() && h.schema().size() == width && width > 0) {
+            block = h.lines();
+            from = h.rowStart(r);
+            to = h.cellEnd(width - 1, r);
+        } else {
+            return null;
+        }
+        String text = new String(block, from, to - from, StandardCharsets.UTF_8);
+        if (text.length() != to - from || width < 2) return new RowBase(text);
+        int[] sa = new int[width];
+        for (int c = 0; c < width - 1; c++) {
+            sa[c] = (batch instanceof LineRecordBatch b ? b.cellEnd(c, r) : ((LinesBatch) batch).cellEnd(c, r)) - from;
+        }
+        sa[width - 1] = to - from;
+        String chr = cache.chr;
+        if (chr == null || chr.length() != sa[0] || !text.regionMatches(0, chr, 0, sa[0])) {
+            chr = text.substring(0, sa[0]);
+            cache.chr = chr;
+        }
+        RowBase row = new RowBase(chr, 0, text, sa, null);
+        row.pos = row.colAsInt(1);
+        return row;
+    }
+
+    /**
      * Row {@code r} as the line the batch already holds, or null when it holds none.
      *
      * A line-model batch keeps each row's cells next to each other, tabs between, as one span of
@@ -451,9 +502,9 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
             int from = b.rowStart(r);
             return new String(b.block(), from, b.rowEnd(r) - from, StandardCharsets.UTF_8);
         }
-        // A heap batch read from text that nothing has rewritten keeps its lines too.
-        if (batch instanceof HeapRecordBatch h && h.hasLines() && h.schema().size() == width && width > 0) {
-            int from = h.rowStarts()[r];
+        // A heap or Arrow batch read from text that nothing has rewritten keeps its lines too.
+        if (batch instanceof LinesBatch h && h.hasLines() && h.schema().size() == width && width > 0) {
+            int from = h.rowStart(r);
             return new String(h.lines(), from, h.cellEnd(width - 1, r) - from, StandardCharsets.UTF_8);
         }
         return null;

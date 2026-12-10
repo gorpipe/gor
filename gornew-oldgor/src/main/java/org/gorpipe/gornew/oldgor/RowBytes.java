@@ -9,6 +9,11 @@ final class RowBytes {
     byte[] bytes = new byte[256];
     /** Cell ends for a whole line handed to a builder. */
     int[] ends = new int[16];
+    /**
+     * The chromosome of the last row made from a line, so that rows of the same chromosome share
+     * one String rather than each making its own.
+     */
+    String chr;
 
     void ensure(int len) {
         if (len > bytes.length) bytes = Arrays.copyOf(bytes, Math.max(len, bytes.length * 2));

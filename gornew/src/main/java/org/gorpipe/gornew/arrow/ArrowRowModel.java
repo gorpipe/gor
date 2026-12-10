@@ -843,11 +843,19 @@ public final class ArrowRowModel implements RowModel {
          * the lines held are laid out, a column at a time, and later lines are declined.
          */
         @Override
+        public void expectLineBytes(long bytes) {
+            expectedLineBytes = bytes;
+        }
+
+        private long expectedLineBytes;
+
+        @Override
         public boolean appendLine(int row, byte[] src, int from, int[] srcEnds, int endsAt) {
             int width = schema.size();
             if (cellWrites || row != lineRows || width == 0) return false;
             if (lineBlock == null) {
-                lineBlock = new byte[Math.max(1 << 12, capacity * 16)];
+                lineBlock = new byte[(int) Math.min(Integer.MAX_VALUE - 8,
+                        Math.max(Math.max(1 << 12, capacity * 16L), expectedLineBytes))];
                 lineStart = new int[capacity];
                 lineEnds = new int[width][capacity];
                 lineNulls = new NullBitmap[width];

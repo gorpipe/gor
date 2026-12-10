@@ -156,6 +156,14 @@ public interface RowModel {
          *
          * @return whether the row was written
          */
+        /**
+         * Says the rows to come are lines of about {@code bytes} bytes in all, before the first
+         * is appended, so that a model holding rows as lines makes room for them once rather
+         * than growing, and copying, as they arrive. Only a hint: a model may ignore it.
+         */
+        default void expectLineBytes(long bytes) {
+        }
+
         default boolean appendLine(int row, byte[] src, int from, int[] ends, int endsAt) {
             return false;
         }

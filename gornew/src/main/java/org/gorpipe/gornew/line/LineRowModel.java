@@ -212,6 +212,13 @@ public final class LineRowModel implements RowModel {
         }
 
         @Override
+        public void expectLineBytes(long bytes) {
+            if (used == 0 && bytes > block.length) {
+                block = new byte[(int) Math.min(Integer.MAX_VALUE - 8, bytes)];
+            }
+        }
+
+        @Override
         public boolean appendLine(int row, byte[] src, int from, int[] srcEnds, int endsAt) {
             if (scattered != null || row != nextRow || nextCol != 0 || width == 0) return false;
             appendSpan(row, src, from, srcEnds, endsAt, null, 0);
