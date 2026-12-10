@@ -366,3 +366,12 @@
   shapes: [uniform, skewed, awkward]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
+
+- id: inset
+  behavior: "every row's Gene looked for in a text file of genes: the rows whose gene is not
+    there kept, a seventh of them, then each of those marked 1 or 0 by a second look"
+  query: "gor ${DS} | inset -c Gene -not genes.tsv | inset -c Gene -b genes.tsv"
+  timing: true
+  shapes: [uniform, skewed]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]

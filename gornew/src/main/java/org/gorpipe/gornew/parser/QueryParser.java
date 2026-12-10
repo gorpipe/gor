@@ -106,14 +106,20 @@ public final class QueryParser {
             }
             return alike ? p : oldCommand(r.input(), "replace", replaceArgs.get(r.exprs()), OldCommand.Why.TYPES_DIFFER);
         }
-        if (p instanceof org.gorpipe.gornew.logical.MapLookup m && provisionalMaps.containsKey(m.table())) {
+        LogicalPlan mapInput = p instanceof org.gorpipe.gornew.logical.MapLookup m ? m.input()
+                : p instanceof org.gorpipe.gornew.logical.InSet is ? is.input() : null;
+        Object mapTable = p instanceof org.gorpipe.gornew.logical.MapLookup m ? m.table()
+                : p instanceof org.gorpipe.gornew.logical.InSet is ? is.table() : null;
+        if (mapTable != null && provisionalMaps.containsKey(mapTable)) {
             // Old gorpipe matches a key cell as written; gornew only as text it holds as text.
-            Schema in = m.input().schema();
-            for (String k : m.keyCols()) {
+            Schema in = mapInput.schema();
+            List<String> keyCols = p instanceof org.gorpipe.gornew.logical.MapLookup m ? m.keyCols()
+                    : ((org.gorpipe.gornew.logical.InSet) p).keyCols();
+            for (String k : keyCols) {
                 int i = in.indexOf(k);
                 if (i < 0 || in.field(i).type() != org.gorpipe.gornew.api.DataType.STRING) {
-                    String[] old = provisionalMaps.get(m.table());
-                    return oldCommand(m.input(), old[0], old[1], OldCommand.Why.TYPES_DIFFER);
+                    String[] old = provisionalMaps.get(mapTable);
+                    return oldCommand(mapInput, old[0], old[1], OldCommand.Why.TYPES_DIFFER);
                 }
             }
             return p;
@@ -579,8 +585,9 @@ public final class QueryParser {
             case "calc" -> parseCalc(input, args);
             case "calcifmissing" -> parseCalcs(input, "calcifmissing", args, true);
             case "throwif" -> parseThrowIf(input, args);
-            case "map" -> parseMap(input, args, false);
-            case "multimap" -> parseMap(input, args, true);
+            case "map" -> parseMap(input, args, false, false);
+            case "multimap" -> parseMap(input, args, true, false);
+            case "inset" -> parseMap(input, args, false, true);
             case "split" -> orOld(nativeSplit(input, args), input, cmd, args);
             case "replace" -> parseReplace(input, args);
             case "group" -> parseGroup(input, args);
@@ -602,7 +609,7 @@ public final class QueryParser {
 
     /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
     static final Set<String> NATIVE_STEPS = Set.of("top", "first", "where", "select", "calc", "calcifmissing",
-            "throwif", "map", "multimap", "split", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
+            "throwif", "map", "multimap", "inset", "split", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
             "sort", "rownum", "granno", "distinct");
 
     /**
@@ -713,12 +720,12 @@ public final class QueryParser {
      * names old gorpipe would not resolve back alike — one that repeats, case ignored, or is not
      * a plain name. Whether every key column is text is checked once the types are known.
      */
-    private LogicalPlan parseMap(LogicalPlan input, String args, boolean multi) {
-        String cmd = multi ? "multimap" : "map";
+    private LogicalPlan parseMap(LogicalPlan input, String args, boolean multi, boolean inset) {
+        String cmd = inset ? "inset" : multi ? "multimap" : "map";
         List<String> tokens = splitArgsSimply(bindCreates(args));
         if (tokens == null || !input.schema().genomicOrdered()) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         String cSpec = null, missing = null, nSpec = null, file = null;
-        boolean header = false, cis = false;
+        boolean header = false, cis = false, column = false, negate = false;
         for (int i = 0; i < tokens.size(); i++) {
             String t = tokens.get(i);
             switch (t) {
@@ -731,12 +738,19 @@ public final class QueryParser {
                 }
                 case "-h" -> header = true;
                 case "-cis" -> cis = true;
+                // INSET's own: -e, which only MAP's values heed, is taken and has no effect.
+                case "-b", "-not", "-e" -> {
+                    if (!inset) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
+                    if (t.equals("-b")) column = true;
+                    if (t.equals("-not")) negate = true;
+                }
                 default -> {
                     if (t.startsWith("-") || file != null) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
                     file = t;
                 }
             }
         }
+        if (inset && (missing != null || nSpec != null)) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         if (cSpec == null || file == null || file.startsWith("<(") || file.contains("://")) {
             return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         }
@@ -789,6 +803,21 @@ public final class QueryParser {
             if (!plainColumnName(c) || !seen.add(c.toUpperCase())) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         }
         int ic = keys.size();
+        if (inset) {
+            if (fileCols.size() < ic) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
+            String name = null;
+            if (column) {
+                // The header old gorpipe gives: inSet, given x until it is new, case ignored.
+                java.util.Set<String> used = new java.util.HashSet<>();
+                for (var f : in.fields()) used.add(f.name().toUpperCase());
+                name = "inSet";
+                while (used.contains(name.toUpperCase())) name = name + "x";
+            }
+            org.gorpipe.gornew.physical.MapTable set =
+                    new org.gorpipe.gornew.physical.MapTable(local, skip, ic, new int[0], cis);
+            if (oldCommands != null) provisionalMaps.put(set, new String[]{cmd, args});
+            return new org.gorpipe.gornew.logical.InSet(input, local.toString(), keys, negate, name, cis, set);
+        }
         if (fileCols.size() <= ic) return oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
         List<String> names = new ArrayList<>();
         List<Integer> idx = new ArrayList<>();

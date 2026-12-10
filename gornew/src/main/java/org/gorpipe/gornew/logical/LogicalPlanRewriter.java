@@ -65,6 +65,10 @@ public final class LogicalPlanRewriter {
             return new MapLookup(children.get(0), m.file(), m.keyCols(), m.outNames(), m.outIdx(),
                     m.missing(), m.caseInsensitive(), m.table(), m.multi());
         }
+        if (plan instanceof InSet is) {
+            return new InSet(children.get(0), is.file(), is.keyCols(), is.negate(), is.column(),
+                    is.caseInsensitive(), is.table());
+        }
         if (plan instanceof Split sp) return new Split(children.get(0), sp.columns(), sp.separator(), sp.empty());
         if (plan instanceof RowNumber r) return new RowNumber(children.get(0), r.groupCols());
         if (plan instanceof Distinct) return new Distinct(children.get(0));
