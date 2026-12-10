@@ -87,7 +87,8 @@ public final class QueryParser {
      * sources down, so a step sees the types its input finally has.
      */
     private LogicalPlan oldWhereTypesDiffer(LogicalPlan plan) {
-        if (provisional.isEmpty() && provisionalReplaces.isEmpty() && provisionalMaps.isEmpty()) return plan;
+        if (provisional.isEmpty() && provisionalReplaces.isEmpty() && provisionalMaps.isEmpty()
+                && provisionalSplits.isEmpty()) return plan;
         List<LogicalPlan> kids = plan.children();
         List<LogicalPlan> done = new ArrayList<>(kids.size());
         boolean changed = false;
@@ -105,6 +106,17 @@ public final class QueryParser {
                 alike = false;
             }
             return alike ? p : oldCommand(r.input(), "replace", replaceArgs.get(r.exprs()), OldCommand.Why.TYPES_DIFFER);
+        }
+        if (p instanceof org.gorpipe.gornew.logical.Split sp && provisionalSplits.containsKey(sp.columns())) {
+            // A column that was text until its type was inferred is split as old gorpipe splits
+            // the text it read, not as gornew renders the number it holds.
+            Schema in = sp.input().schema();
+            for (String c : sp.columns()) {
+                if (in.field(in.indexOf(c)).type() != org.gorpipe.gornew.api.DataType.STRING) {
+                    return oldCommand(sp.input(), "split", provisionalSplits.get(sp.columns()), OldCommand.Why.TYPES_DIFFER);
+                }
+            }
+            return p;
         }
         LogicalPlan mapInput = p instanceof org.gorpipe.gornew.logical.MapLookup m ? m.input()
                 : p instanceof org.gorpipe.gornew.logical.InSet is ? is.input() : null;
@@ -708,6 +720,12 @@ public final class QueryParser {
 
     /** The MAP steps built natively while parsing, by their table: old gorpipe's arguments. */
     private final Map<Object, String[]> provisionalMaps = new java.util.IdentityHashMap<>();
+
+    /**
+     * Each native SPLIT's arguments, by its column list — which a rewritten plan's copy of the
+     * step keeps — for handing it to old gorpipe if a column it splits is inferred not to be text.
+     */
+    private final Map<List<String>, String> provisionalSplits = new java.util.IdentityHashMap<>();
 
     /**
      * {@code map -c <cols> [-m <missing>] [-h] [-n <cols>] [-cis] <file>} — or {@code multimap},
@@ -1851,7 +1869,9 @@ public final class QueryParser {
             int i = in.indexOf(c);
             if (i < 2 || in.field(i).type() != org.gorpipe.gornew.api.DataType.STRING) return null;
         }
-        return new org.gorpipe.gornew.logical.Split(input, cols, separator, empty);
+        org.gorpipe.gornew.logical.Split step = new org.gorpipe.gornew.logical.Split(input, cols, separator, empty);
+        if (oldCommands != null) provisionalSplits.put(step.columns(), args);
+        return step;
     }
 
     /** An option's value without the one pair of single quotes old gorpipe takes off it. */

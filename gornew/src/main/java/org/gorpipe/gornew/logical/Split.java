@@ -27,6 +27,7 @@ import java.util.List;
 public record Split(LogicalPlan input, List<String> columns, String separator, String empty)
         implements LogicalPlan {
 
+    /** {@code columns} is kept as given, unmodifiable, so that a copy of the step has the same list. */
     public Split {
         columns = List.copyOf(columns);
     }

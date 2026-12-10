@@ -216,6 +216,20 @@ public class NativeVsOldCommandTest {
             // A split column of numbers is read as the number old gorpipe infers it to be.
             {"split", "gor lists.gor | split D | where D > 5"},
             {"split", "gor lists.gor | split D | calc x D*2 | group chrom -sum -ic D"},
+            {"split", "gor lists.gor | split D | atmax 100 D"},
+            {"split", "gor lists.gor | split D | sort 100 -c D:n"},
+            {"split", "gor lists.gor | split D | granno chrom -sum -ic D"},
+            // A column inferred to be a number is split as old gorpipe splits the text it read.
+            {"split", "gor in.gor | split Num -s 1"},
+            {"split", "gor in.gor | split Frac -s 0"},
+            {"split", "gor in.gor | split Num,Frac -s 1 -e NA"},
+            // Rows that are not the lines they were read as: a filter's view, a projection, a
+            // split's own output.
+            {"split", "gor lists.gor | where Pos > 10 | split A,B -e NA"},
+            {"split", "gor lists.gor | where Pos > 10 | split A"},
+            {"split", "gor lists.gor | calc x 1 | split A"},
+            {"split", "gor lists.gor | select Chrom,Pos,B,A | split A,B"},
+            {"split", "gor lists.gor | split A | split B -s ';'"},
             {"map", "gor in.gor | map -c Word words.tsv -m none -e"},
             // MAP of a text file runs natively: a short line passed over, an empty key, values of
             // a key on two lines joined, -cis, -n, two key columns, a file with no header, and an
@@ -272,6 +286,10 @@ public class NativeVsOldCommandTest {
             {"inset", "gor in.gor | inset -c Word words.tsv -b -not -e"},
             {"inset", "gor in.gor | inset -c Word words.tsv -e | select Chrom,Pos,Word"},
             {"inset", "gor in.gor | inset -c Word lookup.tsv"},
+            {"inset", "gor in.gor | inset -c Word set.tsv"},
+            {"inset", "gor in.gor | inset -c Word set.tsv -b"},
+            {"inset", "gor in.gor | inset -c Word setnh.txt"},
+            {"inset", "gor in.gor | inset -c Word setnh.txt -b -not"},
             {"inset", "gor in.gor | inset -c Word lookup.tsv -not"},
             {"inset", "gor in.gor | inset -c Word lookup.tsv -cis"},
             {"inset", "gor in.gor | inset -c Word lookup.tsv -b -not -cis | where inSet = 1"},
@@ -613,6 +631,8 @@ public class NativeVsOldCommandTest {
         Files.writeString(root.resolve("nohead.tsv"), "Word\tV\napple\t1\nx\t2\n");
         Files.writeString(root.resolve("list.gor"), "#Chrom\tPos\tList\tOther\n"
                 + "chr1\t10\ta,b,c\to1\n" + "chr1\t20\t\to2\n" + "chr1\t20\tz\to3\n" + "chr2\t5\tp,q\to4\n");
+        Files.writeString(root.resolve("set.tsv"), "#Word\napple\nx\n");
+        Files.writeString(root.resolve("setnh.txt"), "apple\nbanana\n");
         Files.writeString(root.resolve("lists.gor"), "#Chrom\tPos\tA\tB\tC\tD\n"
                 + "chr1\t10\ta, b,c\tx;y\tk\t1,10\n" + "chr1\t20\t\t\tm,n\t7\n" + "chr1\t30\tsolo\tp;q;r\to\t2, 30,4\n"
                 + "chr2\t5\td;e\tu,v\t\t9\n" + "chr2\t7\t sp \tw\tz\t6,1\n");

@@ -113,7 +113,8 @@ public final class SplitExec implements PhysicalPlan {
                 }
                 try (b; RowModel.BatchBuilder builder = model.newBuilder(schema, (int) total)) {
                     int n = 0;
-                    boolean asLines = LineRows.has(b);
+                    boolean asLines = true;
+                    boolean lines = LineRows.has(b);
                     for (int r = 0; r < rows; r++) {
                         String[][] its = items[r];
                         if (its == null) {
@@ -126,7 +127,7 @@ public final class SplitExec implements PhysicalPlan {
                             continue;
                         }
                         for (int j = 0; j < counts[r]; j++, n++) {
-                            if (asLines && writeLine(builder, b, r, its, j, n)) continue;
+                            if (asLines && writeLine(builder, b, r, its, j, n, lines)) continue;
                             asLines = false;
                             int k = 0;
                             for (int c = 0; c < width; c++) {
@@ -148,25 +149,39 @@ public final class SplitExec implements PhysicalPlan {
                 return several ? (j < parts.length ? parts[j] : empty) : parts[j].trim();
             }
 
-            /** Row {@code r} with item {@code j} of each split column, handed to the builder as one line. */
+            /**
+             * Row {@code r} with item {@code j} of each split column, handed to the builder as one
+             * line: of the batch's line where it keeps {@code lines}, otherwise of the text its
+             * cells still hold. False, and nothing written, if a cell holds no text or the builder
+             * takes no lines.
+             */
             private boolean writeLine(RowModel.BatchBuilder builder, RecordBatch b, int r,
-                                      String[][] its, int j, int n) {
-                byte[] src = LineRows.block(b);
+                                      String[][] its, int j, int n, boolean lines) {
+                byte[] src = lines ? LineRows.block(b) : null;
                 int at = 0;
-                int from = LineRows.rowStart(b, r);
+                int from = lines ? LineRows.rowStart(b, r) : 0;
                 int k = 0;
                 for (int c = 0; c < width; c++) {
-                    int to = LineRows.cellEnd(b, c, r);
+                    int to = lines ? LineRows.cellEnd(b, c, r) : 0;
                     if (c > 0) line = put(line, at++, (byte) '\t');
                     if (isSplit[c]) {
                         byte[] v = item(its[k++], j).getBytes(StandardCharsets.UTF_8);
                         line = room(line, at + v.length);
                         System.arraycopy(v, 0, line, at, v.length);
                         at += v.length;
-                    } else {
+                    } else if (lines) {
                         line = room(line, at + to - from);
                         System.arraycopy(src, from, line, at, to - from);
                         at += to - from;
+                    } else {
+                        ColumnVector v = b.column(c);
+                        if (!v.isNull(r)) {
+                            if (!v.holdsText()) return false;
+                            int len = v.byteLength(r);
+                            line = room(line, at + len);
+                            v.copyBytes(r, line, at);
+                            at += len;
+                        }
                     }
                     ends[c] = at;
                     from = to + 1;
