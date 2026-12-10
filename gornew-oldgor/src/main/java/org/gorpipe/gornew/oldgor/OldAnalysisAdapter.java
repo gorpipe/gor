@@ -18,6 +18,7 @@ import org.gorpipe.gornew.api.kernels.RenderKernel;
 import org.gorpipe.gornew.execution.BatchLines;
 import org.gorpipe.gornew.line.LineRecordBatch;
 import org.gorpipe.gornew.physical.PhysicalPlan;
+import org.gorpipe.gornew.physical.SelectionVectorBatch;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayDeque;
@@ -140,7 +141,8 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
             throw e;
         }
         int batchRows = outBatchSize > 0 ? outBatchSize : ctx.defaultBatchSize();
-        return new BridgeIterator(inner, head, sink, inSchema, ctx.rowModel(), batchRows);
+        return new BridgeIterator(inner, head, sink, inSchema, ctx.rowModel(), batchRows,
+                wholeLine && sameTypes(inSchema, outputSchema));
     }
 
     private final class BridgeIterator implements CloseableBatchIterator {
@@ -150,16 +152,26 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
         private final Schema inSchema;
         private final RowModel model;
         private final int outBatchSize;
+        /** Whether a row the command hands on untouched can go out as the input's own row. */
+        private final boolean passThrough;
 
-        /** Rows old gorpipe has emitted and not yet handed on, from {@code from}. */
-        private final ArrayList<Row> pending = new ArrayList<>();
-        private int from = 0;
+        /**
+         * What old gorpipe has emitted and not yet handed on, in order: rows to be written into a
+         * batch, and batches of input rows it handed on untouched ({@link Passed}).
+         */
+        private final ArrayDeque<Object> pending = new ArrayDeque<>();
+        /** How many rows {@link #pending} holds. */
+        private int pendingRows = 0;
+        /** The rows of one output batch being put together, reused. */
+        private final ArrayList<Row> chunk = new ArrayList<>();
         /** One row of input text at a time, reused. */
         private final StringBuilder line = new StringBuilder();
         /** Where one row's bytes are gathered, reused. */
         private final RowBytes rowBytes = new RowBytes();
         /** Where one output row's bytes are gathered, reused. */
         private final RowBytes outBytes = new RowBytes();
+        /** The rows the batch being fed was handed to the command as, while pass-through is on. */
+        private final FedRows fed = new FedRows();
         private boolean upstreamDone = false;
         private boolean finished = false;
         private boolean closed = false;
@@ -167,28 +179,41 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
         private BatchLines laidOut;
 
         BridgeIterator(CloseableBatchIterator inner, Analysis head, SinkAnalysis sink, Schema inSchema,
-                       RowModel model, int outBatchSize) {
+                       RowModel model, int outBatchSize, boolean passThrough) {
             this.inner = inner;
             this.head = head;
             this.sink = sink;
             this.inSchema = inSchema;
             this.model = model;
             this.outBatchSize = outBatchSize;
+            this.passThrough = passThrough;
         }
 
         @Override
         public boolean hasNext() {
             if (closed) return false;
             ensurePending();
-            return from < pending.size();
+            return !pending.isEmpty();
         }
 
         @Override
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
-            int to = Math.min(pending.size(), from + outBatchSize);
-            RecordBatch batch = buildBatch(pending, from, to, outputSchema, model, outBytes);
-            from = to;
+            RecordBatch batch;
+            if (pending.peekFirst() instanceof Passed p) {
+                pending.pollFirst();
+                pendingRows -= p.batch.rowCount();
+                batch = p.batch;
+            } else {
+                chunk.clear();
+                while (chunk.size() < outBatchSize && pending.peekFirst() instanceof Row r) {
+                    chunk.add(r);
+                    pending.pollFirst();
+                }
+                pendingRows -= chunk.size();
+                batch = buildBatch(chunk, 0, chunk.size(), outputSchema, model, outBytes);
+                chunk.clear();
+            }
             rowsOutCount.addAndGet(batch.rowCount());
             return batch;
         }
@@ -203,46 +228,126 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
                     finished = true;
                 }
             } finally {
-                inner.close();
+                try {
+                    for (Object o : pending) {
+                        if (o instanceof Passed p) p.batch.close();
+                    }
+                    pending.clear();
+                } finally {
+                    inner.close();
+                }
             }
         }
 
         private void ensurePending() {
-            if (from > 0 && pending.size() - from < outBatchSize) {
-                // Drop what was handed on before more is added; fewer than a batch remain.
-                pending.subList(0, from).clear();
-                from = 0;
-            }
-            while (pending.size() - from < outBatchSize && !upstreamDone) {
+            // Reading stops once a batch of input rows is waiting to go on as it is: reading on to
+            // fill a batch of rows would hold every input batch a few rows were selected from.
+            while (pendingRows < outBatchSize && !upstreamDone && !(pending.peekLast() instanceof Passed)) {
                 // A command with all the rows it wants (FIRST, UNTIL) is asked for no more.
                 if (!head.wantsNoMore() && inner.hasNext()) {
                     RecordBatch b = inner.next();
                     // The rows are copied out as text, so the batch is done with once they are fed
-                    // in; under the Arrow model it holds memory that has to be given back.
+                    // in, unless the command handed some of them on untouched; under the Arrow model
+                    // it holds memory that has to be given back.
+                    boolean kept = false;
                     try {
+                        fed.reset(passThrough ? b.rowCount() : 0);
                         if (!feedLaidOut(b)) {
                             for (int r = 0; r < b.rowCount() && !head.wantsNoMore(); r++) {
-                                head.process(toOldRow(b, r, inSchema, line, rowBytes));
+                                Row row = toOldRow(b, r, inSchema, line, rowBytes);
+                                if (passThrough) fed.add(row);
+                                head.process(row);
                             }
                         }
+                        kept = take(b);
                     } finally {
-                        b.close();
+                        fed.reset(0);
+                        if (!kept) b.close();
                     }
-                    sink.drainTo(pending);
                 } else {
                     upstreamDone = true;
                     if (!finished) {
                         head.securedFinish(null);
                         finished = true;
-                        sink.drainTo(pending);
+                        take(null);
                     }
                 }
             }
-            if (from >= pending.size() && upstreamDone && !finished) {
+            if (pending.isEmpty() && upstreamDone && !finished) {
                 head.securedFinish(null);
                 finished = true;
-                sink.drainTo(pending);
+                take(null);
             }
+        }
+
+        /**
+         * Moves what the command emitted into {@link #pending}. The runs of rows that are rows of
+         * {@code fedFrom} — the batch just fed, when there is one — handed on untouched and in
+         * order go as that batch's own rows, a selection of it when some were left out, rather
+         * than being written into a new batch. True when such a run was found, and the batch is
+         * then closed by whoever takes the last of them.
+         */
+        private boolean take(RecordBatch fedFrom) {
+            int n = sink.size();
+            if (n == 0) return false;
+            if (fedFrom == null || fed.count == 0) {
+                for (int i = 0; i < n; i++) pending.addLast(sink.get(i));
+                pendingRows += n;
+                sink.clear();
+                return false;
+            }
+            List<int[]> runs = null;
+            int[] sel = null;
+            int selN = 0;
+            int last = -1;
+            for (int i = 0; i < n; i++) {
+                Row r = sink.get(i);
+                int at = fed.indexOfUntouched(r, last + 1);
+                if (at > last) {
+                    if (sel == null) sel = new int[fed.count];
+                    sel[selN++] = at;
+                    last = at;
+                    continue;
+                }
+                if (selN > 0) {
+                    if (runs == null) runs = new ArrayList<>();
+                    runs.add(java.util.Arrays.copyOf(sel, selN));
+                    pending.addLast(new RunMark(runs.size() - 1));
+                    pendingRows += selN;
+                    selN = 0;
+                }
+                pending.addLast(r);
+                pendingRows++;
+            }
+            sink.clear();
+            if (selN > 0) {
+                if (runs == null) runs = new ArrayList<>();
+                runs.add(selN == sel.length ? sel : java.util.Arrays.copyOf(sel, selN));
+                pending.addLast(new RunMark(runs.size() - 1));
+                pendingRows += selN;
+            }
+            if (runs == null) return false;
+            // A command that only renames columns (RENAME) hands on rows of the input's types under
+            // names of its own.
+            boolean renamed = !fedFrom.schema().fields().equals(outputSchema.fields());
+            // The marks become batches now that it is known how many share the input batch.
+            SharedBatch shared = runs.size() == 1 ? null : new SharedBatch(fedFrom, runs.size());
+            int size = pending.size();
+            for (int k = 0; k < size; k++) {
+                Object o = pending.pollFirst();
+                if (o instanceof RunMark m) {
+                    int[] rows = runs.get(m.run);
+                    if (shared == null && rows.length == fedFrom.rowCount() && isIdentity(rows)) {
+                        o = new Passed(fedFrom);
+                    } else {
+                        RecordBatch parent = shared == null ? fedFrom : shared.holder();
+                        o = new Passed(SelectionVectorBatch.of(parent, rows, rows.length));
+                    }
+                    if (renamed) o = new Passed(new Renamed(((Passed) o).batch, outputSchema));
+                }
+                pending.addLast(o);
+            }
+            return true;
         }
 
         /**
@@ -267,9 +372,167 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
             byte[] bytes = laidOut.bytes();
             for (int r = 0; r < b.rowCount() && !head.wantsNoMore(); r++) {
                 int start = laidOut.rowStart(r);
-                head.process(new RowBase(new String(bytes, start, laidOut.rowEnd(r) - start, StandardCharsets.UTF_8)));
+                Row row = new RowBase(new String(bytes, start, laidOut.rowEnd(r) - start, StandardCharsets.UTF_8));
+                if (passThrough) fed.add(row);
+                head.process(row);
             }
             return true;
+        }
+    }
+
+    /** Whether the two have as many columns, of the same types. */
+    static boolean sameTypes(Schema a, Schema b) {
+        if (a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            if (a.field(i).type() != b.field(i).type()) return false;
+        }
+        return true;
+    }
+
+    /** A batch under the column names of another schema of the same types; closing it closes it. */
+    private record Renamed(RecordBatch batch, Schema schema) implements RecordBatch {
+        @Override
+        public int rowCount() {
+            return batch.rowCount();
+        }
+
+        @Override
+        public List<ColumnVector> columns() {
+            return batch.columns();
+        }
+
+        @Override
+        public void close() {
+            batch.close();
+        }
+    }
+
+    /** A batch of input rows the command handed on untouched, ready to go out as it is. */
+    private record Passed(RecordBatch batch) {}
+
+    /** Where a run of untouched input rows goes in the output, until it is made a batch. */
+    private record RunMark(int run) {}
+
+    /**
+     * An input batch several runs of untouched rows are selected from: each run's view closes one
+     * holder of its own, and the batch is closed with the last of them.
+     */
+    private static final class SharedBatch {
+        private final RecordBatch batch;
+        private int holders;
+
+        SharedBatch(RecordBatch batch, int holders) {
+            this.batch = batch;
+            this.holders = holders;
+        }
+
+        /** The batch, for one of its holders: closing it lets go of that holder. */
+        RecordBatch holder() {
+            return new RecordBatch() {
+                private boolean closed;
+
+                @Override
+                public Schema schema() {
+                    return batch.schema();
+                }
+
+                @Override
+                public int rowCount() {
+                    return batch.rowCount();
+                }
+
+                @Override
+                public List<ColumnVector> columns() {
+                    return batch.columns();
+                }
+
+                @Override
+                public void close() {
+                    if (closed) return;
+                    closed = true;
+                    if (--holders == 0) batch.close();
+                }
+            };
+        }
+    }
+
+    /**
+     * The rows one input batch was handed to the command as, and what each was when handed over,
+     * so a row it hands back can be told to be one of them, untouched. Looked up by identity: a
+     * command emitting rows it made never matches, and costs a probe of a small table each.
+     */
+    static final class FedRows {
+        private Row[] rows = new Row[0];
+        private CharSequence[] text = new CharSequence[0];
+        private int[][] splits = new int[0][];
+        private String[] chrs = new String[0];
+        private int[] poss = new int[0];
+        int count;
+        /** Open addressing over identity hash codes: slot to row index + 1, 0 for empty. */
+        private int[] table = new int[0];
+        private int mask;
+
+        void reset(int capacity) {
+            if (count > 0) {
+                java.util.Arrays.fill(rows, 0, count, null);
+                java.util.Arrays.fill(text, 0, count, null);
+                java.util.Arrays.fill(splits, 0, count, null);
+                java.util.Arrays.fill(chrs, 0, count, null);
+                java.util.Arrays.fill(table, 0);
+            }
+            count = 0;
+            if (capacity > rows.length) {
+                rows = new Row[capacity];
+                text = new CharSequence[capacity];
+                splits = new int[capacity][];
+                chrs = new String[capacity];
+                poss = new int[capacity];
+                table = new int[Integer.highestOneBit(Math.max(4, capacity)) * 4];
+                mask = table.length - 1;
+            }
+        }
+
+        void add(Row row) {
+            if (!(row instanceof RowBase rb) || count == rows.length) return;
+            int i = count++;
+            rows[i] = row;
+            text[i] = rb.getAllCols();
+            splits[i] = rb.getSplitArray();
+            chrs[i] = rb.chr;
+            poss[i] = rb.pos;
+            int slot = mix(System.identityHashCode(row)) & mask;
+            while (table[slot] != 0) slot = (slot + 1) & mask;
+            table[slot] = i + 1;
+        }
+
+        /**
+         * Which handed-over row {@code row} is, at {@code from} or after, when it is one and is as
+         * it was handed over: the same text, cell ends, chromosome and position. -1 otherwise.
+         */
+        int indexOfUntouched(Row row, int from) {
+            if (count == 0 || !(row instanceof RowBase rb)) return -1;
+            int i;
+            if (from < count && rows[from] == row) {
+                i = from;
+            } else {
+                i = -1;
+                int slot = mix(System.identityHashCode(row)) & mask;
+                for (int e; (e = table[slot]) != 0; slot = (slot + 1) & mask) {
+                    if (rows[e - 1] == row) {
+                        i = e - 1;
+                        break;
+                    }
+                }
+                if (i < from) return -1;
+            }
+            boolean untouched = rb.getAllCols() == text[i] && rb.getSplitArray() == splits[i]
+                    && rb.chr == chrs[i] && rb.pos == poss[i];
+            return untouched ? i : -1;
+        }
+
+        private static int mix(int h) {
+            h *= 0x9E3779B9;
+            return h ^ (h >>> 16);
         }
     }
 

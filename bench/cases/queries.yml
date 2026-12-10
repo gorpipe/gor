@@ -278,10 +278,19 @@
 
 - id: old-command
   behavior: "a command gornew does not implement, run by old gorpipe through the adapter: every
-    row handed to it as text and its output rebuilt into the row model"
+    row handed to it as text; the rows it hands on untouched go on as the input's own rows"
   query: "gor ${DS} | verifyorder"
   timing: true
   shapes: [uniform, wide, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: old-rebuilt
+  behavior: "an old command that makes every row it emits (VARNORM), so each one is written
+    back into the row model from the text old gorpipe wrote"
+  query: "gor ${DS} | varnorm -left #3 #4"
+  timing: true
+  shapes: [uniform, wide]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
