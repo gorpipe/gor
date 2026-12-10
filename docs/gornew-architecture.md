@@ -209,7 +209,7 @@ and `children()`.
 | `RowNumber` | ROWNUM, with or without `-gc`, on genomic or NOR rows, as old gorpipe's RowNumAnalysis answers it: a column `rownum` counting the rows from 1, or each group's rows, a group being the rows whose `-gc` cells are the same text. A PGOR partition counts its own rows, as old gorpipe's partitions do. Any other argument, or a column it cannot find, is left to old gorpipe, which reports it |
 | `Granno` | GRANNO by bin size, CHROM or GENOME, with `-gc`, `-ic`, `-fc`, `-ac`/`-sc`, `-len`, `-s` and every aggregate, on genomic rows. The added columns are named and typed as GROUP's; their values are old gorpipe's GRANNO's (RangeAggregate), which differ from GROUP's: a median is the middle value, not averaged; `-lis` lists the values read in input order (`4.0` for a `-fc` cell `4`); the standard deviation is the root of the variance as computed, not of its absolute value; `-set` and `-lis` keep values while they fit in `-len` characters. A column grouped by and aggregated is aggregated, as old gorpipe has it. Left to old gorpipe: NOR rows, `-range`, `-ordered`, `-h`, an option given twice, and whatever old gorpipe reports as an error |
 | `Replace` | REPLACE: each named column given its expression's value, worked out from the row as it came in (so columns can swap), in the column's place and under its name, with the expression's type; planned as a CALC per column into a temporary column and a projection that puts each in its place |
-| `Limit` | Stop after N rows |
+| `Limit` | Stop after N rows: TOP, and FIRST, which is old gorpipe's TOP of one row by default; a FIRST with anything but a count is left to old gorpipe to reject |
 | `GroupWindow` | Aggregate within a genomic bin window, as old gorpipe does: numbers pass over a cell old gorpipe reads no number from — empty, `NA`, a list such as `3,4`, `NaN` — reading the rest as its `colAsDouble` does (`CellValues.forAggregate`), text counts it as the empty string, a list keeps each cell as written and a list or set longer than `-len` is cut there and marked `...`; `-ordered`, `-steps` other than 1, `-notruncate` and a `-len` old gorpipe would refuse run on old gorpipe. `-h` is passed over: old gorpipe writes the input's header over the group rows, which no adapter can carry. GROUP of NOR rows, which takes no bin and groups them all, runs on old gorpipe. |
 | `AtExtrema` | Emit row(s) with max/min column value within a window |
 | `Sort` | Global external sort |
@@ -644,7 +644,7 @@ refined, its entry here is updated rather than a new one added.
        it (`MapLookup`), MULTIMAP likewise, INSET: read the
        `-c` columns — INSET FILTERED, or PRESERVED with -b; MAP PRESERVED with -m and without
        -not or -l; neither -ordered nor -cartesian is claimed); SPLIT where gornew does not answer it (`Split`)
-       (reads the columns it splits, makes them anew, copies the rest); FIRST, as TOP;
+       (reads the columns it splits, makes them anew, copies the rest); FIRST where gornew does not answer it (`Limit`), as TOP;
      - **per-command** adapters that describe one command exactly (REPLACE: reads the columns it
        replaces and what the expression names; WHERE, TOP, SORT -c run as old commands over row
        views in `AdapterPlanner`).

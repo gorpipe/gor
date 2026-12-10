@@ -570,6 +570,10 @@ public final class QueryParser {
         }
         return switch (cmd) {
             case "top" -> new Limit(input, Long.parseLong(args));
+            // FIRST is TOP, of one row by default; anything but a count is old gorpipe's to reject.
+            case "first" -> args.isEmpty() ? new Limit(input, 1)
+                    : args.matches("[0-9]{1,9}") ? new Limit(input, Integer.parseInt(args))
+                    : oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
             case "where" -> parseWhere(input, args);
             case "select" -> parseSelect(input, args);
             case "calc" -> parseCalc(input, args);
@@ -597,7 +601,7 @@ public final class QueryParser {
     }
 
     /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
-    static final Set<String> NATIVE_STEPS = Set.of("top", "where", "select", "calc", "calcifmissing",
+    static final Set<String> NATIVE_STEPS = Set.of("top", "first", "where", "select", "calc", "calcifmissing",
             "throwif", "map", "multimap", "split", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
             "sort", "rownum", "granno", "distinct");
 

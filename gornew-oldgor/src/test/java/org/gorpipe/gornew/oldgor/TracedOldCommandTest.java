@@ -173,7 +173,7 @@ public class TracedOldCommandTest {
                 {"granno chrom -sum -ic Num", "GrannoExec"},
                 {"granno chrom -ordered -sum -ic Num", "TracedOldCommandExec"},
                 {"rank 10 Num -rmax 1", "OldAnalysisAdapter"},
-                {"first 2", "TracedOldCommandExec"},
+                {"first 2", "LimitExec"},
                 {"colsplit Word 2 W", "TracedOldCommandExec"},
                 {"split Word", "SplitExec"},
                 {"split Word -s '('", "OldAnalysisAdapter"},
