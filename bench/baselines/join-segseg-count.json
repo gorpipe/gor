@@ -9,19 +9,19 @@
         "line" : 100000
       },
       "heapBytesPerRun" : {
-        "arrow" : 27885616,
-        "heap" : 24397512,
-        "line" : 37541232
+        "arrow" : 27871384,
+        "heap" : 24384720,
+        "line" : 37525968
       },
       "wallMillisAdvisory" : {
-        "arrow" : 58.8,
-        "heap" : 47.4,
-        "line" : 41.1
+        "arrow" : 59.1,
+        "heap" : 48.5,
+        "line" : 39.6
       },
       "cpuMillisAdvisory" : {
         "arrow" : 60.7,
-        "heap" : 50.8,
-        "line" : 56.9
+        "heap" : 52.1,
+        "line" : 53.5
       }
     },
     "segments.gor" : {
@@ -32,22 +32,22 @@
         "oldgor" : 100000
       },
       "heapBytesPerRun" : {
-        "arrow" : 35178568,
-        "heap" : 35779576,
-        "line" : 38071200,
-        "oldgor" : 96686576
+        "arrow" : 37917784,
+        "heap" : 38518640,
+        "line" : 40808048,
+        "oldgor" : 96688448
       },
       "wallMillisAdvisory" : {
-        "arrow" : 38.4,
-        "heap" : 34.9,
-        "line" : 37.4,
-        "oldgor" : 82.3
+        "arrow" : 47.6,
+        "heap" : 40.0,
+        "line" : 40.8,
+        "oldgor" : 82.8
       },
       "cpuMillisAdvisory" : {
-        "arrow" : 47.3,
-        "heap" : 43.3,
-        "line" : 45.2,
-        "oldgor" : 94.5
+        "arrow" : 58.5,
+        "heap" : 49.3,
+        "line" : 49.1,
+        "oldgor" : 95.3
       }
     },
     "segments.gorz" : {
@@ -58,22 +58,22 @@
         "oldgor" : 100000
       },
       "heapBytesPerRun" : {
-        "arrow" : 47313648,
-        "heap" : 48176592,
-        "line" : 50468368,
-        "oldgor" : 97146648
+        "arrow" : 46836392,
+        "heap" : 47568200,
+        "line" : 49792032,
+        "oldgor" : 97149448
       },
       "wallMillisAdvisory" : {
-        "arrow" : 48.5,
-        "heap" : 44.7,
-        "line" : 47.0,
-        "oldgor" : 94.2
+        "arrow" : 48.9,
+        "heap" : 45.0,
+        "line" : 47.8,
+        "oldgor" : 95.0
       },
       "cpuMillisAdvisory" : {
-        "arrow" : 82.4,
-        "heap" : 77.2,
-        "line" : 78.9,
-        "oldgor" : 116.6
+        "arrow" : 82.5,
+        "heap" : 77.3,
+        "line" : 80.2,
+        "oldgor" : 117.7
       }
     }
   }
