@@ -416,7 +416,10 @@ public class ColumnFlowTest {
     // --- types ---
 
     @Test
-    public void typesFromATypesLineAreDeclared() throws Exception {
+    public void aTypesLineOnlyHintsAndAColumnReadAsANumberIsWorkedOut() throws Exception {
+        // As old gorpipe reads it: the ##types line gives the types columns are passed on with,
+        // but the one a step reads as a number has its type worked out from the rows. Once it has
+        // been, the source's types are settled.
         Path root = fixture();
         try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
             LogicalPlan plan = new QueryParser(ctx).parse("gor in.gor | where Count > 500");
@@ -500,11 +503,14 @@ public class ColumnFlowTest {
         List<String> lines = Files.readAllLines(root.resolve("in.gor"));
         Files.write(root.resolve("plain.gor"), lines.subList(1, lines.size()));
         try (SimpleContext ctx = new SimpleContext(root, 1, "flow")) {
-            LogicalPlan both = new QueryParser(ctx).parse("gor in.gor | merge in.gor");
+            // Count is read as a number after the MERGE, so it is worked out on both sides.
+            LogicalPlan both = new QueryParser(ctx).parse("gor in.gor | merge in.gor | where Count > 500");
             assertTrue(ColumnFlowAnalyzer.analyze(both).typedOut(both).get(5).declared());
             try {
+                // Nothing reads Gene, so it keeps the type the ##types line hints on one side and
+                // the text default on the other: declared on neither.
                 LogicalPlan one = new QueryParser(ctx).parse("gor in.gor | merge plain.gor");
-                assertFalse(ColumnFlowAnalyzer.analyze(one).typedOut(one).get(5).declared());
+                assertFalse(ColumnFlowAnalyzer.analyze(one).typedOut(one).get(4).declared());
             } catch (IllegalArgumentException typesDiffer) {
                 // The schemas disagree on Count's type, so MERGE refuses them; nothing to compare.
             }

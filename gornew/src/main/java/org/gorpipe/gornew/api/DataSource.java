@@ -14,9 +14,11 @@ public interface DataSource {
     /**
      * Whether the schema's types are the source's own, rather than defaults.
      *
-     * An Arrow file states its types, and so does a text file with a {@code ##types} line. A plain
-     * text file or a GORZ states nothing: its columns are text because nothing said otherwise, and
-     * a column of numbers there still reads as STRING. Something that needs to know what a column
+     * An Arrow file states its types. A plain text file or a GORZ states nothing: its columns are
+     * text because nothing said otherwise, and a column of numbers there still reads as STRING. A
+     * text file's {@code ##types} line only hints, as it does to old gorpipe, which works the types
+     * out from the rows whatever the line says: such a file declares its types only once they have
+     * been worked out. Something that needs to know what a column
      * really holds — an old command, which would infer the types from the data — can trust a
      * declared type and has to find out an undeclared one.
      */

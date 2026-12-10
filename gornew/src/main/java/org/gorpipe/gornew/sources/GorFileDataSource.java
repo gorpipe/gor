@@ -20,14 +20,17 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
 
     private final TsvFileDataSource delegate;
     private final Schema schema;
-    private final boolean typesDeclared;
+    /** Whether the column types were worked out from the rows, rather than read off the file. */
+    private final boolean typesSettled;
     private final Path path;
     private final int headerLines;
 
     public GorFileDataSource(Path path) {
         NativeSchemaInference.SchemaResult result = inferSchema(path);
         this.schema = result.schema();
-        this.typesDeclared = result.typesDeclared();
+        // A ##types line is a hint: old gorpipe works the types of the columns a query reads as
+        // numbers out from the rows whatever the line says, and so does gornew.
+        this.typesSettled = false;
         this.path = path;
         this.headerLines = result.headerLines();
         // The Path form reads bytes rather than going through a decoding BufferedReader.
@@ -54,19 +57,28 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
                 path, headerLines);
     }
 
-    private GorFileDataSource(Schema schema, TsvFileDataSource delegate, boolean typesDeclared,
+    private GorFileDataSource(Schema schema, TsvFileDataSource delegate, boolean typesSettled,
                               Path path, int headerLines) {
         this.schema = schema;
         this.delegate = delegate;
-        this.typesDeclared = typesDeclared;
+        this.typesSettled = typesSettled;
         this.path = path;
         this.headerLines = headerLines;
     }
 
-    /** Declared when the file carries a ##types line. */
+    /**
+     * Declared once the types have been worked out from the rows, and not before, even when the
+     * file carries a {@code ##types} line.
+     *
+     * Old gorpipe does not read that line as the columns' types: it works out the type of every
+     * column a query reads as a number from the first rows, and a column the line calls an int
+     * but which holds 1.5 is a double to it, one it calls text but which holds numbers is a
+     * number. The line still gives the schema the file is read with until then, so a column no
+     * step reads as a number is passed on, and written, with the type the line gave it.
+     */
     @Override
     public boolean declaresTypes() {
-        return typesDeclared;
+        return typesSettled;
     }
 
     /**
@@ -95,7 +107,7 @@ public final class GorFileDataSource implements DataSource, SupportsRangePushdow
     public DataSource withRange(String chrom, int start, int stop) {
         TsvFileDataSource ranged = delegate.withRange(chrom, start, stop);
         return ranged == null ? null
-                : new GorFileDataSource(schema, ranged, typesDeclared, path, headerLines);
+                : new GorFileDataSource(schema, ranged, typesSettled, path, headerLines);
     }
 
     @Override

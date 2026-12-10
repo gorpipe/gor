@@ -22,8 +22,9 @@ import java.util.List;
  * The old engine, ahead of any command that needs column types, buffers the first rows and works
  * out each column's type from what it holds: all whole numbers is an integer, then a long, then a
  * double, and anything else text — with an all-empty column an integer. It does this whether or
- * not the source declared anything; gornew does it only where the source declared nothing, and
- * by the same rules, run through the old engine's own parsers.
+ * not the source declared anything. gornew does it, by the same rules run through the old
+ * engine's own parsers, wherever the types are not the source's own: a plain text file, a GORZ,
+ * and a text file whose {@code ##types} line only hints at them.
  *
  * The answer matters beyond speed. An empty cell is 0 to the old engine when read as an integer
  * and NaN when read as a double, so whether a column of numbers is one or the other changes which
@@ -56,14 +57,18 @@ public final class InferredTypesDataSource implements DataSource {
         if (source.declaresTypes() || source instanceof InferredTypesDataSource) return source;
         Schema declared = source.schema();
         List<String> wanted = new ArrayList<>();
+        boolean hinted = false;
         for (int c = 0; c < declared.size(); c++) {
             Field f = declared.field(c);
-            // Chrom and Pos are fixed by the format; only a column held as text is in question.
-            if ((c < 2 && declared.genomicOrdered()) || f.type() != DataType.STRING) continue;
-            if (columns.contains(f.name())) wanted.add(f.name());
+            // Chrom and Pos are fixed by the format.
+            if ((c < 2 && declared.genomicOrdered()) || !columns.contains(f.name())) continue;
+            wanted.add(f.name());
+            hinted |= f.type() != DataType.STRING;
         }
         if (wanted.isEmpty()) return source;
-        List<String[]> rows = sample(source, wanted, sampleRows);
+        // A column a ##types line gave a type is sampled as its text, so that a cell the hint
+        // does not fit is looked at rather than failing to read.
+        List<String[]> rows = sample(hinted ? asText(source, wanted) : source, wanted, sampleRows);
         List<Field> fields = new ArrayList<>(declared.fields());
         boolean changed = false;
         for (int w = 0; w < wanted.size(); w++) {
@@ -72,7 +77,9 @@ public final class InferredTypesDataSource implements DataSource {
             changed |= t != declared.field(c).type();
             fields.set(c, new Field(declared.field(c).name(), t));
         }
-        if (!changed) return source;
+        // A hinted source is settled even when the rows agree with its hint, so that the types are
+        // known to have been looked at and are not worked out again.
+        if (!changed && !hinted) return source;
         return retyped(source, new Schema(fields, declared.genomicOrdered()));
     }
 
@@ -83,6 +90,17 @@ public final class InferredTypesDataSource implements DataSource {
     public static DataSource retyped(DataSource source, Schema typed) {
         DataSource own = source.withTypes(typed);
         return own != null ? own : new InferredTypesDataSource(source, typed);
+    }
+
+    private static DataSource asText(DataSource source, List<String> columns) {
+        Schema declared = source.schema();
+        List<Field> fields = new ArrayList<>(declared.fields());
+        for (String name : columns) {
+            int c = declared.indexOf(name);
+            fields.set(c, new Field(name, DataType.STRING));
+        }
+        DataSource text = source.withTypes(new Schema(fields, declared.genomicOrdered()));
+        return text != null ? text : source;
     }
 
     private static List<String[]> sample(DataSource source, List<String> columns, int sampleRows) {

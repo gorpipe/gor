@@ -49,12 +49,9 @@ public final class CellValues {
      * An INT column's value, read from its text by {@link #integral}: one that does not fit an
      * int is an error rather than a different number.
      *
-     * Old gorpipe does not answer so: it takes a {@code ##types} line as a hint and reads such a
-     * value as the wider number it is. gornew holds a column to its declared type, so where a file
-     * whose {@code ##types} line understates its values is read as that type — arithmetic on an
-     * INT column — it fails where old gorpipe reads on. A comparison reads the value whole and
-     * answers as old gorpipe does. A file with no {@code ##types} line has its types worked out
-     * from its values and reads as old gorpipe does.
+     * A column read as a number has its type worked out from its first rows, as old gorpipe works
+     * it out, a {@code ##types} line only hinting; so such a value is one after those rows, and
+     * old gorpipe fails on it too ("Number is too large for Int").
      */
     public static int toInt(long value) {
         if (value != (int) value) {

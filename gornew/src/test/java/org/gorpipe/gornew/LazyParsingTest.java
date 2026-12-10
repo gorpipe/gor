@@ -90,13 +90,13 @@ public class LazyParsingTest {
     }
 
     @Test
-    public void anIntegralColumnStillAcceptsADecimalRendering() throws Exception {
-        // A LONG that travelled through a double column arrives as "42.0", which is accepted;
-        // a real fraction is not, and that check now happens on read rather than on write.
+    public void aColumnItsTypesLineCallsALongButHoldsADecimalIsADouble() throws Exception {
+        // The ##types line only hints, as it does to old gorpipe: "42.0" is a double whatever the
+        // line says, so twice it is 84.0.
         Path root = write("##types:S,I,L\n#Chrom\tPos\tN\nchr1\t100\t42.0\n");
 
         for (String model : MODELS) {
-            assertEquals("model " + model, List.of("84"),
+            assertEquals("model " + model, List.of("84.0"),
                     run(root, "gor in.gor | calc D N * 2 | select D", model));
         }
     }

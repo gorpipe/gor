@@ -179,20 +179,15 @@ public class AdapterPlannerTest {
     }
 
     @Test
-    public void declaredTypesAreNotInferredAndNothingIsReadAhead() throws Exception {
-        // Every column the WHERE reads is declared, so it needs no sample: TOP-like streaming
-        // stays possible, and the old command is built against the declared types.
+    public void aTypesLineOnlyHintsSoTheColumnsReadAreWorkedOutAsOldGorpipeDoes() throws Exception {
+        // Old gorpipe works out the type of every column a step reads from the first rows, whatever
+        // the ##types line says, and the old command is built against the types so worked out.
         Path root = write("in.gor", 20000, true);
-        TsvFileDataSource.resetLinesRead();
-        try (SimpleContext ctx = ctx(root, "heap")) {
-            PhysicalPlan plan = new AdapterPlanner(gorContext(root)).plan(Optimizer.defaults().optimize(
-                    new QueryParser(ctx).parse("gor in.gor | where Count > 500 | top 3")));
-            try (CloseableBatchIterator it = plan.execute(ctx)) {
-                while (it.hasNext()) it.next().close();
-            }
+        for (String q : List.of("gor in.gor | where Count > 500 | top 3",
+                "gor in.gor | where Count < 500")) {
+            assertNotNull(q, adapterStep(root, q));
+            assertMatchesOldGorpipe(root, q);
         }
-        assertTrue("read " + TsvFileDataSource.linesRead() + " lines",
-                TsvFileDataSource.linesRead() < 8000);
     }
 
     private static List<String> oldEngine(Path root, String q) {
