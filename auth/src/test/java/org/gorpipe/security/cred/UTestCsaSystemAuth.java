@@ -89,6 +89,16 @@ public class UTestCsaSystemAuth {
     }
 
     @Test
+    public void userWithoutPasswordCountsAsUnset() {
+        CsaApiService service = serviceWithSystemSession(config("svcUser", "", null));
+
+        service.initAuth();
+
+        Assert.assertEquals(ENDPOINT + "api/projects/p?app_session=" + BORROWED_SESSION,
+                service.makeUrl("api/projects/p"));
+    }
+
+    @Test
     public void retryWithoutSessionDropsOldSession() throws IOException {
         CsaApiService service = serviceWithSystemSession(config(null, null, "true"));
         service.initAuth();

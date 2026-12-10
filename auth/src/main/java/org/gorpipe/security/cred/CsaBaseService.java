@@ -45,7 +45,13 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
             if (isConfigured()) {
                 setHttpPath(config.getAuthApiEndpoint());
                 // The SYS_ sessions belong to human admins, see CsaAuthConfiguration.allowSystemSession.
-                boolean basicAuth = !Strings.isNullOrEmpty(config.getUser());
+                // Both or nothing: a user with no password is a half configured account, not one to send.
+                boolean hasUser = !Strings.isNullOrEmpty(config.getUser());
+                boolean basicAuth = hasUser && !Strings.isNullOrEmpty(config.getPassword());
+                if (hasUser && !basicAuth) {
+                    log.warn("CSA service has a user but no password, so the user is ignored. Configure {} or {}.",
+                            CsaAuthConfiguration.PASSWORD_KEY, CsaAuthConfiguration.PASSWORD_ENV);
+                }
                 String token = !basicAuth && config.allowSystemSession() ? getSystemAppSession() : null;
                 if (basicAuth) {
                     setBasicAuthentication(config.getUser(), config.getPassword());

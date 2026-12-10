@@ -31,7 +31,7 @@ public interface CsaAuthConfiguration extends Config {
     @Key(USER_KEY)
     @DefaultValue("${" + USER_ENV + "}")
     @Documentation("Username to authenticate against credential service. Defaults to the environment variable "
-            + USER_ENV + ". Without a user the service falls back to a system app session, see "
+            + USER_ENV + ". Used only together with a password; without both the service falls back to a system app session, see "
             + ALLOW_SYSTEM_SESSION_KEY + ".")
     String getUser();
 
