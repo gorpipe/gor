@@ -1,0 +1,377 @@
+# Benchmark cases. Each is expanded into one measurement per shape and format.
+#   ${DS}       the dataset file for the variant
+#   shapes      data shapes from DatasetGenerator: uniform, wide, nullheavy,
+#               unicode, longstrings, skewed, segments, awkward (NA, lists, padding,
+#               bytes that are not UTF-8, CRLF: a parity check as much as a measurement)
+#   timing      true to run the case in the timing tier too (:bench:timing), at a million
+#               rows over its uniform and wide shapes as .gor and .gorz, with CPU time gated
+#   formats     gor (plain text), gorz (compressed), arrow (Arrow IPC)
+#   models      heap and arrow are gornew's row models; oldgor is the old engine,
+#               which has no Arrow reader and is skipped on .arrow variants
+#
+# Every run writes its output as the command line does: as text, through the real sink, to a file
+# — or, for a query that ends in WRITE, the file it writes. The answers are checked once the
+# measuring is over.
+- id: scan
+  behavior: "read every row and column, no operators"
+  query: "gor ${DS}"
+  timing: true
+  shapes: [uniform, wide, nullheavy, unicode, longstrings, skewed, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: project
+  behavior: "three columns of the input, so pruning has something to prune on the wide shape"
+  query: "gor ${DS} | select Chrom,Pos,Gene"
+  shapes: [uniform, wide, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: where
+  behavior: "selection on a numeric column; a third of the values are null in nullheavy"
+  query: "gor ${DS} | where Count > 500"
+  timing: true
+  shapes: [uniform, nullheavy, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: calc
+  behavior: "one computed column added to a borrowed batch; Pos because it is the only column
+    typed numerically in every format — a .gorz carries no types, and gornew refuses arithmetic
+    on a text column where old gorpipe coerces it"
+  query: "gor ${DS} | calc Score Pos * 2"
+  shapes: [uniform, nullheavy]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: group-gc
+  behavior: "grouped aggregation; the skewed shape puts nine rows in ten on one key"
+  query: "gor ${DS} | group 1000000 -gc Gene -count"
+  timing: true
+  shapes: [uniform, skewed, nullheavy, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: sort-genome
+  behavior: "whole-input sort, the operator that has to materialize every row"
+  query: "gor ${DS} | sort genome"
+  timing: true
+  shapes: [uniform, wide, longstrings, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: top
+  behavior: "early termination: nothing should be read past the hundredth row"
+  query: "gor ${DS} | top 100"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: pgor-group
+  behavior: "the same aggregation spread over four threads"
+  query: "pgor ${DS} | group 1000000 -gc Gene -count"
+  timing: true
+  parallelism: 4
+  shapes: [uniform, skewed]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: where-text
+  behavior: "ordering a text column against a literal, the comparison Arrow answers buffer to
+    buffer; >= rather than = so that it matches at any row count, including the smoke test's"
+  query: "gor ${DS} | where Gene >= 'GENE5'"
+  shapes: [uniform, skewed, unicode, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: fn-strings
+  behavior: "string functions over a text column: length, case folding and a substring"
+  query: "gor ${DS} | calc L len(Gene) | calc U upper(Gene) | calc S substr(Gene,0,4)"
+  shapes: [uniform, unicode, longstrings, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: calc-if
+  behavior: "IF, IN and NOT, the constructs CALC and WHERE use most: a choice of numbers, a choice
+    of texts, and a filter on a list of values"
+  query: "gor ${DS} | calc x if(Count > 500, Count, 0) | calc g if(Gene in ('GENE1','GENE2','GENE3'), Gene, 'other') | where not(g in ('other')) or x > 900"
+  shapes: [uniform, nullheavy]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: calc-float
+  behavior: "FLOAT and INT, the conversions CALC uses most, with ISFLOAT guarding FLOAT of text
+    that may not be a number"
+  query: "gor ${DS} | calc t if(Count > 500, '12.5', Gene) | calc f if(isfloat(t), float(t), float(Count)) | calc i int(Val * 1000) | where isfloat(t) or i > 500"
+  shapes: [uniform, nullheavy]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: calc-form-like
+  behavior: "FORM, the formatting CALC uses most, and LIKE and ~, the pattern matches WHERE uses
+    most"
+  query: "gor ${DS} | calc v form(Val, 6, 3) | calc c form(Count / 3, 8, 1) | where Gene like 'GENE1*' or Gene ~ '*99?'"
+  shapes: [uniform, nullheavy]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: select-calc
+  behavior: "narrow the columns, then add one — the scan should read only what survives"
+  query: "gor ${DS} | select Chrom,Pos,Count | calc Twice Count * 2"
+  shapes: [uniform, wide, nullheavy]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: calc-select
+  behavior: "add a column, then narrow — projection has to reach the scan through the calc"
+  query: "gor ${DS} | calc Twice Count * 2 | select Chrom,Pos,Twice"
+  timing: true
+  shapes: [uniform, wide, nullheavy]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: group-sum
+  behavior: "aggregation without -gc, where a bin's rows form a run the model can aggregate whole"
+  query: "gor ${DS} | group 1000000 -sum -avg -min -max -ic Count"
+  timing: true
+  shapes: [uniform, wide, nullheavy, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: atmax
+  behavior: "the row of each bin of a thousand positions whose count is greatest, held where it
+    lies until the bin ends"
+  query: "gor ${DS} | atmax 1000 Count"
+  shapes: [uniform, wide]
+  formats: [gor, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: atmax-gc
+  behavior: "the same for each gene in a bin, the bin's rows written in position order"
+  query: "gor ${DS} | atmax 1000 Count -gc Gene"
+  shapes: [uniform, wide]
+  formats: [gor, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: varjoin-chrom
+  behavior: "a variant join of one chromosome's rows against the whole file, which is read from
+    the left side's chromosome on rather than from its start"
+  query: "gor -p chr8 ${DS} | varjoin ${DS}"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: merge
+  behavior: "two inputs interleaved in genomic order, which compares keys on every row of both"
+  query: "gor ${DS} | merge ${DS}"
+  timing: true
+  shapes: [uniform, wide, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: merge-select
+  behavior: "a merge of which only three columns are kept. Rows level in position go left first,
+    so MERGE reads only positions and the sources deliver just the three columns; old gorpipe
+    orders them by the rest of their text, which reads every column"
+  query: "gor ${DS} | merge ${DS} | select Chrom,Pos,Gene"
+  shapes: [uniform, wide]
+  formats: [gor, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: merge-c
+  behavior: "a merge whose rows level in position are ordered by a column, as text, which every
+    row of a self merge is"
+  query: "gor ${DS} | merge -c Gene ${DS}"
+  shapes: [uniform, wide, awkward]
+  formats: [gor, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: merge-tail
+  behavior: "a short input merged into a long one, which is what merging an annotation file into
+    a cohort looks like. Once the short side ends the rest of the long one is already in the
+    order the merge wants and already in the query's own model, so the question is whether it is
+    copied again. Positions restart at 1000 on every chromosome, so the cut keeps the same small
+    slice whatever the row count"
+  query: "gor ${DS} | where Pos < 5000 | merge ${DS}"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: join
+  behavior: "self join on position, which reads each side's key several times per row"
+  query: "gor ${DS} | join -snpsnp ${DS}"
+  timing: true
+  shapes: [uniform, skewed, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: join-snpseg
+  behavior: "each position joined with the segments over it — the segment join production runs
+    most — here each segment's start against all segments"
+  query: "gor ${DS} | join -snpseg ${DS}"
+  shapes: [segments]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: join-snpseg-incl
+  behavior: "the positions some segment of the same gene covers, once each: -i with -xl and -xr"
+  query: "gor ${DS} | join -i -snpseg -xl Gene -xr Gene ${DS}"
+  shapes: [segments]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: join-segseg-count
+  behavior: "each segment with the number of segments it overlaps: -ic -segseg"
+  query: "gor ${DS} | join -ic -segseg ${DS}"
+  shapes: [segments]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: seek
+  behavior: "twelve range lookups against one file, the shape a service answering queries has —
+    and what separates a source that can seek from one that reads the whole file each time.
+    The ranges sit near the start of each chromosome so that they exist at any row count,
+    including the smoke test's"
+  query: "gor -p ${RANGE} ${DS}"
+  seeks:
+    - "chr1:1000-3000"
+    - "chr1:4000-6000"
+    - "chr2:1000-3000"
+    - "chr2:4000-6000"
+    - "chr3:1000-3000"
+    - "chr4:1000-3000"
+    - "chr5:1000-3000"
+    - "chr6:1000-3000"
+    - "chr7:1000-3000"
+    - "chr8:1000-3000"
+    - "chr9:1000-3000"
+    - "chrX:1000-3000"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: rownum
+  behavior: "a column added to every row: each row handed on as the line it was read, its
+    number after it"
+  query: "gor ${DS} | rownum"
+  shapes: [uniform, wide, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: granno
+  behavior: "a bin's rows held until it closes, then handed on in order, each with its group's
+    aggregates after it"
+  query: "gor ${DS} | granno 1000 -sum -ic Count"
+  timing: true
+  shapes: [uniform, wide, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: distinct
+  behavior: "rows compared by their whole text at each position; a filter, as a row's first
+    occurrence is where it stays"
+  query: "gor ${DS} | distinct"
+  timing: true
+  shapes: [uniform, wide, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: old-command
+  behavior: "a command gornew does not implement, run by old gorpipe through the adapter: every
+    row handed to it as text; the rows it hands on untouched go on as the input's own rows"
+  query: "gor ${DS} | verifyorder"
+  timing: true
+  shapes: [uniform, wide, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: old-rebuilt
+  behavior: "an old command that makes every row it emits (VARNORM), so each one is written
+    back into the row model from the text old gorpipe wrote"
+  query: "gor ${DS} | varnorm -left #3 #4"
+  timing: true
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: split
+  behavior: "SPLIT of one column, every row giving two rows, and of two columns, a row split only
+    if its text holds the separator"
+  query: "gor ${DS} | split Gene -s N | split Ref,Gene -s E"
+  timing: true
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: old-traced
+  behavior: "an old command that passes rows on in order, shown only the columns it reads, its
+    rows paired back with the input's"
+  query: "gor ${DS} | rank 1000 Count"
+  shapes: [uniform, wide]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: scan-native
+  behavior: "read every row and column with each model reading the format it holds data in
+    natively — GORZ for old gorpipe and the line model, the Arrow file for Arrow and heap — so no
+    model pays for reading text it would not keep as text"
+  query: "gor ${DS}"
+  shapes: [uniform, wide, nullheavy, unicode, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]
+
+# Round trips: each model reads its own native format, runs GOR steps, and writes its own native
+# format again — GORZ for old gorpipe and the line model, the Arrow file for Arrow and heap. This is
+# what a pipeline step does, and no model pays for text it would not keep as text.
+- id: roundtrip-copy
+  behavior: "native file in, native file out, nothing in between"
+  query: "gor ${DS} | write ${OUT}"
+  shapes: [uniform, wide, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]
+
+- id: roundtrip-where
+  behavior: "native file in, a filter on a number, native file out"
+  query: "gor ${DS} | where Count > 500 | write ${OUT}"
+  shapes: [uniform, wide, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]
+
+- id: roundtrip-calc
+  behavior: "native file in, a computed column, native file out"
+  query: "gor ${DS} | calc Twice Count * 2 | write ${OUT}"
+  shapes: [uniform, wide, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]
+
+- id: roundtrip-group
+  behavior: "native file in, grouped by a text column, native file out"
+  query: "gor ${DS} | group 1000000 -gc Gene -count | write ${OUT}"
+  shapes: [uniform, wide, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]
+
+- id: roundtrip-merge
+  behavior: "native file merged with itself, native file out"
+  query: "gor ${DS} | merge ${DS} | write ${OUT}"
+  shapes: [uniform, wide, longstrings, skewed]
+  native: {heap: arrow, arrow: arrow, line: gorz, oldgor: gorz}
+  models: [heap, arrow, line, oldgor]
+
+- id: map
+  behavior: "every row's Gene looked up in a text file of genes; a seventh of the genes are not
+    there and get -m's value, and some are there twice, their values joined"
+  query: "gor ${DS} | map -c Gene -m NA genes.tsv"
+  timing: true
+  shapes: [uniform, skewed, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: inset
+  behavior: "every row's Gene looked for in a text file of genes: the rows whose gene is not
+    there kept, a seventh of them, then each of those marked 1 or 0 by a second look"
+  query: "gor ${DS} | inset -c Gene -not genes.tsv | inset -c Gene -b genes.tsv"
+  timing: true
+  shapes: [uniform, skewed]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]

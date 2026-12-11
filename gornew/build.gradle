@@ -1,0 +1,100 @@
+plugins {
+    id 'gor.java-library'
+    id 'gor.java-application'
+}
+
+project(':gornew') {
+    configurations {
+        oldEngine
+    }
+
+    dependencies {
+        implementation project(':base')
+        implementation project(':util')
+        implementation project(':model')
+        implementation project(':auth')
+
+        implementation "info.picocli:picocli:_"
+        implementation "org.slf4j:slf4j-api:_"
+        implementation "com.github.samtools:htsjdk:_"
+
+        // Arrow is one of the row models --row-model can select, so it ships in the jar.
+        // Pinned explicitly: refreshVersions has no entry for it.
+        implementation "org.apache.arrow:arrow-vector:18.1.0"
+        implementation "org.apache.arrow:arrow-memory-core:18.1.0"
+        runtimeOnly "org.apache.arrow:arrow-memory-unsafe:18.1.0"
+
+        runtimeOnly project(':drivers')
+        // Old gorpipe, for the commands gornew does not implement, is found at run time through
+        // ServiceLoader (planner.OldEngine); gornew itself neither compiles nor publishes against
+        // it. The bridge ships in the command line's distribution, and the tests run with it.
+        oldEngine project(':gornew-oldgor')
+        testRuntimeOnly project(':gornew-oldgor')
+        runtimeOnly "ch.qos.logback:logback-classic:_"
+
+        testImplementation project(':test')
+        testImplementation project(':auth')
+        testImplementation "junit:junit:_"
+    }
+
+    jar {
+        manifest.attributes 'Main-Class': "org.gorpipe.gornew.cli.GornewCli"
+    }
+
+    // Arrow reaches into java.nio to manage its off-heap buffers, and gornew reads those buffers
+    // through memory segments, which needs native access.
+    def arrowJvmArgs = ['--add-opens=java.base/java.nio=ALL-UNNAMED', '--enable-native-access=ALL-UNNAMED',
+                        '-Darrow.enable_unsafe_memory_access=true']
+
+    tasks.withType(Test).configureEach {
+        jvmArgs arrowJvmArgs
+    }
+
+    application {
+        mainClass = 'org.gorpipe.gornew.cli.GornewCli'
+    }
+
+    def scripts = [
+            'gornewbench': ['className'     : 'org.gorpipe.gornew.bench.GornewBenchCli',
+                            'defaultJvmOpts': ['-Djava.security.egd=file:/dev/./urandom',
+                                                '--add-opens=java.base/java.nio=ALL-UNNAMED',
+                                          '--enable-native-access=ALL-UNNAMED',
+                                          '-Darrow.enable_unsafe_memory_access=true']],
+
+            'gornew': ['override'      : 'startScripts',
+                       'className'     : 'org.gorpipe.gornew.cli.GornewCli',
+                       // Arrow reaches into java.nio to manage its off-heap buffers; without
+                       // this, --row-model arrow cannot initialise.
+                       'defaultJvmOpts': ['-Djava.security.egd=file:/dev/./urandom',
+                                          '--add-opens=java.base/java.nio=ALL-UNNAMED',
+                                          '--enable-native-access=ALL-UNNAMED',
+                                          '-Darrow.enable_unsafe_memory_access=true']]
+    ]
+
+    scripts.each { scriptName, params ->
+        def t = params.containsKey('override') ? tasks.getByName(params.override) : tasks.create(name: scriptName + 'StartScript', type: CreateStartScripts)
+        updateScriptTask("GOR", scriptName, params, t, project)
+    }
+
+    distributions {
+        main {
+            contents {
+                into('lib') {
+                    from configurations.oldEngine
+                }
+                duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+            }
+        }
+    }
+
+    tasks.distZip.enabled = true
+    tasks.distZip.archiveClassifier = "dist"
+}
+
+// gornew is built and run on the Java the project is moving to, ahead of the rest of the build.
+// Nothing older depends on it, so it can be on a newer Java than the modules it uses.
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
