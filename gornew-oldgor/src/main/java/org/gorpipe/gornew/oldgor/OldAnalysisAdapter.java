@@ -25,6 +25,11 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
@@ -60,6 +65,37 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
     static final byte[] NOR_PREFIX = "chrN\t0\t".getBytes(StandardCharsets.UTF_8);
 
     private static final int[] NONE = new int[0];
+
+    /**
+     * How many output batches are built at once, across every bridged command: {@code
+     * gornew.oldgor.buildThreads}, by default half the processors, between two and eight.
+     */
+    static final int BUILD_THREADS = Integer.getInteger("gornew.oldgor.buildThreads",
+            Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors() / 2)));
+
+    /**
+     * How many output batches an iterator keeps in hand ahead of its consumer, built or being
+     * built, while the command goes on with the input.
+     */
+    static final int BUILD_AHEAD = Integer.getInteger("gornew.oldgor.buildAhead", 2);
+
+    /**
+     * The shared pool output batches are built on. Its tasks never wait on anything — rows in, a
+     * batch out — so bridged commands sharing it cannot deadlock each other, however they are
+     * nested, only queue behind each other.
+     */
+    private static final ExecutorService BUILD_POOL = Executors.newFixedThreadPool(BUILD_THREADS, task -> {
+        Thread t = new Thread(task, "gornew-oldgor-build-" + BuildThreads.NEXT.incrementAndGet());
+        t.setDaemon(true);
+        return t;
+    });
+
+    private static final class BuildThreads {
+        static final AtomicInteger NEXT = new AtomicInteger();
+    }
+
+    /** Each pool thread's row bytes, reused from one batch to the next. */
+    private static final ThreadLocal<RowBytes> BUILD_BYTES = ThreadLocal.withInitial(RowBytes::new);
 
     private final PhysicalPlan input;
     private final Supplier<Analysis> analysisFactory;
@@ -162,13 +198,20 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
         private final ArrayDeque<Object> pending = new ArrayDeque<>();
         /** How many rows {@link #pending} holds. */
         private int pendingRows = 0;
-        /** The rows of one output batch being put together, reused. */
-        private final ArrayList<Row> chunk = new ArrayList<>();
+        /**
+         * The output batches cut from {@link #pending}, in order: built, or being built on the
+         * shared pool while the command goes on with the input.
+         */
+        private final ArrayDeque<CompletableFuture<RecordBatch>> ready = new ArrayDeque<>();
+        /** Whether the last batch cut into {@link #ready} went to the pool to be built. */
+        private boolean lastCutBuilding = false;
+        /** How many output batches have been handed on. */
+        private int served = 0;
         /** One row of input text at a time, reused. */
         private final StringBuilder line = new StringBuilder();
         /** Where one row's bytes are gathered, reused. */
         private final RowBytes rowBytes = new RowBytes();
-        /** Where one output row's bytes are gathered, reused. */
+        /** Where one output row's bytes are gathered, for a batch built on this thread. */
         private final RowBytes outBytes = new RowBytes();
         /** The rows the batch being fed was handed to the command as, while pass-through is on. */
         private final FedRows fed = new FedRows();
@@ -192,30 +235,72 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
         @Override
         public boolean hasNext() {
             if (closed) return false;
-            ensurePending();
-            return !pending.isEmpty();
+            fill();
+            return !ready.isEmpty();
         }
 
         @Override
         public RecordBatch next() {
             if (!hasNext()) throw new NoSuchElementException();
-            RecordBatch batch;
+            RecordBatch batch = await(ready.pollFirst());
+            served++;
+            rowsOutCount.addAndGet(batch.rowCount());
+            return batch;
+        }
+
+        /**
+         * Cuts output batches from what the command has emitted until {@link #BUILD_AHEAD} are in
+         * hand or there is nothing more. Each is built on the shared pool, so the command goes on
+         * with the next input while the batches before it are being built.
+         */
+        private void fill() {
+            while (ready.size() < BUILD_AHEAD) {
+                // Going on with the input is worth it only while a batch is being built to overlap
+                // with: a batch of input rows handed on as it is needs no building, and reading on
+                // past it would hold another input batch for nothing.
+                // Nor is it before the first batch has been asked for: a query that wants one batch
+                // and stops is served it as it would have been, without reading ahead of itself.
+                if (!ready.isEmpty() && (!lastCutBuilding || served == 0)) return;
+                ensurePending();
+                if (pending.isEmpty()) return;
+                ready.addLast(cut());
+            }
+        }
+
+        /**
+         * The next output batch from the front of {@link #pending}: a batch of input rows handed
+         * on untouched as it is, or the rows up to the next such batch, at most a batch of them.
+         *
+         * The rows are built into a batch on the shared pool, unless nothing is left to overlap
+         * the building with — the input is done and no batch is ahead of this one — when they are
+         * built here: a command that emits one batch, or a query that stops after one, starts no
+         * thread.
+         */
+        private CompletableFuture<RecordBatch> cut() {
+            lastCutBuilding = false;
             if (pending.peekFirst() instanceof Passed p) {
                 pending.pollFirst();
                 pendingRows -= p.batch.rowCount();
-                batch = p.batch;
-            } else {
-                chunk.clear();
-                while (chunk.size() < outBatchSize && pending.peekFirst() instanceof Row r) {
-                    chunk.add(r);
-                    pending.pollFirst();
-                }
-                pendingRows -= chunk.size();
-                batch = buildBatch(chunk, 0, chunk.size(), outputSchema, model, outBytes);
-                chunk.clear();
+                return CompletableFuture.completedFuture(p.batch);
             }
-            rowsOutCount.addAndGet(batch.rowCount());
-            return batch;
+            ArrayList<Row> rows = new ArrayList<>(Math.min(outBatchSize, pendingRows));
+            while (rows.size() < outBatchSize && pending.peekFirst() instanceof Row r) {
+                rows.add(r);
+                pending.pollFirst();
+            }
+            pendingRows -= rows.size();
+            // Built here when nothing would overlap the building: the first batch, which a query
+            // stopping after one waits for at once; the last, when the input is done and no batch
+            // is ahead of it; and rows up to a batch handed on untouched, past which nothing is read.
+            boolean nothingToOverlap = ready.isEmpty() && (served == 0 || upstreamDone)
+                    || pending.peekFirst() instanceof Passed;
+            if (nothingToOverlap) {
+                return CompletableFuture.completedFuture(
+                        buildBatch(rows, 0, rows.size(), outputSchema, model, outBytes));
+            }
+            lastCutBuilding = true;
+            return CompletableFuture.supplyAsync(
+                    () -> buildBatch(rows, 0, rows.size(), outputSchema, model, BUILD_BYTES.get()), BUILD_POOL);
         }
 
         @Override
@@ -229,6 +314,16 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
                 }
             } finally {
                 try {
+                    // Batches being built are waited for, not interrupted, and closed: under the
+                    // Arrow model a batch nobody closes holds buffers that fail the query.
+                    for (CompletableFuture<RecordBatch> f : ready) {
+                        try {
+                            f.join().close();
+                        } catch (CompletionException ignored) {
+                            // A batch that failed to build holds nothing.
+                        }
+                    }
+                    ready.clear();
                     for (Object o : pending) {
                         if (o instanceof Passed p) p.batch.close();
                     }
@@ -377,6 +472,21 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
                 head.process(row);
             }
             return true;
+        }
+    }
+
+    /**
+     * The batch, once built; a failure to build it is thrown as it was thrown on the pool, as it
+     * would have been had the batch been built on the caller's thread.
+     */
+    private static RecordBatch await(CompletableFuture<RecordBatch> f) {
+        try {
+            return f.join();
+        } catch (CompletionException e) {
+            Throwable cause = e.getCause();
+            if (cause instanceof RuntimeException r) throw r;
+            if (cause instanceof Error err) throw err;
+            throw new IllegalStateException("Building a batch of old gorpipe's rows failed", cause);
         }
     }
 

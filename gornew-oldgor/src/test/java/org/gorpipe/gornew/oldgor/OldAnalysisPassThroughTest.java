@@ -150,6 +150,29 @@ public class OldAnalysisPassThroughTest {
         assertEquals(0, in.batches.get(1).closes);
     }
 
+    /** Batches of rows the command makes are built ahead only once a second batch is asked for. */
+    @Test
+    public void theFirstBatchOfMadeRowsIsServedWithoutReadingAhead() {
+        Input in = new Input(batch("chr1", 1, "a"), batch("chr1", 2, "b"));
+        OldAnalysisAdapter adapter = new OldAnalysisAdapter(in, () -> new Analysis() {
+            @Override
+            public void process(Row r) {
+                super.process(new RowBase(r.chr + "\t" + r.pos + "\tmade"));
+            }
+        }, SCHEMA, 1);
+        try (CloseableBatchIterator it = adapter.execute(CTX)) {
+            assertTrue(it.hasNext());
+            // The first batch was fed and its rows copied out, so it is closed; the second was
+            // never read.
+            assertEquals(1, in.batches.get(0).closes);
+            assertEquals(0, in.batches.get(1).closes);
+            try (RecordBatch first = it.next()) {
+                assertEquals(1, first.rowCount());
+            }
+        }
+        assertEquals(0, in.batches.get(1).closes);
+    }
+
     // --- helpers ---
 
     private record Run(List<String> rows, List<RecordBatch> batches) {}
