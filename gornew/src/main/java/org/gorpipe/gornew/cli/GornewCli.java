@@ -1,18 +1,9 @@
 package org.gorpipe.gornew.cli;
 
-import org.gorpipe.gornew.api.CloseableBatchIterator;
 import org.gorpipe.gornew.execution.QueryIdMdc;
 import org.gorpipe.gornew.execution.SimpleContext;
 import org.gorpipe.gornew.execution.StdoutSink;
-import org.gorpipe.gornew.logical.LogicalPlan;
-import org.gorpipe.gornew.optimizer.Optimizer;
-import org.gorpipe.gornew.physical.PhysicalPlan;
-import org.gorpipe.gornew.planner.OldEngine;
-import org.gorpipe.gornew.script.Script;
-import org.gorpipe.gornew.script.ScriptContext;
 import org.gorpipe.gornew.script.ScriptExecutor;
-import org.gorpipe.gornew.script.ScriptParser;
-import org.gorpipe.gornew.script.Statement;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import picocli.CommandLine;
@@ -81,10 +72,8 @@ public final class GornewCli implements Callable<Integer> {
             }
             LOGGER.info("Query received: {} (row model {})", query, ctx.rowModel().name());
 
-            Script script = ScriptParser.parse(query);
-
             if (explain) {
-                explainScript(script, ctx);
+                new ScriptExecutor(ctx).explain(query, System.out);
                 return 0;
             }
 
@@ -99,28 +88,6 @@ public final class GornewCli implements Callable<Integer> {
             System.err.println("gornew: " + e.getMessage());
             return 1;
         }
-    }
-
-    private void explainScript(Script script, SimpleContext ctx) {
-        try (OldEngine.Session old = OldEngine.sessionFor(ctx)) {
-            for (Statement s : script.statements()) {
-                explainStatement(s, ctx, old);
-            }
-        }
-    }
-
-    private static void explainStatement(Statement s, SimpleContext ctx, OldEngine.Session old) {
-        System.out.println(s.isCreate() ? "-- CREATE " + s.name() + " --" : "-- MAIN --");
-        LogicalPlan logical = OldEngine.parser(ctx, old).parse(s.body());
-        LogicalPlan optimized = Optimizer.defaults().optimize(logical);
-        PhysicalPlan physical = OldEngine.planner(old).plan(optimized);
-        System.out.print(logical.explainTree());
-        System.out.println("-- optimized --");
-        System.out.print(optimized.explainTree());
-        System.out.println("-- column flow --");
-        System.out.print(org.gorpipe.gornew.flow.ColumnFlowAnalyzer.analyze(optimized).describe());
-        System.out.println("-- physical --");
-        System.out.print(physical.explainTree());
     }
 
     public static void main(String[] args) {

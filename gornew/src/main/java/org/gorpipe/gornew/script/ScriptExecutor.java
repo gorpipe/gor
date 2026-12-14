@@ -81,6 +81,62 @@ public final class ScriptExecutor {
         }
     }
 
+    /**
+     * Prints each statement's plans — logical, optimized, column flow and physical — without
+     * running the script, as {@code --explain} does.
+     *
+     * A CREATE is registered as a file holding only its header, of the schema it was planned to,
+     * so that what follows it is planned against it as in a run: an old command given a CREATE,
+     * written {@code <(...)} or {@code [name]}, reads the header of the file it was written to,
+     * and with nothing registered under the name it looked for a file of that name and failed.
+     */
+    public void explain(String scriptSource, java.io.PrintStream out) {
+        scriptSource = applyVariables(scriptSource, base);
+        Script script = ScriptParser.parse(scriptSource, base.projectRoot());
+        ScriptContext ctx = new ScriptContext(base);
+        List<Path> tempFiles = new ArrayList<>();
+        try (OldEngine.Session old = OldEngine.sessionFor(base)) {
+            QueryPlanner runPlanner = planner != null ? planner : OldEngine.planner(old);
+            for (Statement s : script.statements()) {
+                out.println(s.isCreate() ? "-- CREATE " + s.name() + " --" : "-- MAIN --");
+                String body = s.isCreate() ? applyVariables(s.body(), ctx) : s.body();
+                LogicalPlan logical = OldEngine.parser(ctx, old).parse(body);
+                LogicalPlan optimized = optimizer.optimize(logical);
+                PhysicalPlan physical = runPlanner.plan(optimized);
+                out.print(logical.explainTree());
+                out.println("-- optimized --");
+                out.print(optimized.explainTree());
+                out.println("-- column flow --");
+                out.print(org.gorpipe.gornew.flow.ColumnFlowAnalyzer.analyze(optimized).describe());
+                out.println("-- physical --");
+                out.print(physical.explainTree());
+                if (s.isCreate()) tempFiles.add(registerHeaderOnly(s, ctx, physical.schema()));
+            }
+        } finally {
+            for (Path p : tempFiles) {
+                try { Files.deleteIfExists(p); } catch (IOException ignored) {}
+            }
+        }
+    }
+
+    /** Registers the CREATE {@code s} as a file of its header only, of {@code schema}. */
+    private static Path registerHeaderOnly(Statement s, ScriptContext ctx, Schema schema) {
+        Path tmp;
+        try {
+            tmp = Files.createTempFile("gornew-explain-" + s.name().replace("#", "") + "-", extension(schema));
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to create temp for " + s.name(), e);
+        }
+        tmp.toFile().deleteOnExit();
+        try (BufferedWriter w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
+            writeHeader(w, schema);
+        } catch (IOException e) {
+            throw new RuntimeException("Failed to write the header of " + s.name() + " to " + tmp, e);
+        }
+        ctx.register(s.name(), new TsvFileDataSource(tmp, schema, HEADER_LINES));
+        return tmp;
+    }
+
     private static String applyVariables(String src, ExecutionContext ctx) {
         java.util.Map<String, String> vars = null;
         if (ctx instanceof org.gorpipe.gornew.execution.SimpleContext sc) {
@@ -191,24 +247,29 @@ public final class ScriptExecutor {
         }
     }
 
+    /** The {@link #HEADER_LINES} lines a materialized CREATE starts with. */
+    private static void writeHeader(BufferedWriter w, Schema schema) throws IOException {
+        // Declare the types, above the header. Without the pragma a cache hit re-infers
+        // everything as STRING and the same CREATE yields a different schema on its second run
+        // than on its first; below the header, old gorpipe would read the pragma as a data row.
+        w.write("##types:");
+        for (int i = 0; i < schema.size(); i++) {
+            if (i > 0) w.write(',');
+            w.write(org.gorpipe.gornew.sources.NativeSchemaInference.typeCode(schema.field(i).type()));
+        }
+        w.write('\n');
+        w.write('#');
+        for (int i = 0; i < schema.size(); i++) {
+            if (i > 0) w.write('\t');
+            w.write(schema.field(i).name());
+        }
+        w.write('\n');
+    }
+
     private static void writeTsv(Path tmp, Schema schema, PhysicalPlan plan, ExecutionContext ctx) {
         try (BufferedWriter w = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8);
              CloseableBatchIterator it = plan.execute(ctx)) {
-            // Declare the types, above the header. Without the pragma a cache hit re-infers
-            // everything as STRING and the same CREATE yields a different schema on its second run
-            // than on its first; below the header, old gorpipe would read the pragma as a data row.
-            w.write("##types:");
-            for (int i = 0; i < schema.size(); i++) {
-                if (i > 0) w.write(',');
-                w.write(org.gorpipe.gornew.sources.NativeSchemaInference.typeCode(schema.field(i).type()));
-            }
-            w.write('\n');
-            w.write('#');
-            for (int i = 0; i < schema.size(); i++) {
-                if (i > 0) w.write('\t');
-                w.write(schema.field(i).name());
-            }
-            w.write('\n');
+            writeHeader(w, schema);
             // Values are appended into one reused row builder, and each batch is released once
             // written — a materialized CREATE is a drain like any other.
             StringBuilder line = new StringBuilder();
