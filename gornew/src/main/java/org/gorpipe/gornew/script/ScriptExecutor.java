@@ -97,12 +97,35 @@ public final class ScriptExecutor {
         List<Path> tempFiles = new ArrayList<>();
         try (OldEngine.Session old = OldEngine.sessionFor(base)) {
             QueryPlanner runPlanner = planner != null ? planner : OldEngine.planner(old);
+            List<String> planned = new ArrayList<>();
+            List<String> unplanned = new ArrayList<>();
             for (Statement s : script.statements()) {
                 out.println(s.isCreate() ? "-- CREATE " + s.name() + " --" : "-- MAIN --");
                 String body = s.isCreate() ? applyVariables(s.body(), ctx) : s.body();
-                LogicalPlan logical = OldEngine.parser(ctx, old).parse(body);
-                LogicalPlan optimized = optimizer.optimize(logical);
-                PhysicalPlan physical = runPlanner.plan(optimized);
+                String blocked = firstNamed(body, unplanned);
+                if (blocked != null) {
+                    out.println("-- not planned: it reads " + blocked + ", which was not planned --");
+                    if (s.isCreate()) unplanned.add(s.name());
+                    continue;
+                }
+                LogicalPlan logical;
+                LogicalPlan optimized;
+                PhysicalPlan physical;
+                try {
+                    logical = OldEngine.parser(ctx, old).parse(body);
+                    optimized = optimizer.optimize(logical);
+                    physical = runPlanner.plan(optimized);
+                } catch (RuntimeException e) {
+                    // A command that reads a CREATE's rows while it is planned (old CSVSEL its tag
+                    // table, say) finds only the header explain registered for it: say so, rather
+                    // than run the CREATE or fail the whole explain.
+                    String read = firstNamed(body, planned);
+                    if (read == null) throw e;
+                    out.println("-- not planned: " + e.getMessage() + " (which may be because planning it"
+                            + " reads the rows of " + read + ", and --explain does not run it) --");
+                    if (s.isCreate()) unplanned.add(s.name());
+                    continue;
+                }
                 out.print(logical.explainTree());
                 out.println("-- optimized --");
                 out.print(optimized.explainTree());
@@ -110,13 +133,22 @@ public final class ScriptExecutor {
                 out.print(org.gorpipe.gornew.flow.ColumnFlowAnalyzer.analyze(optimized).describe());
                 out.println("-- physical --");
                 out.print(physical.explainTree());
-                if (s.isCreate()) tempFiles.add(registerHeaderOnly(s, ctx, physical.schema()));
+                if (s.isCreate()) {
+                    tempFiles.add(registerHeaderOnly(s, ctx, physical.schema()));
+                    planned.add(s.name());
+                }
             }
         } finally {
             for (Path p : tempFiles) {
                 try { Files.deleteIfExists(p); } catch (IOException ignored) {}
             }
         }
+    }
+
+    /** The first of {@code names} the statement reads as {@code [name]}, or null. */
+    private static String firstNamed(String body, List<String> names) {
+        for (String n : names) if (body.contains("[" + n + "]")) return n;
+        return null;
     }
 
     /** Registers the CREATE {@code s} as a file of its header only, of {@code schema}. */

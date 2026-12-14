@@ -514,7 +514,7 @@ writing GOR script text. Used in unit tests and service embeddings.
 | `--parallelism` | CPU count | `ExecutorService` thread pool size |
 | `--var name=value` | — | Populate `#name#` variable map (repeatable) |
 | `--cache <dir>` | `$TMPDIR/gornew-cache` | CREATE result cache directory |
-| `--explain` | false | Print plan trees without executing |
+| `--explain` | false | Print plan trees without executing. Each CREATE is planned and registered as a file of its header only, so a later statement is planned as in a run; a statement whose planning fails while it names a CREATE is reported as not planned, the message saying this may be because planning reads the CREATE's rows (old CSVSEL its tag table), and so is any statement reading it, and explain still succeeds. A native CSVSEL whose selection is a CREATE shows no tags (`tags=0`) |
 
 ---
 

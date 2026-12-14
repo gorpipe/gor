@@ -18,6 +18,7 @@ import static org.junit.Assert.assertTrue;
 /**
  * Explaining a script plans it without running it, and an old command given a CREATE — written
  * {@code <(...)} or {@code [name]} — reads the header of the file the CREATE was written to.
+ * CSVSEL is run on old gorpipe ({@code --as-old}), which reads both its files while it is planned.
  */
 public class ScriptExplainTest {
 
@@ -35,6 +36,18 @@ public class ScriptExplainTest {
     }
 
     @Test
+    public void aStatementThatNeedsACreatesRowsToBePlannedIsReportedNotPlanned() throws IOException {
+        Path root = fixtures();
+        String explained = explain(root,
+                "create #b# = nor buckets.tsv; "
+                        + "create #c# = gor hor.gor | csvsel -vs 1 [#b#] select.tsv; "
+                        + "gor [#c#] | top 1");
+        assertTrue(explained, explained.contains("-- CREATE #b# --\n"));
+        assertTrue(explained, explained.contains("and --explain does not run it"));
+        assertTrue(explained, explained.contains("-- not planned: it reads #c#, which was not planned --"));
+    }
+
+    @Test
     public void anOldCommandGivenANamedCreateIsExplained() throws IOException {
         Path root = fixtures();
         String explained = explain(root,
@@ -48,6 +61,7 @@ public class ScriptExplainTest {
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
         try (SimpleContext ctx = new SimpleContext(root, 1, "explain");
              PrintStream out = new PrintStream(bytes, true, StandardCharsets.UTF_8)) {
+            ctx.setAsOld(java.util.Set.of("csvsel"));
             new ScriptExecutor(ctx).explain(script, out);
         }
         return bytes.toString(StandardCharsets.UTF_8);
