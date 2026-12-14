@@ -250,6 +250,15 @@
   cites: ["documentation/src/command/NOR.rst", "documentation/src/basicGORqueries.rst", "documentation/src/command/SELECT.rst"]
   query: "nor ${ROOT}/x.nord | select Trait,Value"
   errorContains: "Headers do not match between dictionary files"
+  knownDefect: "2.29"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	Trait	Value
+      chrN	0	height	180
+      chrN	0	height	165
+      chrN	0	weight	60
+      chrN	0	height	172
   inputs:
     - path: "x.nord"
       content: "sub.nord	S\np3.tsv	P3\n"

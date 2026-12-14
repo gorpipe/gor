@@ -15,6 +15,14 @@
     chr1	100000010
     chr1	100000010
     chr2	50
+  knownDefect: "2.27"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos
+      chr1	99999990
+      chr1	100000010
+      chr2	50
 
 - id: pgor.split_overlap_without_a_filter_repeats_rows_in_the_overlap
   tier: spec

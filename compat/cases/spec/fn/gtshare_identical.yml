@@ -8,3 +8,9 @@
   expected: |
     ChromNOR	PosNOR	RowNum	A	B
     chrN	0	0	1	2
+  knownDefect: "2.19"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	RowNum	A	B
+      chrN	0	0	2	2

@@ -12,6 +12,13 @@
     Chrom	Pos	P	BONF
     chr1	100	0	1.0000e-322
     chr1	200	0.1	0.20000
+  knownDefect: "2.30"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	P	BONF
+      chr1	100	0	0.0000
+      chr1	200	0.1	0.20000
 
 - id: cmd.adjust.gc_group_order_follows_the_genome
   tier: spec

@@ -192,6 +192,15 @@
     chr1	0	1000	a	1	1
     chr1	0	1000	b	2	6
     chr2	0	1000	c	1	8
+  knownDefect: "2.24"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	bpStart	bpStop	G	allCount	sum_V
+      chr1	0	1000	a	1	1
+      chr1	0	1000	b	1	2
+      chr2	0	1000	b	1	4
+      chr2	0	1000	c	1	8
 
 - id: cmd.group.ordered_in_nor_groups_runs_of_sorted_keys
   tier: spec

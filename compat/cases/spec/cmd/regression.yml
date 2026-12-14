@@ -14,6 +14,13 @@
     Chrom	Pos	Phenotype	Covariate	beta	Std_Error	Z_stat	P_value
     chr1	100	ht	Intercept	-71.000	17.326	-4.0979	4.1690e-05
     chr1	100	ht	Genotype	1.5000	0.35355	4.2426	2.2090e-05
+  knownDefect: "2.18"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Phenotype	Covariate	beta	Std_Error	Z_stat	P_value
+      chr1	100	ht	Intercept	1.0000	0.43301	2.3094	0.020921
+      chr1	100	ht	Genotype	1.5000	0.35355	4.2426	2.2090e-05
 
 - id: cmd.regression.covar_adds_a_coefficient_per_covariate
   tier: spec

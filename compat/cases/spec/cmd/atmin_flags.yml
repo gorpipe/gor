@@ -30,6 +30,15 @@
     chr1	100	a	3	r1
     chr2	100	b	1	r4
     chr2	300	c	2	r6
+  knownDefect: "2.24"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	G	V	L
+      chr1	100	a	3	r1
+      chr1	300	b	5	r3
+      chr2	100	b	1	r4
+      chr2	300	c	2	r6
 
 - id: cmd.atmin.ordered_in_nor_picks_the_minimum_of_each_run
   tier: spec

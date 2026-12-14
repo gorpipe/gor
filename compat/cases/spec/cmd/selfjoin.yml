@@ -34,3 +34,14 @@
     chr1	103	a	0	103	a
     chr1	104	b	0	104	b
     chr1	107	a	0	107	a
+  knownDefect: "2.19"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Tag	distance	Posx	Tagx
+      chr1	100	a	0	100	a
+      chr1	100	a	3	103	a
+      chr1	103	a	-3	100	a
+      chr1	103	a	0	103	a
+      chr1	104	b	0	104	b
+      chr1	107	a	0	107	a

@@ -191,6 +191,16 @@
     - path: "d.gor"
       content: "Chrom	Pos	PN\nchr2	10	P4\n"
   errorContains: "Input source does not exist:${ROOT}/result_cache/"
+  knownDefect: "2.27"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	PN
+      chr1	100	P1
+      chr1	120	P3
+      chr1	150	P2
+      chr2	10	P4
+      chr2	50	P1
 
 - id: partgor.gordfolder_with_pgor_inside
   tier: spec

@@ -6,6 +6,9 @@
   inputs:
     - path: "a.gor"
       content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
+  knownDefect: "2.27"
+  correct:
+    mode: error
 
 - id: script.create.name_with_a_bracket_is_an_error
   tier: baseline

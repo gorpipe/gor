@@ -298,6 +298,14 @@
     chr1	100	x	BRCA1	P1
     chr1	100	x	EGFR	P2
     chr1	200	y	NA	NA
+  knownDefect: "2.23"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Name	Gene	PN
+      chr1	100	x	BRCA1	P1
+      chr1	100	x	EGFR	P2
+      chr1	200	y	NA	NA
 
 - id: cmd.leftjoin.t_keeps_a_row_with_an_empty_list
   tier: spec
@@ -334,6 +342,14 @@
     chr1	100	A	G	2	A,D
     chr1	200	C	T	1	D
     chr2	150	G	A	1	NA	NA
+  knownDefect: "2.23"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Ref	Alt	overlapCount	Region
+      chr1	100	A	G	2	A,D
+      chr1	200	C	T	1	D
+      chr2	150	G	A	0	NA
 
 - id: cmd.leftjoin.c_without_t_changes_nothing
   tier: spec

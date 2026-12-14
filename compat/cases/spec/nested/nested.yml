@@ -48,6 +48,13 @@
     chr1	100	P1	A	G	x
     chr1	300	P1	C	T	x
     chr2	50	P1	G	A	x
+  knownDefect: "2.13"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	PN	Ref	Alt	tag
+      chr1	100	P1	A	G	x
+      chr1	300	P1	C	T	x
 
 - id: nested.rownum_in_a_seekable_right_source_restarts_at_each_seek
   tier: spec
@@ -64,6 +71,14 @@
     chr1	100	P1	A	G	1
     chr1	300	P1	C	T	2
     chr2	50	P1	G	A	1
+  knownDefect: "2.13"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	PN	Ref	Alt	rownum
+      chr1	100	P1	A	G	1
+      chr1	300	P1	C	T	2
+      chr2	50	P1	G	A	3
 
 - id: nested.range_restricts_a_whole_nested_stream
   tier: spec

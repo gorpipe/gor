@@ -39,6 +39,13 @@
     CHROM	POS	PN	VALUES
     chrA	1	PN003	1,2
     chrA	1	PN001	,
+  knownDefect: "2.19"
+  correct:
+    mode: exact
+    expected: |
+      CHROM	POS	PN	VALUES
+      chrA	1	PN003	1,2
+      chrA	1	PN001	2,0
 
 - id: cmd.gttranspose.cols_gives_a_column_per_marker
   tier: spec

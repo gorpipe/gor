@@ -386,6 +386,13 @@
   expected: |
     Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
     chr1	10	C	G,T	10	C	T,G	swapped
+  knownDefect: "2.23"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Ref	Alt	Posx	Refx	Altx	Tag
+      chr1	10	C	G,T	10	C	G,T	same
+      chr1	10	C	G,T	10	C	T,G	swapped
 
 - id: cmd.varjoin.maxseg_large_enough_reaches_a_long_padded_variant
   tier: spec

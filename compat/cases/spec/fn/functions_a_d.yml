@@ -384,6 +384,12 @@
   expected: |
     ChromNOR	PosNOR	RowNum	a	b
     chrN	0	0	0.05078125	0.26171875
+  knownDefect: "2.18"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	RowNum	a	b
+      chrN	0	0	0.73828125	0.94921875
 
 - id: fn.binomial.cumulative_probability_up_to_k
   tier: spec
@@ -555,6 +561,16 @@
     chrN	0	~!	0.0
     chrN	0	_@	0.33333333333333337
     chrN	0	__	0.33333333333333337
+  knownDefect: "2.19"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	GP	x
+      chrN	0	~~	0.0
+      chrN	0	!~	0.0
+      chrN	0	~!	1.0
+      chrN	0	_@	0.6666666666666667
+      chrN	0	__	0.33333333333333337
 
 - id: fn.chars2prhet.reads_the_het_character
   tier: spec
@@ -573,6 +589,16 @@
     chrN	0	~!	1.0
     chrN	0	_@	0.6666666666666667
     chrN	0	__	0.33333333333333337
+  knownDefect: "2.19"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	GP	x
+      chrN	0	~~	0.0
+      chrN	0	!~	1.0
+      chrN	0	~!	0.0
+      chrN	0	_@	0.33333333333333337
+      chrN	0	__	0.33333333333333337
 
 - id: fn.chars2gt.calls_the_genotype_reaching_the_threshold
   tier: spec

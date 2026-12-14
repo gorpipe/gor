@@ -38,6 +38,13 @@
     - path: "a.gor"
       content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
   errorContains: "Unmatched closing ')'"
+  knownDefect: "2.27"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	PN	Ref	Alt
+      chr1	100	P1	A	G
+      chr1	300	P1	C	T
 
 - id: script.def.plain_name_starts_the_statement
   tier: spec
@@ -123,6 +130,12 @@
     - path: "a.gor"
       content: "Chrom	Pos	PN	Ref	Alt\nchr1	100	P1	A	G\nchr1	300	P1	C	T\nchr2	50	P1	G	A\n"
   errorContains: "Invalid Float/Double variable name: s4"
+  knownDefect: "2.27"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	x	y
+      chr1	100	20	4
 
 - id: script.def.parameter_macro_after_a_comma
   tier: spec

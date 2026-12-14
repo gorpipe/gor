@@ -70,6 +70,14 @@
     chr1	1	-9223372036854775553	t
     chr1	2	-9223372036854775808	t
     chr1	3	-9223372036854775808	t
+  knownDefect: "2.29"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	N	Tag
+      chr1	1	9223372036854775807	t
+      chr1	2	0	t
+      chr1	3	-9223372036854775808	t
 
 - id: model.gorz_columns.leading_zeros_in_a_number_column_survive
   tier: spec
@@ -86,6 +94,14 @@
     chr1	1	7	t
     chr1	2	8	t
     chr1	3	9	t
+  knownDefect: "2.29"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	N	Tag
+      chr1	1	007	t
+      chr1	2	008	t
+      chr1	3	009	t
 
 - id: model.gorz_columns.plus_signs_and_negative_zero_survive
   tier: spec
@@ -105,6 +121,17 @@
     chr2	1	0	t
     chr2	2	0	t
     chr2	3	0	t
+  knownDefect: "2.29"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	N	Tag
+      chr1	1	+5	t
+      chr1	2	+6	t
+      chr1	3	+8	t
+      chr2	1	-0	t
+      chr2	2	-0	t
+      chr2	3	-0	t
 
 - id: model.gorz_columns.text_columns_round_trip_in_every_shape
   tier: spec

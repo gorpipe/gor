@@ -41,6 +41,12 @@
   expected: |
     ChromNOR	PosNOR	RowNum	A	B
     chrN	0	0	2.9999999999999996	-1.9999999999999996
+  knownDefect: "2.19"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	RowNum	A	B
+      chrN	0	0	3.0	-2.0
 
 - id: fn.long.holds_values_beyond_the_int_range
   tier: spec
@@ -752,6 +758,12 @@
   expected: |
     ChromNOR	PosNOR	RowNum	A	B	C
     chrN	0	0	c	d	f
+  knownDefect: "2.19"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	RowNum	A	B	C
+      chrN	0	0	d	e	f
 
 - id: fn.monthdiff.counts_across_years
   tier: spec
@@ -807,6 +819,12 @@
   expected: |
     ChromNOR	PosNOR	RowNum	X
     chrN	0	0	1
+  knownDefect: "2.19"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	RowNum	X
+      chrN	0	0	2
 
 - id: fn.yeardiff.three_years_spanning_a_leap_day
   tier: spec
@@ -818,3 +836,9 @@
   expected: |
     ChromNOR	PosNOR	RowNum	X
     chrN	0	0	4
+  knownDefect: "2.19"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	RowNum	X
+      chrN	0	0	3

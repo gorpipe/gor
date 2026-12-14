@@ -268,6 +268,12 @@
     - path: "bom.tsv"
       content: "\uFEFF#A	B\n1	2\n"
   expected: "ChromNOR	PosNOR	col1	col2\nchrN	0	\uFEFF#A	B\nchrN	0	1	2\n"
+  knownDefect: "2.26"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	A	B
+      chrN	0	1	2
 
 - id: edge.file_shapes.nor_tsv_quotes_do_not_protect_a_tab
   tier: spec

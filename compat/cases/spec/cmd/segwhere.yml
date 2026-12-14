@@ -65,3 +65,10 @@
     - path: "s.gor"
       content: "Chrom	Pos	v\nchr1	10	1\nchr1	20	1\nchr1	30	0\nchr1	40	1\n"
   errorContains: "SegWhereAnalysis.lastRow()"
+  knownDefect: "2.20"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	bpStart	bpStop
+      chr1	10	20
+      chr1	35	40

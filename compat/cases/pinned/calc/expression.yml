@@ -6,6 +6,12 @@
   inputs:
     - path: "g.tsv"
       content: "#G\nBRCA1\nbrca2\nBRCX\nB.CA9\n"
+  knownDefect: "2.28"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	G
+      chrN	0	B.CA9
 
 - id: calc.like.tilde_is_the_same_as_like
   tier: baseline
@@ -24,6 +30,14 @@
   inputs:
     - path: "t.tsv"
       content: "#N\tI\tD\tS\na\t1\t1.5\tx\nb\t2\t2.5\ty\nc\t3\t3.5\tz\n"
+  knownDefect: "2.28"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	N	x	y	z
+      chrN	0	a	2	3.0	a!
+      chrN	0	b	3	5.0	b!
+      chrN	0	c	4	7.0	c!
 
 - id: calc.power.past_the_integer_range
   tier: baseline
@@ -36,3 +50,9 @@
   mode: exact
   behavior: "Reaches ParseArith.ixfactor (int ^ with a negative exponent). DISAGREEMENT, pinned for change detection only: 2^-1 is 0.5, and CALC does not truncate 1/2 (cmd.calc.division_is_floating_point). Both operands are integers, so the int grammar takes it and truncates Math.pow's 0.5 to 0"
   query: "norrows 1 | calc a 2^-1"
+  knownDefect: "2.28"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	RowNum	a
+      chrN	0	0	0.5

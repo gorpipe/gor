@@ -332,6 +332,7 @@ For GAVA: of the 70 labellings, 3 put 6 alleles in cases and 35 have pA ≤ pU;
 | `MD5` | Printed in base 26, not hex; for a digest with the top bit set the value printed is 2^128 − D, so it cannot be compared with any other MD5 tool | `fn.md5.digest_with_the_high_bit_set` |
 | `LOG` | ln(x)/ln(10): `LOG(1000)` is 2.9999999999999996, so `where log(1000)=3` is false. Same on macOS ARM and Linux x86 (CI) | `fn.log.of_a_power_of_ten_is_not_exact` |
 | `BASEPN` | Converts n−1: the documented example starting at 0 gives `AAAAA@B` | `fn.basepn.documented_example_starts_at_zero` |
+| `GTSHARE` | Identical multi-allelic genotypes share one allele, not two: `A,C` against `A,C` gives 1, the same alleles reordered (`C,A`) give 2. `compareVCFgt` returns early for an exact match. Fixed by ENGKNOW-4392 (#188) | `fn.gtshare.identical_multi_allelic_genotypes_share_both_alleles` |
 | `CATCH` | An integer value comes back as a double (`3.0`) | `fn.catch.returns_the_value_or_the_fallback` |
 | `LEFTJOIN` with two join types | Header built for the first type, rows for the second, so rows are wider than the header (recorded by baselines `cmd.leftjoin.flag_varseg`/`flag_segvar`) | — |
 

@@ -44,6 +44,12 @@
     chr1	0	250000000	1
     chr1	0	250000000	1
     chr1	0	250000000	1
+  knownDefect: "2.16"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	bpStart	bpStop	allCount
+      chr1	0	250000000	3
 
 - id: pgor.create_form_reads_back_the_partitions
   tier: spec

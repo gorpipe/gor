@@ -30,6 +30,31 @@
     chr1	100	t18	t18
     chr1	100	t19	t19
     chr1	100	t20	t20
+  knownDefect: "2.30"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Tag	distance	Posx	Tagx
+      chr1	100	t01	0	100	t01
+      chr1	100	t02	0	100	t02
+      chr1	100	t03	0	100	t03
+      chr1	100	t04	0	100	t04
+      chr1	100	t05	0	100	t05
+      chr1	100	t06	0	100	t06
+      chr1	100	t07	0	100	t07
+      chr1	100	t08	0	100	t08
+      chr1	100	t09	0	100	t09
+      chr1	100	t10	0	100	t10
+      chr1	100	t11	0	100	t11
+      chr1	100	t12	0	100	t12
+      chr1	100	t13	0	100	t13
+      chr1	100	t14	0	100	t14
+      chr1	100	t15	0	100	t15
+      chr1	100	t16	0	100	t16
+      chr1	100	t17	0	100	t17
+      chr1	100	t18	0	100	t18
+      chr1	100	t19	0	100	t19
+      chr1	100	t20	0	100	t20
 
 - id: cmd.selfjoin.twenty_rows_in_one_bin_with_fuzz_gives_signed_distance
   tier: spec

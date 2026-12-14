@@ -125,6 +125,12 @@
   expected: |
     Chrom	Pos	QUAL	FILTER	INFO	FORMAT	PN004	PN001	PN003
     chr1	200	.	.	.	GT	PN0043	0/1	PN0033
+  knownDefect: "2.24"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	QUAL	FILTER	INFO	FORMAT	PN004	PN001	PN003
+      chr1	200	.	.	.	GT	./.	0/1	./.
 
 - id: cmd.csvsel.threshold_calls_genotypes_from_probabilities
   tier: spec

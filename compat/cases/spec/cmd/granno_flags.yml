@@ -160,6 +160,15 @@
     chr1	300	b	2	2	6
     chr2	100	b	4	2	6
     chr2	200	c	8	1	8
+  knownDefect: "2.24"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	G	V	allCount	sum_V
+      chr1	100	a	1	1	1
+      chr1	300	b	2	1	2
+      chr2	100	b	4	1	4
+      chr2	200	c	8	1	8
 
 - id: cmd.granno.range_groups_across_bin_boundaries
   tier: spec

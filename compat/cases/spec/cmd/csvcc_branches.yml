@@ -64,6 +64,13 @@
     Chrom	Pos	CC	GT	GTcount
     chr1	100	CASE	2	1
     chr1	100	CASE	3	1
+  knownDefect: "2.30"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	CC	GT	GTcount
+      chr1	100	CASE	2	1
+      chr1	100	CASE	3	2
 
 - id: cmd.csvcc.threshold_calls_hom_alt_and_blank_is_unknown
   tier: spec

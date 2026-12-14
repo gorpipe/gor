@@ -13,6 +13,13 @@
     - path: "p2.tsv"
       content: "#pn	val\nP2	2\nP1	7\n"
   errorContains: "Maximum number of concurrent tasks limit exceeded"
+  knownDefect: "2.27"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	pn	val
+      chrN	0	P1	1
+      chrN	0	P2	2
 
 - id: parallel.without_create_on_a_nor_expression
   tier: spec
@@ -43,3 +50,10 @@
     - path: "snps.gor"
       content: "Chrom	Pos\nchr1	50\nchr1	100\nchr1	150\nchr1	200\nchr1	250\nchr2	60\nchr2	150\n"
   errorContains: "URI: ${ROOT}/result_cache/"
+  knownDefect: "2.27"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	bpStart	allCount
+      chr1	0	3
+      chr2	0	1

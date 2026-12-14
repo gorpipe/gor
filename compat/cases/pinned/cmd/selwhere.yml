@@ -6,6 +6,12 @@
   inputs:
     - path: "sw6.gor"
       content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  knownDefect: "2.28"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	BB
+      chr1	1	b
 
 - id: cmd.selwhere.concatenation_and_constant_on_the_left
   tier: baseline
@@ -15,6 +21,12 @@
   inputs:
     - path: "sw6.gor"
       content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  knownDefect: "2.28"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	BB	CCC
+      chr1	1	b	c
 
 - id: cmd.selwhere.not_and_in
   tier: baseline
@@ -24,6 +36,12 @@
   inputs:
     - path: "sw6.gor"
       content: "Chrom\tPos\tA\tBB\tCCC\tDDDD\nchr1\t1\ta\tb\tc\td\n"
+  knownDefect: "2.28"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	A	CCC
+      chr1	1	a	c
 
 - id: cmd.selwhere.unknown_name_suggests_the_closest
   tier: baseline

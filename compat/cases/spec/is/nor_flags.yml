@@ -354,6 +354,10 @@
     - path: "short.tsv"
       content: "#A	B	C\n1	x	z\n2	y\n"
   errorContains: "IndexOutOfBoundsException"
+  knownDefect: "2.25"
+  correct:
+    mode: exact
+    expected: "ChromNOR	PosNOR	A	C\nchrN	0	1	z\nchrN	0	2	\n"
 
 - id: is.nor.time_at_newer_link_entry_reads_newer
   tier: spec
@@ -407,6 +411,13 @@
     - path: "b.gor"
       content: "Chrom	Pos	PN	Ref	Alt\nchr1	150	P2	T	C\nchr2	60	P2	A	T\n"
   errorContains: "Input source does not exist: Who"
+  knownDefect: "2.25"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	Chrom	Pos	PN	Ref	Alt	Who
+      chrN	0	chr1	150	P2	T	C	P2
+      chrN	0	chr2	60	P2	A	T	P2
 
 - id: is.nor.s_without_f_on_gord_is_dropped
   tier: spec
@@ -428,3 +439,12 @@
     chrN	0	chr1	150	P2	T	C	P2
     chrN	0	chr2	50	P1	G	A	P1
     chrN	0	chr2	60	P2	A	T	P2
+  knownDefect: "2.25"
+  correct:
+    mode: exact
+    expected: |
+      ChromNOR	PosNOR	Chrom	Pos	PN	Ref	Alt	Who
+      chrN	0	chr1	100	P1	A	G	P1
+      chrN	0	chr1	150	P2	T	C	P2
+      chrN	0	chr2	50	P1	G	A	P1
+      chrN	0	chr2	60	P2	A	T	P2

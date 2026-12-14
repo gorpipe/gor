@@ -45,6 +45,13 @@
     Chrom	Pos	Ref	Alt	Tag
     chr1	10	CGTACG	CTTACG,TGTACG	z1
     chr1	15	G	T/A	z2
+  knownDefect: "2.30"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Ref	Alt	Tag
+      chr1	10	CG	CT,TG	z1
+      chr1	15	G	T/A	z2
 
 - id: cmd.varmerge.nonorm_extends_the_reference_over_a_longer_overlap
   tier: spec

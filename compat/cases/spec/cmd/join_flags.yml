@@ -274,6 +274,14 @@
     - path: "rs.gor"
       content: "Chrom	bpStart	bpStop	Tag\nchr1	105	110	t0\nchr1	150	160	t1\nchr1	199	250	t2\nchr1	200	250	t3\n"
   errorContains: "Error in estimating the segment size"
+  knownDefect: "2.23"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Start	Decoy	Stop	Name	Tag
+      chr1	100	120	200	A	t0
+      chr1	100	120	200	A	t1
+      chr1	100	120	200	A	t2
 
 - id: cmd.join.lstop_in_a_segseg_join_with_maxseg
   tier: spec
@@ -326,6 +334,13 @@
   expected: |
     Chrom	Pos	Name	distance	Start	Decoy	End	Tag
     chr1	6000	z	0	5900	5910	6100	T2
+  knownDefect: "2.23"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Name	distance	Start	Decoy	End	Tag
+      chr1	4000	q	0	100	120	5000	T1
+      chr1	6000	z	0	5900	5910	6100	T2
 
 - id: cmd.join.rstop_long_segment_found_with_maxseg
   tier: spec
@@ -564,6 +579,13 @@
   expected: |
     Chrom	Pos	Name	distance	bpStart	bpStop	Region
     chr1	250	q	0	230	260	B
+  knownDefect: "2.23"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Name	distance	bpStart	bpStop	Region
+      chr1	250	q	0	230	260	B
+      chr1	250	q	0	245	255	C
 
 - id: cmd.join.o_keeps_the_n_closest
   tier: spec
@@ -668,6 +690,13 @@
     Chrom	Pos	Name	Gene	Source
     chr1	100	x	BRCA1	P1
     chr1	100	x	EGFR	P2
+  knownDefect: "2.23"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Name	Gene	PN
+      chr1	100	x	BRCA1	P1
+      chr1	100	x	EGFR	P2
 
 - id: cmd.join.dictionary_right_source_without_s
   tier: spec
@@ -710,3 +739,10 @@
     Chrom	Pos	Name	Region	Source
     chr1	150	x	RA	P1
     chr1	150	x	RB	P2
+  knownDefect: "2.23"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Name	Region	PN
+      chr1	150	x	RA	P1
+      chr1	150	x	RB	P2

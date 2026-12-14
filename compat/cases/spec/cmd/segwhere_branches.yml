@@ -25,3 +25,10 @@
     - path: "p.gor"
       content: "Chrom\tPos\tv\nchr1\t10\t0\nchr1\t20\t1\nchr1\t30\t1\nchr2\t10\t1\nchr2\t20\t1\nchr2\t30\t0\n"
   errorContains: "SegWhereAnalysis.lastRow()"
+  knownDefect: "2.30"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	bpStart	bpStop
+      chr1	15	30
+      chr2	10	25

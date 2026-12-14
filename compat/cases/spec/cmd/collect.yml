@@ -33,6 +33,16 @@
     chr1	300	3	0.6666666666666666
     chr1	400	4	0.0
     chr1	500	10	8.4375
+  knownDefect: "2.18"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	V	V_variance
+      chr1	100	1	0.0
+      chr1	200	2	0.25
+      chr1	300	3	0.6666666666666666
+      chr1	400	4	1.25
+      chr1	500	10	9.6875
 
 - id: cmd.collect.std_and_var_columns_are_swapped
   tier: spec
@@ -49,3 +59,11 @@
     chr1	100	1	0.0	0.0
     chr1	200	2	0.25	0.5
     chr1	300	3	0.6666666666666666	0.816496580927726
+  knownDefect: "2.18"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	V	V_std	V_variance
+      chr1	100	1	0.0	0.0
+      chr1	200	2	0.5	0.25
+      chr1	300	3	0.816496580927726	0.6666666666666666

@@ -78,6 +78,14 @@
     - path: "a.gor"
       content: "Chrom	Pos	Ref	Alt\nchr1	100	A	G\nchr1	200	C	T\nchr2	150	G	A\n"
   errorContains: "not a part of this command"
+  knownDefect: "2.25"
+  correct:
+    mode: exact
+    expected: |
+      Chrom	Pos	Ref	Alt
+      chr1	100	A	G
+      chr1	200	C	T
+      chr2	150	G	A
 
 - id: is.gorif.skips_an_empty_file
   tier: spec
