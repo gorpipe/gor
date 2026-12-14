@@ -35,6 +35,22 @@ COLUMNSORT, which is called out below.
 Behaviour the suite now asserts, where a change would be caught, but which nobody
 has decided is correct. **These are the ones worth a decision.**
 
+69 of these cases also carry a `correct` block: the answer derived from the
+documentation, judged under `-PcompatProfile=spec` (see the README). Those blocks
+were written by hand without running any engine, and then checked against the
+five fix branches (ENGKNOW-4388 … 4392) merged together: 32 of them match the
+fixed engine's output exactly, 34 cover defects no branch fixes, and in 3 a
+branch changes only the error message while the query still fails where the
+correct answer has rows. In no case did a fix produce a different answer from
+the `correct` block.
+
+The same merge changes the answer of 16 spec cases that have no `correct` block,
+most because the documentation leaves them open (`MAP`/`MULTIMAP -not`, `SELFJOIN -h`,
+`GROUP`/`GRANNO -h`, `HIDE -sort`, `CSVSEL` thresholds, `SEQ` at a chromosome
+start, `VARNORM -seg`, `CATCH`, `MD5`, `MONTHDIFF`/`YEARDIFF` one day short, BAM
+`RB`, the NOR short-row error). Those pull requests make the decision; review
+them as decisions, not only as fixes.
+
 ### 2.1 Silent 32-bit integer overflow — raised on ENGKNOW-3780
 
 ```
