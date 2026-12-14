@@ -70,9 +70,26 @@ public final class CaseLint {
             checkInputsReferenced(c, violations);
             checkDuplicateBody(c, bodies, violations);
             checkErrorTextIsNotAnEcho(c, violations);
+            checkCorrectAnswer(c, violations);
         }
         checkEachSpecFeatureChecksRows(cases, violations);
         return violations;
+    }
+
+    /**
+     * A correct answer is only meaningful next to the defect it corrects, and a
+     * known defect with no correct answer gives the spec profile nothing to judge.
+     */
+    private static void checkCorrectAnswer(CompatCase c, List<String> violations) {
+        boolean hasCorrect = c.correct != null;
+        boolean hasDefect = c.knownDefect != null && !c.knownDefect.isBlank();
+        if (hasCorrect != hasDefect) {
+            violations.add("[" + c.id + "] correct and knownDefect go together: give both or neither");
+        }
+        if (hasCorrect && "exact".equals(c.correct.mode)
+                && (c.correct.expected == null || c.correct.expected.isBlank())) {
+            violations.add("[" + c.id + "] an exact correct answer needs at least a header");
+        }
     }
 
     /**

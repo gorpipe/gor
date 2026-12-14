@@ -42,8 +42,17 @@ public class UTestBaselineSuite {
                     + "\n    ./gradlew :compat:accept");
         }
 
-        String actual = BaselineStore.render(CaseRunner.run(compatCase));
-        if (!committed.equals(actual)) {
+        if (CaseRunner.specProfile() && compatCase.correct != null) {
+            CaseRunner.assertCorrect(compatCase);
+            return;
+        }
+        CompatResult result = CaseRunner.run(compatCase);
+        String actual = BaselineStore.render(result);
+        committed = CommandEngine.inEngineForm(committed, result);
+        boolean decoratedError = result.failed() && committed.startsWith("ERROR: ")
+                && CommandEngine.decoratesErrors()
+                && CommandEngine.errorMatches(committed.substring("ERROR: ".length()), result.errorMessage);
+        if (!decoratedError && !OutputComparison.equal(actual, committed, OutputComparison.tolerance())) {
             Assert.fail("[" + compatCase.id + "] behaviour changed"
                     + "\n  query: " + compatCase.query
                     + "\n--- committed ---\n" + committed.replace("\t", "<TAB>")

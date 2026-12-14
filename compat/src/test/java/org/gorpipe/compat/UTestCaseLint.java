@@ -193,6 +193,42 @@ public class UTestCaseLint {
     }
 
     @Test
+    public void aCorrectAnswerNeedsAKnownDefectAndViceVersa() {
+        CompatCase a = c("fn.a.correct_only", "norrows 1 | calc X 1");
+        a.correct = new CompatCase.Correct();
+        a.correct.mode = "exact";
+        a.correct.expected = "h\nv\n";
+        CompatCase b = c("fn.a.defect_only", "norrows 1 | calc X 2");
+        b.knownDefect = "2.18";
+        CompatCase ok = c("fn.a.both", "norrows 1 | calc X 3");
+        ok.knownDefect = "2.18";
+        ok.correct = new CompatCase.Correct();
+        ok.correct.mode = "exact";
+        ok.correct.expected = "h\nv\n";
+
+        List<String> v = CaseLint.check(java.util.Arrays.asList(a, b, ok));
+        Assert.assertEquals(v.toString(), 2, v.size());
+    }
+
+    @Test
+    public void anExactCorrectAnswerNeedsAtLeastAHeader() {
+        // A header with no rows is a legitimate correct answer next to a pin that
+        // errors: a seek to a missing chromosome should give nothing, not fail.
+        CompatCase empty = c("fn.b.no_header", "norrows 1 | calc X 1");
+        empty.knownDefect = "2.18";
+        empty.correct = new CompatCase.Correct();
+        empty.correct.mode = "exact";
+        CompatCase headerOnly = c("fn.b.header_only", "norrows 1 | calc X 2");
+        headerOnly.knownDefect = "2.18";
+        headerOnly.correct = new CompatCase.Correct();
+        headerOnly.correct.mode = "exact";
+        headerOnly.correct.expected = "Chrom\tPos\tId\n";
+        List<String> v = CaseLint.check(java.util.Arrays.asList(empty, headerOnly));
+        Assert.assertEquals(v.toString(), 1, v.size());
+        Assert.assertTrue(v.get(0), v.get(0).contains("fn.b.no_header"));
+    }
+
+    @Test
     public void specCaseWithoutCitationIsAViolation() {
         CompatCase x = c("cmd.a.nocite", "norrows 1");
         x.cites.clear();

@@ -70,6 +70,72 @@ public class UTestCaseRunner {
         }
     }
 
+    private static CompatCase pinnedDefect() {
+        // The engine adds 1+1 correctly; pretend it is a defect pinned as "3"
+        // with the correct answer recorded alongside.
+        CompatCase c = specCase("fn.x.pinned_defect", "exact", "norrows 1 | calc X 1+1",
+                "ChromNOR\tPosNOR\tRowNum\tX\nchrN\t0\t0\t3\n");
+        c.knownDefect = "2.18";
+        c.correct = new CompatCase.Correct();
+        c.correct.mode = "exact";
+        c.correct.expected = "ChromNOR\tPosNOR\tRowNum\tX\nchrN\t0\t0\t2\n";
+        return c;
+    }
+
+    /**
+     * Runs the body under a profile and puts back whatever was set before: the
+     * suite itself may be running under -Dcompat.profile=spec, and clearing the
+     * property would switch every later test in this JVM back to the default.
+     */
+    private static void withProfile(String profile, Runnable body) {
+        String previous = System.getProperty(CaseRunner.PROFILE_PROPERTY);
+        System.setProperty(CaseRunner.PROFILE_PROPERTY, profile);
+        try {
+            body.run();
+        } finally {
+            if (previous == null) {
+                System.clearProperty(CaseRunner.PROFILE_PROPERTY);
+            } else {
+                System.setProperty(CaseRunner.PROFILE_PROPERTY, previous);
+            }
+        }
+    }
+
+    @Test
+    public void theJavaProfileJudgesByThePinnedExpectation() {
+        withProfile("java", () -> {
+            try {
+                CaseRunner.assertSpec(pinnedDefect());
+                Assert.fail("the java profile should compare with the pinned 3");
+            } catch (AssertionError expected) {
+                Assert.assertTrue(expected.getMessage(), expected.getMessage().contains("output mismatch"));
+            }
+        });
+    }
+
+    @Test
+    public void theSpecProfileJudgesByTheCorrectAnswer() {
+        withProfile("spec", () -> CaseRunner.assertSpec(pinnedDefect()));
+    }
+
+    @Test
+    public void aProfileSetForTheWholeRunSurvivesTheProfileTests() {
+        String before = System.getProperty(CaseRunner.PROFILE_PROPERTY);
+        withProfile("spec", () -> { });
+        withProfile("java", () -> { });
+        Assert.assertEquals(before, System.getProperty(CaseRunner.PROFILE_PROPERTY));
+    }
+
+    @Test
+    public void theSpecProfileUsesTheCorrectMode() {
+        CompatCase c = specCase("fn.x.crash", "error", "norrows 1 | calc X nosuchfunction(1)", null);
+        c.knownDefect = "2.20";
+        c.correct = new CompatCase.Correct();
+        c.correct.mode = "error";
+        c.correct.errorContains = "nosuchfunction";
+        withProfile("spec", () -> CaseRunner.assertSpec(c));
+    }
+
     @Test
     public void inputFixturesAreMaterialisedUnderRoot() {
         CompatCase c = specCase("cmd.gor.t1", "exact", "gor ${ROOT}/basic.gor",

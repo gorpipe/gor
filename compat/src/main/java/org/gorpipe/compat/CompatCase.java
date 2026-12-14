@@ -23,6 +23,21 @@ public final class CompatCase {
     public List<String> cites = new ArrayList<>();
     public List<CompatInput> inputs = new ArrayList<>();
 
+    /**
+     * For a case that pins a known engine defect: the output a correct engine
+     * gives, judged instead of the pinned expectation under -Dcompat.profile=spec.
+     * Always paired with knownDefect, the FINDINGS section that describes it.
+     */
+    public Correct correct;
+    public String knownDefect;
+
+    /** A full alternative expectation: a defect can turn rows into an error or back. */
+    public static final class Correct {
+        public String mode;
+        public String expected;
+        public String errorContains;
+    }
+
     /** When true, a synthetic chromSeq reference build is written into the root. */
     public boolean needsReference;
 

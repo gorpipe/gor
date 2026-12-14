@@ -78,6 +78,17 @@ after this branch is merged to `main`.
   [FINDINGS.md §2](../compat/FINDINGS.md). Five fix branches are open for the
   first batch (ENGKNOW-4388 … 4392); when they land, the cases that pin those
   defects change to the correct answers.
+- Where the correct answer is derivable, a pinned defect also carries it as a
+  `correct` block with the FINDINGS section in `knownDefect` (69 cases so far).
+  The spec profile (`-PcompatProfile=spec`) judges those cases by the correct
+  answer, which is the profile to judge another implementation in.
+- The suite can run another implementation as an external program
+  (`:compat:engineRun`, or `:compat:test -PengineCommand=...`). Every difference
+  must be a named presentation rule or a committed exception. The gorpipe command
+  line over the whole corpus needs three rules and no exceptions; see the README.
+  What a pass then proves is bounded: about 58% of the reference engine's
+  behaviour branches, a single small fixture set, and, where the documentation is
+  silent, agreement with this engine's choice rather than correctness.
 - Not yet done: sampling real queries to weight the suite toward what users run.
   The plan: take query text (not results) from the query-service logs over a
   period, strip literals that can carry identifiers (sample ids, accession

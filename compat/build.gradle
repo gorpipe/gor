@@ -36,6 +36,26 @@ project(':compat') {
         tasks.named(name) { enabled = false }
     }
 
+    // Which engine the suite runs and how it judges, from -P properties:
+    //   -PcompatProfile=spec            judge known-defect cases by their correct answers
+    //   -PcompatNumericTolerance=1e-9   compare floating-point cells with a relative tolerance
+    //   -PengineCommand=... (with -PengineDialect, -PengineConfig) run an external engine
+    tasks.named('test') {
+        def forward = ['compatProfile': 'compat.profile',
+                       'compatNumericTolerance': 'compat.numericTolerance',
+                       'engineDialect': 'compat.engine.dialect',
+                       'engineConfig': 'compat.engine.config']
+        forward.each { prop, sys ->
+            if (project.hasProperty(prop)) {
+                systemProperty sys, project.property(prop)
+            }
+        }
+        if (project.hasProperty('engineCommand')) {
+            systemProperty 'compat.engine', 'command'
+            systemProperty 'compat.engine.command', project.property('engineCommand')
+        }
+    }
+
     tasks.register('accept', JavaExec) {
         group = 'compat'
         description = 'Re-capture baseline outputs and rewrite the committed files'
@@ -173,6 +193,30 @@ project(':compat') {
                     '--avoidCallsTo', 'scala.Product,scala.runtime,org.slf4j',
                     // Minions must not log at DEBUG: ConfigManager would print the environment.
                     '--jvmArgs', "-Dlogback.configurationFile=${projectDir}/src/main/resources/logback.xml"]
+        }
+    }
+
+    // Runs the corpus against another GOR implementation, an external program
+    // described by a command template (see CommandEngine). For this repository's
+    // own command line, after ./gradlew installDist:
+    //   ./gradlew :compat:engineRun -PengineName=gorpipe -PengineDialect=gorpipe \
+    //     -PengineCommand="$PWD/gorscripts/build/install/gorscripts/bin/gorpipe {query} -gorroot {root} -cachedir {cache}" \
+    //     -PengineConfig="-config {config}"
+    tasks.register('engineRun', JavaExec) {
+        group = 'compat'
+        description = 'Run the corpus against an external GOR engine; fail on unexplained differences'
+        mainClass = 'org.gorpipe.compat.EngineRun'
+        classpath = sourceSets.main.runtimeClasspath
+        workingDir = projectDir
+        doFirst {
+            systemProperty 'compat.engine', 'command'
+            systemProperty 'compat.engine.command', project.findProperty('engineCommand') ?: ''
+            systemProperty 'compat.engine.config', project.findProperty('engineConfig') ?: ''
+            systemProperty 'compat.engine.dialect', project.findProperty('engineDialect') ?: 'plain'
+            systemProperty 'compat.caseTimeoutSeconds', project.findProperty('engineTimeout') ?: '20'
+            args = [project.findProperty('engineName') ?: 'engine',
+                    project.findProperty('engineThreads') ?: '8',
+                    project.findProperty('engineFilter') ?: '']
         }
     }
 

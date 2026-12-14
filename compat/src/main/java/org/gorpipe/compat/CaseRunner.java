@@ -23,6 +23,18 @@ import java.util.stream.Stream;
  */
 public final class CaseRunner {
 
+    /**
+     * Which answer a case that pins a known defect is judged by: "java" (the
+     * default) the pinned expectation, so the suite holds for this engine as it
+     * is; "spec" the case's correct block, so a correct implementation passes.
+     */
+    public static final String PROFILE_PROPERTY = "compat.profile";
+
+    /** True when cases are judged by their correct answers. */
+    public static boolean specProfile() {
+        return "spec".equals(System.getProperty(PROFILE_PROPERTY, "java").trim());
+    }
+
     /** Seconds a single case may run before it is recorded as a timeout. */
     public static final String TIMEOUT_PROPERTY = "compat.caseTimeoutSeconds";
     private static final int DEFAULT_TIMEOUT_SECONDS = 20;
@@ -37,6 +49,9 @@ public final class CaseRunner {
             this.retainedRoot = retainedRoot;
         }
     }
+
+    /** The implementation under test: in-process unless -Dcompat.engine says otherwise. */
+    static final Engine ENGINE = Engine.current();
 
     private CaseRunner() {
     }
@@ -72,6 +87,11 @@ public final class CaseRunner {
             return new CaseOutcome(CompatResult.error(String.valueOf(e.getMessage())), root);
         }
         return new CaseOutcome(result, root);
+    }
+
+    /** Asserts a pinned baseline case against its correct answer (spec profile). */
+    public static void assertCorrect(CompatCase c) {
+        assertSpec(c);
     }
 
     /** Asserts a spec case against its inline expectation. */
@@ -122,7 +142,7 @@ public final class CaseRunner {
     private static CompatResult runBounded(String query, Path root, Path config) {
         int seconds = timeoutSeconds();
         FutureTask<CompatResult> task =
-                new FutureTask<>(() -> CompatExecutor.run(query, root, config));
+                new FutureTask<>(() -> ENGINE.run(query, root, config));
         Thread worker = new Thread(task, "gor-compat-case");
         worker.setDaemon(true);
         worker.start();
@@ -187,7 +207,7 @@ public final class CaseRunner {
         for (String row : result.rows) {
             rows.add(replaceAll(row, paths));
         }
-        return CompatResult.ok(replaceAll(result.header, paths), rows);
+        return CompatResult.ok(replaceAll(result.header, paths), rows, result.norPositionColumnsDropped);
     }
 
     private static String replaceAll(String text, List<String> paths) {
@@ -199,15 +219,23 @@ public final class CaseRunner {
     }
 
     private static void compare(CompatCase c, CompatResult result, Path root) {
-        if ("error".equals(c.mode)) {
+        String mode = c.mode;
+        String expectedText = c.expected;
+        String errorContains = c.errorContains;
+        if (specProfile() && c.correct != null) {
+            mode = c.correct.mode;
+            expectedText = c.correct.expected;
+            errorContains = c.correct.errorContains;
+        }
+        if ("error".equals(mode)) {
             if (!result.failed()) {
                 throw new AssertionError(message(c, root,
                         "expected the query to fail, but it succeeded with header: " + result.header));
             }
-            if (c.errorContains != null && !c.errorContains.isEmpty()
-                    && !result.errorMessage.contains(c.errorContains)) {
+            if (errorContains != null && !errorContains.isEmpty()
+                    && !result.errorMessage.contains(errorContains)) {
                 throw new AssertionError(message(c, root,
-                        "expected the error to contain '" + c.errorContains
+                        "expected the error to contain '" + errorContains
                                 + "' but it was '" + result.errorMessage + "'"));
             }
             return;
@@ -219,9 +247,10 @@ public final class CaseRunner {
         }
 
         String actual = result.serialised();
-        if (!c.expected.equals(actual)) {
+        String expected = CommandEngine.inEngineForm(expectedText, result);
+        if (!OutputComparison.equal(actual, expected, OutputComparison.tolerance())) {
             throw new AssertionError(message(c, root,
-                    "output mismatch\n--- expected ---\n" + visible(c.expected)
+                    "output mismatch\n--- expected ---\n" + visible(expected)
                             + "--- actual ---\n" + visible(actual)));
         }
     }

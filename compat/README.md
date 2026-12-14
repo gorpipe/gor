@@ -36,6 +36,10 @@ cannot pass unnoticed.
 ./gradlew :compat:branchWorklist                # behaviour code ranked by branches never taken
 ./gradlew :compat:mutationReport -PpitTargets='gorsat.Analysis.TopN*'   # PIT: would a change be caught?
 ./gradlew :compat:crashScan                     # run every case; fail on a new kind of internal crash
+
+# Another implementation (see "Running another implementation")
+./gradlew :compat:engineRun -PengineName=... -PengineCommand='... {query}'
+./gradlew :compat:test -PcompatProfile=spec     # judge known defects by their correct answers
 ```
 
 ## When the build fails
@@ -254,6 +258,78 @@ each catches what the others cannot.
 Every case also runs under a time bound (20s by default,
 `-Dcompat.caseTimeoutSeconds`). A query that never returns records a timeout rather
 than wedging CI.
+
+## Running another implementation
+
+The suite can judge any GOR implementation that runs as a program, not only the
+engine in this repository. Two things make that possible.
+
+**An engine adapter.** `CommandEngine` runs each case's query through an external
+command and parses what it prints. Describe the command with a template:
+`{query}` (one argument), `{root}` (the project root holding the fixtures),
+`{cache}` and, through `-PengineConfig`, `{config}`. The child process gets only
+`PATH`, `JAVA_HOME`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR` and `USER`. A non-zero exit
+is an error; the error message is whatever the engine prints on stderr
+(`-PengineDialect=plain`), or, for this repository's command line
+(`-PengineDialect=gorpipe`), the text under its `==== ... Error ====` banner.
+
+```bash
+./gradlew installDist
+./gradlew :compat:engineRun -PengineName=gorpipe -PengineDialect=gorpipe \
+  -PengineCommand="$PWD/gorscripts/build/install/gorscripts/bin/gorpipe {query} -gorroot {root} -cachedir {cache}" \
+  -PengineConfig="-config {config}"
+```
+
+`engineRun` runs the whole corpus in parallel (`-PengineThreads`, a 20 s
+timeout per case by default, `-PengineFilter` for an id substring) and writes
+`build/reports/engine-run-<name>.txt`. Every difference must be explained, either
+by a named rule in `CommandEngine` or by a line `<case id> <reason>` in
+`inventory/engine-exceptions/<name>.txt`; it fails on any other, and reports
+exceptions that no longer differ. The same `-PengineCommand` properties also run
+`:compat:test` itself against the program.
+
+The rules, each a way the gorpipe command line prints the same answer differently
+from the in-process engine, and nothing more:
+
+- **NOR position columns.** A NOR result is printed with a `#` header and without
+  `ChromNOR`/`PosNOR`; expected outputs are compared with those two columns
+  dropped.
+- **PARTGOR debug lines.** `splitSize`/`targetGroupSize` lines before the header
+  are not output.
+- **Error decoration.** The command line wraps an error: "Command X in pipe step
+  #N has some issues:" before the message, the context again after it, and for
+  an internal crash "Unexpected error ..." and a stack trace. An expected error
+  matches when every one of its lines appears, in order.
+
+The whole corpus through the gorpipe command line explains every difference with
+these three rules and no exceptions.
+
+**Correct answers.** A spec case pins what the engine does, and where that is a
+known defect it says so in `behavior`. Such a case may also carry the answer it
+*should* give:
+
+```yaml
+  expected: |            # what this engine does today
+    ...
+  knownDefect: "2.19"    # the FINDINGS.md section describing the defect
+  correct:
+    mode: exact          # or error, with errorContains
+    expected: |
+      ...
+```
+
+The two come together (the lint enforces it), and `correct` is derived from the
+cited documentation, never from running an engine. The default profile judges by
+`expected`, so this engine passes. `-PcompatProfile=spec` judges by `correct`, so
+this engine fails exactly those cases and an implementation that fixed the defect
+passes them. Judge a new implementation in the spec profile; behaviour the
+documentation leaves open has no `correct` block and is still judged by
+`expected`, which is the reference engine's choice.
+
+**Numeric tolerance.** `-PcompatNumericTolerance=1e-9` compares two cells that
+both read as floating point (a decimal point or an exponent) by relative
+difference; integers, text, the header and the row count stay exact, and NaN or
+Infinity match only themselves. Off by default.
 
 ## What gates, and what does not
 
