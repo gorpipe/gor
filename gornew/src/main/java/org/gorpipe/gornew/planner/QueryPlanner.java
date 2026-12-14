@@ -121,6 +121,12 @@ public class QueryPlanner {
         if (logical instanceof org.gorpipe.gornew.logical.Distinct d) {
             return new org.gorpipe.gornew.physical.DistinctExec(plan(d.input()));
         }
+        if (logical instanceof org.gorpipe.gornew.logical.CsvSel c) {
+            Schema in = c.input().schema();
+            return new org.gorpipe.gornew.physical.CsvSelExec(plan(c.input()), c.schema(),
+                    indices(in, c.groupCols()), in.indexOf(c.bucketCol()), in.indexOf(c.valuesCol()), c.valSize(),
+                    c.sep(), c.unknown(), c.tagCol() != null, c.hide(), c.table());
+        }
         if (logical instanceof org.gorpipe.gornew.logical.RowNumber rn) {
             return new org.gorpipe.gornew.physical.RowNumberExec(plan(rn.input()), rn.schema(),
                     indices(rn.input().schema(), rn.groupCols()));

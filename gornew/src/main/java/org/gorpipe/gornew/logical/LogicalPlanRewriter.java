@@ -72,6 +72,10 @@ public final class LogicalPlanRewriter {
         if (plan instanceof Split sp) return new Split(children.get(0), sp.columns(), sp.separator(), sp.empty());
         if (plan instanceof RowNumber r) return new RowNumber(children.get(0), r.groupCols());
         if (plan instanceof Distinct) return new Distinct(children.get(0));
+        if (plan instanceof CsvSel c) {
+            return new CsvSel(children.get(0), c.groupCols(), c.bucketCol(), c.valuesCol(), c.valSize(), c.sep(),
+                    c.unknown(), c.tagCol(), c.hide(), c.table(), c.bucketFile(), c.tagFile());
+        }
         if (plan instanceof Granno g) {
             return new Granno(children.get(0), g.mode(), g.binSize(), g.aggs(), g.groupCols(), g.setLen(), g.sep());
         }

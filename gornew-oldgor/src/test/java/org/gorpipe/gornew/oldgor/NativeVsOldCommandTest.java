@@ -262,6 +262,25 @@ public class NativeVsOldCommandTest {
             {"distinct", "gor nn.gor | merge nn.gor | select Chrom,Pos,G | distinct"},
             {"distinct", "nor in.gor | select Word | distinct"},
             {"distinct", "nor bad.tsv | distinct"},
+            // CSVSEL: a position whose rows are all in unselected buckets gives a row of unknowns
+            // only without -gc; a bucket's last row in a group is the one read; groups in the
+            // order of their -gc cells joined as text; -hide leaves unknowns in; -u is taken as
+            // written; tags selected twice are output twice, #deleted# ones not at all; a
+            // compressed values cell is inflated; -vcf runs on old gorpipe.
+            {"csvsel", "gor hor.gor | csvsel -vs 1 buckets.tsv select.tsv"},
+            {"csvsel", "gor hor.gor | csvsel -gc Ref,Alt -vs 2 buckets.tsv select.tsv"},
+            {"csvsel", "gor hor.gor | csvsel -gc Alt,Ref -vs 1 -u '' buckets.tsv selrep.tsv"},
+            {"csvsel", "gor hor.gor | csvsel -gc Alt -vs 3 -u 7 bucknh.tsv selnh.tsv"},
+            {"csvsel", "gor hor.gor | csvsel -gc Ref,Alt -vs 1 -tag PN -hide 1,0 buckets.tsv select.tsv"},
+            {"csvsel", "gor hor.gor | csvsel -gc Ref -vs 1 -u 3 -tag PN -hide 3 buckets.tsv select.tsv"},
+            {"csvsel", "gor hors.gor | csvsel -gc Ref -s , buckets.tsv select.tsv"},
+            {"csvsel", "gor hors.gor | csvsel -s ',' -tag X buckets.tsv select.tsv"},
+            {"csvsel", "gor hor.gor | csvsel -gc Ref -vs 1 buckets.tsv <(nor select.tsv | where PN != 'T6')"},
+            {"csvsel", "gor hor.gor | csvsel -gc Ref -vs 1 -nopar buckets.tsv select.tsv | where values > 200"},
+            {"csvsel", "gor hor.gor | csvsel -vs 1 -tag PN buckets.tsv select.tsv | where value > 1 | calc x value + 1"},
+            {"csvsel", "gor hor.gor | csvsel -vs 1 -vcf buckets.tsv select.tsv"},
+            {"csvsel", "gor hor.gor | calc af if(Alt = 'C', 0.0000001, if(Pos = 200, 123456789012.5, 1.0 / 3)) "
+                    + "| csvsel -gc af -vs 1 buckets.tsv select.tsv"},
             {"rownum", "nor bad.tsv | rownum"},
             {"rownum", "gor in.gor | rownum"},
             {"rownum", "gor in.gor | rownum -gc Word | where rownum > 1"},
@@ -445,7 +464,7 @@ public class NativeVsOldCommandTest {
     }
 
     /**
-     * MERGE, ATMAX and ATMIN, JOIN, which looks a row ahead, and the old RANK and GRANNO, which hold rows across batches, answer the same wherever their
+     * MERGE, ATMAX and ATMIN, JOIN, which looks a row ahead, CSVSEL, and the old RANK and GRANNO, which hold rows across batches, answer the same wherever their
      * inputs' batches end: in.gor holds three rows a position, so at these sizes runs of rows
      * level in position, and bins, straddle batches. Those differing from old gorpipe are
      * compared with gornew's own whole-batch run.
@@ -455,7 +474,7 @@ public class NativeVsOldCommandTest {
         Path root = fixture();
         for (String[] q : QUERIES) {
             if (!Set.of("merge", "atmax", "atmin", "rank", "granno", "first", "colsplit", "map",
-                    "multimap", "inset", "split", "join").contains(q[0])) continue;
+                    "multimap", "inset", "split", "join", "csvsel").contains(q[0])) continue;
             List<String> expected = NATIVE_DIFFERS.contains(q[1])
                     ? gornew(root, q[1], "heap", Set.of()) : old(root, q[1]);
             for (String model : MODELS) {
@@ -676,6 +695,24 @@ public class NativeVsOldCommandTest {
                .append(genes[g[3]]).append('\n');
         }
         Files.writeString(root.resolve("segs.gor"), seg.toString());
+        // CSVSEL's horizontal values: two buckets of four tags, eight characters a row.
+        String zipped = org.gorpipe.gor.util.ColumnCompressUtil.deflate("33332222", 0);
+        Files.writeString(root.resolve("hor.gor"), "#Chrom\tPos\tRef\tAlt\tbucket\tvalues\n"
+                + "chr1\t100\tA\tC\tb0\t01230123\n" + "chr1\t100\tA\tC\tb1\t32103210\n"
+                + "chr1\t100\tA\tG\tb1\t11112222\n" + "chr1\t100\tA\tG\tbX\t99999999\n"
+                + "chr1\t101\tA\tC\tb1\t00001111\n" + "chr1\t150\tA\tC\tbX\t99999999\n"
+                + "chr1\t200\tG\tT\tb0\t11112222\n" + "chr1\t200\tG\tT\tb0\t22223333\n"
+                + "chr1\t200\tG\tT\tb1\t" + zipped + "\n" + "chr2\t5\tC\tA\tb1\t00000000\n");
+        Files.writeString(root.resolve("hors.gor"), "#Chrom\tPos\tRef\tAlt\tbucket\tvalues\n"
+                + "chr1\t100\tA\tC\tb0\t0,1,22,3\n" + "chr1\t100\tA\tC\tb1\t3,2,1,0\n"
+                + "chr1\t200\tG\tT\tb0\t1,,1,1\n" + "chr1\t200\tC\tT\tb1\t4,5,6,7\n");
+        StringBuilder buckets = new StringBuilder("#PN\tbucket\n");
+        for (int t = 0; t < 8; t++) buckets.append('T').append(t).append("\tb").append(t / 4).append('\n');
+        Files.writeString(root.resolve("buckets.tsv"), buckets.toString());
+        Files.writeString(root.resolve("bucknh.tsv"), buckets.substring(buckets.indexOf("\n") + 1));
+        Files.writeString(root.resolve("select.tsv"), "#PN\nT5\nT1\nT6\n");
+        Files.writeString(root.resolve("selnh.tsv"), "T5\nT1\n");
+        Files.writeString(root.resolve("selrep.tsv"), "#PN\nT5\nT1\n#deleted#T6\nT5\nT0\n");
         return root;
     }
 

@@ -615,6 +615,7 @@ public final class QueryParser {
             // DISTINCT takes no arguments; with any, old gorpipe reports the error.
             case "distinct" -> args.isEmpty() ? new org.gorpipe.gornew.logical.Distinct(input) : oldCommand(input, cmd, args, OldCommand.Why.FORM_NOT_NATIVE);
             case "granno" -> orOld(nativeGranno(input, args), input, cmd, args);
+            case "csvsel" -> orOld(nativeCsvSel(input, args), input, cmd, args);
             default -> oldCommand(input, cmd, args, OldCommand.Why.NOT_NATIVE);
         };
     }
@@ -622,7 +623,7 @@ public final class QueryParser {
     /** The pipe commands gornew runs natively; every one also exists in old gorpipe. */
     static final Set<String> NATIVE_STEPS = Set.of("top", "first", "where", "select", "calc", "calcifmissing",
             "throwif", "map", "multimap", "inset", "split", "replace", "group", "merge", "join", "leftjoin", "varjoin", "atmax", "atmin", "write",
-            "sort", "rownum", "granno", "distinct");
+            "sort", "rownum", "granno", "distinct", "csvsel");
 
     /**
      * The step as old gorpipe runs it, saying why: every step the parser hands to old gorpipe
@@ -1877,6 +1878,156 @@ public final class QueryParser {
     /** An option's value without the one pair of single quotes old gorpipe takes off it. */
     private static String unquoted(String v) {
         return v.length() > 1 && v.startsWith("'") && v.endsWith("'") ? v.substring(1, v.length() - 1) : v;
+    }
+
+    /**
+     * CSVSEL {@code [-gc cols] (-vs size | -s sep) [-u unknown] [-tag name [-hide values]] [-nopar]
+     * buckets tags} as gornew runs it, or null when old gorpipe is to run it: with {@code -vcf},
+     * {@code -dose} or {@code -threshold}; on NOR rows; with a file that is not a local text file
+     * or a CREATE's, or one whose columns are not old gorpipe's two and one; with no {@code bucket}
+     * or {@code values} column; with Chrom or Pos among the {@code -gc} columns, or an output
+     * column named twice; and with anything old gorpipe reports as an error, so that it does.
+     * {@code -nopar} only says how old gorpipe works the values out, not what they are.
+     */
+    private LogicalPlan nativeCsvSel(LogicalPlan input, String args) {
+        List<String> tokens = splitArgsSimply(bindCreates(args));
+        Schema in = input.schema();
+        if (tokens == null || !in.genomicOrdered()) return null;
+        String gc = null, vs = null, sepText = null, uv = "3", tag = null, hideText = null;
+        List<String> files = new ArrayList<>();
+        for (int i = 0; i < tokens.size(); i++) {
+            String t = tokens.get(i);
+            switch (t) {
+                case "-gc", "-vs", "-s", "-u", "-tag", "-hide" -> {
+                    if (i + 1 == tokens.size()) return null;
+                    String v = tokens.get(++i);
+                    switch (t) {
+                        case "-gc" -> gc = v;
+                        case "-vs" -> vs = v;
+                        case "-s" -> sepText = v;
+                        case "-u" -> uv = v;
+                        case "-tag" -> tag = v;
+                        default -> hideText = v;
+                    }
+                }
+                case "-nopar" -> { }
+                default -> {
+                    if (t.startsWith("-")) return null;
+                    files.add(t);
+                }
+            }
+        }
+        if (files.size() != 2 || (vs == null) == (sepText == null)) return null;
+        if (hideText != null && tag == null) return null;
+        int valSize = 0;
+        char sep = 0;
+        if (vs != null) {
+            if (!vs.matches("[0-9]{1,6}")) return null;
+            valSize = Integer.parseInt(vs);
+            if (valSize < 1) return null;
+        } else {
+            String unquoted = sepText.length() >= 2 && (sepText.startsWith("'") && sepText.endsWith("'")
+                    || sepText.startsWith("\"") && sepText.endsWith("\"")
+                    || sepText.startsWith("{") && sepText.endsWith("}"))
+                    ? sepText.substring(1, sepText.length() - 1) : sepText;
+            if (unquoted.length() != 1 || unquoted.charAt(0) == '\t') return null;
+            sep = unquoted.charAt(0);
+        }
+        String unknown = uv.isEmpty() ? null : valSize > 0 ? paddedUnknown(uv, valSize) : uv;
+        List<String> groupCols = List.of();
+        if (gc != null) {
+            try {
+                groupCols = ColumnSpecs.resolve(gc, in).stream().distinct().toList();
+            } catch (RuntimeException unresolved) {
+                return null;
+            }
+            for (String g : groupCols) if (in.indexOf(g) < 2) return null;
+        }
+        String bucketCol = firstNamedIgnoringCase(in, "bucket");
+        String valuesCol = firstNamedIgnoringCase(in, "values");
+        if (bucketCol == null || valuesCol == null) return null;
+        if (tag != null && !plainColumnName(tag)) return null;
+        java.util.Set<String> names = new java.util.HashSet<>();
+        List<String> outNames = new ArrayList<>(List.of(in.field(0).name(), in.field(1).name()));
+        outNames.addAll(groupCols);
+        if (tag != null) {
+            outNames.add(tag);
+            outNames.add(org.gorpipe.gornew.logical.CsvSel.VALUE);
+        } else {
+            outNames.add(org.gorpipe.gornew.logical.CsvSel.VALUES);
+        }
+        for (String n : outNames) if (!names.add(n.toUpperCase(java.util.Locale.ROOT))) return null;
+        java.util.Set<String> hide = null;
+        if (hideText != null) {
+            hide = new java.util.HashSet<>();
+            for (String h : hideText.split(",")) hide.add(h.replace("'", ""));
+        }
+        java.nio.file.Path[] local = new java.nio.file.Path[2];
+        int[][] layout = new int[2][];
+        for (int f = 0; f < 2; f++) {
+            String file = files.get(f);
+            String lower = file.toLowerCase(java.util.Locale.ROOT);
+            if (file.startsWith("<(") || file.startsWith("[") || file.contains("://")
+                    || NOR_TEXT.stream().noneMatch(lower::endsWith)) {
+                return null;
+            }
+            try {
+                local[f] = java.nio.file.Paths.get(inProject(file));
+            } catch (java.nio.file.InvalidPathException notAPath) {
+                return null;
+            }
+            layout[f] = norLayout(local[f]);
+            if (layout[f] == null || layout[f][0] != (f == 0 ? 2 : 1)) return null;
+        }
+        org.gorpipe.gornew.physical.CsvSelTable table = org.gorpipe.gornew.physical.CsvSelTable.read(
+                local[0], layout[0][1], local[1], layout[1][1]);
+        if (table == null) return null;
+        return new org.gorpipe.gornew.logical.CsvSel(input, groupCols, bucketCol, valuesCol, valSize, sep, unknown,
+                tag, hide, table, local[0].toString(), local[1].toString());
+    }
+
+    /**
+     * Old gorpipe's unknown value for values of a fixed size: the {@code -u} text, then the
+     * numbers {@code x - x/10} for x from one past its length, cut to the size.
+     */
+    static String paddedUnknown(String uv, int valSize) {
+        StringBuilder sb = new StringBuilder(uv);
+        for (int x = uv.length() + 1; x < 1000 && sb.length() < valSize; x++) sb.append(x - x / 10);
+        return sb.length() > valSize ? sb.substring(0, valSize) : sb.toString();
+    }
+
+    /** The first column of this name, case ignored, as old gorpipe finds a column by name. */
+    private static String firstNamedIgnoringCase(Schema s, String name) {
+        for (var f : s.fields()) if (f.name().equalsIgnoreCase(name)) return f.name();
+        return null;
+    }
+
+    /**
+     * How NOR reads a local text file: its column count and the lines before its rows — any
+     * {@code ##} lines and a {@code #} header; without one the first line is a row, its columns
+     * counted. Null for a file that is not there or cannot be read, an empty one, an empty header,
+     * or {@code ##} lines with no header after them.
+     */
+    private static int[] norLayout(java.nio.file.Path file) {
+        if (!java.nio.file.Files.isRegularFile(file)) return null;
+        String first;
+        int pragmas = 0;
+        try (java.io.BufferedReader r = lenientReader(file)) {
+            first = r.readLine();
+            while (first != null && first.startsWith("##")) {
+                pragmas++;
+                first = r.readLine();
+            }
+        } catch (java.io.IOException | java.io.UncheckedIOException e) {
+            return null;
+        }
+        if (first == null || first.isEmpty()) return null;
+        if (first.startsWith("#")) {
+            if (first.length() == 1) return null;
+            return new int[]{first.substring(1).split("\t", -1).length, pragmas + 1};
+        }
+        if (pragmas > 0) return null;
+        return new int[]{first.split("\t", -1).length, 0};
     }
 
     /**
