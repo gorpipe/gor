@@ -701,7 +701,9 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
                 }
             }
         }
-        return new RowBase(new String(out.bytes, 0, at, StandardCharsets.UTF_8));
+        // The tabs are found in one pass over the bytes, not the two a row makes over its text; a
+        // cell that holds a tab or a character past ASCII leaves the row to find them itself.
+        return rowOfLine(out.bytes, 0, at, nor ? n + 2 : n, out);
     }
 
     /**

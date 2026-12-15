@@ -72,4 +72,36 @@ public class RowOfLineTest {
             assertEquals(model, LINES.size(), line);
         }
     }
+
+    /**
+     * A row written out cell by cell — a batch with no line in the command's order — finds its
+     * tabs in one pass over its bytes. It is still the row old gorpipe makes of the text, including
+     * where the tabs are not one per column: a cell holding a tab, or too few cells.
+     */
+    @Test
+    public void aRowMadeFromBytesIsTheRowOldGorpipeMakesOfIt() {
+        String[][] cases = {
+                {"5", "chr1\t100\ta\t1.5\tx"},
+                {"5", "chr1\t200\t\t2\t"},
+                {"5", "chr1\t300\tGén\t3\tz"},      // not ASCII
+                {"5", "chr1\t400\ta\tb\tc\td"},     // a cell holding a tab: one column more
+                {"5", "chr1\t500\ta\tb"},           // one column fewer
+                {"4", "chrN\t0\tx\ty"},             // a NOR row behind its placeholders
+        };
+        RowBytes cache = new RowBytes();
+        for (String[] c : cases) {
+            int width = Integer.parseInt(c[0]);
+            String text = c[1];
+            byte[] bytes = ("pre" + text + "post").getBytes(StandardCharsets.UTF_8);
+            int to = bytes.length - 4;
+            RowBase made = OldAnalysisAdapter.rowOfLine(bytes, 3, to, width, cache);
+            RowBase old = new RowBase(text);
+            assertEquals(text, old.getAllCols().toString(), made.getAllCols().toString());
+            assertArrayEquals(text + " " + Arrays.toString(made.getSplitArray()),
+                    old.getSplitArray(), made.getSplitArray());
+            assertEquals(text, old.chr, made.chr);
+            assertEquals(text, old.numCols(), made.numCols());
+            assertEquals(text, old.pos, made.pos);
+        }
+    }
 }
