@@ -189,6 +189,8 @@ public final class TracedOldCommandExec implements PhysicalPlan {
         private final SinkAnalysis sink;
         private final RowModel model;
         private final StringBuilder line = new StringBuilder();
+        /** The chromosome rows made here share. */
+        private final RowBytes rowBytes = new RowBytes();
         private RecordBatch pending;
         /** Input batches whose rows the command has taken, oldest first, not all answered yet. */
         private final ArrayDeque<Waiting> waiting = new ArrayDeque<>();
@@ -397,18 +399,27 @@ public final class TracedOldCommandExec implements PhysicalPlan {
         /** Row {@code r} as the command sees it: its line, or the cells it reads with the rest left empty. */
         private Row rowOf(RecordBatch b, int r) {
             if (inPlace) {
+                RowBase split = OldAnalysisAdapter.rowOf(b, r, width, rowBytes);
+                if (split != null) return split;
                 String whole = OldAnalysisAdapter.lineOf(b, r, width);
                 if (whole != null) return new RowBase(whole);
             }
             line.setLength(0);
+            // The tabs are where the cells were put, so the row need not look for them.
+            int[] sa = width < 2 ? null : new int[width];
             for (int k = 0; k < width; k++) {
-                if (k > 0) line.append('\t');
+                if (k > 0) {
+                    if (sa != null) sa[k - 1] = line.length();
+                    line.append('\t');
+                }
                 if (shown[k]) {
                     ColumnVector v = b.column(layout[k]);
                     if (!v.isNull(r)) v.appendTo(line, r);
                 }
             }
-            return new RowBase(line.toString());
+            if (sa == null) return new RowBase(line.toString());
+            sa[width - 1] = line.length();
+            return OldAnalysisAdapter.rowWithSplits(line.toString(), sa, rowBytes);
         }
     }
 

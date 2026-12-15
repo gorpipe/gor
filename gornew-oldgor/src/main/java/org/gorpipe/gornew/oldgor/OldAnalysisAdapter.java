@@ -487,9 +487,9 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
             }
             if (!laidOut.lay(cols, b.rowCount(), nor ? NOR_PREFIX : null)) return false;
             byte[] bytes = laidOut.bytes();
+            int width = nor ? n + 2 : n;
             for (int r = 0; r < b.rowCount() && !head.wantsNoMore(); r++) {
-                int start = laidOut.rowStart(r);
-                Row row = new RowBase(new String(bytes, start, laidOut.rowEnd(r) - start, StandardCharsets.UTF_8));
+                Row row = rowOfLine(bytes, laidOut.rowStart(r), laidOut.rowEnd(r), width, rowBytes);
                 if (passThrough) fed.add(row);
                 head.process(row);
             }
@@ -875,6 +875,36 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
             sa[c] = (batch instanceof LineRecordBatch b ? b.cellEnd(c, r) : ((LinesBatch) batch).cellEnd(c, r)) - from;
         }
         sa[width - 1] = to - from;
+        return rowWithSplits(text, sa, cache);
+    }
+
+    /**
+     * The line of bytes {@code from} to {@code to} as a row of {@code width} columns, its tabs found
+     * in one pass over the bytes rather than the two a row makes over its text, which on wide rows
+     * was a quarter of what an old command cost to feed. A line whose bytes are not each one
+     * character, or that has another number of columns, finds its tabs itself.
+     */
+    static RowBase rowOfLine(byte[] bytes, int from, int to, int width, RowBytes cache) {
+        String text = new String(bytes, from, to - from, StandardCharsets.UTF_8);
+        if (text.length() != to - from || width < 2) return new RowBase(text);
+        int[] sa = new int[width];
+        int c = 0;
+        for (int i = from; i < to; i++) {
+            if (bytes[i] == '\t') {
+                if (c == width - 1) return new RowBase(text);
+                sa[c++] = i - from;
+            }
+        }
+        if (c != width - 1) return new RowBase(text);
+        sa[width - 1] = to - from;
+        return rowWithSplits(text, sa, cache);
+    }
+
+    /**
+     * A row of {@code text}, whose tabs are at {@code sa} with its length last; rows of one
+     * chromosome share its name.
+     */
+    static RowBase rowWithSplits(String text, int[] sa, RowBytes cache) {
         String chr = cache.chr;
         if (chr == null || chr.length() != sa[0] || !text.regionMatches(0, chr, 0, sa[0])) {
             chr = text.substring(0, sa[0]);
