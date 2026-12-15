@@ -804,7 +804,10 @@ refined, its entry here is updated rather than a new one added.
   columns to write rather than the line old gorpipe made). The generic path, for commands without a claim, still turns every
   cell into text going in: a row cannot be traced to the input there, so every cell has to go
   through the command. Coming out, a row it hands on untouched goes on as the input's own row;
-  only rows it made or changed are turned back from text (`old-rebuilt`: VARNORM over the
+  a run of such rows shorter than 64 between rows the command made is written out with them
+  instead, as a selection a row or two long would cost what a whole batch does (MERGE run on old
+  gorpipe made a batch of every row: 9.8 GB allocated for a million rows merged with themselves,
+  0.74 GB after); only rows it made or changed are turned back from text (`old-rebuilt`: VARNORM over the
   million wide rows allocates 2.86 GB against old gorpipe's 2.0). Either path stops reading its input once the command wants no more
   rows, as FIRST and UNTIL do.
 - MERGE copies each output row once its order is known, where old gorpipe passes the row

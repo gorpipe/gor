@@ -19,6 +19,7 @@ import org.gorpipe.gornew.arrow.ArrowRowModel;
 import org.gorpipe.gornew.physical.PhysicalPlan;
 import org.gorpipe.gornew.physical.ScanExec;
 import org.gorpipe.gornew.sources.MemoryDataSource;
+import org.gorpipe.gornew.physical.SelectionVectorBatch;
 import org.junit.Test;
 
 import java.nio.file.Path;
@@ -70,12 +71,15 @@ public class OldAnalysisAdapterBuildPoolTest {
         return batches;
     }
 
-    /** Hands every third row on untouched and rewrites the others, so passed and built batches interleave. */
+    /**
+     * Hands the first rows of each input batch on untouched, a run long enough to go on as a
+     * selection of it, and rewrites the rest, so passed and built batches interleave.
+     */
     private static Analysis mixed() {
         return new Analysis() {
             @Override
             public void process(Row r) {
-                if (r.pos % 3 == 0) {
+                if (passed(r.pos)) {
                     nextProcessor().process(r);
                 } else {
                     nextProcessor().process(new RowBase(r.chr + "\t" + r.pos + "\tnew" + r.pos));
@@ -84,10 +88,14 @@ public class OldAnalysisAdapterBuildPoolTest {
         };
     }
 
+    private static boolean passed(int pos) {
+        return (pos - 1) % ROWS_PER_BATCH < OldAnalysisAdapter.MIN_PASSED_RUN;
+    }
+
     private static List<String> expected() {
         List<String> out = new ArrayList<>();
         for (int pos = 1; pos <= BATCHES * ROWS_PER_BATCH; pos++) {
-            out.add("chr1\t" + pos + "\t" + (pos % 3 == 0 ? "v" : "new") + pos);
+            out.add("chr1\t" + pos + "\t" + (passed(pos) ? "v" : "new") + pos);
         }
         return out;
     }
@@ -103,7 +111,9 @@ public class OldAnalysisAdapterBuildPoolTest {
                     while (it.hasNext()) {
                         try (RecordBatch b = it.next()) {
                             batches++;
-                            assertTrue("batch of at most " + OUT_BATCH + " rows", b.rowCount() <= OUT_BATCH);
+                            // A run handed on untouched goes on whole, as a selection of its input batch.
+                            assertTrue("built batch of at most " + OUT_BATCH + " rows",
+                                    b instanceof SelectionVectorBatch || b.rowCount() <= OUT_BATCH);
                             rows.addAll(lines(b));
                         }
                     }

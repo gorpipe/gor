@@ -125,6 +125,53 @@ public class OldAnalysisPassThroughTest {
         in.assertEachClosedOnce();
     }
 
+    /**
+     * A command that puts a row of its own after every input row, as MERGE of a file with itself
+     * does, leaves runs of one untouched row: they are written into full batches with the rows
+     * around them, not handed on a batch of one row each.
+     */
+    @Test
+    public void shortRunsBetweenMadeRowsAreWrittenIntoFullBatches() {
+        int n = 3 * OldAnalysisAdapter.MIN_PASSED_RUN;
+        Input in = new Input(sequence(1, n));
+        Run run = run(in, () -> new Analysis() {
+            @Override
+            public void process(Row r) {
+                super.process(r);
+                super.process(new RowBase(r.chr + "\t" + r.pos + "\tmade"));
+            }
+        }, SCHEMA);
+        List<String> expected = new ArrayList<>();
+        for (int pos = 1; pos <= n; pos++) {
+            expected.add("chr1\t" + pos + "\tv" + pos);
+            expected.add("chr1\t" + pos + "\tmade");
+        }
+        assertEquals(expected, run.rows);
+        assertEquals(1, run.batches.size());
+        in.assertEachClosedOnce();
+    }
+
+    /** A run of untouched rows as long as {@code MIN_PASSED_RUN} still goes on as a selection. */
+    @Test
+    public void longRunsBetweenMadeRowsGoOnAsSelections() {
+        int run = OldAnalysisAdapter.MIN_PASSED_RUN;
+        Input in = new Input(sequence(1, 2 * run));
+        Run out = run(in, () -> new Analysis() {
+            @Override
+            public void process(Row r) {
+                super.process(r);
+                if (r.pos == run) super.process(new RowBase(r.chr + "\t" + r.pos + "\tmade"));
+            }
+        }, SCHEMA);
+        assertEquals(2 * run + 1, out.rows.size());
+        assertEquals("chr1\t" + run + "\tmade", out.rows.get(run));
+        assertEquals(3, out.batches.size());
+        assertTrue(out.batches.get(0) instanceof SelectionVectorBatch);
+        assertEquals(1, out.batches.get(1).rowCount());
+        assertTrue(out.batches.get(2) instanceof SelectionVectorBatch);
+        in.assertEachClosedOnce();
+    }
+
     @Test
     public void renamedColumnsGoOutUnderTheirNewNames() {
         Schema renamed = Schema.ordered(List.of(
@@ -212,6 +259,17 @@ public class OldAnalysisPassThroughTest {
         }
         return new Counted(RecordBatch.of(SCHEMA,
                 List.of((ColumnVector) new StringColumn(chr), new IntColumn(pos), new StringColumn(val)), n));
+    }
+
+    /** Rows chr1, pos, "v" + pos for pos from {@code from} to {@code to}. */
+    private static Counted sequence(int from, int to) {
+        List<Object> cells = new ArrayList<>();
+        for (int pos = from; pos <= to; pos++) {
+            cells.add("chr1");
+            cells.add(pos);
+            cells.add("v" + pos);
+        }
+        return batch(cells.toArray());
     }
 
     /** A batch that counts how often it is closed. */

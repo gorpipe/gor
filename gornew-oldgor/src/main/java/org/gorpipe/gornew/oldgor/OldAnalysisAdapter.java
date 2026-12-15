@@ -80,6 +80,15 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
     static final int BUILD_AHEAD = Integer.getInteger("gornew.oldgor.buildAhead", 2);
 
     /**
+     * The fewest rows a run of input rows handed on untouched goes on as a selection of the input
+     * batch, unless the run is all the command emitted for it: a shorter one is written into the
+     * output batch with the rows around it. A command that puts rows of its own between the input's rows, as
+     * MERGE does, would otherwise hand on a batch for every few rows, each costing what a whole
+     * batch does.
+     */
+    static final int MIN_PASSED_RUN = Integer.getInteger("gornew.oldgor.minPassedRun", 64);
+
+    /**
      * The shared pool output batches are built on. Its tasks never wait on anything — rows in, a
      * batch out — so bridged commands sharing it cannot deadlock each other, however they are
      * nested, only queue behind each other.
@@ -395,6 +404,9 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
             int[] sel = null;
             int selN = 0;
             int last = -1;
+            // A run that is all the command emitted goes on as a selection however short: there
+            // are no rows of its own to write it in with.
+            int minRun = MIN_PASSED_RUN;
             for (int i = 0; i < n; i++) {
                 Row r = sink.get(i);
                 int at = fed.indexOfUntouched(r, last + 1);
@@ -405,22 +417,14 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
                     continue;
                 }
                 if (selN > 0) {
-                    if (runs == null) runs = new ArrayList<>();
-                    runs.add(java.util.Arrays.copyOf(sel, selN));
-                    pending.addLast(new RunMark(runs.size() - 1));
-                    pendingRows += selN;
+                    runs = endRun(runs, sel, selN, selN < n ? minRun : 0, i);
                     selN = 0;
                 }
                 pending.addLast(r);
                 pendingRows++;
             }
+            if (selN > 0) runs = endRun(runs, sel, selN, selN < n ? minRun : 0, n);
             sink.clear();
-            if (selN > 0) {
-                if (runs == null) runs = new ArrayList<>();
-                runs.add(selN == sel.length ? sel : java.util.Arrays.copyOf(sel, selN));
-                pending.addLast(new RunMark(runs.size() - 1));
-                pendingRows += selN;
-            }
             if (runs == null) return false;
             // A command that only renames columns (RENAME) hands on rows of the input's types under
             // names of its own.
@@ -443,6 +447,24 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
                 pending.addLast(o);
             }
             return true;
+        }
+
+        /**
+         * Puts the run of {@code selN} untouched rows that ends before the sink's row {@code end}
+         * into {@link #pending}: as a mark for a selection of the fed batch, or, shorter than
+         * {@code minRun}, as the rows themselves, to be written into a batch with those around
+         * them. The runs marked so far, with this one if it was.
+         */
+        private List<int[]> endRun(List<int[]> runs, int[] sel, int selN, int minRun, int end) {
+            pendingRows += selN;
+            if (selN < minRun) {
+                for (int i = end - selN; i < end; i++) pending.addLast(sink.get(i));
+                return runs;
+            }
+            if (runs == null) runs = new ArrayList<>();
+            runs.add(selN == sel.length ? sel : java.util.Arrays.copyOf(sel, selN));
+            pending.addLast(new RunMark(runs.size() - 1));
+            return runs;
         }
 
         /**
