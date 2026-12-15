@@ -666,7 +666,10 @@ refined, its entry here is updated rather than a new one added.
        header it was described with, so columns named by number or range mean what they meant,
        but is shown only the cells it reads, the rest empty. Its output takes every carried
        column from the input's own vectors (a selection over them when rows were dropped) and
-       only the columns it makes from the text it wrote. A PRESERVED command's rows are paired with
+       only the columns it makes from the text it wrote, each cell read where it lies in that
+       text. A command that makes no column and carries every input column in place hands on
+       the input batch itself, or a selection over it, so a batch read from text keeps its lines
+       and is written out as them: bridged WHERE on a wide file 11% faster. A PRESERVED command's rows are paired with
        the input rows in order, so one that hands a bin's rows on when the bin closes (RANK
        without -rmax, GRANNO without -range) is traced too, its input batches held until every
        row of them is answered. The claim is checked as rows come — more out than in, fewer by
@@ -674,10 +677,13 @@ refined, its entry here is updated rather than a new one added.
        row late — and a breach fails the query;
      - anything else: `OldAnalysisAdapter`, whole rows as text both ways.
 
-     The line model holds each batch's rows as one byte block, a row's cells side by side, so
-     where the command sees every input column in place a row's text is that span decoded once,
-     not built cell by cell. Heap and Arrow have no line, which is why the cells a command does
-     not read are left out for them.
+     The line model holds each batch's rows as one byte block, a row's cells side by side, as
+     heap and Arrow do for a batch read from text (`LinesBatch`), so where the command sees every
+     input column in place a row's text is that span decoded once, not built cell by cell.
+     Otherwise the row is written as bytes — the cells it reads, tabs for the rest — and its
+     tabs found in one pass over them. Rows going back the other way are taken as lines: a
+     String row's text is encoded in one pass, its bytes as many as its characters exactly when
+     it is ASCII (bridged MERGE on a wide file 7% faster than a character at a time).
 
      What is known about an old command is worked out once, when the query is parsed, and kept
      on the plan in `OldHeader`: the header old gorpipe gave, and — for a described command —

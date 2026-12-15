@@ -779,12 +779,15 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
         if (sa[ncols - 1] != len) return false;
         String chr = row.chr;
         if (sa[0] != chr.length()) return false;
-        out.ensure(len);
-        byte[] bytes = out.bytes;
-        for (int k = 0; k < len; k++) {
-            char ch = text.charAt(k);
-            if (ch > 0x7f) return false;
-            bytes[k] = (byte) ch;
+        byte[] bytes;
+        if (text instanceof String s) {
+            // One pass, which for a String of one-byte characters is a check and a copy; the
+            // bytes are as many as the characters exactly when every character is ASCII.
+            bytes = s.getBytes(StandardCharsets.UTF_8);
+            if (bytes.length != len) return false;
+        } else {
+            if (!out.putAscii(text, len)) return false;
+            bytes = out.bytes;
         }
         for (int k = 0; k < sa[0]; k++) {
             if (bytes[k] != chr.charAt(k)) return false;

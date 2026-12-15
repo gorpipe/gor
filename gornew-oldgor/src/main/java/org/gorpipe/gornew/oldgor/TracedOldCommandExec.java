@@ -355,6 +355,9 @@ public final class TracedOldCommandExec implements PhysicalPlan {
 
         /** The output: the input's own vectors for carried columns, the command's text for the rest. */
         private RecordBatch assemble(RecordBatch base, Row[] outRows, int n) {
+            // A command that keeps every column as it is, in place, hands on the input itself:
+            // a batch read from text then keeps its lines, and is written out as them.
+            if (made.length == 0 && carriesAllInPlace(base) && outputSchema.equals(base.schema())) return base;
             List<RecordBatch> parents = new ArrayList<>(2);
             parents.add(base);
             RecordBatch madeBatch = null;
@@ -375,6 +378,15 @@ public final class TracedOldCommandExec implements PhysicalPlan {
             return DerivedRecordBatch.of(outputSchema, columns, n, parents);
         }
 
+        /** Whether the output is the input's columns, every one, in their order. */
+        private boolean carriesAllInPlace(RecordBatch base) {
+            if (carried.length != base.schema().size()) return false;
+            for (int j = 0; j < carried.length; j++) {
+                if (carried[j] != j) return false;
+            }
+            return true;
+        }
+
         private RecordBatch buildMade(Row[] rows, int n) {
             try (RowModel.BatchBuilder builder = model.newBuilder(madeSchema, n)) {
                 for (int i = 0; i < n; i++) {
@@ -384,6 +396,13 @@ public final class TracedOldCommandExec implements PhysicalPlan {
                             builder.setNull(m, i);
                         } else {
                             int col = made[m];
+                            if (col >= 2 && row instanceof RowBase rb && col < rb.numCols()) {
+                                // The cell is read where it lies in the row's text: a number
+                                // column parses it there, with no String made for it.
+                                int from = rb.sa(col - 1) + 1;
+                                builder.setFromText(m, i, rb.getAllCols(), from, rb.sa(col));
+                                continue;
+                            }
                             CharSequence text;
                             if (col == 0) text = row.chr;
                             else if (col == 1) text = Integer.toString(row.pos);
@@ -404,22 +423,32 @@ public final class TracedOldCommandExec implements PhysicalPlan {
                 String whole = OldAnalysisAdapter.lineOf(b, r, width);
                 if (whole != null) return new RowBase(whole);
             }
-            line.setLength(0);
-            // The tabs are where the cells were put, so the row need not look for them.
-            int[] sa = width < 2 ? null : new int[width];
+            // The cells as bytes, side by side: a text cell is copied as it lies, and a wide row
+            // whose cells the command does not read is mostly tabs, each one byte written rather
+            // than a character appended. The row then finds its tabs in one pass over the bytes.
+            RowBytes out = rowBytes;
+            out.ensure(width);
+            int at = 0;
             for (int k = 0; k < width; k++) {
                 if (k > 0) {
-                    if (sa != null) sa[k - 1] = line.length();
-                    line.append('\t');
+                    out.ensure(at + 1);
+                    out.bytes[at++] = '\t';
                 }
                 if (shown[k]) {
                     ColumnVector v = b.column(layout[k]);
-                    if (!v.isNull(r)) v.appendTo(line, r);
+                    if (!v.isNull(r)) {
+                        if (v.holdsText()) {
+                            out.ensure(at + v.byteLength(r));
+                            at += v.copyBytes(r, out.bytes, at);
+                        } else {
+                            line.setLength(0);
+                            v.appendTo(line, r);
+                            at = out.putText(line, at);
+                        }
+                    }
                 }
             }
-            if (sa == null) return new RowBase(line.toString());
-            sa[width - 1] = line.length();
-            return OldAnalysisAdapter.rowWithSplits(line.toString(), sa, rowBytes);
+            return OldAnalysisAdapter.rowOfLine(out.bytes, 0, at, width, out);
         }
     }
 

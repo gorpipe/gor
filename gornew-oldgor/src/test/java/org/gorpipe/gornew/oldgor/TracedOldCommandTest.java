@@ -18,6 +18,7 @@ import org.gorpipe.gornew.optimizer.Optimizer;
 import org.gorpipe.gornew.parser.QueryParser;
 import org.gorpipe.gornew.physical.PhysicalPlan;
 import org.gorpipe.gornew.physical.ScanExec;
+import org.gorpipe.gornew.physical.SelectionVectorBatch;
 import org.gorpipe.gornew.sources.MemoryDataSource;
 import org.junit.BeforeClass;
 import org.junit.Rule;
@@ -31,6 +32,7 @@ import java.util.Arrays;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
@@ -199,6 +201,54 @@ public class TracedOldCommandTest {
                 assertTrue(c[0] + ":\n" + explained, explained.startsWith(c[1]));
             }
         }
+    }
+
+    private static final OldHeader FILTERED = new OldHeader(List.of("Chrom", "Pos", "A", "B"),
+            List.of("Chrom", "Pos", "A", "B"), false, List.of("Chrom", "Pos", "A", "B"),
+            List.of("A"), OldHeader.Rows.FILTERED);
+
+    @Test
+    public void aCommandKeepingEveryColumnHandsOnTheInputItself() {
+        RecordBatch input = input();
+        List<RecordBatch> out = batches(traced(() -> new Analysis() {
+            @Override
+            public void process(Row r) { nextProcessor().process(r); }
+        }, FILTERED, input));
+        assertEquals(1, out.size());
+        assertSame(input, out.get(0));
+
+        RecordBatch input2 = input();
+        List<RecordBatch> some = batches(traced(() -> new Analysis() {
+            @Override
+            public void process(Row r) { if (r.pos == 2) nextProcessor().process(r); }
+        }, FILTERED, input2));
+        assertEquals(1, some.size());
+        assertTrue(some.get(0) instanceof SelectionVectorBatch);
+        assertEquals(1, some.get(0).rowCount());
+        assertEquals("b", some.get(0).column(2).getString(0));
+    }
+
+    private static List<RecordBatch> batches(PhysicalPlan plan) {
+        List<RecordBatch> out = new ArrayList<>();
+        try (SimpleContext ctx = new SimpleContext(Path.of("."), 1, "traced");
+             CloseableBatchIterator it = plan.execute(ctx)) {
+            while (it.hasNext()) out.add(it.next());
+        }
+        return out;
+    }
+
+    private static RecordBatch input() {
+        return RecordBatch.of(SCHEMA, List.of((ColumnVector)
+                        new StringColumn(new String[]{"chr1", "chr1"}), new IntColumn(new int[]{1, 2}),
+                new StringColumn(new String[]{"a", "b"}), new StringColumn(new String[]{"b1", "b2"})), 2);
+    }
+
+    private static PhysicalPlan traced(java.util.function.Supplier<Analysis> analysis, OldHeader header,
+                                       RecordBatch batch) {
+        DataSource src = new MemoryDataSource(SCHEMA, List.of(batch));
+        PhysicalPlan scan = new ScanExec(src, List.of(), SCHEMA);
+        return new TracedOldCommandExec(scan, analysis::get, header.schema(SCHEMA), header,
+                new int[]{0, 1, 2, 3}, "test");
     }
 
     private static PhysicalPlan traced(java.util.function.Supplier<Analysis> analysis, OldHeader header) {
