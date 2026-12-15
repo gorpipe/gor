@@ -42,6 +42,10 @@ import java.util.Random;
  *       are not UTF-8; every line ends CRLF; and there is no {@code ##types} line, so each engine
  *       works out the types itself. Both engines read every variant, so a case run over it is a
  *       parity check on them as much as a measurement.</li>
+ *   <li><b>buckets</b> — CSVSEL's horizontal layout: each position has a row for each of ten
+ *       buckets of a hundred tags, its {@code values} a character a tag; one position in twenty
+ *       lacks a bucket, whose tags are then unknown. The tags and their buckets are in
+ *       {@value #TAG_BUCKETS}, a selection of every fourth in {@value #TAGS}.</li>
  * </ul>
  *
  * Generation is seeded per shape, so the same row count always produces byte-identical files and a
@@ -55,7 +59,8 @@ public final class DatasetGenerator {
 
     /** The shapes the corpus can ask for. */
     public static final List<String> SHAPES =
-            List.of("uniform", "wide", "nullheavy", "unicode", "longstrings", "skewed", "segments", "awkward");
+            List.of("uniform", "wide", "nullheavy", "unicode", "longstrings", "skewed", "segments", "awkward",
+                    "buckets");
 
     /** The formats a shape is materialized in. */
     public static final List<String> FORMATS = List.of("gor", "gorz", "arrow");
@@ -101,6 +106,13 @@ public final class DatasetGenerator {
         Path lookup = dir.resolve(LOOKUP);
         if (!Files.exists(lookup)) writeLookup(lookup);
         out.add(lookup);
+        if (shapes.contains("buckets")) {
+            Path tagBuckets = dir.resolve(TAG_BUCKETS);
+            Path tags = dir.resolve(TAGS);
+            if (!Files.exists(tagBuckets) || !Files.exists(tags)) writeTags(tagBuckets, tags);
+            out.add(tagBuckets);
+            out.add(tags);
+        }
         for (String shape : shapes) {
             Path text = dir.resolve(fileName(shape, "gor"));
             if (!Files.exists(text)) writeText(shape, text);
@@ -117,6 +129,29 @@ public final class DatasetGenerator {
 
     /** The lookup file MAP cases read, in the data directory beside the datasets. */
     public static final String LOOKUP = "genes.tsv";
+
+    /** The tags of the buckets shape, and the bucket each is in, in the order of its values. */
+    public static final String TAG_BUCKETS = "tagbuckets.tsv";
+    /** The tags a CSVSEL case selects: every fourth, in an order other than the buckets'. */
+    public static final String TAGS = "tags.tsv";
+
+    private static final int BUCKETS = 10;
+    private static final int BUCKET_SIZE = 100;
+
+    private static void writeTags(Path tagBuckets, Path tags) {
+        try (BufferedWriter b = Files.newBufferedWriter(tagBuckets, StandardCharsets.UTF_8);
+             BufferedWriter t = Files.newBufferedWriter(tags, StandardCharsets.UTF_8)) {
+            b.write("#PN\tbucket\n");
+            t.write("#PN\n");
+            for (int i = 0; i < BUCKETS * BUCKET_SIZE; i++) {
+                b.write("T" + i + "\tb" + (i / BUCKET_SIZE) + "\n");
+            }
+            // Backwards, so the output's order is not the buckets'.
+            for (int i = BUCKETS * BUCKET_SIZE - 1; i >= 0; i -= 4) t.write("T" + i + "\n");
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write " + tagBuckets, e);
+        }
+    }
 
     /**
      * A lookup of the genes the datasets draw from: GENE0 to GENE4999, every seventh left out so
@@ -143,6 +178,10 @@ public final class DatasetGenerator {
     private void writeText(String shape, Path path) {
         if (shape.equals("awkward")) {
             writeAwkward(path);
+            return;
+        }
+        if (shape.equals("buckets")) {
+            writeBuckets(path);
             return;
         }
         Random rnd = new Random(seedFor(shape));
@@ -217,6 +256,40 @@ public final class DatasetGenerator {
                                     "NaN", "inf", "-Inf", "NA", "", "1e-3", " 0.5"))
                             .append("\r\n");
                     write(out, line);
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("Failed to write " + path, e);
+        }
+    }
+
+    /** The buckets shape: a row a bucket at each position, a rows' worth in all. */
+    private void writeBuckets(Path path) {
+        Random rnd = new Random(seedFor("buckets"));
+        int perChrom = Math.max(1, rows / CHROMS.size());
+        try (BufferedWriter w = Files.newBufferedWriter(path, StandardCharsets.UTF_8)) {
+            w.write("##types:S,I,S,S,S,S\n");
+            w.write("#Chrom\tPos\tRef\tAlt\tbucket\tvalues\n");
+            StringBuilder line = new StringBuilder();
+            int written = 0;
+            for (int c = 0; c < CHROMS.size() && written < rows; c++) {
+                int last = c == CHROMS.size() - 1 ? rows : Math.min(rows, written + perChrom);
+                int pos = 1000;
+                while (written < last) {
+                    pos += 1 + rnd.nextInt(200);
+                    String ref = BASES[rnd.nextInt(4)];
+                    String alt = BASES[rnd.nextInt(4)];
+                    int missing = rnd.nextInt(20) == 0 ? rnd.nextInt(BUCKETS) : -1;
+                    for (int b = 0; b < BUCKETS && written < last; b++) {
+                        if (b == missing) continue;
+                        line.setLength(0);
+                        line.append(CHROMS.get(c)).append('\t').append(pos).append('\t').append(ref)
+                                .append('\t').append(alt).append("\tb").append(b).append('\t');
+                        for (int i = 0; i < BUCKET_SIZE; i++) line.append((char) ('0' + rnd.nextInt(4)));
+                        line.append('\n');
+                        w.append(line);
+                        written++;
+                    }
                 }
             }
         } catch (IOException e) {

@@ -213,6 +213,12 @@ public class BenchSuiteTest {
         new DatasetGenerator(config.dataDir(), SMOKE_ROWS)
                 .generate(DatasetGenerator.SHAPES, List.of("gor"));
 
+        // buckets: a row a bucket, a character a tag in its values, the tag files beside it.
+        assertEquals("Chrom\tPos\tRef\tAlt\tbucket\tvalues", headerOf("buckets"));
+        assertTrue(rowsOf("buckets").stream().allMatch(line -> line.split("\t")[5].length() == 100));
+        assertTrue(Files.exists(config.dataDir().resolve(DatasetGenerator.TAG_BUCKETS)));
+        assertTrue(Files.exists(config.dataDir().resolve(DatasetGenerator.TAGS)));
+
         // wide: the extra columns are what make projection pruning worth measuring.
         assertEquals(40, headerOf("wide").split("\t").length);
         assertEquals(7, headerOf("uniform").split("\t").length);

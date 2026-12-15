@@ -21,7 +21,7 @@ public record BenchConfig(Path casesDir, Path baselineDir, Path dataDir,
     /** The rows the timing tier runs at: enough that a query takes long enough to time. */
     public static final int TIMING_ROWS = 1_000_000;
     /** The shapes and formats the timing tier runs a case over, of those it names. */
-    public static final List<String> TIMING_SHAPES = List.of("uniform", "wide");
+    public static final List<String> TIMING_SHAPES = List.of("uniform", "wide", "buckets");
     public static final List<String> TIMING_FORMATS = List.of("gor", "gorz");
 
     public static BenchConfig fromProperties() {

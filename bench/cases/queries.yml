@@ -2,7 +2,8 @@
 #   ${DS}       the dataset file for the variant
 #   shapes      data shapes from DatasetGenerator: uniform, wide, nullheavy,
 #               unicode, longstrings, skewed, segments, awkward (NA, lists, padding,
-#               bytes that are not UTF-8, CRLF: a parity check as much as a measurement)
+#               bytes that are not UTF-8, CRLF: a parity check as much as a measurement),
+#               buckets (CSVSEL's rows of a bucket's values, with tagbuckets.tsv and tags.tsv)
 #   timing      true to run the case in the timing tier too (:bench:timing), at a million
 #               rows over its uniform and wide shapes as .gor and .gorz, with CPU time gated
 #   formats     gor (plain text), gorz (compressed), arrow (Arrow IPC)
@@ -273,6 +274,16 @@
   query: "gor ${DS} | distinct"
   timing: true
   shapes: [uniform, wide, awkward]
+  formats: [gor, gorz, arrow]
+  models: [heap, arrow, line, oldgor]
+
+- id: csvsel
+  behavior: "the values of a quarter of the tags picked out of ten buckets' rows a position at a
+    time, in an order other than the buckets'; a position in twenty lacks a bucket, whose tags
+    are unknown"
+  query: "gor ${DS} | csvsel -gc Ref,Alt -vs 1 tagbuckets.tsv tags.tsv"
+  timing: true
+  shapes: [buckets]
   formats: [gor, gorz, arrow]
   models: [heap, arrow, line, oldgor]
 
