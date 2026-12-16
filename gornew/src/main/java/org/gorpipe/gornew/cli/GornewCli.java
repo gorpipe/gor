@@ -49,6 +49,11 @@ public final class GornewCli implements Callable<Integer> {
             description = "Native commands to run on old gorpipe instead, to compare (or 'all')")
     private java.util.List<String> asOld = null;
 
+    @Option(names = "--fuse-old", arity = "1",
+            description = "Run adjacent old gorpipe steps as one old pipeline: true or false "
+                    + "(default true, or the gornew.fuseOld property)")
+    private Boolean fuseOld = null;
+
     @Option(names = "--row-model",
             description = "In-memory row model to execute under; ${COMPLETION-CANDIDATES} are what this build offers")
     private String rowModel = null;
@@ -61,6 +66,7 @@ public final class GornewCli implements Callable<Integer> {
              SimpleContext ctx = new SimpleContext(root, parallelism, queryId)) {
             ctx.setBatchSize(batchSize);
             if (asOld != null) ctx.setAsOld(org.gorpipe.gornew.api.RunAsOld.parse(String.join(",", asOld)));
+            if (fuseOld != null) ctx.setFuseOld(fuseOld);
             for (String v : vars) {
                 int eq = v.indexOf('=');
                 if (eq < 0) throw new IllegalArgumentException("--var requires name=value, got: " + v);

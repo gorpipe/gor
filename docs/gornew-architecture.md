@@ -677,6 +677,24 @@ refined, its entry here is updated rather than a new one added.
        row late — and a breach fails the query;
      - anything else: `OldAnalysisAdapter`, whole rows as text both ways.
 
+     Adjacent steps on old gorpipe run as one old pipeline (`BridgedQueryPlanner.planRun`):
+     rows pass from step to step as old gorpipe's own, and only the first step's input and the
+     last step's output are batches, where each step on its own takes a batch and gives one
+     back. A step joins the run below it when it was described for exactly what that step gives,
+     every column in place; a step that only renames columns, a WRITE, or any native step ends a
+     run. Between steps the types a step needs are inferred as old gorpipe infers them in its own
+     pipelines (`PipeInstance.injectTypeInferral`), so the run answers as old gorpipe does. A run
+     whose steps are all traceable and make the same claim — all PRESERVED, or all FILTERED — is
+     traced as one command, its header composed from the steps' (`compose`): shown the input
+     cells any step reads, its carried columns taken from the input, its claim checked at its
+     ends. Any other run goes through `OldAnalysisAdapter` whole. What is given up inside a run is
+     what tracing gives each step alone — the cells it does not read left out, the claim checked
+     between steps — and the per-step row counts in a plan. On 1M rows with every command on old
+     gorpipe: `where | calc | select` 45% faster, `calc | where | sort | top` 33%, `merge |
+     distinct` 26%, two to five REPLACEs 10–14%; a run whose time is the commands' own (SPLIT,
+     MAP) gains little. `--fuse-old false` on the CLI, `ExecutionContext.fuseOld()`, or the
+     property `gornew.fuseOld=false` runs each step on its own.
+
      The line model holds each batch's rows as one byte block, a row's cells side by side, as
      heap and Arrow do for a batch read from text (`LinesBatch`), so where the command sees every
      input column in place a row's text is that span decoded once, not built cell by cell.

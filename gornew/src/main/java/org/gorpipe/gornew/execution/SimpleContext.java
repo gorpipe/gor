@@ -116,6 +116,14 @@ public final class SimpleContext implements ExecutionContext {
     @Override
     public java.util.Set<String> asOld() { return asOld; }
 
+    private boolean fuseOld = FUSE_OLD_DEFAULT;
+
+    /** Whether adjacent old steps run as one old pipeline, as {@code --fuse-old} sets on the CLI. */
+    public void setFuseOld(boolean fuse) { this.fuseOld = fuse; }
+
+    @Override
+    public boolean fuseOld() { return fuseOld; }
+
     public void setCacheDir(java.nio.file.Path dir) { this.cacheDir = dir; }
 
     public java.nio.file.Path cacheDir() { return cacheDir; }

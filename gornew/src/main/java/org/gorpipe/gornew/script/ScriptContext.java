@@ -61,6 +61,11 @@ public final class ScriptContext implements ExecutionContext {
     }
 
     @Override
+    public boolean fuseOld() {
+        return delegate.fuseOld();
+    }
+
+    @Override
     public int defaultBatchSize() {
         return delegate.defaultBatchSize();
     }

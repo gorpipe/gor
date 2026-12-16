@@ -77,7 +77,7 @@ public class BridgedOldEngine implements OldEngine {
 
         @Override
         public QueryPlanner planner() {
-            return new BridgedQueryPlanner(this::gorContext);
+            return new BridgedQueryPlanner(this::gorContext, ctx.fuseOld());
         }
 
         /** Whether an old session was set up and is still open. */

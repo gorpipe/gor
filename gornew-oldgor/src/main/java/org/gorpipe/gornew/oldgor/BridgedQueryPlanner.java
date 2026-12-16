@@ -36,14 +36,21 @@ import java.util.function.Supplier;
 public class BridgedQueryPlanner extends QueryPlanner {
 
     private final Supplier<GorContext> contextOf;
+    private final boolean fuse;
     private volatile GorContext gorContext;
 
     /**
      * @param contextOf gives the GOR session context passed to old-engine commands during argument
      *                  validation and execution; asked for only when a query has an old command
+     * @param fuse      whether adjacent old steps run as one old pipeline
      */
-    public BridgedQueryPlanner(Supplier<GorContext> contextOf) {
+    public BridgedQueryPlanner(Supplier<GorContext> contextOf, boolean fuse) {
         this.contextOf = contextOf;
+        this.fuse = fuse;
+    }
+
+    public BridgedQueryPlanner(Supplier<GorContext> contextOf) {
+        this(contextOf, org.gorpipe.gornew.api.ExecutionContext.FUSE_OLD_DEFAULT);
     }
 
     public BridgedQueryPlanner(GorContext gorContext) {
@@ -82,6 +89,10 @@ public class BridgedQueryPlanner extends QueryPlanner {
     }
 
     private PhysicalPlan planOldStep(OldCommand oc) {
+        if (fuse) {
+            List<Step> run = run(oc);
+            if (run.size() > 1) return planRun(run);
+        }
         // The command and why only: its arguments may name files, and a file name may identify
         // a person.
         LOG.debug("Running {} on old gorpipe: {}", oc.commandName().toUpperCase(java.util.Locale.ROOT), oc.why());
@@ -136,6 +147,182 @@ public class BridgedQueryPlanner extends QueryPlanner {
 
         return new OldAnalysisAdapter(child, factory, outSchema, described, layout,
                 OldAnalysisAdapter.QUERY_BATCH_SIZE, nor, inferred(oc, factory, layout, nor));
+    }
+
+    /** An old step as the planner sees it: its header, and its input and output as gornew has them. */
+    private record Step(OldCommand oc, OldHeader header, Schema in, Schema out, boolean nor, int[] layout) {
+        boolean fusable() {
+            return !header.headerOnly() && !oc.commandName().equalsIgnoreCase("write");
+        }
+    }
+
+    private Step step(OldCommand oc) {
+        Schema in = oc.input().schema();
+        OldHeader h = oc.header() != null ? oc.header()
+                : OldCommandHeaderResolver.resolve(gorContext(), oc.commandName(), in, oc.args());
+        return new Step(oc, h, in, h.schema(in), !in.genomicOrdered(), OldAnalysisAdapter.layout(h.in(), in));
+    }
+
+    /**
+     * The run of old steps that ends with {@code top}, first step first: each step's input the
+     * step before it, as that step gives it — every column, in its place — so that old gorpipe can
+     * hand rows from one to the next as they are. A step that only renames columns, or writes,
+     * ends a run, as does anything that is not an old step.
+     */
+    private List<Step> run(OldCommand top) {
+        List<Step> run = new ArrayList<>();
+        Step upper = step(top);
+        if (!upper.fusable()) return List.of(upper);
+        run.add(upper);
+        while (upper.oc().input() instanceof OldCommand below && preplanned(below) == null) {
+            Step lower = step(below);
+            if (!lower.fusable() || lower.nor() != upper.nor() || !takesAsGiven(upper, lower)) break;
+            run.add(lower);
+            upper = lower;
+        }
+        java.util.Collections.reverse(run);
+        return run;
+    }
+
+    /** Whether {@code upper} was described for exactly what {@code lower} gives, every column in place. */
+    private static boolean takesAsGiven(Step upper, Step lower) {
+        if (upper.layout().length != upper.in().size() || !OldAnalysisAdapter.isIdentity(upper.layout())) return false;
+        if (lower.out().size() != upper.in().size()) return false;
+        for (int i = 0; i < lower.out().size(); i++) {
+            if (!lower.out().field(i).name().equals(upper.in().field(i).name())) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Adjacent old steps run as one old pipeline: rows go from one step to the next as old
+     * gorpipe's own, and only the first step's input and the last step's output are batches.
+     * Between steps the types a step needs are inferred as old gorpipe infers them. A run whose
+     * every step is traceable, all keeping every row or all keeping or dropping, is traced as one
+     * command: shown the input cells any step reads, its claim checked at its ends.
+     */
+    private PhysicalPlan planRun(List<Step> run) {
+        Step first = run.get(0);
+        Step last = run.get(run.size() - 1);
+        List<String> labels = new ArrayList<>(run.size());
+        List<Supplier<Analysis>> steps = new ArrayList<>(run.size());
+        for (Step s : run) {
+            LOG.debug("Running {} on old gorpipe, with the old steps next to it: {}",
+                    s.oc().commandName().toUpperCase(java.util.Locale.ROOT), s.oc().why());
+            labels.add(s.oc().commandName() + " " + s.oc().args());
+            steps.add(analysis(s));
+        }
+        Supplier<Analysis> factory = () -> {
+            Analysis head = steps.get(0).get();
+            Analysis rest = steps.get(1).get();
+            for (int i = 2; i < steps.size(); i++) rest = rest.$bar(steps.get(i).get());
+            // Types for the steps after the first are inferred as old gorpipe infers them in its own
+            // pipelines, which start untyped: the first step has typed input only if it needs
+            // types, and passes them on only if it also keeps them.
+            boolean typed = head.isTypeInformationNeeded() && head.isTypeInformationMaintained();
+            rest = gorsat.process.PipeInstance.injectTypeInferral(rest, typed,
+                    typed ? head.columnsWithoutTypes(null) : null);
+            return head.$bar(rest);
+        };
+        PhysicalPlan child = plan(first.oc().input());
+        int[] infer = inferred(first.oc(), steps.get(0), first.layout(), first.nor());
+        String label = String.join(" | ", labels);
+        OldHeader traced = traced(run);
+        if (traced != null) {
+            return new TracedOldCommandExec(child, factory, last.out(), traced, first.layout(), label, infer);
+        }
+        return new OldAnalysisAdapter(child, factory, last.out(), first.header().in(), first.layout(),
+                OldAnalysisAdapter.QUERY_BATCH_SIZE, first.nor(), infer);
+    }
+
+    /** A fresh instance of the step's old command, set up for the header it was described with. */
+    private Supplier<Analysis> analysis(Step s) {
+        String args = s.oc().args();
+        String[] argsArr = CommandRegistryAdapter.splitArgs(args);
+        List<String> given = s.nor() ? OldCommandHeaderResolver.withNorPrefix(s.header().in()) : s.header().in();
+        String header = String.join("\t", given);
+        CommandInfo info = CommandRegistryAdapter.lookup(s.oc().commandName());
+        boolean nor = s.nor();
+        return () -> {
+            CommandParsingResult r = info.init(gorContext(), nor, header, args, argsArr, null);
+            return r != null && r.step() != null ? r.step() : new Analysis() { };
+        };
+    }
+
+    /** The run's header as one traceable command's, or null when it cannot be traced as one. */
+    private static OldHeader traced(List<Step> run) {
+        List<OldHeader> headers = new ArrayList<>(run.size());
+        for (Step s : run) {
+            if (!traceable(s.header(), s.nor())) return null;
+            headers.add(s.header());
+        }
+        return compose(headers);
+    }
+
+    /**
+     * The header of steps run one after the other, first step first, as one command's: what it is
+     * given is the first step's input; what it gives, the last step's output; an output column is
+     * a copy of the input column it was copied from through every step, or made; what it reads,
+     * every input column a step reads that reaches that step unchanged. Null when the steps do not
+     * agree on what they do with rows, when a header names a column twice, or when a step does not
+     * take exactly what the one before it gives.
+     */
+    static OldHeader compose(List<OldHeader> steps) {
+        OldHeader.Rows rows = steps.get(0).rows();
+        if (rows != OldHeader.Rows.PRESERVED && rows != OldHeader.Rows.FILTERED) return null;
+        List<String> in = steps.get(0).in();
+        if (hasDuplicates(in)) return null;
+        // For each column of the current step's input, the first step's input column it is, or -1.
+        int[] source = new int[in.size()];
+        for (int k = 0; k < source.length; k++) source[k] = k;
+        java.util.TreeSet<Integer> read = new java.util.TreeSet<>();
+        boolean readsAll = false;
+        List<String> current = in;
+        for (OldHeader h : steps) {
+            if (h.rows() != rows || !h.described() || h.headerOnly()
+                    || !h.in().equals(current) || hasDuplicates(h.out())) {
+                return null;
+            }
+            if (h.reads() == null) {
+                readsAll = true;
+            } else {
+                for (String r : h.reads()) {
+                    int k = current.indexOf(r);
+                    if (k < 0) return null;
+                    if (source[k] >= 0) read.add(source[k]);
+                }
+            }
+            int[] next = new int[h.out().size()];
+            for (int j = 0; j < next.length; j++) {
+                String f = h.from().get(j);
+                if (f == null) {
+                    next[j] = -1;
+                } else {
+                    int k = current.indexOf(f);
+                    if (k < 0) return null;
+                    next[j] = source[k];
+                }
+            }
+            source = next;
+            current = h.out();
+        }
+        List<String> from = new ArrayList<>(source.length);
+        java.util.Set<Integer> copied = new java.util.HashSet<>();
+        for (int s : source) {
+            // An input column copied to two outputs is matched by name to one of them only.
+            if (s >= 0 && !copied.add(s)) return null;
+            from.add(s < 0 ? null : in.get(s));
+        }
+        List<String> reads = null;
+        if (!readsAll) {
+            reads = new ArrayList<>(read.size());
+            for (int k : read) reads.add(in.get(k));
+        }
+        return new OldHeader(in, current, false, from, reads, rows);
+    }
+
+    private static boolean hasDuplicates(List<String> names) {
+        return new java.util.HashSet<>(names).size() != names.size();
     }
 
     /**

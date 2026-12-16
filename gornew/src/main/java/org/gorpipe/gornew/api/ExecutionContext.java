@@ -48,6 +48,18 @@ public interface ExecutionContext extends AutoCloseable {
     }
 
     /**
+     * Whether adjacent steps that run on old gorpipe run as one old pipeline, rows passing from one
+     * to the next as old gorpipe's own, rather than each step taking a batch and giving one back.
+     * The process default is the system property {@code gornew.fuseOld}, on unless set to false.
+     */
+    default boolean fuseOld() {
+        return FUSE_OLD_DEFAULT;
+    }
+
+    /** The process default for {@link #fuseOld()}. */
+    boolean FUSE_OLD_DEFAULT = !"false".equalsIgnoreCase(System.getProperty("gornew.fuseOld"));
+
+    /**
      * The in-memory row model this query runs under. Operators build their output through it, so
      * the same plan can execute over heap column vectors, Arrow, or the old engine's row model.
      */
