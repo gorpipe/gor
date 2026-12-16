@@ -76,6 +76,19 @@ project(':gornew') {
         updateScriptTask("GOR", scriptName, params, t, project)
     }
 
+    // The gornew launcher loads the classes a query starts with from a class data sharing archive
+    // (src/launcher/cds.sh).
+    def cds = file('src/launcher/cds.sh')
+    tasks.named('startScripts') {
+        inputs.file(cds)
+        doLast {
+            def marker = 'eval set -- $CALC_OPTS $DEFAULT_JVM_OPTS '
+            def text = unixScript.text
+            if (!text.contains(marker)) throw new GradleException("gornew launcher: no '${marker}' to hook class data sharing into")
+            unixScript.text = text.replace(marker, cds.text + marker + '$CDS_OPTS ')
+        }
+    }
+
     distributions {
         main {
             contents {

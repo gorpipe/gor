@@ -518,6 +518,21 @@ writing GOR script text. Used in unit tests and service embeddings.
 | `--cache <dir>` | `$TMPDIR/gornew-cache` | CREATE result cache directory |
 | `--explain` | false | Print plan trees without executing. Each CREATE is planned and registered as a file of its header only, so a later statement is planned as in a run; a statement whose planning fails while it names a CREATE is reported as not planned, the message saying this may be because planning reads the CREATE's rows (old CSVSEL its tag table), and so is any statement reading it, and explain still succeeds. A native CSVSEL whose selection is a CREATE shows no tags (`tags=0`) |
 
+**Start-up.** A query run from the command line spends most of its first half second loading
+classes: logging set up from `logback.xml`, and, for a query with a step on old gorpipe, old
+gorpipe's command registry and session, and its calc functions, which make several hundred
+classes the first time an expression is parsed. The `gornew` launcher therefore loads these
+classes from a class data sharing archive (`src/launcher/cds.sh`, spliced into the start script
+by the build). The archive is made once for each install and Java, in the background on the
+first run, by `StartupTraining`, which runs a few small queries natively and on old gorpipe
+under each row model with `-XX:ArchiveClassesAtExit`. Its name is taken from the install's jars
+and the Java binary, so a changed jar or Java gets a new archive and a stale one is never used.
+Archives are kept in `~/.cache/gornew` (`GORNEW_CDS_DIR` to place them elsewhere, such as one
+trained when an image is built); `GORNEW_CDS=off` turns this off. With the archive, a bridged
+`calc | top 1` starts in 0.56 s instead of 0.80, `top 1` on old gorpipe in 0.42 instead of 0.62,
+and a native `top 1` in 0.38 instead of 0.43. Only the command line gains: a server's JVM starts
+once.
+
 ---
 
 ## Old gorpipe Bridge Module (`gornew-oldgor/`)
