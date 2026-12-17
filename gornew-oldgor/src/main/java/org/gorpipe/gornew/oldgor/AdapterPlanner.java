@@ -106,9 +106,14 @@ public class AdapterPlanner extends BridgedQueryPlanner {
         CommandParsingResult probe = info.init(gorContext(), false, header, args, argsArr, null);
         // The id has to come back, and nothing else may change: the old command must hand on the
         // very columns it was shown.
-        if (probe == null || probe.step() == null || !header.equals(probe.header())) return null;
-
-        boolean needsTypes = probe.step().isTypeInformationNeeded() && assumed.length > 0;
+        if (probe == null || probe.step() == null) return null;
+        boolean needsTypes;
+        try {
+            if (!header.equals(probe.header())) return null;
+            needsTypes = probe.step().isTypeInformationNeeded() && assumed.length > 0;
+        } finally {
+            CommandRegistryAdapter.discard(probe.step());
+        }
         int sampleRows = needsTypes ? SAMPLE_ROWS : 0;
 
         PhysicalPlan child = plan(node.children().get(0));

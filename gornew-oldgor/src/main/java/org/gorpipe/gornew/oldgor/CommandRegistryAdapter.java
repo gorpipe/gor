@@ -81,6 +81,22 @@ public final class CommandRegistryAdapter {
         return result.step();
     }
 
+    /**
+     * Closes what a step set up only to be asked about — its header, whether it needs types — has
+     * opened. Setting a command up can open files: a MERGE or JOIN opens its right-hand source.
+     * The step is finished in error state, as old gorpipe finishes the steps of a pipeline that
+     * failed to build, so it reads nothing more and writes nothing.
+     */
+    public static void discard(Analysis step) {
+        if (step == null) return;
+        try {
+            step.securedFinish(new IllegalStateException("Set up to be asked about, never run"));
+        } catch (RuntimeException e) {
+            // securedFinish rethrows the cause it was given; a step that failed to close is no
+            // reason to fail the query it was only asked about.
+        }
+    }
+
     /** Convenience: returns a thunk suitable for the OldAnalysisAdapter constructor. */
     public static Supplier<Analysis> factory(String name, String[] args, String header, GorContext ctx) {
         return () -> buildAnalysis(name, args, header, ctx);

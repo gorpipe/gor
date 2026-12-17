@@ -40,11 +40,13 @@ public class OldCommandHeaderResolver implements OldCommandResolver {
         String[] argsArr = CommandRegistryAdapter.splitArgs(args);
         CommandInfo info = CommandRegistryAdapter.lookup(command);
         CommandParsingResult result = info.init(gorContext, nor, String.join("\t", given), args, argsArr, null);
+        boolean hasStep = result != null && result.step() != null;
+        if (hasStep) CommandRegistryAdapter.discard(result.step());
         List<String> answered = result != null && result.header() != null && !result.header().isEmpty()
                 ? Arrays.asList(result.header().split("\t"))
                 : given;
         List<String> out = nor ? withoutNorPrefix(answered) : answered;
-        boolean headerOnly = (result == null || result.step() == null) && out.size() == in.size();
+        boolean headerOnly = !hasStep && out.size() == in.size();
         if (headerOnly) return new OldHeader(in, out, true);
         Optional<OldCommandAdapters.Description> d =
                 OldCommandAdapters.describe(command, in, out, args == null ? "" : args, given, nor);

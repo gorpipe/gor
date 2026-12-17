@@ -338,7 +338,15 @@ public class BridgedQueryPlanner extends QueryPlanner {
             if ((nor || k > 1) && layout[k] >= 0 && !typed.get(layout[k]).declared()) assumed[n++] = k;
         }
         // Setting the command up can mean reading files (MAP, INSET), so it is asked only if need be.
-        if (n == 0 || !factory.get().isTypeInformationNeeded()) return new int[0];
+        if (n == 0) return new int[0];
+        Analysis probe = factory.get();
+        boolean needed;
+        try {
+            needed = probe.isTypeInformationNeeded();
+        } finally {
+            CommandRegistryAdapter.discard(probe);
+        }
+        if (!needed) return new int[0];
         return java.util.Arrays.copyOf(assumed, n);
     }
 
