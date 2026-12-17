@@ -783,6 +783,10 @@ public final class OldAnalysisAdapter implements PhysicalPlan {
         if (text instanceof String s) {
             // One pass, which for a String of one-byte characters is a check and a copy; the
             // bytes are as many as the characters exactly when every character is ASCII.
+            // A new array per row on purpose: the JDK's vectorised encoder is about 3x faster
+            // than checking and copying into the reused buffer (putAscii), and end to end the
+            // reused buffer cost 2-3% more CPU on wide rows for 8% less allocation, all of it
+            // short-lived garbage that a young collection frees almost for nothing.
             bytes = s.getBytes(StandardCharsets.UTF_8);
             if (bytes.length != len) return false;
         } else {
