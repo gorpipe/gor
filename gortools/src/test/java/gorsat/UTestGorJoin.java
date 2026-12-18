@@ -74,7 +74,7 @@ public class UTestGorJoin {
 
         var res = TestUtils.runGorPipe(query);
         Assert.assertEquals("join r not returning correct results","chrom\tpos\tx\ty\tdistance\tPosx\tEnd\tMapQ\n" +
-                "chr8\t145577711\t145577712\ty\t0\t14557771114557781129\n",res);
+                "chr8\t145577711\t145577712\ty\t0\t145577711\t145577811\t29\n",res);
     }
 
     @Test
