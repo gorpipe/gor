@@ -104,6 +104,43 @@ public class UTestLogRedaction {
     }
 
     @Test
+    public void gorExceptionCauseChainIsRedacted() {
+        java.io.IOException io = new java.io.FileNotFoundException(
+                "Server returned HTTP response code: 403 for URL: https://b/x.gorz?X-Amz-Signature=" + SECRET);
+        var e = org.gorpipe.exceptions.GorResourceException.fromIOException(io, "https://b/x.gorz");
+        assertTrue("cause type is kept", e.getCause() instanceof java.io.FileNotFoundException);
+        assertFalse("signed url in cause message", e.getCause().getMessage().contains(SECRET));
+        assertArrayEquals(io.getStackTrace(), e.getCause().getStackTrace());
+
+        var nested = new org.gorpipe.exceptions.GorSystemException("outer",
+                new RuntimeException("wrapper", new java.sql.SQLException("password=" + SECRET)));
+        for (Throwable t = nested; t != null; t = t.getCause()) {
+            assertFalse("secret in nested cause message", String.valueOf(t.getMessage()).contains(SECRET));
+        }
+    }
+
+    @Test
+    public void causeWithoutSecretIsKept() {
+        java.io.IOException io = new java.io.IOException("Connection refused");
+        var e = org.gorpipe.exceptions.GorResourceException.fromIOException(io, "https://b/x.gorz");
+        assertSame(io, e.getCause());
+    }
+
+    @Test
+    public void secretParamsAreRedactedWithoutMangling() {
+        assertEquals("token=<redacted> next", LogRedaction.text("token='" + SECRET + "' next"));
+        assertEquals("password=<redacted>;x=1", LogRedaction.text("password=\"" + SECRET + "\";x=1"));
+        assertEquals("token= next", LogRedaction.text("token= next"));
+    }
+
+    @Test
+    public void textLeavesOrdinaryMessagesAlone() {
+        String query = "gor x.gor | where x='a=b' and token_count > 2";
+        assertEquals(query, LogRedaction.text(query));
+        assertEquals("Column y not found", LogRedaction.text("Column y not found"));
+    }
+
+    @Test
     public void describeHidesValue() {
         assertEquals("<redacted>(14 chars)", LogRedaction.describe(SECRET));
         assertEquals("null", LogRedaction.describe(null));

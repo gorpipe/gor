@@ -1,5 +1,6 @@
 package org.gorpipe.gor.table;
 
+import org.gorpipe.base.logging.LogRedaction;
 import gorsat.process.CLIGorExecutionEngine;
 import gorsat.process.PipeOptions;
 import org.slf4j.Logger;
@@ -35,7 +36,7 @@ public class GorPipeUtils {
         }
         String[] args = argsList.toArray(new String[argsList.size()]);
 
-        log.trace("Calling gor command with command args: {} \"{}\" {} {} {} {}", args);
+        log.trace("Calling gor command with command args: {}", redactedArgs(args));
 
         PipeOptions options = new PipeOptions();
         options.parseOptions(args);
@@ -44,11 +45,15 @@ public class GorPipeUtils {
             CLIGorExecutionEngine engine = new CLIGorExecutionEngine(options, null, securityContext, newPrintStream);
             engine.execute();
         } catch (Exception e) {
-            log.error("Calling gor command failed.  Command args: {} \"{}\" {} {} {} {} failed", args);
+            log.error("Calling gor command failed.  Command args: {} failed", redactedArgs(args));
             throw e;
         }
     }
 
 
 
+
+    private static String redactedArgs(String[] args) {
+        return java.util.Arrays.stream(args).map(LogRedaction::text).collect(java.util.stream.Collectors.joining(" "));
+    }
 }

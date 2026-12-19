@@ -41,7 +41,7 @@ public final class LogRedaction {
     private static final Pattern URL_QUERY = Pattern.compile("(?i)(\\b[a-z][a-z0-9+.\\-]*://[^\\s?#'\"]*)[?#][^\\s'\"]*");
     // password=..., pwd=..., secret=..., token=... parameters (JDBC and other connection strings).
     private static final Pattern SECRET_PARAM = Pattern.compile(
-            "(?i)\\b((?:password|passwd|pwd|secret|token|access_token|accesstoken|sig|signature|x-amz-signature|x-amz-security-token)=)[^;&\\s'\"]*");
+            "(?i)\\b((?:password|passwd|pwd|secret|token|access_token|accesstoken|sig|signature|x-amz-signature|x-amz-security-token)=)(?:'[^']*'|\"[^\"]*\"|[^;&\\s'\"]+)");
     // cred_bundle=<base64>, up to the next ||| separator, whitespace or quote.
     private static final Pattern CRED_BUNDLE = Pattern.compile("(cred_bundle=)[^|\\s'\"]*");
     // JSON fields holding tokens or secrets, e.g. "access-token": "...".
@@ -98,6 +98,57 @@ public final class LogRedaction {
         // Cheap check so the regexes only run on text that can match one of them.
         return text.indexOf('=') >= 0 || text.contains("://") || text.indexOf('"') >= 0
                 || text.toLowerCase().contains("session key (");
+    }
+
+    /**
+     * Return {@code t} with secrets redacted from its message and from every cause's message. Throwables whose
+     * chain holds nothing to redact are returned as is. A throwable that needs redacting is replaced by a copy of
+     * the same class when it has a (String) constructor, with the same stack trace, so callers that tell failures
+     * apart by type keep working; otherwise by an IOException or RuntimeException naming the original class.
+     */
+    public static Throwable redact(Throwable t) {
+        return redact(t, 0);
+    }
+
+    private static Throwable redact(Throwable t, int depth) {
+        if (t == null || depth > 20) {
+            return t;
+        }
+        Throwable cause = t.getCause() == t ? null : t.getCause();
+        Throwable redactedCause = redact(cause, depth + 1);
+        String message = t.getMessage();
+        String redactedMessage = text(message);
+        if (redactedCause == cause && java.util.Objects.equals(message, redactedMessage)) {
+            return t;
+        }
+        Throwable copy = copyOf(t, redactedMessage);
+        if (redactedCause != null && copy.getCause() == null) {
+            try {
+                copy.initCause(redactedCause);
+            } catch (IllegalStateException | IllegalArgumentException ignored) {
+                // The copy set its own cause; keep it.
+            }
+        }
+        copy.setStackTrace(t.getStackTrace());
+        for (Throwable s : t.getSuppressed()) {
+            copy.addSuppressed(redact(s, depth + 1));
+        }
+        return copy;
+    }
+
+    private static Throwable copyOf(Throwable t, String message) {
+        try {
+            return t.getClass().getConstructor(String.class).newInstance(message);
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            String text = t.getClass().getName() + (message == null ? "" : ": " + message);
+            if (t instanceof java.io.IOException) {
+                return new java.io.IOException(text);
+            }
+            if (t instanceof Error) {
+                return new Error(text);
+            }
+            return new RuntimeException(text);
+        }
     }
 
     /**
