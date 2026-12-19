@@ -22,6 +22,7 @@
 
 package org.gorpipe.gor.model;
 
+import org.gorpipe.base.logging.LogRedaction;
 import java.util.Set;
 import org.gorpipe.gor.table.provider.TableSelection;
 import org.gorpipe.gor.table.provider.SelectedSource;
@@ -141,7 +142,7 @@ public class DriverBackedFileReader extends FileReader {
         if (dataSource != null) {
             validateAccess(dataSource);
         } else {
-            log.warn("No source found for {}", sourceReference.getUrl());
+            log.warn("No source found for {}", LogRedaction.url(sourceReference.getUrl()));
         }
         return dataSource;
     }
@@ -154,7 +155,7 @@ public class DriverBackedFileReader extends FileReader {
         if (dataSource != null) {
             validateAccess(dataSource);
         } else {
-            log.warn("No source found for {}", sourceReference.getUrl());
+            log.warn("No source found for {}", LogRedaction.url(sourceReference.getUrl()));
         }
         return dataSource;
     }

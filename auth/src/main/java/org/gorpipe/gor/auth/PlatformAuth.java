@@ -53,7 +53,7 @@ public class PlatformAuth extends GorAuth {
         GorAuthInfo gorAuthInfo = gorAuthInfoCache.get(securityKey);
         if (gorAuthInfo == null) {
             try {
-                log.debug("Parsing platform token {}", securityKey);
+                log.debug("Parsing platform token");
 
                 String sessionKey = getSessionKey(securityKey);
 

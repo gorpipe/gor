@@ -22,13 +22,16 @@
 
 package org.gorpipe.exceptions;
 
+import org.gorpipe.base.logging.LogRedaction;
+
 public abstract class GorException extends RuntimeException {
 
     String requestID = "";
     Object context;
 
     protected GorException(String message, Throwable cause) {
-        super(message, cause);
+        // Messages are logged and returned to clients: redact credentials, session keys and signed URLs.
+        super(LogRedaction.text(message), cause);
     }
 
     public void setRequestID(String requestID) {

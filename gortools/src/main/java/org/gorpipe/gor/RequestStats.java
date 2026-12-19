@@ -22,6 +22,7 @@
 
 package org.gorpipe.gor;
 
+import org.gorpipe.base.logging.LogRedaction;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.commons.io.FileUtils;
 import org.gorpipe.exceptions.GorSystemException;
@@ -114,7 +115,7 @@ public class RequestStats implements EventLogger {
 
     @Override
     public void commandCreated(String name, String origin, String commandSignature, String commandToExecute) {
-        log.info("commandCreated: {} - {}", commandSignature, commandToExecute);
+        log.info("commandCreated: {} - {}", commandSignature, LogRedaction.text(commandToExecute));
 
         GorScriptTask task = nodes.computeIfAbsent(name, k -> new GorScriptTask());
         task.name = name;
@@ -127,7 +128,7 @@ public class RequestStats implements EventLogger {
 
     @Override
     public void commandStarted(String name, String commandSignature, String cacheFile, String commandToExecute) {
-        log.info("commandStarted: {} - {}", commandSignature, commandToExecute);
+        log.info("commandStarted: {} - {}", commandSignature, LogRedaction.text(commandToExecute));
 
         GorScriptTask task = nodes.computeIfAbsent(name, k -> new GorScriptTask());
         task.name = name;

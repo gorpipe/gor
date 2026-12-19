@@ -353,7 +353,8 @@ public class ConfigManager {
      * @return a populated config object.
      */
     public static <T extends Config> T createConfig(Class<? extends T> clazz, Map<?, ?>... configs) {
-        log.debug("Creating config for {} including {}", clazz, configs);
+        // Never log the map contents: they include System.getenv() and System.getProperties(), which hold secrets.
+        log.debug("Creating config for {} from {} sources", clazz.getName(), configs.length);
         return ConfigFactory.create(clazz, configs);
     }
 

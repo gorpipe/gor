@@ -1,0 +1,111 @@
+/*
+ *  BEGIN_COPYRIGHT
+ *
+ *  Copyright (C) 2011-2013 deCODE genetics Inc.
+ *  Copyright (C) 2013-2019 WuXi NextCode Inc.
+ *  All Rights Reserved.
+ *
+ *  GORpipe is free software: you can redistribute it and/or modify
+ *  it under the terms of the AFFERO GNU General Public License as published by
+ *  the Free Software Foundation.
+ *
+ *  GORpipe is distributed "AS-IS" AND WITHOUT ANY WARRANTY OF ANY KIND,
+ *  INCLUDING ANY IMPLIED WARRANTY OF MERCHANTABILITY,
+ *  NON-INFRINGEMENT, OR FITNESS FOR A PARTICULAR PURPOSE. See
+ *  the AFFERO GNU General Public License for the complete license terms.
+ *
+ *  You should have received a copy of the AFFERO GNU General Public License
+ *  along with GORpipe.  If not, see <http://www.gnu.org/licenses/agpl-3.0.html>
+ *
+ *  END_COPYRIGHT
+ */
+
+package org.gorpipe.base.logging;
+
+import org.junit.Test;
+
+import static org.junit.Assert.*;
+
+public class UTestLogRedaction {
+
+    private static final String SECRET = "s3cr3tSENTINEL";
+
+    @Test
+    public void urlRemovesUserInfoQueryAndFragment() {
+        assertEquals("https://<redacted>@host:5432/db", LogRedaction.url("https://user:" + SECRET + "@host:5432/db"));
+        assertEquals("https://bucket.s3.amazonaws.com/a/b.gorz?<redacted>",
+                LogRedaction.url("https://bucket.s3.amazonaws.com/a/b.gorz?X-Amz-Signature=" + SECRET + "&X-Amz-Expires=60"));
+        assertEquals("redis://<redacted>@redis:6379", LogRedaction.url("redis://:" + SECRET + "@redis:6379"));
+    }
+
+    @Test
+    public void urlKeepsPlainPathsAndUrlsWithoutSecrets() {
+        assertEquals("/mnt/data/file.gorz", LogRedaction.url("/mnt/data/file.gorz"));
+        assertEquals("s3://bucket/path/file.gorz", LogRedaction.url("s3://bucket/path/file.gorz"));
+        assertEquals("Reading s3://bucket/x.gor failed", LogRedaction.url("Reading s3://bucket/x.gor failed"));
+        assertNull(LogRedaction.url(null));
+    }
+
+    @Test
+    public void urlRedactsEveryUrlInText() {
+        String redacted = LogRedaction.url("from https://a/x?sig=" + SECRET + " to https://u:" + SECRET + "@b/y");
+        assertFalse(redacted.contains(SECRET));
+        assertTrue(redacted.contains("https://a/x?<redacted>"));
+        assertTrue(redacted.contains("https://<redacted>@b/y"));
+    }
+
+    @Test
+    public void connectionUrlRedactsPasswords() {
+        assertEquals("jdbc:postgresql://db:5432/gor?user=gor&password=<redacted>&ssl=true",
+                LogRedaction.connectionUrl("jdbc:postgresql://db:5432/gor?user=gor&password=" + SECRET + "&ssl=true"));
+        assertEquals("jdbc:postgresql://<redacted>@db/gor",
+                LogRedaction.connectionUrl("jdbc:postgresql://gor:" + SECRET + "@db/gor"));
+        assertEquals("jdbc:oracle:thin:<redacted>@db:1521/x",
+                LogRedaction.connectionUrl("jdbc:oracle:thin:gor/" + SECRET + "@db:1521/x"));
+        assertEquals("jdbc:sqlserver://db;user=gor;password=<redacted>",
+                LogRedaction.connectionUrl("jdbc:sqlserver://db;user=gor;password=" + SECRET));
+        assertEquals("jdbc:postgresql://db:5432/gor", LogRedaction.connectionUrl("jdbc:postgresql://db:5432/gor"));
+    }
+
+    @Test
+    public void textRedactsCredentialBundlesTokensAndSessionKeys() {
+        String ctx = "dbscope=project_id#int#10|||cred_bundle=" + SECRET + "|||other=1";
+        assertEquals("dbscope=project_id#int#10|||cred_bundle=<redacted>|||other=1", LogRedaction.text(ctx));
+
+        String json = "{\"type\":\"platform\",\"access-token\":\"" + SECRET + "\",\"user\":\"u\"}";
+        String redactedJson = LogRedaction.text(json);
+        assertFalse(redactedJson.contains(SECRET));
+        assertTrue(redactedJson.contains("\"user\":\"u\""));
+        assertEquals("{\"lookup_key\":\"bucket\"}", LogRedaction.text("{\"lookup_key\":\"bucket\"}"));
+
+        String msg = "Error:  Session key (" + SECRET + ") contains invalid security policy";
+        assertEquals("Error:  Session key (<redacted>) contains invalid security policy", LogRedaction.text(msg));
+    }
+
+    @Test
+    public void credentialsToStringHidesAttributeValues() {
+        var creds = new org.gorpipe.base.security.Credentials("s3", "bucket",
+                org.gorpipe.base.security.Credentials.OwnerType.System, "", null, false,
+                java.util.Map.of("key", "AKIA_ID", "secret", SECRET));
+        String s = creds.toString();
+        assertFalse("credential secret in toString", s.contains(SECRET));
+        assertTrue(s, s.contains("secret"));
+    }
+
+    @Test
+    public void gorExceptionMessagesAreRedacted() {
+        var e = new org.gorpipe.exceptions.GorResourceException(
+                "Failed reading https://b/x.gorz?X-Amz-Signature=" + SECRET, "https://b/x.gorz?sig=" + SECRET);
+        assertFalse("signed url in exception message", e.getMessage().contains(SECRET));
+        var s = new org.gorpipe.exceptions.GorSystemException(
+                "Error:  Session key (" + SECRET + ") contains invalid security policy", null);
+        assertFalse("session key in exception message", s.getMessage().contains(SECRET));
+        assertEquals("plain message", new org.gorpipe.exceptions.GorSystemException("plain message", null).getMessage());
+    }
+
+    @Test
+    public void describeHidesValue() {
+        assertEquals("<redacted>(14 chars)", LogRedaction.describe(SECRET));
+        assertEquals("null", LogRedaction.describe(null));
+    }
+}

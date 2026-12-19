@@ -22,6 +22,7 @@
 
 package org.gorpipe.gor.driver.providers.stream.sources.http;
 
+import org.gorpipe.base.logging.LogRedaction;
 import org.gorpipe.exceptions.GorException;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.exceptions.GorSystemException;
@@ -108,7 +109,7 @@ public class HTTPSource implements StreamSource {
         } catch (IOException e) {
             throw GorResourceException.fromIOException(e, getPath()).retry();
         }
-        log.debug("HTTP request: {}", getName());
+        log.debug("HTTP request: {}", LogRedaction.url(getName()));
         if (range != null) {
             range = range.limitTo(length());
             if (range.isEmpty()) return new ByteArrayInputStream(new byte[0]);
@@ -159,7 +160,7 @@ public class HTTPSource implements StreamSource {
             HttpURLConnection urlc = null;
             try {
                 urlc = createBaseUrlConnection("HEAD");
-                log.debug("Reading source metadata from {} using HEAD", url);
+                log.debug("Reading source metadata from {} using HEAD", LogRedaction.url(String.valueOf(url)));
                 urlc.setRequestMethod("HEAD");
                 urlc.connect();
                 int responseCode = urlc.getResponseCode();
@@ -306,7 +307,7 @@ public class HTTPSource implements StreamSource {
             try {
                 urlConnection.disconnect();
             } catch (Exception e) {
-                log.warn("Got exception in url connection disconnect on {}: {}", urlConnection, e.getMessage(), e);
+                log.warn("Got exception in url connection disconnect on {}: {}", LogRedaction.url(String.valueOf(urlConnection)), LogRedaction.text(e.getMessage()));
             }
         }
     }

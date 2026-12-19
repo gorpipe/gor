@@ -22,6 +22,7 @@
 
 package org.gorpipe.gor.model;
 
+import org.gorpipe.base.logging.LogRedaction;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.exceptions.GorSystemException;
 import org.gorpipe.util.db.ConnectionPool;
@@ -236,7 +237,7 @@ public class DbConnection {
                     return false;
                 }
             }
-            throw new GorResourceException("Error checking if table exists. Testing table/view: ", url + " - "+ tableName, e);
+            throw new GorResourceException("Error checking if table exists. Testing table/view: ", LogRedaction.connectionUrl(url) + " - "+ tableName, e);
         }
     }
 

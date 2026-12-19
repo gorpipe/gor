@@ -22,6 +22,7 @@
 
 package org.gorpipe.util.db;
 
+import org.gorpipe.base.logging.LogRedaction;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.metrics.prometheus.PrometheusMetricsTrackerFactory;
 import org.gorpipe.exceptions.GorSystemException;
@@ -107,7 +108,7 @@ public class Db {
             ds.setPoolName(url.replace(":", "-") + "-" + user);
             ds.setRegisterMbeans(true);
 
-            log.debug("Created Hikari Pool: " + ds.getPoolName() + " url:" + url + " u:" + user);
+            log.debug("Created Hikari Pool: {} url: {} u: {}", ds.getPoolName(), LogRedaction.connectionUrl(url), user);
         }
 
         /**
@@ -129,16 +130,16 @@ public class Db {
                         c = proxy.getProxy(Connection.class, connection);
                     } catch (SQLTransientException e) {
                         log.warn(String.format("Error getting connection for %s and user %s, retrying in %d ms",
-                                ds.getJdbcUrl(), ds.getUsername(), RETRY_PERIOD_MS), e);
+                                LogRedaction.connectionUrl(ds.getJdbcUrl()), ds.getUsername(), RETRY_PERIOD_MS), e);
                         Thread.sleep(RETRY_PERIOD_MS);
                     } catch (SQLException e) {
                         throw new GorSystemException(String.format("Could not get connection for %s and user %s",
-                                ds.getJdbcUrl(), ds.getUsername()), e);
+                                LogRedaction.connectionUrl(ds.getJdbcUrl()), ds.getUsername()), e);
                     }
                 }
                 if (c == null) {
                     throw new GorSystemException(String.format("Timeout in %d ms getting connection for %s and user %s",
-                            retryTimeout, ds.getJdbcUrl(), ds.getUsername()) , null);
+                            retryTimeout, LogRedaction.connectionUrl(ds.getJdbcUrl()), ds.getUsername()) , null);
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
