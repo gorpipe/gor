@@ -113,10 +113,50 @@ public class UTestLogRedaction {
         assertArrayEquals(io.getStackTrace(), e.getCause().getStackTrace());
 
         var nested = new org.gorpipe.exceptions.GorSystemException("outer",
-                new RuntimeException("wrapper", new java.sql.SQLException("password=" + SECRET)));
+                new RuntimeException("wrapper", new java.io.IOException("password=" + SECRET)));
         for (Throwable t = nested; t != null; t = t.getCause()) {
             assertFalse("secret in nested cause message", String.valueOf(t.getMessage()).contains(SECRET));
         }
+    }
+
+    /** Stands in for SDK exceptions (e.g. OCI BmcException) that callers tell apart by type and fields. */
+    static class StatefulException extends RuntimeException {
+        final int status;
+        StatefulException(int status, String message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    @Test
+    public void causeWithStateIsNeverReplaced() {
+        var sdk = new StatefulException(404, "Not found, see https://docs.example/x?page=" + SECRET);
+        var wrapped = new java.util.concurrent.ExecutionException(sdk);
+        var e = new org.gorpipe.exceptions.GorResourceException("Failed to load metadata", "oci://b/x", wrapped);
+        assertSame("cause with extra state is kept", wrapped, e.getCause());
+        assertSame(sdk, e.getCause().getCause());
+
+        var sql = new java.sql.SQLException("password=" + SECRET, "28P01", 0);
+        var e2 = new org.gorpipe.exceptions.GorSystemException("db", sql);
+        assertSame("SQLException keeps SQLState", sql, e2.getCause());
+    }
+
+    @Test
+    public void connectionUrlPasswordWithSeparatorsIsRedactedWhole() {
+        assertEquals("jdbc:postgresql://db/q?password=<redacted>",
+                LogRedaction.connectionUrl("jdbc:postgresql://db/q?password=prefix;" + SECRET));
+        assertEquals("jdbc:postgresql://db/q?user=u&password=<redacted>&ssl=true",
+                LogRedaction.connectionUrl("jdbc:postgresql://db/q?user=u&password=a;" + SECRET + "&ssl=true"));
+        assertEquals("jdbc:sqlserver://db;user=u;password=<redacted>;encrypt=true",
+                LogRedaction.connectionUrl("jdbc:sqlserver://db;user=u;password={a;" + SECRET + "};encrypt=true"));
+    }
+
+    @Test(timeout = 2000)
+    public void urlRegexesRunInLinearTime() {
+        String attack = "ba".repeat(200_000) + "://";
+        LogRedaction.url(attack);
+        LogRedaction.text(attack);
+        LogRedaction.connectionUrl(attack);
     }
 
     @Test

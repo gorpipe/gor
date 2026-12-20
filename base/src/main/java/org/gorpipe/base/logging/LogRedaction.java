@@ -36,12 +36,18 @@ public final class LogRedaction {
     public static final String REDACTED = "<redacted>";
 
     // scheme://user[:password]@host -> scheme://<redacted>@host
-    private static final Pattern URL_USERINFO = Pattern.compile("(?i)\\b([a-z][a-z0-9+.\\-]*://)[^/@\\s?#]+@");
+    // Scheme length is bounded and quantifiers are possessive so matching stays linear on any input.
+    private static final Pattern URL_USERINFO = Pattern.compile("(?i)\\b([a-z][a-z0-9+.\\-]{0,30}+://)[^/@\\s?#]++@");
     // ?query or #fragment of a URL with a scheme, up to whitespace or a quote.
-    private static final Pattern URL_QUERY = Pattern.compile("(?i)(\\b[a-z][a-z0-9+.\\-]*://[^\\s?#'\"]*)[?#][^\\s'\"]*");
+    private static final Pattern URL_QUERY = Pattern.compile("(?i)(\\b[a-z][a-z0-9+.\\-]{0,30}+://[^\\s?#'\"]*+)[?#][^\\s'\"]*+");
     // password=..., pwd=..., secret=..., token=... parameters (JDBC and other connection strings).
     private static final Pattern SECRET_PARAM = Pattern.compile(
             "(?i)\\b((?:password|passwd|pwd|secret|token|access_token|accesstoken|sig|signature|x-amz-signature|x-amz-security-token)=)(?:'[^']*'|\"[^\"]*\"|[^;&\\s'\"]+)");
+    // Passwords in connection URLs: up to '&' in a query string (so a ';' inside the password is covered), or a
+    // {braced} value or up to ';' in ';'-separated parameters (SQL Server style).
+    private static final Pattern QUERY_PASSWORD = Pattern.compile("(?i)([?&](?:password|passwd|pwd)=)[^&\\s]*+");
+    private static final Pattern SEMICOLON_PASSWORD =
+            Pattern.compile("(?i)(;(?:password|passwd|pwd)=)(?:\\{[^}]*+}|[^;\\s]*+)");
     // cred_bundle=<base64>, up to the next ||| separator, whitespace or quote.
     private static final Pattern CRED_BUNDLE = Pattern.compile("(cred_bundle=)[^|\\s'\"]*");
     // JSON fields holding tokens or secrets, e.g. "access-token": "...".
@@ -75,7 +81,9 @@ public final class LogRedaction {
         }
         String result = URL_USERINFO.matcher(text).replaceAll("$1" + REDACTED + "@");
         // jdbc:oracle:thin:user/password@host
-        result = result.replaceAll("(?i)(:thin:)[^@/\\s]*/[^@\\s]*@", "$1" + REDACTED + "@");
+        result = result.replaceAll("(?i)(:thin:)[^@/\\s]*+/[^@\\s]*+@", "$1" + REDACTED + "@");
+        result = QUERY_PASSWORD.matcher(result).replaceAll("$1" + REDACTED);
+        result = SEMICOLON_PASSWORD.matcher(result).replaceAll("$1" + REDACTED);
         return SECRET_PARAM.matcher(result).replaceAll("$1" + REDACTED);
     }
 
@@ -100,11 +108,20 @@ public final class LogRedaction {
                 || text.toLowerCase().contains("session key (");
     }
 
+    // Throwables whose only state is their message, so a copy is equivalent. Anything else (SDK exceptions with
+    // status codes, SQLException with SQLState, FileSystemException with its file, ...) is never replaced: callers
+    // tell those apart by type and fields.
+    private static final java.util.Set<Class<?>> MESSAGE_ONLY = java.util.Set.of(
+            Exception.class, RuntimeException.class, IllegalArgumentException.class, IllegalStateException.class,
+            java.io.IOException.class, java.io.FileNotFoundException.class, java.net.ConnectException.class,
+            java.net.SocketTimeoutException.class, java.net.UnknownHostException.class,
+            java.net.MalformedURLException.class);
+
     /**
      * Return {@code t} with secrets redacted from its message and from every cause's message. Throwables whose
-     * chain holds nothing to redact are returned as is. A throwable that needs redacting is replaced by a copy of
-     * the same class when it has a (String) constructor, with the same stack trace, so callers that tell failures
-     * apart by type keep working; otherwise by an IOException or RuntimeException naming the original class.
+     * chain holds nothing to redact are returned as is. Only plain message-only throwables (see MESSAGE_ONLY) are
+     * replaced, by a copy of the same class with the same stack trace; any other throwable is kept as is, with its
+     * original cause, so redaction never changes how callers handle a failure.
      */
     public static Throwable redact(Throwable t) {
         return redact(t, 0);
@@ -119,6 +136,9 @@ public final class LogRedaction {
         String message = t.getMessage();
         String redactedMessage = text(message);
         if (redactedCause == cause && java.util.Objects.equals(message, redactedMessage)) {
+            return t;
+        }
+        if (!MESSAGE_ONLY.contains(t.getClass())) {
             return t;
         }
         Throwable copy = copyOf(t, redactedMessage);
@@ -139,15 +159,9 @@ public final class LogRedaction {
     private static Throwable copyOf(Throwable t, String message) {
         try {
             return t.getClass().getConstructor(String.class).newInstance(message);
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            String text = t.getClass().getName() + (message == null ? "" : ": " + message);
-            if (t instanceof java.io.IOException) {
-                return new java.io.IOException(text);
-            }
-            if (t instanceof Error) {
-                return new Error(text);
-            }
-            return new RuntimeException(text);
+        } catch (ReflectiveOperationException e) {
+            // Every MESSAGE_ONLY class has a public (String) constructor.
+            throw new IllegalStateException("No (String) constructor for " + t.getClass().getName(), e);
         }
     }
 
