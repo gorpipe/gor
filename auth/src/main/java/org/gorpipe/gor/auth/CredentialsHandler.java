@@ -34,7 +34,7 @@ public class CredentialsHandler {
         BundledCredentials bundledCredentials = BundledCredentials.mergeBundledCredentials(bundledCredentialsFromCredService, bundledCredentialsFromRequest);
 
         if (bundledCredentials == null) {
-            bundledCredentials = BundledCredentials.fromSecurityContext(securityContext);
+            bundledCredentials = BundledCredentials.parseSecurityContext(securityContext);
         }
 
         return bundledCredentials;

@@ -200,7 +200,21 @@ public class BundledCredentials implements CredentialsProvider {
         return emptyCredentials;
     }
 
+    /**
+     * The credentials to use for a request: the credentials in the security context, falling back to the
+     * deployment's own credentials ({@link LocalCredentials}) for every service the security context has none for.
+     * <p>
+     * Use this to resolve credentials.  Do not add the result to a security context: use
+     * {@link #parseSecurityContext(String)} for that, so the deployment's credentials stay in the process.
+     */
     public static BundledCredentials fromSecurityContext(String securityContext) {
+        return parseSecurityContext(securityContext).withFallback(LocalCredentials.get());
+    }
+
+    /**
+     * The credentials carried in the security context only, without the deployment's own credentials.
+     */
+    public static BundledCredentials parseSecurityContext(String securityContext) {
         log.debug("Creating bundle from securityContext: {}", securityContext);
         if (securityContext != null && securityContext.contains("cred_bundle=")) {
             String credString = substring(securityContext, "cred_bundle=", "|||");
@@ -234,7 +248,7 @@ public class BundledCredentials implements CredentialsProvider {
 
     public String addToSecurityContext(String securityContext) {
         log.debug("Adding {} to securityContext {}", this, securityContext);
-        Builder b = new Builder().addCredentials(fromSecurityContext(securityContext));
+        Builder b = new Builder().addCredentials(parseSecurityContext(securityContext));
         b.addCredentials(this);
         String bundleCtx = "cred_bundle=" + b.build().toBase64String();
 
@@ -272,6 +286,48 @@ public class BundledCredentials implements CredentialsProvider {
         serviceToDefaultMapMerged.putAll(credentials2.serviceToDefaultMap);
 
         return new BundledCredentials(svcToLookupMapMerged, serviceToDefaultMapMerged);
+    }
+
+    /**
+     * @return true if this bundle holds no credentials
+     */
+    public boolean isEmpty() {
+        return serviceToDefaultMap.isEmpty() && svcToLookupMap.values().stream().allMatch(Map::isEmpty);
+    }
+
+    /**
+     * Fill in the services this bundle has no credentials for from another bundle.
+     * <p>
+     * Merges per service: a service this bundle has any credentials for (by lookup key or default) is taken from this
+     * bundle only, the fallback's credentials for it are not added.  This matters for services that pick one
+     * credential per service regardless of lookup key (e.g. s3data, which uses the credential's lookup key as the
+     * bucket).
+     *
+     * @param fallback credentials for the services this bundle does not have, may be null
+     * @return the merged bundle; this bundle or the fallback itself if the other is empty
+     */
+    public BundledCredentials withFallback(BundledCredentials fallback) {
+        if (fallback == null || fallback.isEmpty()) {
+            return this;
+        }
+        if (isEmpty()) {
+            return fallback;
+        }
+        Set<String> own = new TreeSet<>();
+        svcToLookupMap.forEach((service, lookup) -> {
+            if (!lookup.isEmpty()) own.add(service);
+        });
+        own.addAll(serviceToDefaultMap.keySet());
+
+        ConcurrentMap<String, ConcurrentMap<String, Credentials>> lookups = new ConcurrentHashMap<>(svcToLookupMap);
+        ConcurrentMap<String, Credentials> defaults = new ConcurrentHashMap<>(serviceToDefaultMap);
+        fallback.svcToLookupMap.forEach((service, lookup) -> {
+            if (!own.contains(service) && !lookup.isEmpty()) lookups.put(service, lookup);
+        });
+        fallback.serviceToDefaultMap.forEach((service, cred) -> {
+            if (!own.contains(service)) defaults.put(service, cred);
+        });
+        return new BundledCredentials(lookups, defaults);
     }
 
     public static class Builder {
