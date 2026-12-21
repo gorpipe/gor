@@ -39,8 +39,9 @@ public class GorResourceException extends GorUserException {
 
     public GorResourceException(String message, String uri, Throwable cause, boolean doFormat) {
         super(doFormat ? message + "\nURI: " + uri : message, cause);
-        // The uri is reported to clients and logs: keep signed query strings and user info out of it.
-        this.uri = org.gorpipe.base.logging.LogRedaction.withoutUserInfoOrQuery(uri);
+        // Kept as given: callers use it as a path (bucket/key split, local file checks). Print it through
+        // LogRedaction.withoutUserInfoOrQuery (ExceptionUtilities does); the message above is scrubbed by GorException.
+        this.uri = uri;
     }
 
     public String getUri() {

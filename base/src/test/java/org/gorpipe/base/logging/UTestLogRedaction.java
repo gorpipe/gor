@@ -133,8 +133,9 @@ public class UTestLogRedaction {
         var sdk = new StatefulException(404, "Not found, see https://docs.example/x?page=" + SECRET);
         var wrapped = new java.util.concurrent.ExecutionException(sdk);
         var e = new org.gorpipe.exceptions.GorResourceException("Failed to load metadata", "oci://b/x", wrapped);
-        assertSame("cause with extra state is kept", wrapped, e.getCause());
-        assertSame(sdk, e.getCause().getCause());
+        // The wrapper's own message quotes the cause, so it is rebuilt (same type); the stateful cause is kept as is.
+        assertEquals(java.util.concurrent.ExecutionException.class, e.getCause().getClass());
+        assertSame("cause with extra state is kept", sdk, e.getCause().getCause());
 
         var sql = new java.sql.SQLException("password=" + SECRET, "28P01", 0);
         var e2 = new org.gorpipe.exceptions.GorSystemException("db", sql);
@@ -151,12 +152,21 @@ public class UTestLogRedaction {
                 LogRedaction.safeConnectionUrl("jdbc:sqlserver://db;user=u;password={a;" + SECRET + "};encrypt=true"));
     }
 
-    @Test(timeout = 2000)
+    @Test(timeout = 60_000)
     public void urlRegexesRunInLinearTime() {
-        String attack = "ba".repeat(200_000) + "://";
-        LogRedaction.withoutUserInfoOrQuery(attack);
-        LogRedaction.scrub(attack);
-        LogRedaction.safeConnectionUrl(attack);
+        for (String attack : new String[] {"ba".repeat(200_000) + "://", "a://".repeat(100_000),
+                "a://b".repeat(50_000) + "@", "s3://x/".repeat(50_000) + "@h", "session key (".repeat(30_000),
+                ":thin:".repeat(50_000), "?password=".repeat(40_000), "a://b ".repeat(200_000),
+                ":thin:x ".repeat(100_000), "a://b:1/c ".repeat(100_000), "a://x,".repeat(100_000) + "@h"}) {
+            // Each call on these 200-600 KB inputs takes well under 100 ms; a quadratic path takes seconds.
+            for (java.util.function.UnaryOperator<String> f : java.util.List.<java.util.function.UnaryOperator<String>>of(
+                    LogRedaction::withoutUserInfoOrQuery, LogRedaction::scrub, LogRedaction::safeConnectionUrl)) {
+                long start = System.nanoTime();
+                f.apply(attack);
+                long ms = (System.nanoTime() - start) / 1_000_000;
+                assertTrue("took " + ms + " ms on input of " + attack.length() + " chars", ms < 1000);
+            }
+        }
     }
 
     private static void assertChainHasNoSecret(String what, Throwable e) {
@@ -218,10 +228,62 @@ public class UTestLogRedaction {
     }
 
     @Test
-    public void resourceExceptionUriIsRedacted() {
-        var e = new org.gorpipe.exceptions.GorResourceException("Failed", "https://b/x.gorz?sig=" + SECRET);
-        assertFalse("secret in getUri", e.getUri().contains(SECRET));
-        assertEquals("s3://bucket/x.gorz", new org.gorpipe.exceptions.GorResourceException("Failed", "s3://bucket/x.gorz").getUri());
+    public void resourceExceptionKeepsUriButPrintsItRedacted() {
+        String uri = "https://b/x.gorz?sig=" + SECRET;
+        var e = new org.gorpipe.exceptions.GorResourceException("Failed", uri);
+        assertEquals("getUri is used as a path (bucket/key split, local file checks)", uri, e.getUri());
+        assertFalse("secret in message", e.getMessage().contains(SECRET));
+        assertFalse("secret in gorExceptionToString",
+                org.gorpipe.exceptions.ExceptionUtilities.gorExceptionToString(e).contains(SECRET));
+        assertFalse("secret in gorExceptionToJson",
+                org.gorpipe.exceptions.ExceptionUtilities.gorExceptionToJson(e).contains(SECRET));
+    }
+
+    @Test
+    public void objectPathsWithAtSignAreKept() {
+        for (String path : new String[] {"s3://bkt/sample@v2/x.gorz", "s3://bucket/users/john@example.com/file.gor",
+                "file:///home/a@b/x.gor", "https://host/p@x/y"}) {
+            assertEquals(path, LogRedaction.withoutUserInfoOrQuery(path));
+            assertEquals(path, LogRedaction.scrub(path));
+        }
+    }
+
+    @Test
+    public void userInfoAndQueryAreSeparated() {
+        assertEquals("https://<redacted>@host/p?<redacted>",
+                LogRedaction.withoutUserInfoOrQuery("https://u:" + SECRET + "@host/p?x=john@example.com"));
+        assertEquals("https://b/x?<redacted>", LogRedaction.withoutUserInfoOrQuery("https://b/x?sig=a@" + SECRET));
+    }
+
+    @Test
+    public void wrapperWithSecretInOwnMessageIsRedacted() {
+        var wrapped = new java.util.concurrent.ExecutionException(
+                "load https://b/x?X-Amz-Signature=" + SECRET + " failed", new java.io.IOException("timeout"));
+        var e = new org.gorpipe.exceptions.GorSystemException("Failed", wrapped);
+        assertEquals(java.util.concurrent.ExecutionException.class, e.getCause().getClass());
+        assertChainHasNoSecret("ExecutionException message", e);
+    }
+
+    @Test
+    public void passwordParametersWithPrefixOrSuffixAreRedacted() {
+        for (String url : new String[] {
+                "jdbc:postgresql://db/gor?user=u&sslpassword=" + SECRET + "&password=P",
+                "jdbc:sqlserver://db;user=u;trustStorePassword=" + SECRET + ";encrypt=true",
+                "jdbc:mysql://db/gor?user=u&password1=" + SECRET}) {
+            String out = LogRedaction.safeConnectionUrl(url);
+            assertFalse(out, out.contains(SECRET));
+            assertTrue(out, out.startsWith(url.substring(0, url.indexOf(SECRET) - 1).replaceAll("[^=]*$", "")));
+        }
+    }
+
+    @Test
+    public void userInfoAndPasswordParametersAreRedactedTogether() {
+        // An '@' inside a password parameter, and a password parameter inside user info.
+        assertFalse(LogRedaction.safeConnectionUrl("jdbc:postgresql://db/q?password=prefix@" + SECRET).contains(SECRET));
+        assertFalse(LogRedaction.safeConnectionUrl("jdbc:postgresql://user:" + SECRET + "?password=x@db/q").contains(SECRET));
+        assertFalse(LogRedaction.withoutUserInfoOrQuery("redis://:" + SECRET + "?x@host/0").contains(SECRET));
+        assertFalse(LogRedaction.scrub("https://u:" + SECRET + "?token=x@host/p").contains(SECRET));
+        assertFalse(LogRedaction.safeConnectionUrl("jdbc:oracle:thin:user/ab//" + SECRET + "@db-host:1521:orcl").contains(SECRET));
     }
 
     @Test
@@ -232,10 +294,7 @@ public class UTestLogRedaction {
             assertTrue(jdbc, jdbc.endsWith("@db:5432/gor"));
             String redis = LogRedaction.withoutUserInfoOrQuery("redis://:" + pw + "@host:6379/0");
             assertFalse("url", redis.contains(SECRET));
-            if (!pw.contains("?") && !pw.contains("#")) {
-                // A '?' or '#' in the password starts the (redacted) query, so the host goes as well.
-                assertTrue(redis, redis.endsWith("@host:6379/0"));
-            }
+            assertTrue(redis, redis.endsWith("@host:6379/0"));
             assertFalse("text", LogRedaction.scrub("connect to s3://k:" + pw + "@bucket/x failed").contains(SECRET));
         }
         assertFalse(LogRedaction.withoutUserInfoOrQuery("redis://:p@" + SECRET + "@h1,h2/0").contains(SECRET));
@@ -248,6 +307,63 @@ public class UTestLogRedaction {
         assertFalse(LogRedaction.withoutUserInfoOrQuery("https://b/x#a@" + SECRET).contains(SECRET));
         String azure = "jdbc:postgresql://db:5432/q?user=admin@server&ssl=true";
         assertEquals(azure, LogRedaction.safeConnectionUrl(azure));
+    }
+
+    /**
+     * Every connection-string shape against passwords built from reserved characters, with the secret both after
+     * and before them: nothing of the secret may survive. Shapes that cannot hold a character unescaped skip it.
+     */
+    @Test
+    public void passwordMatrixLeavesNoSecret() {
+        String[][] templates = {
+                {"redis://:{P}@host:6379/0", ""},
+                {"s3://k:{P}@bucket/x.gorz", ""},
+                {"jdbc:postgresql://u:{P}@db:5432/gor", ""},
+                {"jdbc:oracle:thin:u/{P}@db:1521:orcl", ""},
+                {"jdbc:oracle:thin:u/{P}@//db:1521/svc", ""},
+                {"jdbc:postgresql://db/gor?user=u&password={P}&ssl=true", "&"},
+                {"jdbc:postgresql://db/gor?password={P}", "&"},
+                {"jdbc:postgresql://db/gor?user=u&sslpassword={P}&password=x", "&"},
+                {"jdbc:sqlserver://db;user=u;password={P};encrypt=true", ";&"},
+                {"a://h1/x,https://u:{P}@h2/y", ""},
+                {"failed to open s3://k:{P}@bucket/x.gorz: denied", ""},
+        };
+        java.util.List<String> passwords = new java.util.ArrayList<>();
+        for (char c : "/?#@:;&=".toCharArray()) {
+            for (String prefix : new String[] {"", "pa", "123", "2024/"}) {
+                passwords.add(prefix + c + SECRET);
+                passwords.add(SECRET + c + prefix + "z");
+            }
+        }
+        passwords.add("a/b?c#d@e:f;g=" + SECRET);
+        passwords.add("1:2/" + SECRET);
+        for (String[] template : templates) {
+            for (String password : passwords) {
+                if (password.chars().anyMatch(ch -> template[1].indexOf(ch) >= 0)) {
+                    continue;
+                }
+                String text = template[0].replace("{P}", password);
+                String shape = template[0] + " with " + password.replace(SECRET, "<S>");
+                assertFalse("safeConnectionUrl: " + shape, LogRedaction.safeConnectionUrl(text).contains(SECRET));
+                assertFalse("scrub: " + shape, LogRedaction.scrub(text).contains(SECRET));
+                if (!template[0].contains(";password=") && !template[0].contains("password={P}")) {
+                    assertFalse("withoutUserInfoOrQuery: " + shape,
+                            LogRedaction.withoutUserInfoOrQuery(text).contains(SECRET));
+                }
+            }
+        }
+    }
+
+    @Test
+    public void plainValuesAreKept() {
+        for (String text : new String[] {"s3://bkt/sample@v2/x.gorz", "s3://bucket/users/john@example.com/file.gor",
+                "file:///home/a@b/x.gor", "https://host/path/x.gorz", "/mnt/data/a@b/x.gor", "gor #dbsnp# | top 10"}) {
+            assertEquals(text, LogRedaction.withoutUserInfoOrQuery(text));
+            assertEquals(text, LogRedaction.scrub(text));
+        }
+        String azure = "jdbc:postgresql://db:5432/q?user=admin@server&ssl=true";
+        assertEquals(azure, LogRedaction.safeConnectionUrl(azure));
+        assertEquals("jdbc:postgresql://db:5432/gor", LogRedaction.safeConnectionUrl("jdbc:postgresql://db:5432/gor"));
     }
 
     @Test

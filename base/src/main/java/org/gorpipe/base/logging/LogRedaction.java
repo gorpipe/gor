@@ -36,26 +36,25 @@ public final class LogRedaction {
 
     public static final String REDACTED = "<redacted>";
 
-    // scheme://user[:password]@host -> scheme://<redacted>@host
-    // Scheme length is bounded and quantifiers are possessive so matching stays linear on any input.
-    private static final Pattern URL_USERINFO = Pattern.compile("(?i)\\b([a-z][a-z0-9+.\\-]{0,30}+://)[^/@\\s?#]++@");
-    // ?query or #fragment of a URL with a scheme, up to whitespace or a quote.
-    private static final Pattern URL_QUERY = Pattern.compile("(?i)(\\b[a-z][a-z0-9+.\\-]{0,30}+://[^\\s?#'\"]*+)[?#][^\\s'\"]*+");
-    // password=..., pwd=..., secret=..., token=... parameters (JDBC and other connection strings).
+    // password=..., pwd=..., secret=..., token=... parameters (JDBC and other connection strings). Names that contain
+    // password/passwd/pwd (sslpassword, trustStorePassword, password1) count too.
     private static final Pattern SECRET_PARAM = Pattern.compile(
-            "(?i)\\b((?:password|passwd|pwd|secret|token|access_token|accesstoken|sig|signature|x-amz-signature|x-amz-security-token)=)(?:'[^']*+'|\"[^\"]*+\"|['\"][^\\s;&]*+|[^;&\\s'\"]++)");
+            "(?i)\\b((?:[a-z0-9_]{0,40}(?:password|passwd|pwd)[a-z0-9_]{0,10}|secret|token|access_token|accesstoken|sig|signature|x-amz-signature|x-amz-security-token)=)"
+                    + "('[^']*+'|\"[^\"]*+\"|['\"][^\\s;&]*+|[^;&\\s'\"]++)");
     // Passwords in connection URLs: up to '&' in a query string (so a ';' inside the password is covered), or a
     // {braced} value or up to ';' in ';'-separated parameters (SQL Server style).
-    private static final Pattern QUERY_PASSWORD = Pattern.compile("(?i)([?&](?:password|passwd|pwd)=)[^&\\s]*+");
+    private static final Pattern QUERY_PASSWORD =
+            Pattern.compile("(?i)([?&][a-z0-9_]{0,40}(?:password|passwd|pwd)[a-z0-9_]{0,10}=)([^&\\s]*+)");
     private static final Pattern SEMICOLON_PASSWORD =
-            Pattern.compile("(?i)(;(?:password|passwd|pwd)=)(?:\\{[^}]*+}|[^;\\s]*+)");
+            Pattern.compile("(?i)(;[a-z0-9_]{0,40}(?:password|passwd|pwd)[a-z0-9_]{0,10}=)(\\{[^}]*+}|[^;\\s]*+)");
     // cred_bundle=<base64>, up to the next ||| separator, whitespace or quote.
-    private static final Pattern CRED_BUNDLE = Pattern.compile("(cred_bundle=)[^|\\s'\"]*");
+    private static final Pattern CRED_BUNDLE = Pattern.compile("(cred_bundle=)([^|\\s'\"]*+)");
     // JSON fields holding tokens or secrets, e.g. "access-token": "...".
     private static final Pattern JSON_SECRET = Pattern.compile(
-            "(?i)(\"[a-z_\\-]*(?:token|secret|password|passwd|private[_\\-]?key|api[_\\-]?key|access[_\\-]?key)[a-z_\\-]*\"\\s*:\\s*\")[^\"]*(\")");
-    // Session keys quoted by GorAuthFactory: "Session key (<key>)".
-    private static final Pattern SESSION_KEY_IN_PARENS = Pattern.compile("(?i)(session key \\()[^)]*(\\))");
+            "(?i)(\"[a-z_\\-]*(?:token|secret|password|passwd|private[_\\-]?key|api[_\\-]?key|access[_\\-]?key)[a-z_\\-]*\"\\s*:\\s*\")([^\"]*+)(\")");
+    // Session keys quoted by GorAuthFactory: "Session key (<key>)". An unclosed one runs to the end, so a match
+    // never fails (which would make repeated openings quadratic).
+    private static final Pattern SESSION_KEY_IN_PARENS = Pattern.compile("(?i)(session key \\()([^)]*+)(\\)?)");
 
     // Where an authority (and so possibly user info) starts: after scheme:// or after Oracle's jdbc:oracle:thin:.
     private static final Pattern URL_SCHEME = Pattern.compile("(?i)\\b[a-z][a-z0-9+.\\-]{0,30}+://");
@@ -69,55 +68,146 @@ public final class LogRedaction {
     private LogRedaction() {
     }
 
-    /**
-     * Replace the user info of every URL (or Oracle thin connect string) in {@code text}. The password may hold
-     * '/', '?', '#' or '@', so the user info runs to the last '@' in the URL token that is followed by a host.
-     */
-    private static String stripUserInfo(String text, Pattern authorityStart) {
-        Matcher start = authorityStart.matcher(text);
-        Matcher end = USERINFO_END.matcher(text);
-        StringBuilder out = null;
-        int copied = 0;
-        while (start.find()) {
-            int from = start.end();
-            if (from < copied) {
-                continue;
-            }
-            int tokenEnd = from;
-            while (tokenEnd < text.length() && !Character.isWhitespace(text.charAt(tokenEnd))
-                    && text.charAt(tokenEnd) != '\'' && text.charAt(tokenEnd) != '"') {
-                tokenEnd++;
-            }
-            end.region(from, tokenEnd);
-            int at = -1;
-            while (end.find()) {
-                at = end.start();
-            }
-            if (at >= from) {
-                if (out == null) {
-                    out = new StringBuilder(text.length());
-                }
-                out.append(text, copied, from).append(REDACTED);
-                copied = at;
+    /** Character ranges [start, end) of a text to replace with {@link #REDACTED}. */
+    private static final class Spans {
+        private final java.util.List<int[]> spans = new java.util.ArrayList<>();
+
+        void add(int start, int end) {
+            if (start < end) {
+                spans.add(new int[] {start, end});
             }
         }
-        return out == null ? text : out.append(text, copied, text.length()).toString();
+
+        void addGroups(Pattern pattern, String text, int group) {
+            Matcher m = pattern.matcher(text);
+            while (m.find()) {
+                add(m.start(group), m.end(group));
+            }
+        }
+
+        String apply(String text) {
+            if (spans.isEmpty()) {
+                return text;
+            }
+            spans.sort(java.util.Comparator.comparingInt(s -> s[0]));
+            StringBuilder out = new StringBuilder(text.length());
+            int copied = 0;
+            for (int[] span : spans) {
+                if (span[1] <= copied) {
+                    continue;
+                }
+                if (span[0] >= copied) {
+                    out.append(text, copied, span[0]).append(REDACTED);
+                }
+                copied = span[1];
+            }
+            return out.append(text, copied, text.length()).toString();
+        }
+    }
+
+    private static int tokenEnd(String text, int from) {
+        int end = from;
+        while (end < text.length() && !Character.isWhitespace(text.charAt(end))
+                && text.charAt(end) != '\'' && text.charAt(end) != '"') {
+            end++;
+        }
+        return end;
+    }
+
+    private static int indexOfAny(String text, String chars, int from, int to) {
+        for (int i = from; i < to; i++) {
+            if (chars.indexOf(text.charAt(i)) >= 0) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     /**
-     * Remove user info, query string and fragment from every URL in {@code text}. Text without a URL is returned
-     * unchanged, so this is safe to call on plain file paths.
+     * The '@' that ends the user info of the authority in [from, to), or -1. The password may hold '/', '?', '#'
+     * or '@', so it is the last '@' followed by a host, preferably one before the first '?' or '#'. An '@' after
+     * the first '/' only counts when the text before that '/' holds a ':' (user:password; a host:port is redacted
+     * too, as a password may be all digits), so object paths such as s3://bucket/a@b/x are left alone. In Oracle's user/password@host form ({@code oracle}) the '/'
+     * separates user and password, so it does not end the authority.
+     */
+    private static int userInfoEnd(String text, int from, int to, Matcher hostAt, boolean oracle) {
+        int firstAt = indexOfAny(text, "@", from, to);
+        if (firstAt < 0) {
+            return -1;
+        }
+        int firstSlash = indexOfAny(text, "/", from, to);
+        if (!oracle && firstSlash >= 0 && firstSlash < firstAt && indexOfAny(text, ":", from, firstSlash) < 0) {
+            return -1;
+        }
+        int firstQuery = indexOfAny(text, "?#", from, to);
+        int last = -1;
+        int lastBeforeQuery = -1;
+        hostAt.region(firstAt, to);
+        while (hostAt.find()) {
+            last = hostAt.start();
+            if (firstQuery < 0 || last < firstQuery) {
+                lastBeforeQuery = last;
+            }
+        }
+        if (lastBeforeQuery >= 0) {
+            return lastBeforeQuery;
+        }
+        if (last >= 0) {
+            return last;
+        }
+        // No '@' followed by a recognisable host: fall back to the first '@' of the authority.
+        int authorityEnd = indexOfAny(text, oracle ? "?#" : "/?#", from, to);
+        return authorityEnd < 0 || firstAt < authorityEnd ? firstAt : -1;
+    }
+
+
+    /**
+     * Add the user info (and, with {@code query}, the query string and fragment) of every URL in {@code text} that
+     * starts after a match of {@code authorityStart}. Each URL token is scanned once, so this is linear in the text.
+     */
+    private static void addUrlSpans(Spans spans, String text, Pattern authorityStart, boolean query) {
+        Matcher start = authorityStart.matcher(text);
+        Matcher next = authorityStart.matcher(text).useTransparentBounds(true);
+        Matcher hostAt = USERINFO_END.matcher(text);
+        int from = 0;
+        int currentTokenEnd = -1;
+        while (from < text.length() && start.find(from)) {
+            int authority = start.end();
+            if (authority >= currentTokenEnd) {
+                // Computed once per token, not once per URL in it.
+                currentTokenEnd = tokenEnd(text, authority);
+            }
+            int end = currentTokenEnd;
+            // Several URLs in one token (a://x,b://u:p@h): each ends where the next one starts.
+            next.region(authority, end);
+            if (next.find()) {
+                end = next.start();
+            }
+            int at = userInfoEnd(text, authority, end, hostAt, authorityStart == ORACLE_THIN);
+            spans.add(authority, at);
+            if (query) {
+                int q = indexOfAny(text, "?#", Math.max(authority, at + 1), end);
+                if (q >= 0) {
+                    spans.add(q + 1, end);
+                }
+            }
+            from = end > authority ? end : authority;
+        }
+    }
+
+    /**
+     * Remove user info, query string and fragment from every URL in {@code text} (and the user/password of an
+     * Oracle thin connect string). Text without a URL is returned unchanged, so this is safe to call on plain file
+     * paths.
      */
     public static String withoutUserInfoOrQuery(String text) {
-        if (text == null || !text.contains("://")) {
+        if (text == null || (!text.contains("://") && !text.contains(":thin:"))) {
             return text;
         }
-        // Query and fragment first: an '@' in a query value (?sig=a@b) must not be taken for the end of user info.
-        // A password holding '?' or '#' then loses the host as well, which is still safe.
-        String result = URL_QUERY.matcher(text).replaceAll("$1?" + REDACTED);
-        result = stripUserInfo(result, URL_SCHEME);
-        // Fallback for user info the host rule does not recognise (e.g. an unusual host): up to the first '@'.
-        return URL_USERINFO.matcher(result).replaceAll("$1" + REDACTED + "@");
+        Spans spans = new Spans();
+        addUrlSpans(spans, text, URL_SCHEME, true);
+        addUrlSpans(spans, text, ORACLE_THIN, false);
+        return spans.apply(text);
     }
 
     /**
@@ -128,14 +218,15 @@ public final class LogRedaction {
         if (text == null) {
             return null;
         }
-        // Password parameters first: an '@' inside one (?password=a@b) must not be taken for the end of user info.
-        String result = QUERY_PASSWORD.matcher(text).replaceAll("$1" + REDACTED);
-        result = SEMICOLON_PASSWORD.matcher(result).replaceAll("$1" + REDACTED);
-        result = SECRET_PARAM.matcher(result).replaceAll("$1" + REDACTED);
-        result = stripUserInfo(stripUserInfo(result, URL_SCHEME), ORACLE_THIN);
-        result = URL_USERINFO.matcher(result).replaceAll("$1" + REDACTED + "@");
-        // jdbc:oracle:thin:user/password@host (fallback)
-        return result.replaceAll("(?i)(:thin:)[^@/\\s]*+/[^@\\s]*+@", "$1" + REDACTED + "@");
+        // All spans are found on the original text and redacted together, so neither an '@' inside a password
+        // parameter nor a password parameter inside the user info can hide part of the other.
+        Spans spans = new Spans();
+        addUrlSpans(spans, text, URL_SCHEME, false);
+        addUrlSpans(spans, text, ORACLE_THIN, false);
+        spans.addGroups(QUERY_PASSWORD, text, 2);
+        spans.addGroups(SEMICOLON_PASSWORD, text, 2);
+        spans.addGroups(SECRET_PARAM, text, 2);
+        return spans.apply(text);
     }
 
     /**
@@ -146,16 +237,23 @@ public final class LogRedaction {
         if (text == null || !mayHoldSecret(text)) {
             return text;
         }
-        String result = CRED_BUNDLE.matcher(text).replaceAll("$1" + REDACTED);
-        result = JSON_SECRET.matcher(result).replaceAll("$1" + REDACTED + "$2");
-        result = SESSION_KEY_IN_PARENS.matcher(result).replaceAll("$1" + REDACTED + "$2");
-        result = SECRET_PARAM.matcher(result).replaceAll("$1" + REDACTED);
-        return withoutUserInfoOrQuery(result);
+        // Every span is found on the original text and redacted together, so no rule can hide part of a secret
+        // from another (e.g. user info swallowing "password=" before the parameter rule sees it).
+        Spans spans = new Spans();
+        if (text.contains("://") || text.contains(":thin:")) {
+            addUrlSpans(spans, text, URL_SCHEME, true);
+            addUrlSpans(spans, text, ORACLE_THIN, false);
+        }
+        spans.addGroups(CRED_BUNDLE, text, 2);
+        spans.addGroups(JSON_SECRET, text, 2);
+        spans.addGroups(SESSION_KEY_IN_PARENS, text, 2);
+        spans.addGroups(SECRET_PARAM, text, 2);
+        return spans.apply(text);
     }
 
     private static boolean mayHoldSecret(String text) {
         // Cheap check so the regexes only run on text that can match one of them.
-        return text.indexOf('=') >= 0 || text.contains("://") || text.indexOf('"') >= 0
+        return text.indexOf('=') >= 0 || text.contains("://") || text.contains(":thin:") || text.indexOf('"') >= 0
                 || text.toLowerCase(java.util.Locale.ROOT).contains("session key (");
     }
 
@@ -191,7 +289,7 @@ public final class LogRedaction {
         }
         if (!MESSAGE_ONLY.contains(t.getClass())) {
             // Wrappers that hold only a message and a cause are rebuilt around the redacted cause.
-            Throwable wrapper = redactedCause != cause ? wrapperOf(t, redactedMessage, redactedCause) : null;
+            Throwable wrapper = wrapperOf(t, redactedMessage, redactedCause);
             if (wrapper == null) {
                 return t;
             }
