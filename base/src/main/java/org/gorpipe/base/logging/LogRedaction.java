@@ -37,16 +37,16 @@ public final class LogRedaction {
     public static final String REDACTED = "<redacted>";
 
     // password=..., pwd=..., secret=..., token=... parameters (JDBC and other connection strings). Names that contain
-    // password/passwd/pwd (sslpassword, trustStorePassword, password1) count too.
+    // password/passwd/pwd (sslpassword, trustStorePassword, password1) count too, with '.' or '-' in the name (oracle.net.wallet_password, ssl-password).
     private static final Pattern SECRET_PARAM = Pattern.compile(
-            "(?i)\\b((?:[a-z0-9_]{0,40}(?:password|passwd|pwd)[a-z0-9_]{0,10}|secret|token|access_token|accesstoken|sig|signature|x-amz-signature|x-amz-security-token)=)"
+            "(?i)\\b((?:[a-z0-9_.\\-]{0,60}(?:password|passwd|pwd)[a-z0-9_.\\-]{0,10}|secret|token|access_token|accesstoken|sig|signature|x-amz-signature|x-amz-security-token)=)"
                     + "('[^']*+'|\"[^\"]*+\"|['\"][^\\s;&]*+|[^;&\\s'\"]++)");
     // Passwords in connection URLs: up to '&' in a query string (so a ';' inside the password is covered), or a
     // {braced} value or up to ';' in ';'-separated parameters (SQL Server style).
     private static final Pattern QUERY_PASSWORD =
-            Pattern.compile("(?i)([?&][a-z0-9_]{0,40}(?:password|passwd|pwd)[a-z0-9_]{0,10}=)([^&\\s]*+)");
+            Pattern.compile("(?i)([?&][a-z0-9_.\\-]{0,60}(?:password|passwd|pwd)[a-z0-9_.\\-]{0,10}=)([^&\\s]*+)");
     private static final Pattern SEMICOLON_PASSWORD =
-            Pattern.compile("(?i)(;[a-z0-9_]{0,40}(?:password|passwd|pwd)[a-z0-9_]{0,10}=)(\\{[^}]*+}|[^;\\s]*+)");
+            Pattern.compile("(?i)(;[a-z0-9_.\\-]{0,60}(?:password|passwd|pwd)[a-z0-9_.\\-]{0,10}=)(\\{[^}]*+}|[^;\\s]*+)");
     // cred_bundle=<base64>, up to the next ||| separator, whitespace or quote.
     private static final Pattern CRED_BUNDLE = Pattern.compile("(cred_bundle=)([^|\\s'\"]*+)");
     // JSON fields holding tokens or secrets, e.g. "access-token": "...".
@@ -178,17 +178,27 @@ public final class LogRedaction {
                 currentTokenEnd = tokenEnd(text, authority);
             }
             int end = currentTokenEnd;
-            // Several URLs in one token (a://x,b://u:p@h): each ends where the next one starts.
+            // Several URLs in one token (a://h/x,b://u:p@h): each ends where the next one starts. A scheme-like
+            // match with no '/', '?' or '#' before it is still in this authority (a password such as p://x).
             next.region(authority, end);
-            if (next.find()) {
-                end = next.start();
+            int checked = authority;
+            while (next.find()) {
+                if (indexOfAny(text, "/?#", checked, next.start()) >= 0) {
+                    end = next.start();
+                    break;
+                }
+                checked = next.end();     // past the skipped match's own "//"
             }
             int at = userInfoEnd(text, authority, end, hostAt, authorityStart == ORACLE_THIN);
             spans.add(authority, at);
             if (query) {
-                int q = indexOfAny(text, "?#", Math.max(authority, at + 1), end);
+                // From the first '?' or '#' of the URL, even one inside what was taken for user info: whether it
+                // starts the query or is part of a password can not be told, so both are redacted.
+                int q = indexOfAny(text, "?#", authority, end);
                 if (q >= 0) {
-                    spans.add(q + 1, end);
+                    // The query runs to the end of the token: a URL inside a query value is part of it.
+                    spans.add(q + 1, currentTokenEnd);
+                    end = currentTokenEnd;
                 }
             }
             from = end > authority ? end : authority;

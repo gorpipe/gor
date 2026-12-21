@@ -253,6 +253,7 @@ public class UTestLogRedaction {
         assertEquals("https://<redacted>@host/p?<redacted>",
                 LogRedaction.withoutUserInfoOrQuery("https://u:" + SECRET + "@host/p?x=john@example.com"));
         assertEquals("https://b/x?<redacted>", LogRedaction.withoutUserInfoOrQuery("https://b/x?sig=a@" + SECRET));
+        assertEquals("https://<redacted>@host/x", LogRedaction.scrub("https://u:p://" + SECRET + "@host/x"));
     }
 
     @Test
@@ -294,7 +295,10 @@ public class UTestLogRedaction {
             assertTrue(jdbc, jdbc.endsWith("@db:5432/gor"));
             String redis = LogRedaction.withoutUserInfoOrQuery("redis://:" + pw + "@host:6379/0");
             assertFalse("url", redis.contains(SECRET));
-            assertTrue(redis, redis.endsWith("@host:6379/0"));
+            if (!pw.contains("?") && !pw.contains("#")) {
+                // A '?' or '#' in the password may be the query start, so the rest goes as well.
+                assertTrue(redis, redis.endsWith("@host:6379/0"));
+            }
             assertFalse("text", LogRedaction.scrub("connect to s3://k:" + pw + "@bucket/x failed").contains(SECRET));
         }
         assertFalse(LogRedaction.withoutUserInfoOrQuery("redis://:p@" + SECRET + "@h1,h2/0").contains(SECRET));
@@ -326,6 +330,11 @@ public class UTestLogRedaction {
                 {"jdbc:postgresql://db/gor?user=u&sslpassword={P}&password=x", "&"},
                 {"jdbc:sqlserver://db;user=u;password={P};encrypt=true", ";&"},
                 {"a://h1/x,https://u:{P}@h2/y", ""},
+                {"a://h1,https://u:{P}@h2/y", ""},
+                {"jdbc:oracle:thin:@tcps://db:1522/svc?oracle.net.wallet_password={P}", "&"},
+                {"jdbc:postgresql://db/gor?user=u&javax.net.ssl.trustStorePassword={P}", "&"},
+                {"jdbc:mysql://db/gor?ssl-password={P}", "&"},
+                {"jdbc:sqlserver://db;user=u;key-store.password={P};encrypt=true", ";&"},
                 {"failed to open s3://k:{P}@bucket/x.gorz: denied", ""},
         };
         java.util.List<String> passwords = new java.util.ArrayList<>();
@@ -337,6 +346,9 @@ public class UTestLogRedaction {
         }
         passwords.add("a/b?c#d@e:f;g=" + SECRET);
         passwords.add("1:2/" + SECRET);
+        passwords.add("p://" + SECRET);
+        passwords.add(SECRET + "://x");
+        passwords.add("u:p://" + SECRET + "/y");
         for (String[] template : templates) {
             for (String password : passwords) {
                 if (password.chars().anyMatch(ch -> template[1].indexOf(ch) >= 0)) {
