@@ -108,7 +108,7 @@ public final class LogRedaction {
      * Remove user info, query string and fragment from every URL in {@code text}. Text without a URL is returned
      * unchanged, so this is safe to call on plain file paths.
      */
-    public static String url(String text) {
+    public static String withoutUserInfoOrQuery(String text) {
         if (text == null || !text.contains("://")) {
             return text;
         }
@@ -124,7 +124,7 @@ public final class LogRedaction {
      * Remove user info and password-like parameters from a JDBC or other connection URL, keeping the host,
      * database and non-secret parameters.
      */
-    public static String connectionUrl(String text) {
+    public static String safeConnectionUrl(String text) {
         if (text == null) {
             return null;
         }
@@ -142,7 +142,7 @@ public final class LogRedaction {
      * Redact credentials, tokens and secret parameters from free text such as an exception message or a query.
      * Use for text that may quote a security context, session key or URL.
      */
-    public static String text(String text) {
+    public static String scrub(String text) {
         if (text == null || !mayHoldSecret(text)) {
             return text;
         }
@@ -150,7 +150,7 @@ public final class LogRedaction {
         result = JSON_SECRET.matcher(result).replaceAll("$1" + REDACTED + "$2");
         result = SESSION_KEY_IN_PARENS.matcher(result).replaceAll("$1" + REDACTED + "$2");
         result = SECRET_PARAM.matcher(result).replaceAll("$1" + REDACTED);
-        return url(result);
+        return withoutUserInfoOrQuery(result);
     }
 
     private static boolean mayHoldSecret(String text) {
@@ -174,18 +174,18 @@ public final class LogRedaction {
      * replaced, by a copy of the same class with the same stack trace; any other throwable is kept as is, with its
      * original cause, so redaction never changes how callers handle a failure.
      */
-    public static Throwable redact(Throwable t) {
-        return redact(t, 0);
+    public static Throwable scrubKeepingType(Throwable t) {
+        return scrubKeepingType(t, 0);
     }
 
-    private static Throwable redact(Throwable t, int depth) {
+    private static Throwable scrubKeepingType(Throwable t, int depth) {
         if (t == null || depth > 20) {
             return t;
         }
         Throwable cause = t.getCause() == t ? null : t.getCause();
-        Throwable redactedCause = redact(cause, depth + 1);
+        Throwable redactedCause = scrubKeepingType(cause, depth + 1);
         String message = t.getMessage();
-        String redactedMessage = text(message);
+        String redactedMessage = scrub(message);
         if (redactedCause == cause && java.util.Objects.equals(message, redactedMessage)) {
             return t;
         }
@@ -197,7 +197,7 @@ public final class LogRedaction {
             }
             wrapper.setStackTrace(t.getStackTrace());
             for (Throwable s : t.getSuppressed()) {
-                wrapper.addSuppressed(redact(s, depth + 1));
+                wrapper.addSuppressed(scrubKeepingType(s, depth + 1));
             }
             return wrapper;
         }
@@ -211,7 +211,7 @@ public final class LogRedaction {
         }
         copy.setStackTrace(t.getStackTrace());
         for (Throwable s : t.getSuppressed()) {
-            copy.addSuppressed(redact(s, depth + 1));
+            copy.addSuppressed(scrubKeepingType(s, depth + 1));
         }
         return copy;
     }
@@ -245,27 +245,27 @@ public final class LogRedaction {
 
     /**
      * For logging only: {@code t} with every message in its chain redacted, whatever the throwable types. Unlike
-     * {@link #redact(Throwable)} the result may change types (a throwable that needs redacting becomes a
+     * {@link #scrubKeepingType(Throwable)} the result may change types (a throwable that needs redacting becomes a
      * RuntimeException whose message starts with the original class name, with the original stack trace), so
      * never throw it or hand it to code that inspects causes. Returns {@code t} itself when nothing needs redacting.
      */
-    public static Throwable forLog(Throwable t) {
-        return forLog(t, 0);
+    public static Throwable scrubbed(Throwable t) {
+        return scrubbed(t, 0);
     }
 
-    private static Throwable forLog(Throwable t, int depth) {
+    private static Throwable scrubbed(Throwable t, int depth) {
         if (t == null || depth > 20) {
             return t;
         }
         Throwable cause = t.getCause() == t ? null : t.getCause();
-        Throwable loggedCause = forLog(cause, depth + 1);
+        Throwable loggedCause = scrubbed(cause, depth + 1);
         String message = t.getMessage();
-        String redactedMessage = text(message);
+        String redactedMessage = scrub(message);
         boolean suppressedChanged = false;
         Throwable[] suppressed = t.getSuppressed();
         Throwable[] loggedSuppressed = new Throwable[suppressed.length];
         for (int i = 0; i < suppressed.length; i++) {
-            loggedSuppressed[i] = forLog(suppressed[i], depth + 1);
+            loggedSuppressed[i] = scrubbed(suppressed[i], depth + 1);
             suppressedChanged |= loggedSuppressed[i] != suppressed[i];
         }
         if (loggedCause == cause && !suppressedChanged && java.util.Objects.equals(message, redactedMessage)) {
@@ -292,7 +292,7 @@ public final class LogRedaction {
     /**
      * Describe a secret value without revealing it: whether it is set and its length.
      */
-    public static String describe(String secret) {
+    public static String describeSecret(String secret) {
         return secret == null ? "null" : REDACTED + "(" + secret.length() + " chars)";
     }
 }

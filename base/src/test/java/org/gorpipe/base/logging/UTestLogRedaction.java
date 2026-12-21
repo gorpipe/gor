@@ -31,55 +31,55 @@ public class UTestLogRedaction {
     private static final String SECRET = "s3cr3tSENTINEL";
 
     @Test
-    public void urlRemovesUserInfoQueryAndFragment() {
-        assertEquals("https://<redacted>@host:5432/db", LogRedaction.url("https://user:" + SECRET + "@host:5432/db"));
+    public void withoutUserInfoOrQueryRemovesUserInfoQueryAndFragment() {
+        assertEquals("https://<redacted>@host:5432/db", LogRedaction.withoutUserInfoOrQuery("https://user:" + SECRET + "@host:5432/db"));
         assertEquals("https://bucket.s3.amazonaws.com/a/b.gorz?<redacted>",
-                LogRedaction.url("https://bucket.s3.amazonaws.com/a/b.gorz?X-Amz-Signature=" + SECRET + "&X-Amz-Expires=60"));
-        assertEquals("redis://<redacted>@redis:6379", LogRedaction.url("redis://:" + SECRET + "@redis:6379"));
+                LogRedaction.withoutUserInfoOrQuery("https://bucket.s3.amazonaws.com/a/b.gorz?X-Amz-Signature=" + SECRET + "&X-Amz-Expires=60"));
+        assertEquals("redis://<redacted>@redis:6379", LogRedaction.withoutUserInfoOrQuery("redis://:" + SECRET + "@redis:6379"));
     }
 
     @Test
-    public void urlKeepsPlainPathsAndUrlsWithoutSecrets() {
-        assertEquals("/mnt/data/file.gorz", LogRedaction.url("/mnt/data/file.gorz"));
-        assertEquals("s3://bucket/path/file.gorz", LogRedaction.url("s3://bucket/path/file.gorz"));
-        assertEquals("Reading s3://bucket/x.gor failed", LogRedaction.url("Reading s3://bucket/x.gor failed"));
-        assertNull(LogRedaction.url(null));
+    public void withoutUserInfoOrQueryKeepsPlainPathsAndUrlsWithoutSecrets() {
+        assertEquals("/mnt/data/file.gorz", LogRedaction.withoutUserInfoOrQuery("/mnt/data/file.gorz"));
+        assertEquals("s3://bucket/path/file.gorz", LogRedaction.withoutUserInfoOrQuery("s3://bucket/path/file.gorz"));
+        assertEquals("Reading s3://bucket/x.gor failed", LogRedaction.withoutUserInfoOrQuery("Reading s3://bucket/x.gor failed"));
+        assertNull(LogRedaction.withoutUserInfoOrQuery(null));
     }
 
     @Test
-    public void urlRedactsEveryUrlInText() {
-        String redacted = LogRedaction.url("from https://a/x?sig=" + SECRET + " to https://u:" + SECRET + "@b/y");
+    public void withoutUserInfoOrQueryRedactsEveryUrlInText() {
+        String redacted = LogRedaction.withoutUserInfoOrQuery("from https://a/x?sig=" + SECRET + " to https://u:" + SECRET + "@b/y");
         assertFalse(redacted.contains(SECRET));
         assertTrue(redacted.contains("https://a/x?<redacted>"));
         assertTrue(redacted.contains("https://<redacted>@b/y"));
     }
 
     @Test
-    public void connectionUrlRedactsPasswords() {
+    public void safeConnectionUrlRedactsPasswords() {
         assertEquals("jdbc:postgresql://db:5432/gor?user=gor&password=<redacted>&ssl=true",
-                LogRedaction.connectionUrl("jdbc:postgresql://db:5432/gor?user=gor&password=" + SECRET + "&ssl=true"));
+                LogRedaction.safeConnectionUrl("jdbc:postgresql://db:5432/gor?user=gor&password=" + SECRET + "&ssl=true"));
         assertEquals("jdbc:postgresql://<redacted>@db/gor",
-                LogRedaction.connectionUrl("jdbc:postgresql://gor:" + SECRET + "@db/gor"));
+                LogRedaction.safeConnectionUrl("jdbc:postgresql://gor:" + SECRET + "@db/gor"));
         assertEquals("jdbc:oracle:thin:<redacted>@db:1521/x",
-                LogRedaction.connectionUrl("jdbc:oracle:thin:gor/" + SECRET + "@db:1521/x"));
+                LogRedaction.safeConnectionUrl("jdbc:oracle:thin:gor/" + SECRET + "@db:1521/x"));
         assertEquals("jdbc:sqlserver://db;user=gor;password=<redacted>",
-                LogRedaction.connectionUrl("jdbc:sqlserver://db;user=gor;password=" + SECRET));
-        assertEquals("jdbc:postgresql://db:5432/gor", LogRedaction.connectionUrl("jdbc:postgresql://db:5432/gor"));
+                LogRedaction.safeConnectionUrl("jdbc:sqlserver://db;user=gor;password=" + SECRET));
+        assertEquals("jdbc:postgresql://db:5432/gor", LogRedaction.safeConnectionUrl("jdbc:postgresql://db:5432/gor"));
     }
 
     @Test
-    public void textRedactsCredentialBundlesTokensAndSessionKeys() {
+    public void scrubRedactsCredentialBundlesTokensAndSessionKeys() {
         String ctx = "dbscope=project_id#int#10|||cred_bundle=" + SECRET + "|||other=1";
-        assertEquals("dbscope=project_id#int#10|||cred_bundle=<redacted>|||other=1", LogRedaction.text(ctx));
+        assertEquals("dbscope=project_id#int#10|||cred_bundle=<redacted>|||other=1", LogRedaction.scrub(ctx));
 
         String json = "{\"type\":\"platform\",\"access-token\":\"" + SECRET + "\",\"user\":\"u\"}";
-        String redactedJson = LogRedaction.text(json);
+        String redactedJson = LogRedaction.scrub(json);
         assertFalse(redactedJson.contains(SECRET));
         assertTrue(redactedJson.contains("\"user\":\"u\""));
-        assertEquals("{\"lookup_key\":\"bucket\"}", LogRedaction.text("{\"lookup_key\":\"bucket\"}"));
+        assertEquals("{\"lookup_key\":\"bucket\"}", LogRedaction.scrub("{\"lookup_key\":\"bucket\"}"));
 
         String msg = "Error:  Session key (" + SECRET + ") contains invalid security policy";
-        assertEquals("Error:  Session key (<redacted>) contains invalid security policy", LogRedaction.text(msg));
+        assertEquals("Error:  Session key (<redacted>) contains invalid security policy", LogRedaction.scrub(msg));
     }
 
     @Test
@@ -142,21 +142,21 @@ public class UTestLogRedaction {
     }
 
     @Test
-    public void connectionUrlPasswordWithSeparatorsIsRedactedWhole() {
+    public void safeConnectionUrlPasswordWithSeparatorsIsRedactedWhole() {
         assertEquals("jdbc:postgresql://db/q?password=<redacted>",
-                LogRedaction.connectionUrl("jdbc:postgresql://db/q?password=prefix;" + SECRET));
+                LogRedaction.safeConnectionUrl("jdbc:postgresql://db/q?password=prefix;" + SECRET));
         assertEquals("jdbc:postgresql://db/q?user=u&password=<redacted>&ssl=true",
-                LogRedaction.connectionUrl("jdbc:postgresql://db/q?user=u&password=a;" + SECRET + "&ssl=true"));
+                LogRedaction.safeConnectionUrl("jdbc:postgresql://db/q?user=u&password=a;" + SECRET + "&ssl=true"));
         assertEquals("jdbc:sqlserver://db;user=u;password=<redacted>;encrypt=true",
-                LogRedaction.connectionUrl("jdbc:sqlserver://db;user=u;password={a;" + SECRET + "};encrypt=true"));
+                LogRedaction.safeConnectionUrl("jdbc:sqlserver://db;user=u;password={a;" + SECRET + "};encrypt=true"));
     }
 
     @Test(timeout = 2000)
     public void urlRegexesRunInLinearTime() {
         String attack = "ba".repeat(200_000) + "://";
-        LogRedaction.url(attack);
-        LogRedaction.text(attack);
-        LogRedaction.connectionUrl(attack);
+        LogRedaction.withoutUserInfoOrQuery(attack);
+        LogRedaction.scrub(attack);
+        LogRedaction.safeConnectionUrl(attack);
     }
 
     private static void assertChainHasNoSecret(String what, Throwable e) {
@@ -191,19 +191,19 @@ public class UTestLogRedaction {
     }
 
     @Test
-    public void forLogRedactsEveryThrowable() {
+    public void scrubbedRedactsEveryThrowable() {
         var sql = new java.sql.SQLTransientException("Connection to jdbc:postgresql://db/q?password=" + SECRET + " failed");
-        Throwable logged = LogRedaction.forLog(new RuntimeException("wrap", sql));
-        assertChainHasNoSecret("forLog", logged);
+        Throwable logged = LogRedaction.scrubbed(new RuntimeException("wrap", sql));
+        assertChainHasNoSecret("scrubbed", logged);
         assertTrue(logged.getCause().getMessage().startsWith(java.sql.SQLTransientException.class.getName()));
         assertArrayEquals(sql.getStackTrace(), logged.getCause().getStackTrace());
         var clean = new java.io.IOException("Connection refused");
-        assertSame(clean, LogRedaction.forLog(clean));
+        assertSame(clean, LogRedaction.scrubbed(clean));
     }
 
     @Test
     public void unclosedQuoteIsRedacted() {
-        assertFalse(LogRedaction.text("token='" + SECRET + " next").contains(SECRET));
+        assertFalse(LogRedaction.scrub("token='" + SECRET + " next").contains(SECRET));
     }
 
     @Test
@@ -211,7 +211,7 @@ public class UTestLogRedaction {
         java.util.Locale previous = java.util.Locale.getDefault();
         try {
             java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
-            assertFalse(LogRedaction.text("SESSION KEY (" + SECRET + ") is invalid").contains(SECRET));
+            assertFalse(LogRedaction.scrub("SESSION KEY (" + SECRET + ") is invalid").contains(SECRET));
         } finally {
             java.util.Locale.setDefault(previous);
         }
@@ -227,27 +227,27 @@ public class UTestLogRedaction {
     @Test
     public void userInfoWithReservedCharactersIsRedacted() {
         for (String pw : new String[] {"pa/" + SECRET, "pa@" + SECRET, "pa?" + SECRET, "pa#" + SECRET, "a/b?c@" + SECRET}) {
-            String jdbc = LogRedaction.connectionUrl("jdbc:postgresql://u:" + pw + "@db:5432/gor");
-            assertFalse("connectionUrl", jdbc.contains(SECRET));
+            String jdbc = LogRedaction.safeConnectionUrl("jdbc:postgresql://u:" + pw + "@db:5432/gor");
+            assertFalse("safeConnectionUrl", jdbc.contains(SECRET));
             assertTrue(jdbc, jdbc.endsWith("@db:5432/gor"));
-            String redis = LogRedaction.url("redis://:" + pw + "@host:6379/0");
+            String redis = LogRedaction.withoutUserInfoOrQuery("redis://:" + pw + "@host:6379/0");
             assertFalse("url", redis.contains(SECRET));
             if (!pw.contains("?") && !pw.contains("#")) {
                 // A '?' or '#' in the password starts the (redacted) query, so the host goes as well.
                 assertTrue(redis, redis.endsWith("@host:6379/0"));
             }
-            assertFalse("text", LogRedaction.text("connect to s3://k:" + pw + "@bucket/x failed").contains(SECRET));
+            assertFalse("text", LogRedaction.scrub("connect to s3://k:" + pw + "@bucket/x failed").contains(SECRET));
         }
-        assertFalse(LogRedaction.url("redis://:p@" + SECRET + "@h1,h2/0").contains(SECRET));
-        assertFalse(LogRedaction.connectionUrl("jdbc:oracle:thin:u/pa@" + SECRET + "@db:1521:orcl").contains(SECRET));
-        assertFalse(LogRedaction.connectionUrl("jdbc:oracle:thin:u/" + SECRET + "@//db:1521/svc").contains(SECRET));
-        String pq = LogRedaction.connectionUrl("jdbc:postgresql://db/q?password=prefix@" + SECRET);
+        assertFalse(LogRedaction.withoutUserInfoOrQuery("redis://:p@" + SECRET + "@h1,h2/0").contains(SECRET));
+        assertFalse(LogRedaction.safeConnectionUrl("jdbc:oracle:thin:u/pa@" + SECRET + "@db:1521:orcl").contains(SECRET));
+        assertFalse(LogRedaction.safeConnectionUrl("jdbc:oracle:thin:u/" + SECRET + "@//db:1521/svc").contains(SECRET));
+        String pq = LogRedaction.safeConnectionUrl("jdbc:postgresql://db/q?password=prefix@" + SECRET);
         assertFalse(pq, pq.contains(SECRET));
         assertTrue(pq, pq.startsWith("jdbc:postgresql://db/q?password="));
-        assertFalse(LogRedaction.url("https://b/x?sig=a@" + SECRET).contains(SECRET));
-        assertFalse(LogRedaction.url("https://b/x#a@" + SECRET).contains(SECRET));
+        assertFalse(LogRedaction.withoutUserInfoOrQuery("https://b/x?sig=a@" + SECRET).contains(SECRET));
+        assertFalse(LogRedaction.withoutUserInfoOrQuery("https://b/x#a@" + SECRET).contains(SECRET));
         String azure = "jdbc:postgresql://db:5432/q?user=admin@server&ssl=true";
-        assertEquals(azure, LogRedaction.connectionUrl(azure));
+        assertEquals(azure, LogRedaction.safeConnectionUrl(azure));
     }
 
     @Test
@@ -259,21 +259,21 @@ public class UTestLogRedaction {
 
     @Test
     public void secretParamsAreRedactedWithoutMangling() {
-        assertEquals("token=<redacted> next", LogRedaction.text("token='" + SECRET + "' next"));
-        assertEquals("password=<redacted>;x=1", LogRedaction.text("password=\"" + SECRET + "\";x=1"));
-        assertEquals("token= next", LogRedaction.text("token= next"));
+        assertEquals("token=<redacted> next", LogRedaction.scrub("token='" + SECRET + "' next"));
+        assertEquals("password=<redacted>;x=1", LogRedaction.scrub("password=\"" + SECRET + "\";x=1"));
+        assertEquals("token= next", LogRedaction.scrub("token= next"));
     }
 
     @Test
-    public void textLeavesOrdinaryMessagesAlone() {
+    public void scrubLeavesOrdinaryMessagesAlone() {
         String query = "gor x.gor | where x='a=b' and token_count > 2";
-        assertEquals(query, LogRedaction.text(query));
-        assertEquals("Column y not found", LogRedaction.text("Column y not found"));
+        assertEquals(query, LogRedaction.scrub(query));
+        assertEquals("Column y not found", LogRedaction.scrub("Column y not found"));
     }
 
     @Test
     public void describeHidesValue() {
-        assertEquals("<redacted>(14 chars)", LogRedaction.describe(SECRET));
-        assertEquals("null", LogRedaction.describe(null));
+        assertEquals("<redacted>(14 chars)", LogRedaction.describeSecret(SECRET));
+        assertEquals("null", LogRedaction.describeSecret(null));
     }
 }

@@ -54,6 +54,6 @@ public class GorPipeUtils {
 
 
     private static String redactedArgs(String[] args) {
-        return java.util.Arrays.stream(args).map(LogRedaction::text).collect(java.util.stream.Collectors.joining(" "));
+        return java.util.Arrays.stream(args).map(LogRedaction::scrub).collect(java.util.stream.Collectors.joining(" "));
     }
 }

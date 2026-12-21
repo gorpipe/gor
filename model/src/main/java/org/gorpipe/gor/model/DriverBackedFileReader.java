@@ -142,7 +142,7 @@ public class DriverBackedFileReader extends FileReader {
         if (dataSource != null) {
             validateAccess(dataSource);
         } else {
-            log.warn("No source found for {}", LogRedaction.url(sourceReference.getUrl()));
+            log.warn("No source found for {}", LogRedaction.withoutUserInfoOrQuery(sourceReference.getUrl()));
         }
         return dataSource;
     }
@@ -155,7 +155,7 @@ public class DriverBackedFileReader extends FileReader {
         if (dataSource != null) {
             validateAccess(dataSource);
         } else {
-            log.warn("No source found for {}", LogRedaction.url(sourceReference.getUrl()));
+            log.warn("No source found for {}", LogRedaction.withoutUserInfoOrQuery(sourceReference.getUrl()));
         }
         return dataSource;
     }

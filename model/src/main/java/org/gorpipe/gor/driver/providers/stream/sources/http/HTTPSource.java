@@ -109,7 +109,7 @@ public class HTTPSource implements StreamSource {
         } catch (IOException e) {
             throw GorResourceException.fromIOException(e, getPath()).retry();
         }
-        log.debug("HTTP request: {}", LogRedaction.url(getName()));
+        log.debug("HTTP request: {}", LogRedaction.withoutUserInfoOrQuery(getName()));
         if (range != null) {
             range = range.limitTo(length());
             if (range.isEmpty()) return new ByteArrayInputStream(new byte[0]);
@@ -160,7 +160,7 @@ public class HTTPSource implements StreamSource {
             HttpURLConnection urlc = null;
             try {
                 urlc = createBaseUrlConnection("HEAD");
-                log.debug("Reading source metadata from {} using HEAD", LogRedaction.url(String.valueOf(url)));
+                log.debug("Reading source metadata from {} using HEAD", LogRedaction.withoutUserInfoOrQuery(String.valueOf(url)));
                 urlc.setRequestMethod("HEAD");
                 urlc.connect();
                 int responseCode = urlc.getResponseCode();
@@ -307,7 +307,7 @@ public class HTTPSource implements StreamSource {
             try {
                 urlConnection.disconnect();
             } catch (Exception e) {
-                log.warn("Got exception in url connection disconnect on {}: {}", LogRedaction.url(String.valueOf(urlConnection)), LogRedaction.text(e.getMessage()));
+                log.warn("Got exception in url connection disconnect on {}: {}", LogRedaction.withoutUserInfoOrQuery(String.valueOf(urlConnection)), LogRedaction.scrub(e.getMessage()));
             }
         }
     }

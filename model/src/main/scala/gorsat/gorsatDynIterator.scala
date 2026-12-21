@@ -293,9 +293,9 @@ class DynamicRowSource(iteratorCommand : String, context: GorContext, fixHeader 
         header = headerFiles.getFormer
         setHeader(header)
         usedFiles = headerFiles.getLatter.toList
-        logger.debug(s"Header cache hit: ${LogRedaction.text(itCmd)} -> $header")
+        logger.debug(s"Header cache hit: ${LogRedaction.scrub(itCmd)} -> $header")
       } else {
-        logger.debug(s"Header cache miss: ${LogRedaction.text(itCmd)}")
+        logger.debug(s"Header cache miss: ${LogRedaction.scrub(itCmd)}")
 
         var headerItDyn: gorsatGorIterator = null
         headerItDyn = createGorIterator(context.createNestedContext(null, null, "getHeader"))

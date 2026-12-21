@@ -11,6 +11,6 @@ public record MdrUrlsResultItem(String document_id, String file_name, String url
     public String toString() {
         // The url can be presigned: never print its query string.
         return "MdrUrlsResultItem[document_id=" + document_id + ", file_name=" + file_name + ", url="
-                + LogRedaction.url(url) + ", grouped=" + grouped + "]";
+                + LogRedaction.withoutUserInfoOrQuery(url) + ", grouped=" + grouped + "]";
     }
 }

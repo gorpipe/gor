@@ -31,7 +31,7 @@ public abstract class GorException extends RuntimeException {
 
     protected GorException(String message, Throwable cause) {
         // Messages and causes are logged and returned to clients: redact credentials, session keys and signed URLs.
-        super(LogRedaction.text(message), LogRedaction.redact(cause));
+        super(LogRedaction.scrub(message), LogRedaction.scrubKeepingType(cause));
     }
 
     public void setRequestID(String requestID) {

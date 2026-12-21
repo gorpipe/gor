@@ -237,7 +237,7 @@ public class DbConnection {
                     return false;
                 }
             }
-            throw new GorResourceException("Error checking if table exists. Testing table/view: ", LogRedaction.connectionUrl(url) + " - "+ tableName, e);
+            throw new GorResourceException("Error checking if table exists. Testing table/view: ", LogRedaction.safeConnectionUrl(url) + " - "+ tableName, e);
         }
     }
 

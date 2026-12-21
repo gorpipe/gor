@@ -162,7 +162,7 @@ abstract class CsaBaseService extends HttpJsonServiceClient {
     public String getSystemAppSession() {
         try (Connection conn = Db.getPool(authConfig.sessioncheckerDbUrl(), authConfig.sessioncheckerUsername(), authConfig.sessioncheckerPassword()).getConnection()) {
             if (conn == null) {
-                throw new SQLException("Unable to get a proper connection to database at " + LogRedaction.connectionUrl(authConfig.sessioncheckerDbUrl()) + " with user " + authConfig.sessioncheckerUsername());
+                throw new SQLException("Unable to get a proper connection to database at " + LogRedaction.safeConnectionUrl(authConfig.sessioncheckerDbUrl()) + " with user " + authConfig.sessioncheckerUsername());
             }
             return GorAuthFactory.getSystemAppSession(conn, null);
         } catch (SQLException e) {

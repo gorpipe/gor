@@ -47,7 +47,7 @@ public record DbCredentials(String name, String url, String user, String pwd, St
     @Override
     public String toString() {
         // Never print the password.
-        return "DbCredentials[name=" + name + ", url=" + LogRedaction.connectionUrl(url) + ", user=" + user
+        return "DbCredentials[name=" + name + ", url=" + LogRedaction.safeConnectionUrl(url) + ", user=" + user
                 + ", pwd=" + LogRedaction.REDACTED + ", driver=" + driver + "]";
     }
 

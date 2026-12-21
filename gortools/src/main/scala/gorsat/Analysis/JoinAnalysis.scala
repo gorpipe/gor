@@ -438,7 +438,7 @@ object  JoinAnalysis {
     }
 
     if ((iargs.length > 3 && !hasOption(args, "-stdin")) || (iargs.length > 2 && hasOption(args, "-stdin"))) {
-      logger.debug("iargs " + iargs.toList.map(a => LogRedaction.text(a)))
+      logger.debug("iargs " + iargs.toList.map(a => LogRedaction.scrub(a)))
       throw new GorParsingException(" Too many files specified for JOIN")
     }
 

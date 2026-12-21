@@ -316,7 +316,7 @@ class ScriptExecutionEngine(queryHandler: GorParallelQueryHandler,
 
       if (ScriptExecutionEngine.log.isDebugEnabled) {
         executionCommands.foreach { x =>
-          ScriptExecutionEngine.log.debug("runQueryHandler input: {} - {} - {} - {}", x.signature, LogRedaction.text(x.query), x.batchGroupName, x.createName)
+          ScriptExecutionEngine.log.debug("runQueryHandler input: {} - {} - {} - {}", x.signature, LogRedaction.scrub(x.query), x.batchGroupName, x.createName)
         }
         getCreatedFiles.forEach((x,y) => {
           if (y != null) {

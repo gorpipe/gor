@@ -115,7 +115,7 @@ public class RequestStats implements EventLogger {
 
     @Override
     public void commandCreated(String name, String origin, String commandSignature, String commandToExecute) {
-        log.info("commandCreated: {} - {}", commandSignature, LogRedaction.text(commandToExecute));
+        log.info("commandCreated: {} - {}", commandSignature, LogRedaction.scrub(commandToExecute));
 
         GorScriptTask task = nodes.computeIfAbsent(name, k -> new GorScriptTask());
         task.name = name;
@@ -128,7 +128,7 @@ public class RequestStats implements EventLogger {
 
     @Override
     public void commandStarted(String name, String commandSignature, String cacheFile, String commandToExecute) {
-        log.info("commandStarted: {} - {}", commandSignature, LogRedaction.text(commandToExecute));
+        log.info("commandStarted: {} - {}", commandSignature, LogRedaction.scrub(commandToExecute));
 
         GorScriptTask task = nodes.computeIfAbsent(name, k -> new GorScriptTask());
         task.name = name;

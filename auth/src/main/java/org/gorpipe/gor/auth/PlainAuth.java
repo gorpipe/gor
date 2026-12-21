@@ -38,7 +38,7 @@ public class PlainAuth extends GorAuth {
                     log.debug("Parsing plain token");
                     gorAuthInfo = updateGorAuthInfo(objectMapper.readValue(sessionKey, GeneralAuthInfo.class));
                 } catch (IOException e) {
-                    log.warn("Error parsing plain sessionKey ({}): {}", LogRedaction.describe(sessionKey), e.getClass().getSimpleName());
+                    log.warn("Error parsing plain sessionKey ({}): {}", LogRedaction.describeSecret(sessionKey), e.getClass().getSimpleName());
                     // Ignoring, will default to empty GorAuthInfo.
                 }
                 if (gorAuthInfo != null) {

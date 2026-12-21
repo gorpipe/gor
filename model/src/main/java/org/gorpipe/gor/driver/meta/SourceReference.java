@@ -222,9 +222,9 @@ public class SourceReference {
     @Override
     public String toString() {
         return "SourceContext{" +
-                "url='" + LogRedaction.url(url) + '\'' +
+                "url='" + LogRedaction.withoutUserInfoOrQuery(url) + '\'' +
                 // Never print the security context: it carries the credentials bundle and session tokens.
-                ", securityContext=" + (securityContext == null ? "null" : LogRedaction.describe(securityContext)) +
+                ", securityContext=" + (securityContext == null ? "null" : LogRedaction.describeSecret(securityContext)) +
                 ", commonRoot='" + commonRoot + '\'' +
                 ", lookup=" + lookup +
                 '}';

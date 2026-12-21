@@ -261,14 +261,14 @@ public class RetryStreamSourceWrapper extends WrappedStreamSource {
             if (offset > 0 && openIdentity != null && !openIdentity.equals(current)) {
                 String reason = current == null ? "identity unavailable after reopen" : "replaced";
                 if (Boolean.parseBoolean(System.getProperty(FAIL_ON_SOURCE_CHANGED_PROPERTY, "true"))) {
-                    log.warn("Source changed during read: {} offset={} ({}), not resuming", LogRedaction.url(String.valueOf(getPath())), offset, reason);
+                    log.warn("Source changed during read: {} offset={} ({}), not resuming", LogRedaction.withoutUserInfoOrQuery(String.valueOf(getPath())), offset, reason);
                     // Leave the stream unusable: reading on would give the new content at the old offset.
                     StreamUtils.tryClose(in);
                     RetryStreamSourceWrapper.super.close();
                     changed = new GorSourceChangedException(String.valueOf(getPath()), offset, lastFailure);
                     throw changed;
                 }
-                log.warn("Source changed during read: {} offset={} ({}), resuming ({}=false)", LogRedaction.url(String.valueOf(getPath())), offset,
+                log.warn("Source changed during read: {} offset={} ({}), resuming ({}=false)", LogRedaction.withoutUserInfoOrQuery(String.valueOf(getPath())), offset,
                         reason, FAIL_ON_SOURCE_CHANGED_PROPERTY);
             }
             // Everything read from here on comes from what was just opened.

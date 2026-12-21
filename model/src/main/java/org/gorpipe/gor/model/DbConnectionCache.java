@@ -230,12 +230,12 @@ public class DbConnectionCache {
      * @param source The source to install as available
      */
     public void install(final DbConnection source) {
-        log.info("Installing DbSource with name: {}, url: {} and user: {}", source.name, LogRedaction.connectionUrl(source.url), source.user);
+        log.info("Installing DbSource with name: {}, url: {} and user: {}", source.name, LogRedaction.safeConnectionUrl(source.url), source.user);
         String key = source.name.toLowerCase();
         if (mapSources.containsKey(key)) {
             DbConnection existingSource = mapSources.get(key);
             log.warn("Installing over an existing source with name: {}, url: {} and user: {}",
-                    existingSource.name, LogRedaction.connectionUrl(existingSource.url), existingSource.user);
+                    existingSource.name, LogRedaction.safeConnectionUrl(existingSource.url), existingSource.user);
         }
         mapSources.put(key, source);
     }
