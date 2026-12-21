@@ -163,6 +163,13 @@ public class GorOptions {
     public boolean hasLocalDictonaryFile = false; // Flag that a dictionary line with an alias or tags was given as input
     private boolean insertSourceOption = false; // -s was given
     private DictionaryOptions dictionaryOptions; // Set when these options read the entries of a dictionary table
+    private boolean nestedDictionary = false;    // The dictionary table read is itself an entry of another one.
+
+    /**
+     * Header of a dictionary that has no entries and no COLUMNS, read on its own.  Older versions wrote it as the
+     * COLUMNS of an empty dictionary whatever its real columns: on an empty dictionary it says nothing about them.
+     */
+    public static final String EMPTY_DICTIONARY_HEADER = "chrom\tpos";
 
     private String sourceName;
 
@@ -256,6 +263,7 @@ public class GorOptions {
                        boolean insertSource, String sourceColName, String tableHeader, String commonRoot) {
         this.session = session;
         this.context = session != null ? session.getGorContext() : null;
+        this.nestedDictionary = dictionaryOptions.nestedDictionary();
         this.dictionaryOptions = dictionaryOptions.nested();
         this.sourceName = name;
         this.chrname = dictionaryOptions.chromosome();
@@ -469,6 +477,11 @@ public class GorOptions {
     public GenomicIterator getIterator(GorMonitor gm) {
         List<GenomicIterator> genomicIterators = getIterators();
 
+        if (genomicIterators.size() == 1 && genomicIterators.get(0) instanceof NoSourceIterator) {
+            // An empty nested dictionary: no source for the dictionary it is nested in.
+            return genomicIterators.get(0);
+        }
+
         // A source that already has a source column (a dictionary table with tags) makes the merged rows have one.
         GenomicIterator withSource = genomicIterators.stream().filter(GenomicIterator::isSourceAlreadyInserted).findFirst().orElse(null);
         boolean insert = insertSource || withSource != null;
@@ -524,18 +537,40 @@ public class GorOptions {
             throw ExceptionUtilities.wrapExceptionInGorSystemException(e);
         }
 
+        // Empty nested dictionaries add no source (and no header to check).
+        boolean droppedSources = dictionaryOptions != null && genomicIterators.removeIf(NoSourceIterator.class::isInstance);
+
         if (genomicIterators.isEmpty()) {
             // No iterator in range, add dummy one (that will not return any rows) as we must return at least one.
-            if (!files.isEmpty()) {
+            GenomicIterator headerSource = droppedSources ? firstSourceWithHeader() : null;
+            if (headerSource != null) {
+                genomicIterators.add(new BoundedIterator(headerSource, "", 0, "", 0));
+            } else if (!files.isEmpty() && !droppedSources) {
                 SourceRef ref = files.get(0);
                 genomicIterators.add(new BoundedIterator(createGenomicIteratorFromRef(ref), "", 0, "", 0));
-            } else if(tableHeader!=null) {
+            } else if (tableHeader != null && !EMPTY_DICTIONARY_HEADER.equalsIgnoreCase(tableHeader)) {
                 genomicIterators.add(new EmptyIterator(tableHeader));
+            } else if (nestedDictionary) {
+                // No entries and no columns (or the columns older versions wrote for any empty dictionary).
+                genomicIterators.add(new NoSourceIterator());
+            } else if (dictionaryOptions != null) {
+                genomicIterators.add(new EmptyIterator(EMPTY_DICTIONARY_HEADER));
             } else {
                 throw new GorDataException("Dictionary " + sourceName + " has no active lines.");
             }
         }
         return genomicIterators;
+    }
+
+    /** The first source that is not an empty nested dictionary, for its header; null if there is none. */
+    private GenomicIterator firstSourceWithHeader() {
+        for (SourceRef ref : files) {
+            GenomicIterator it = createGenomicIteratorFromRef(ref);
+            if (!(it instanceof NoSourceIterator)) {
+                return it;
+            }
+        }
+        return null;
     }
 
     private Stream<SourceRef> prepareSources(Stream<SourceRef> sources) {

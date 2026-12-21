@@ -392,14 +392,6 @@ public class GorJavaUtilities {
         else if(Files.exists(g) && !Files.isSameFile(g,d)) Files.delete(g);
     }
 
-    private static void writeDummyHeader(Writer dictionarypathwriter) throws IOException {
-        var defheader = new String[] {"chrom","pos"};
-        var tableheader = new DictionaryTableMeta();
-        tableheader.setColumns(defheader);
-        var header = tableheader.formatHeader();
-        dictionarypathwriter.write(header);
-    }
-
     private static void writeHeader(FileReader fileReader, Writer dictionarypath, String[] columns, boolean lineFilter) throws IOException {
         // TODO: handle nord
         var tableheader = new GorDictionaryTableMeta();
@@ -467,9 +459,11 @@ public class GorJavaUtilities {
         try (Stream<String> metapathstream = localFileReader.list(outfolderpath);
              Writer dictionarypathwriter = new OutputStreamWriter(localFileReader.getOutputStream(dictionarypath))) {
             var metaList = metapathstream.parallel().filter(p -> DataUtil.isMeta(p)).map(p -> GorMeta.createAndLoad(localFileReader, p)).collect(Collectors.toList());
-            if (metaList.size() > 0) {
-                writeHeader(localFileReader, dictionarypathwriter, metaList.get(0).getColumns(), false);
-            }
+            // One header.  The columns are those of the parts; with no parts (no rows written: empty parts write
+            // no file) they are not known and left out, never guessed.
+            var columns = metaList.stream().map(GorMeta::getColumns).filter(c -> c != null && c.length > 0)
+                    .findFirst().orElse(null);
+            writeHeader(localFileReader, dictionarypathwriter, columns, false);
             var ai = new AtomicInteger();
             var entries = metaList.parallelStream()
                 .filter(meta -> !meta.containsProperty(GorMeta.HEADER_LINE_COUNT_KEY) || meta.getLineCount() > 0L)
@@ -491,11 +485,9 @@ public class GorJavaUtilities {
                     return builder.build().formatEntry();
                 }).collect(Collectors.toList());
 
-            if (entries.size() > 0) {
-                for (var entry : entries) {
-                    dictionarypathwriter.write(entry);
-                }
-            } else writeDummyHeader(dictionarypathwriter);
+            for (var entry : entries) {
+                dictionarypathwriter.write(entry);
+            }
         }
 
         var linkOptions = LinkFileUtil.extractLinkOptionData(commandToExecute);

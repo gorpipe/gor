@@ -10,6 +10,7 @@ import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GenomicIterator;
 import org.gorpipe.gor.model.GenomicIteratorAdapterBase;
 import org.gorpipe.gor.model.GorOptions;
+import org.gorpipe.gor.model.NoSourceIterator;
 import org.gorpipe.gor.model.Row;
 import org.gorpipe.gor.model.SourceRef;
 import org.gorpipe.gor.session.GorSession;
@@ -100,6 +101,10 @@ public final class GordReader {
             }
         }
         GenomicIterator iterator = entryOptions.getIterator();
+        if (iterator instanceof NoSourceIterator) {
+            // Nested, no entries and no columns: no source for the dictionary this one is nested in.
+            return iterator;
+        }
         // The merge may have inserted a source column without this dictionary asking for one (a tagged nested
         // dictionary): keep that.
         iterator.setSourceAlreadyInserted(insertSource || iterator.isSourceAlreadyInserted());
