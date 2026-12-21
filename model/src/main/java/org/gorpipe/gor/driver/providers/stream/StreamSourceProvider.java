@@ -340,7 +340,7 @@ public abstract class StreamSourceProvider implements SourceProvider {
                 // stack traces here flood the log during a storage brownout); keep the detail at DEBUG.
                 log.warn("Ignoring optional index candidate {} - could not determine existence after retries: {}",
                         LogRedaction.url(String.valueOf(index)), LogRedaction.text(ExceptionUtilities.getFullCause(e)));
-                log.debug("Index probe failure detail for {}", LogRedaction.url(String.valueOf(index)), e);
+                log.debug("Index probe failure detail for {}", LogRedaction.url(String.valueOf(index)), LogRedaction.forLog(e));
             }
         }
 

@@ -22,6 +22,7 @@
 
 package org.gorpipe.base.logging;
 
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -42,7 +43,7 @@ public final class LogRedaction {
     private static final Pattern URL_QUERY = Pattern.compile("(?i)(\\b[a-z][a-z0-9+.\\-]{0,30}+://[^\\s?#'\"]*+)[?#][^\\s'\"]*+");
     // password=..., pwd=..., secret=..., token=... parameters (JDBC and other connection strings).
     private static final Pattern SECRET_PARAM = Pattern.compile(
-            "(?i)\\b((?:password|passwd|pwd|secret|token|access_token|accesstoken|sig|signature|x-amz-signature|x-amz-security-token)=)(?:'[^']*'|\"[^\"]*\"|[^;&\\s'\"]+)");
+            "(?i)\\b((?:password|passwd|pwd|secret|token|access_token|accesstoken|sig|signature|x-amz-signature|x-amz-security-token)=)(?:'[^']*+'|\"[^\"]*+\"|['\"][^\\s;&]*+|[^;&\\s'\"]++)");
     // Passwords in connection URLs: up to '&' in a query string (so a ';' inside the password is covered), or a
     // {braced} value or up to ';' in ';'-separated parameters (SQL Server style).
     private static final Pattern QUERY_PASSWORD = Pattern.compile("(?i)([?&](?:password|passwd|pwd)=)[^&\\s]*+");
@@ -56,7 +57,51 @@ public final class LogRedaction {
     // Session keys quoted by GorAuthFactory: "Session key (<key>)".
     private static final Pattern SESSION_KEY_IN_PARENS = Pattern.compile("(?i)(session key \\()[^)]*(\\))");
 
+    // Where an authority (and so possibly user info) starts: after scheme:// or after Oracle's jdbc:oracle:thin:.
+    private static final Pattern URL_SCHEME = Pattern.compile("(?i)\\b[a-z][a-z0-9+.\\-]{0,30}+://");
+    private static final Pattern ORACLE_THIN = Pattern.compile("(?i):thin:");
+    // An '@' that ends user info: followed by [//]host[:port] and then the end of the token, a path, query,
+    // fragment, ';' parameter, ':' (Oracle sid) or ',' (host list). An '@' inside a query value
+    // (?user=admin@server&...) is not followed by one.
+    private static final Pattern USERINFO_END = Pattern.compile(
+            "@(?://)?(?:\\[[0-9A-Fa-f:.]++]|[A-Za-z0-9._\\-]++)(?::\\d++)?(?=$|[/?#;:,])");
+
     private LogRedaction() {
+    }
+
+    /**
+     * Replace the user info of every URL (or Oracle thin connect string) in {@code text}. The password may hold
+     * '/', '?', '#' or '@', so the user info runs to the last '@' in the URL token that is followed by a host.
+     */
+    private static String stripUserInfo(String text, Pattern authorityStart) {
+        Matcher start = authorityStart.matcher(text);
+        Matcher end = USERINFO_END.matcher(text);
+        StringBuilder out = null;
+        int copied = 0;
+        while (start.find()) {
+            int from = start.end();
+            if (from < copied) {
+                continue;
+            }
+            int tokenEnd = from;
+            while (tokenEnd < text.length() && !Character.isWhitespace(text.charAt(tokenEnd))
+                    && text.charAt(tokenEnd) != '\'' && text.charAt(tokenEnd) != '"') {
+                tokenEnd++;
+            }
+            end.region(from, tokenEnd);
+            int at = -1;
+            while (end.find()) {
+                at = end.start();
+            }
+            if (at >= from) {
+                if (out == null) {
+                    out = new StringBuilder(text.length());
+                }
+                out.append(text, copied, from).append(REDACTED);
+                copied = at;
+            }
+        }
+        return out == null ? text : out.append(text, copied, text.length()).toString();
     }
 
     /**
@@ -67,7 +112,9 @@ public final class LogRedaction {
         if (text == null || !text.contains("://")) {
             return text;
         }
-        String result = URL_USERINFO.matcher(text).replaceAll("$1" + REDACTED + "@");
+        String result = stripUserInfo(text, URL_SCHEME);
+        // Fallback for user info the host rule does not recognise (e.g. an unusual host): up to the first '@'.
+        result = URL_USERINFO.matcher(result).replaceAll("$1" + REDACTED + "@");
         return URL_QUERY.matcher(result).replaceAll("$1?" + REDACTED);
     }
 
@@ -79,8 +126,9 @@ public final class LogRedaction {
         if (text == null) {
             return null;
         }
-        String result = URL_USERINFO.matcher(text).replaceAll("$1" + REDACTED + "@");
-        // jdbc:oracle:thin:user/password@host
+        String result = stripUserInfo(stripUserInfo(text, URL_SCHEME), ORACLE_THIN);
+        result = URL_USERINFO.matcher(result).replaceAll("$1" + REDACTED + "@");
+        // jdbc:oracle:thin:user/password@host (fallback)
         result = result.replaceAll("(?i)(:thin:)[^@/\\s]*+/[^@\\s]*+@", "$1" + REDACTED + "@");
         result = QUERY_PASSWORD.matcher(result).replaceAll("$1" + REDACTED);
         result = SEMICOLON_PASSWORD.matcher(result).replaceAll("$1" + REDACTED);
@@ -105,7 +153,7 @@ public final class LogRedaction {
     private static boolean mayHoldSecret(String text) {
         // Cheap check so the regexes only run on text that can match one of them.
         return text.indexOf('=') >= 0 || text.contains("://") || text.indexOf('"') >= 0
-                || text.toLowerCase().contains("session key (");
+                || text.toLowerCase(java.util.Locale.ROOT).contains("session key (");
     }
 
     // Throwables whose only state is their message, so a copy is equivalent. Anything else (SDK exceptions with
@@ -139,7 +187,16 @@ public final class LogRedaction {
             return t;
         }
         if (!MESSAGE_ONLY.contains(t.getClass())) {
-            return t;
+            // Wrappers that hold only a message and a cause are rebuilt around the redacted cause.
+            Throwable wrapper = redactedCause != cause ? wrapperOf(t, redactedMessage, redactedCause) : null;
+            if (wrapper == null) {
+                return t;
+            }
+            wrapper.setStackTrace(t.getStackTrace());
+            for (Throwable s : t.getSuppressed()) {
+                wrapper.addSuppressed(redact(s, depth + 1));
+            }
+            return wrapper;
         }
         Throwable copy = copyOf(t, redactedMessage);
         if (redactedCause != null && copy.getCause() == null) {
@@ -152,6 +209,70 @@ public final class LogRedaction {
         copy.setStackTrace(t.getStackTrace());
         for (Throwable s : t.getSuppressed()) {
             copy.addSuppressed(redact(s, depth + 1));
+        }
+        return copy;
+    }
+
+    /**
+     * A copy of a message-and-cause wrapper (ExecutionException, CompletionException, UncheckedIOException,
+     * Guava's UncheckedExecutionException) around {@code cause}, or null when {@code t} is not one of those.
+     */
+    private static Throwable wrapperOf(Throwable t, String message, Throwable cause) {
+        Class<?> c = t.getClass();
+        if (c == java.util.concurrent.ExecutionException.class) {
+            return new java.util.concurrent.ExecutionException(message, cause);
+        }
+        if (c == java.util.concurrent.CompletionException.class) {
+            return new java.util.concurrent.CompletionException(message, cause);
+        }
+        if (c == java.io.UncheckedIOException.class && cause instanceof java.io.IOException io) {
+            return new java.io.UncheckedIOException(message, io);
+        }
+        if (c.getName().equals("com.google.common.util.concurrent.UncheckedExecutionException")) {
+            try {
+                var ctor = c.getDeclaredConstructor(String.class, Throwable.class);
+                ctor.setAccessible(true);
+                return (Throwable) ctor.newInstance(message, cause);
+            } catch (ReflectiveOperationException | RuntimeException e) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    /**
+     * For logging only: {@code t} with every message in its chain redacted, whatever the throwable types. Unlike
+     * {@link #redact(Throwable)} the result may change types (a throwable that needs redacting becomes a
+     * RuntimeException whose message starts with the original class name, with the original stack trace), so
+     * never throw it or hand it to code that inspects causes. Returns {@code t} itself when nothing needs redacting.
+     */
+    public static Throwable forLog(Throwable t) {
+        return forLog(t, 0);
+    }
+
+    private static Throwable forLog(Throwable t, int depth) {
+        if (t == null || depth > 20) {
+            return t;
+        }
+        Throwable cause = t.getCause() == t ? null : t.getCause();
+        Throwable loggedCause = forLog(cause, depth + 1);
+        String message = t.getMessage();
+        String redactedMessage = text(message);
+        boolean suppressedChanged = false;
+        Throwable[] suppressed = t.getSuppressed();
+        Throwable[] loggedSuppressed = new Throwable[suppressed.length];
+        for (int i = 0; i < suppressed.length; i++) {
+            loggedSuppressed[i] = forLog(suppressed[i], depth + 1);
+            suppressedChanged |= loggedSuppressed[i] != suppressed[i];
+        }
+        if (loggedCause == cause && !suppressedChanged && java.util.Objects.equals(message, redactedMessage)) {
+            return t;
+        }
+        Throwable copy = new RuntimeException(t.getClass().getName()
+                + (redactedMessage == null ? "" : ": " + redactedMessage), loggedCause);
+        copy.setStackTrace(t.getStackTrace());
+        for (Throwable s : loggedSuppressed) {
+            copy.addSuppressed(s);
         }
         return copy;
     }

@@ -159,6 +159,89 @@ public class UTestLogRedaction {
         LogRedaction.connectionUrl(attack);
     }
 
+    private static void assertChainHasNoSecret(String what, Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            assertFalse(what + ": secret in " + t.getClass().getName(), String.valueOf(t.getMessage()).contains(SECRET));
+        }
+    }
+
+    @Test
+    public void causesBehindWrappersAreRedacted() {
+        var signed = new java.io.IOException("403 for URL: https://b/x?X-Amz-Signature=" + SECRET);
+        var e = new org.gorpipe.exceptions.GorResourceException("Failed", "https://b/x",
+                new java.util.concurrent.ExecutionException(signed));
+        assertEquals("wrapper type is kept", java.util.concurrent.ExecutionException.class, e.getCause().getClass());
+        assertTrue(e.getCause().getCause() instanceof java.io.IOException);
+        assertChainHasNoSecret("ExecutionException", e);
+
+        var c = new org.gorpipe.exceptions.GorSystemException("Failed",
+                new java.util.concurrent.CompletionException(new java.io.IOException("password=" + SECRET)));
+        assertTrue(c.getCause() instanceof java.util.concurrent.CompletionException);
+        assertChainHasNoSecret("CompletionException", c);
+
+        var g = new org.gorpipe.exceptions.GorSystemException("Failed",
+                new com.google.common.util.concurrent.UncheckedExecutionException(new java.io.IOException("password=" + SECRET)));
+        assertEquals(com.google.common.util.concurrent.UncheckedExecutionException.class, g.getCause().getClass());
+        assertChainHasNoSecret("UncheckedExecutionException", g);
+
+        var u = new org.gorpipe.exceptions.GorSystemException("Failed",
+                new java.io.UncheckedIOException(new java.io.IOException("password=" + SECRET)));
+        assertTrue(u.getCause() instanceof java.io.UncheckedIOException);
+        assertChainHasNoSecret("UncheckedIOException", u);
+    }
+
+    @Test
+    public void forLogRedactsEveryThrowable() {
+        var sql = new java.sql.SQLTransientException("Connection to jdbc:postgresql://db/q?password=" + SECRET + " failed");
+        Throwable logged = LogRedaction.forLog(new RuntimeException("wrap", sql));
+        assertChainHasNoSecret("forLog", logged);
+        assertTrue(logged.getCause().getMessage().startsWith(java.sql.SQLTransientException.class.getName()));
+        assertArrayEquals(sql.getStackTrace(), logged.getCause().getStackTrace());
+        var clean = new java.io.IOException("Connection refused");
+        assertSame(clean, LogRedaction.forLog(clean));
+    }
+
+    @Test
+    public void unclosedQuoteIsRedacted() {
+        assertFalse(LogRedaction.text("token='" + SECRET + " next").contains(SECRET));
+    }
+
+    @Test
+    public void sessionKeyIsRedactedUnderTurkishLocale() {
+        java.util.Locale previous = java.util.Locale.getDefault();
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr-TR"));
+            assertFalse(LogRedaction.text("SESSION KEY (" + SECRET + ") is invalid").contains(SECRET));
+        } finally {
+            java.util.Locale.setDefault(previous);
+        }
+    }
+
+    @Test
+    public void resourceExceptionUriIsRedacted() {
+        var e = new org.gorpipe.exceptions.GorResourceException("Failed", "https://b/x.gorz?sig=" + SECRET);
+        assertFalse("secret in getUri", e.getUri().contains(SECRET));
+        assertEquals("s3://bucket/x.gorz", new org.gorpipe.exceptions.GorResourceException("Failed", "s3://bucket/x.gorz").getUri());
+    }
+
+    @Test
+    public void userInfoWithReservedCharactersIsRedacted() {
+        for (String pw : new String[] {"pa/" + SECRET, "pa@" + SECRET, "pa?" + SECRET, "pa#" + SECRET, "a/b?c@" + SECRET}) {
+            String jdbc = LogRedaction.connectionUrl("jdbc:postgresql://u:" + pw + "@db:5432/gor");
+            assertFalse("connectionUrl", jdbc.contains(SECRET));
+            assertTrue(jdbc, jdbc.endsWith("@db:5432/gor"));
+            String redis = LogRedaction.url("redis://:" + pw + "@host:6379/0");
+            assertFalse("url", redis.contains(SECRET));
+            assertTrue(redis, redis.endsWith("@host:6379/0"));
+            assertFalse("text", LogRedaction.text("connect to s3://k:" + pw + "@bucket/x failed").contains(SECRET));
+        }
+        assertFalse(LogRedaction.url("redis://:p@" + SECRET + "@h1,h2/0").contains(SECRET));
+        assertFalse(LogRedaction.connectionUrl("jdbc:oracle:thin:u/pa@" + SECRET + "@db:1521:orcl").contains(SECRET));
+        assertFalse(LogRedaction.connectionUrl("jdbc:oracle:thin:u/" + SECRET + "@//db:1521/svc").contains(SECRET));
+        String azure = "jdbc:postgresql://db:5432/q?user=admin@server&ssl=true";
+        assertEquals(azure, LogRedaction.connectionUrl(azure));
+    }
+
     @Test
     public void causeWithoutSecretIsKept() {
         java.io.IOException io = new java.io.IOException("Connection refused");

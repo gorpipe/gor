@@ -55,6 +55,10 @@ public class Db {
      * @param pwd  The password
      * @return The connection pool as a ConnectionPool object
      */
+    static String poolName(String url, String user) {
+        return LogRedaction.connectionUrl(url).replace(":", "-") + "-" + user;
+    }
+
     public static ConnectionPool getPool(String url, String user, String pwd) {
         // If pool exists then return a reference to it.
         String poolKey = ConnectionPool.composePoolKey(url, user);
@@ -105,7 +109,8 @@ public class Db {
             // Prometheus Metrics integration
             ds.setMetricsTrackerFactory(promFactory);
 
-            ds.setPoolName(url.replace(":", "-") + "-" + user);
+            // Hikari logs the pool name and uses it in MBean names and metric labels: no password in it.
+            ds.setPoolName(poolName(url, user));
             ds.setRegisterMbeans(true);
 
             log.debug("Created Hikari Pool: {} url: {} u: {}", ds.getPoolName(), LogRedaction.connectionUrl(url), user);
@@ -130,7 +135,7 @@ public class Db {
                         c = proxy.getProxy(Connection.class, connection);
                     } catch (SQLTransientException e) {
                         log.warn(String.format("Error getting connection for %s and user %s, retrying in %d ms",
-                                LogRedaction.connectionUrl(ds.getJdbcUrl()), ds.getUsername(), RETRY_PERIOD_MS), e);
+                                LogRedaction.connectionUrl(ds.getJdbcUrl()), ds.getUsername(), RETRY_PERIOD_MS), LogRedaction.forLog(e));
                         Thread.sleep(RETRY_PERIOD_MS);
                     } catch (SQLException e) {
                         throw new GorSystemException(String.format("Could not get connection for %s and user %s",
