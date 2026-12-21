@@ -34,6 +34,8 @@ public class UTestEmptyGord {
         write("nocols.gord", "## SERIAL = 0\n");
         write("zerobytes.gord", "");
         write("dummy.gord", DUMMY);
+        // As written when all the parts were empty: the real header, then the guessed one (the last one is read).
+        write("twoheaders.gord", "## SERIAL = 0\n## LINE_FILTER = false\n## COLUMNS = Chrom,Pos,val\n" + DUMMY);
         write("realcols.gord", "## COLUMNS = Chrom,Pos,val\n");
         write("othercols.gord", "## COLUMNS = Chrom,Pos,other,more\n");
     }
@@ -71,6 +73,14 @@ public class UTestEmptyGord {
     }
 
     @Test
+    public void nestedEmptyWithTwoHeadersAddsNoSource() throws IOException {
+        write("parent.gord", "a.gor\ntwoheaders.gord\n");
+        Assert.assertEquals(A_ROWS, run("gor parent.gord"));
+        Assert.assertEquals("Chrom\tPos\tval\tvalx\nchr1\t1\ta\ta\nchr2\t1\ta2\ta2\n",
+                run("gor a.gor | join -snpsnp parent.gord | select Chrom,Pos,val,valx"));
+    }
+
+    @Test
     public void nestedEmptyFirstInParent() throws IOException {
         write("parent.gord", "dummy.gord\nnocols.gord\na.gor\n");
         Assert.assertEquals(A_ROWS, run("gor parent.gord"));
@@ -87,6 +97,12 @@ public class UTestEmptyGord {
     public void nestedEmptyWithOtherColumnsIsStillAHeaderMismatch() throws IOException {
         write("parent.gord", "a.gor\nothercols.gord\n");
         String error = error("gor parent.gord");
+        Assert.assertTrue(error, error.contains("is different from the first opened file"));
+
+        // Only exactly the columns older versions wrote are taken as unknown.
+        write("twocols.gord", "## COLUMNS = Chrom,Pos\n");
+        write("parent2.gord", "a.gor\ntwocols.gord\n");
+        error = error("gor parent2.gord");
         Assert.assertTrue(error, error.contains("is different from the first opened file"));
     }
 
@@ -127,11 +143,14 @@ public class UTestEmptyGord {
     // ---- Read on its own ----
 
     @Test
-    public void emptyOnItsOwnReadsAsNoRows() {
+    public void emptyOnItsOwnReadsAsNoRows() throws IOException {
         Assert.assertEquals("chrom\tpos\n", run("gor nocols.gord"));
         Assert.assertEquals("chrom\tpos\n", run("gor zerobytes.gord"));
         Assert.assertEquals("chrom\tpos\n", run("gor dummy.gord"));
         Assert.assertEquals("Chrom\tPos\tval\n", run("gor realcols.gord"));
+        // Declared columns are returned as declared.
+        write("twocols.gord", "## COLUMNS = Chrom,Pos\n");
+        Assert.assertEquals("Chrom\tPos\n", run("gor twocols.gord"));
     }
 
     // ---- Writes ----

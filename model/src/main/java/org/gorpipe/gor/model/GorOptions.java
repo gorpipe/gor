@@ -548,11 +548,11 @@ public class GorOptions {
             } else if (!files.isEmpty() && !droppedSources) {
                 SourceRef ref = files.get(0);
                 genomicIterators.add(new BoundedIterator(createGenomicIteratorFromRef(ref), "", 0, "", 0));
-            } else if (tableHeader != null && !EMPTY_DICTIONARY_HEADER.equalsIgnoreCase(tableHeader)) {
-                genomicIterators.add(new EmptyIterator(tableHeader));
-            } else if (nestedDictionary) {
-                // No entries and no columns (or the columns older versions wrote for any empty dictionary).
+            } else if (nestedDictionary && (tableHeader == null || EMPTY_DICTIONARY_HEADER.equals(tableHeader))) {
+                // No entries and no columns (or exactly the columns older versions wrote for any empty dictionary).
                 genomicIterators.add(new NoSourceIterator());
+            } else if (tableHeader != null) {
+                genomicIterators.add(new EmptyIterator(tableHeader));
             } else if (dictionaryOptions != null) {
                 genomicIterators.add(new EmptyIterator(EMPTY_DICTIONARY_HEADER));
             } else {

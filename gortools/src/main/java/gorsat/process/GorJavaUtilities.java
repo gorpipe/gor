@@ -505,7 +505,8 @@ public class GorJavaUtilities {
             if (DataUtil.isDictionary(df.toLowerCase())) {
                 var dt = TableFactory.getTable(df, fileReader);
                 var cols = dt.getColumns();
-                if (cols!=null) consumer.accept(cols);
+                // An empty dictionary may have no columns: the next one decides.
+                if (cols != null && cols.length > 0) consumer.accept(cols);
             } else {
                 try {
                     consumer.accept(fileReader.readHeaderLine(df).split("\t"));
