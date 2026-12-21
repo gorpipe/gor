@@ -232,12 +232,20 @@ public class UTestLogRedaction {
             assertTrue(jdbc, jdbc.endsWith("@db:5432/gor"));
             String redis = LogRedaction.url("redis://:" + pw + "@host:6379/0");
             assertFalse("url", redis.contains(SECRET));
-            assertTrue(redis, redis.endsWith("@host:6379/0"));
+            if (!pw.contains("?") && !pw.contains("#")) {
+                // A '?' or '#' in the password starts the (redacted) query, so the host goes as well.
+                assertTrue(redis, redis.endsWith("@host:6379/0"));
+            }
             assertFalse("text", LogRedaction.text("connect to s3://k:" + pw + "@bucket/x failed").contains(SECRET));
         }
         assertFalse(LogRedaction.url("redis://:p@" + SECRET + "@h1,h2/0").contains(SECRET));
         assertFalse(LogRedaction.connectionUrl("jdbc:oracle:thin:u/pa@" + SECRET + "@db:1521:orcl").contains(SECRET));
         assertFalse(LogRedaction.connectionUrl("jdbc:oracle:thin:u/" + SECRET + "@//db:1521/svc").contains(SECRET));
+        String pq = LogRedaction.connectionUrl("jdbc:postgresql://db/q?password=prefix@" + SECRET);
+        assertFalse(pq, pq.contains(SECRET));
+        assertTrue(pq, pq.startsWith("jdbc:postgresql://db/q?password="));
+        assertFalse(LogRedaction.url("https://b/x?sig=a@" + SECRET).contains(SECRET));
+        assertFalse(LogRedaction.url("https://b/x#a@" + SECRET).contains(SECRET));
         String azure = "jdbc:postgresql://db:5432/q?user=admin@server&ssl=true";
         assertEquals(azure, LogRedaction.connectionUrl(azure));
     }

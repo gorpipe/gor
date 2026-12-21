@@ -112,10 +112,12 @@ public final class LogRedaction {
         if (text == null || !text.contains("://")) {
             return text;
         }
-        String result = stripUserInfo(text, URL_SCHEME);
+        // Query and fragment first: an '@' in a query value (?sig=a@b) must not be taken for the end of user info.
+        // A password holding '?' or '#' then loses the host as well, which is still safe.
+        String result = URL_QUERY.matcher(text).replaceAll("$1?" + REDACTED);
+        result = stripUserInfo(result, URL_SCHEME);
         // Fallback for user info the host rule does not recognise (e.g. an unusual host): up to the first '@'.
-        result = URL_USERINFO.matcher(result).replaceAll("$1" + REDACTED + "@");
-        return URL_QUERY.matcher(result).replaceAll("$1?" + REDACTED);
+        return URL_USERINFO.matcher(result).replaceAll("$1" + REDACTED + "@");
     }
 
     /**
@@ -126,13 +128,14 @@ public final class LogRedaction {
         if (text == null) {
             return null;
         }
-        String result = stripUserInfo(stripUserInfo(text, URL_SCHEME), ORACLE_THIN);
+        // Password parameters first: an '@' inside one (?password=a@b) must not be taken for the end of user info.
+        String result = QUERY_PASSWORD.matcher(text).replaceAll("$1" + REDACTED);
+        result = SEMICOLON_PASSWORD.matcher(result).replaceAll("$1" + REDACTED);
+        result = SECRET_PARAM.matcher(result).replaceAll("$1" + REDACTED);
+        result = stripUserInfo(stripUserInfo(result, URL_SCHEME), ORACLE_THIN);
         result = URL_USERINFO.matcher(result).replaceAll("$1" + REDACTED + "@");
         // jdbc:oracle:thin:user/password@host (fallback)
-        result = result.replaceAll("(?i)(:thin:)[^@/\\s]*+/[^@\\s]*+@", "$1" + REDACTED + "@");
-        result = QUERY_PASSWORD.matcher(result).replaceAll("$1" + REDACTED);
-        result = SEMICOLON_PASSWORD.matcher(result).replaceAll("$1" + REDACTED);
-        return SECRET_PARAM.matcher(result).replaceAll("$1" + REDACTED);
+        return result.replaceAll("(?i)(:thin:)[^@/\\s]*+/[^@\\s]*+@", "$1" + REDACTED + "@");
     }
 
     /**
