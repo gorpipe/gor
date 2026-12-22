@@ -37,6 +37,7 @@ import org.gorpipe.gor.util.DataUtil
 import org.gorpipe.model.gor.RowObj
 import org.slf4j.{Logger, LoggerFactory}
 
+import gorsat.process.GorJavaUtilities
 import java.util.UUID
 import scala.collection.mutable
 import scala.collection.mutable.ArrayBuffer
@@ -97,7 +98,7 @@ Modes that do not work:
 
 object ForkWrite {
   /** Meta file in a gord folder with the columns of its parts, written by a part that has no rows. */
-  val FOLDER_COLUMNS_META = "thecolumns.meta"
+  val FOLDER_COLUMNS_META: String = GorJavaUtilities.FOLDER_COLUMNS_META
 
   /** True when a folder write (-d) names its own files, rather than using the given file name. */
   def namesFilesInFolder(fileName: String, folder: String): Boolean = fileName.isEmpty || DataUtil.isGord(folder)

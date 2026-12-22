@@ -451,6 +451,17 @@ public class GorJavaUtilities {
         return cacheFile;
     }
 
+    /** Meta file in a gord folder with the columns of its parts, written by a part that has no rows. */
+    public static final String FOLDER_COLUMNS_META = "thecolumns.meta";
+
+    private static boolean isFolderColumnsMeta(GorMeta meta) {
+        return FOLDER_COLUMNS_META.equals(PathUtils.getFileName(meta.getMetaPath()));
+    }
+
+    private static boolean hasRows(GorMeta meta) {
+        return !meta.containsProperty(GorMeta.HEADER_LINE_COUNT_KEY) || meta.getLineCount() > 0L;
+    }
+
     public static void writeDictionaryFromMeta(String commandToExecute, FileReader fileReader, String outfolderpath, String dictionarypath) throws IOException {
         FileReader localFileReader = fileReader;
 
@@ -459,14 +470,18 @@ public class GorJavaUtilities {
         try (Stream<String> metapathstream = localFileReader.list(outfolderpath);
              Writer dictionarypathwriter = new OutputStreamWriter(localFileReader.getOutputStream(dictionarypath))) {
             var metaList = metapathstream.parallel().filter(p -> DataUtil.isMeta(p)).map(p -> GorMeta.createAndLoad(localFileReader, p)).collect(Collectors.toList());
-            // One header.  The columns are those of the parts; with no parts (no rows written: empty parts write
-            // no file) they are not known and left out, never guessed.
-            var columns = metaList.stream().map(GorMeta::getColumns).filter(c -> c != null && c.length > 0)
+            // The columns file of the folder is no part: it never makes an entry, whatever is in it.
+            var partMetas = metaList.stream().filter(meta -> !isFolderColumnsMeta(meta)).collect(Collectors.toList());
+            var partsWithRows = partMetas.stream().filter(GorJavaUtilities::hasRows).collect(Collectors.toList());
+            // One header.  The columns are those of the parts with rows, then of the empty ones, and last those of the
+            // columns file (it may be from an earlier write to the folder).  With none of these (no rows written:
+            // empty parts write no file) they are not known and left out, never guessed.
+            var columns = Stream.of(partsWithRows, partMetas, metaList).flatMap(List::stream)
+                    .map(GorMeta::getColumns).filter(c -> c != null && c.length > 0)
                     .findFirst().orElse(null);
             writeHeader(localFileReader, dictionarypathwriter, columns, false);
             var ai = new AtomicInteger();
-            var entries = metaList.parallelStream()
-                .filter(meta -> !meta.containsProperty(GorMeta.HEADER_LINE_COUNT_KEY) || meta.getLineCount() > 0L)
+            var entries = partsWithRows.parallelStream()
                 .map(meta -> {
                     var p = meta.getMetaPath();
                     // Assume we have all data in the root folder (note relatives does not work here for S3Shared).

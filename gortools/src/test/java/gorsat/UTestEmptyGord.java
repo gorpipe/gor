@@ -271,4 +271,49 @@ public class UTestEmptyGord {
         write("parent.gord", "a.gor\nparts.gord\n");
         Assert.assertEquals(A_ROWS, run("gor parent.gord"));
     }
+
+    @Test
+    public void columnsFileIsNeverAnEntry() throws IOException {
+        // Cut short (no LINE_COUNT, no columns): still no part.
+        Path folder = Files.createDirectory(root.resolve("cut.gord"));
+        Files.writeString(folder.resolve("thecolumns.meta"), "");
+        run("gor a.gor | write cut.gord/part1.gorz");
+        Path dictionary = folder.resolve("thedict.gord");
+        GorJavaUtilities.writeDictionaryFromMeta("GORDICTFOLDER", new DriverBackedFileReader("", root.toString()),
+                folder.toString(), dictionary.toString());
+
+        Assert.assertEquals(List.of("## COLUMNS = Chrom,Pos,val"), columnsLines(dictionary));
+        Assert.assertEquals(1, Files.readAllLines(dictionary).stream().filter(l -> !l.startsWith("#")).count());
+        Assert.assertEquals(A_ROWS, run("gor cut.gord"));
+
+        // And alone in the folder.
+        Path alone = Files.createDirectory(root.resolve("cutalone.gord"));
+        Files.writeString(alone.resolve("thecolumns.meta"), "");
+        GorJavaUtilities.writeDictionaryFromMeta("GORDICTFOLDER", new DriverBackedFileReader("", root.toString()),
+                alone.toString(), alone.resolve("thedict.gord").toString());
+        Assert.assertEquals(0, Files.readAllLines(alone.resolve("thedict.gord")).stream().filter(l -> !l.startsWith("#")).count());
+        Assert.assertEquals("chrom\tpos\n", run("gor cutalone.gord"));
+    }
+
+    @Test
+    public void columnsOfThePartsWinOverTheColumnsFile() throws IOException {
+        // A columns file left by an earlier write to the folder, with other columns.
+        Path folder = Files.createDirectory(root.resolve("stale.gord"));
+        Files.writeString(folder.resolve("thecolumns.meta"), "## COLUMNS = Chrom,Pos,old\n## LINE_COUNT = 0\n");
+        run("gor a.gor | write stale.gord/apart.gorz");
+        run("gor a.gor | write stale.gord/zpart.gorz");
+        Path dictionary = folder.resolve("thedict.gord");
+        GorJavaUtilities.writeDictionaryFromMeta("GORDICTFOLDER", new DriverBackedFileReader("", root.toString()),
+                folder.toString(), dictionary.toString());
+
+        Assert.assertEquals(List.of("## COLUMNS = Chrom,Pos,val"), columnsLines(dictionary));
+        Assert.assertEquals(2, Files.readAllLines(dictionary).stream().filter(l -> !l.startsWith("#")).count());
+
+        // The same through a pgor write over the folder (it is not cleared).
+        Path rewritten = Files.createDirectory(root.resolve("rewritten.gord"));
+        Files.writeString(rewritten.resolve("thecolumns.meta"), "## COLUMNS = Chrom,Pos,old\n## LINE_COUNT = 0\n");
+        run("pgor a.gor | write rewritten.gord");
+        Assert.assertEquals(List.of("## COLUMNS = Chrom,Pos,val"), columnsLines(dictionaryOf("rewritten.gord")));
+        Assert.assertEquals(A_ROWS, run("gor rewritten.gord"));
+    }
 }
