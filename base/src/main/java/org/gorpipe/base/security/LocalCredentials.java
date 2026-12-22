@@ -36,6 +36,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -355,7 +356,15 @@ public final class LocalCredentials {
         List<Map<String, Object>> list = (List<Map<String, Object>>) bundle.get(listName);
         CredentialsParser parser = new CredentialsParser();
         // Expired entries are kept here and left out when selected: the entries live longer than a request.
-        return list == null ? List.of() : list.stream().map(parser::parseFromJson).toList();
+        return list == null ? List.of() : list.stream().map(entry -> {
+            if (entry.get("owner_type") != null && !entry.get("owner_type").toString().isEmpty()) {
+                return parser.parseFromJson(entry);
+            }
+            // Set, as the drivers compare owner types and do not expect one to be missing.
+            Map<String, Object> system = new HashMap<>(entry);
+            system.put("owner_type", Credentials.OwnerType.System.name());
+            return parser.parseFromJson(system);
+        }).toList();
     }
 
     /**

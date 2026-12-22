@@ -46,6 +46,9 @@ public final class CommandLineSecurityContext {
      * @return the security context, unchanged if there are no local credentials to add
      */
     public static String withLocalCredentials(String securityContext, String projectRoot) {
+        if (!LocalCredentials.isConfigured()) {
+            return securityContext;
+        }
         Path project = Path.of(GorSessionFactory.updateCommonRoot(projectRoot)).getFileName();
         return LocalCredentials.addToSecurityContext(securityContext, project != null ? project.toString() : null,
                 System.getProperty("user.name"));

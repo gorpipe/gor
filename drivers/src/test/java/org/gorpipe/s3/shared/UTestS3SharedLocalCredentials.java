@@ -77,6 +77,18 @@ public class UTestS3SharedLocalCredentials {
         Assert.assertNull("no credentials, no source", resolve("other_project"));
     }
 
+    @Test
+    public void entryWithoutOwnerTypeIsForTheSystem() throws IOException {
+        LocalCredentialsTestSupport.install("{\"credentials\": ["
+                + entry("system_bucket", "null") + ","
+                + entry("project_bucket", "\"Project\", \"owner_id\": \"some_project\"") + "]}");
+
+        Assert.assertEquals("s3://project_bucket/projects/some_project/user_data/a/a.gor",
+                resolve("some_project").getFullPath());
+        Assert.assertEquals("s3://system_bucket/projects/other_project/user_data/a/a.gor",
+                resolve("other_project").getFullPath());
+    }
+
     private static DataSource resolve(String project) throws IOException {
         S3SharedSourceProvider provider = new S3ProjectDataSourceProvider();
         SourceReference sourceReference = new SourceReferenceBuilder(provider.getSharedUrlPrefix() + "user_data/a.gor")

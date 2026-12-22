@@ -30,8 +30,8 @@ import org.gorpipe.base.config.annotations.Documentation;
  */
 public interface LocalCredentialsConfig extends Config {
 
-    @Documentation("Credentials bundle file (CSA credentials JSON format) with the deployment's own credentials, "
-            + "used for services the security context has no credentials for. Empty = none.")
+    @Documentation("File with local credentials (CSA credentials JSON format), each for a user, project, "
+            + "organization or the system. Combined per request with those from the credentials service. Empty = none.")
     @Key(LocalCredentials.FILE_PROPERTY)
     @DefaultValue("")
     String file();
