@@ -46,6 +46,7 @@ import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 /**
  * Credentials configured locally, in a file or env var of the process, for any number of owners.
@@ -71,7 +72,7 @@ import java.util.stream.Collectors;
  * {@value #FILE_ENV}, typically a k8s secret mounted as a volume, and</li>
  * <li>the env var {@value #JSON_ENV}, holding the JSON itself.</li>
  * </ul>
- * The env var's entries are used only for services the file has no entries for.
+ * Both are sources of their own, combined like any other: the most specific owner wins per service, the file on a tie.
  * <p>
  * Rotation: the file is re-read at most once per {@value #RELOAD_PROPERTY} seconds (default
  * {@value #DEFAULT_RELOAD_SECONDS}) and its credentials replaced when its content has changed. A file that can not be
@@ -112,7 +113,7 @@ public final class LocalCredentials {
     private final LongSupplier nanoClock;
     private final AtomicLong nextCheck;
 
-    private volatile List<Entry> current;
+    private volatile List<Entry> fromFile = List.of();
     private byte[] lastFileContent;  // Guarded by the nextCheck CAS: only one thread reloads at a time.
 
     /**
@@ -128,7 +129,6 @@ public final class LocalCredentials {
         this.fromJson = parseEnvJson(json);
         this.reloadNanos = reloadInterval.toNanos();
         this.nanoClock = nanoClock;
-        this.current = fromJson;
         this.nextCheck = new AtomicLong(nanoClock.getAsLong() + reloadNanos);
         if (file != null) {
             reload();
@@ -175,7 +175,8 @@ public final class LocalCredentials {
     }
 
     BundledCredentials select(String project, String user, String organizationId) {
-        return select(entries(), e -> e.isFor(project, user, organizationId));
+        Predicate<Entry> isMine = e -> e.isFor(project, user, organizationId);
+        return BundledCredentials.combineByOwner(select(fileEntries(), isMine), select(fromJson, isMine));
     }
 
     private static BundledCredentials select(List<Entry> entries, Predicate<Entry> isMine) {
@@ -200,9 +201,9 @@ public final class LocalCredentials {
     }
 
     /**
-     * @return all the entries, re-reading the file first if the reload interval has passed
+     * @return the entries of the file, re-reading the file first if the reload interval has passed
      */
-    private List<Entry> entries() {
+    private List<Entry> fileEntries() {
         if (file != null) {
             long now = nanoClock.getAsLong();
             long next = nextCheck.get();
@@ -210,7 +211,7 @@ public final class LocalCredentials {
                 reload();
             }
         }
-        return current;
+        return fromFile;
     }
 
     /**
@@ -286,7 +287,7 @@ public final class LocalCredentials {
                 Duration.ofSeconds(reloadSeconds), System::nanoTime);
         log.info("Local credentials configured (file: {}, env {}: {}, reload every {}s), services: {}",
                 fileName != null ? fileName : "none", JSON_ENV, isBlank(json) ? "not set" : "set", reloadSeconds,
-                services(result.current));
+                services(Stream.concat(result.fromFile.stream(), result.fromJson.stream()).toList()));
         return result;
     }
 
@@ -303,9 +304,9 @@ public final class LocalCredentials {
         if (Arrays.equals(content, lastFileContent)) {
             return;
         }
-        List<Entry> fromFile;
+        List<Entry> entries;
         try {
-            fromFile = parse(new String(content, java.nio.charset.StandardCharsets.UTF_8));
+            entries = parse(new String(content, java.nio.charset.StandardCharsets.UTF_8));
         } catch (RuntimeException e) {
             // The exception is not logged: parser messages quote the input, which holds secrets.
             LOAD_FAILURES.inc();
@@ -314,12 +315,9 @@ public final class LocalCredentials {
             return;
         }
         lastFileContent = content;
-        Set<String> inFile = services(fromFile);
-        List<Entry> all = new ArrayList<>(fromFile);
-        fromJson.stream().filter(e -> !inFile.contains(e.credentials.getService())).forEach(all::add);
-        current = List.copyOf(all);
+        fromFile = entries;
         LOADS.inc();
-        log.info("Loaded local credentials from {}, services: {}", file, services(current));
+        log.info("Loaded local credentials from {}, services: {}", file, services(entries));
     }
 
     private static List<Entry> parseEnvJson(String json) {

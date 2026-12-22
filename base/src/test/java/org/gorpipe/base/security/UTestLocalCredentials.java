@@ -75,7 +75,7 @@ public class UTestLocalCredentials {
     }
 
     @Test
-    public void fileOverridesJsonPerService() throws IOException {
+    public void fileWinsOverJsonForTheSameTypeOfOwner() throws IOException {
         Path file = writeFile(bundle(cred("s3data", "bucket-file", "key-file", "secret-file")));
         String json = bundle(cred("s3data", "bucket-env", "key-env", "secret-env"),
                 cred("s3", "bucket-s3", "key-s3", "secret-s3"));
@@ -85,6 +85,23 @@ public class UTestLocalCredentials {
         Assert.assertEquals("bucket-file", only(select(local), "s3data").getLookupKey());
         // ... and services the file does not have still come from the env.
         Assert.assertEquals("key-s3", only(select(local), "s3").get(Credentials.Attr.KEY));
+    }
+
+    @Test
+    public void fileAndJsonAreCombinedByOwner() throws IOException {
+        Path file = writeFile(bundle(owned("Project", "project_b", "s3data", "file-b", "k"),
+                cred("s3data", "file-sys", "k", "s")));
+        LocalCredentials local = new LocalCredentials(file, bundle(owned("Project", "project_a", "s3data", "env-a", "k"),
+                owned("Project", "project_b", "s3data", "env-b", "k")), Duration.ofSeconds(60), clock::get);
+
+        Assert.assertEquals("env project before file system", "env-a", mostSpecific(local.select("project_a", "joe", null)));
+        Assert.assertEquals("the file on a tie", "file-b", mostSpecific(local.select("project_b", "joe", null)));
+        Assert.assertEquals("file-sys", mostSpecific(local.select("project_c", "joe", null)));
+    }
+
+    private static String mostSpecific(BundledCredentials bundle) {
+        return bundle.getCredentialsForService("s3data").stream()
+                .min(java.util.Comparator.comparing(Credentials::ownerTypeOrSystem)).orElseThrow().getLookupKey();
     }
 
     @Test
