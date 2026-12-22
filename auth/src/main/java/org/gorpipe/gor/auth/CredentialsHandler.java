@@ -34,8 +34,9 @@ public class CredentialsHandler {
         // Also when the Credential Service failed: the local credentials do not depend on it.
         BundledCredentials storedCredentials = withLocalCredentials(info, bundledCredentialsFromCredService);
 
-        // The credentials from the request take precedence over the ones from the Credential Service and local ones
-        BundledCredentials bundledCredentials = BundledCredentials.mergeBundledCredentials(storedCredentials, bundledCredentialsFromRequest);
+        // The sender selected the credentials of the request for its user and project, so they are not selected by
+        // owner here.  They are combined like the other sources, and preferred for the same type of owner.
+        BundledCredentials bundledCredentials = BundledCredentials.combineByOwner(bundledCredentialsFromRequest, storedCredentials);
 
         if (bundledCredentials == null) {
             bundledCredentials = BundledCredentials.fromSecurityContext(securityContext);

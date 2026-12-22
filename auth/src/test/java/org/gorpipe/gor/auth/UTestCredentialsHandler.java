@@ -55,8 +55,18 @@ public class UTestCredentialsHandler {
     }
 
     @Test
-    public void credentialsOfTheRequestWin() {
-        Assert.assertEquals("request", s3data(JOE_IN_A, null, bundle(Credentials.OwnerType.System, "request")));
+    public void credentialsOfTheRequestAreCombinedByOwner() {
+        BundledCredentials system = bundle(Credentials.OwnerType.System, "request-sys");
+        BundledCredentials project = bundle(Credentials.OwnerType.Project, "request-project");
+
+        Assert.assertEquals("local project before request system", "local-a", s3data(JOE_IN_A, null, system));
+        Assert.assertEquals("the request on a tie", "request-sys", s3data(JOE_IN_B, null, system));
+        Assert.assertEquals("the request on a tie", "request-project", s3data(JOE_IN_A, null, project));
+
+        when(csa.getCredentials(any(GorAuthInfo.class))).thenReturn(bundle(Credentials.OwnerType.Project, "csa-project"));
+        Assert.assertEquals("service project before request system", "csa-project", s3data(JOE_IN_B, csa, system));
+        Assert.assertEquals("the request on a tie", "request-project", s3data(JOE_IN_B, csa, project));
+        Assert.assertEquals("no credentials in the request", "csa-project", s3data(JOE_IN_B, csa, BundledCredentials.emptyCredentials()));
     }
 
     @Test
@@ -65,7 +75,7 @@ public class UTestCredentialsHandler {
 
         Assert.assertEquals("local-a", s3data(JOE_IN_A, csa, null));
         Assert.assertEquals("local-sys", s3data(JOE_IN_B, csa, null));
-        Assert.assertEquals("request", s3data(JOE_IN_A, csa, bundle(Credentials.OwnerType.System, "request")));
+        Assert.assertEquals("request", s3data(JOE_IN_A, csa, bundle(Credentials.OwnerType.Project, "request")));
     }
 
     @Test
