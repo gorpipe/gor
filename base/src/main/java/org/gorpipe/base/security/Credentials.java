@@ -250,7 +250,7 @@ public class Credentials {
     /**
      * The type of owner, System if it is not set.
      */
-    OwnerType ownerTypeOrSystem() {
+    public OwnerType ownerTypeOrSystem() {
         return ownerType != null ? ownerType : OwnerType.System;
     }
 

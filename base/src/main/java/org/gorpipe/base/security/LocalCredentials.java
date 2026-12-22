@@ -44,6 +44,7 @@ import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 /**
@@ -154,25 +155,33 @@ public final class LocalCredentials {
     }
 
     /**
-     * Add the local credentials available to a user in a project to a security context, for a caller that has no other
-     * source of credentials.  Credentials the context has for a service are kept, and no local ones added for it.
+     * Combine the credentials of a security context given to this process with the local ones, for a user in a project.
+     * <p>
+     * The context is a source like the file: of its credentials only those of the user, the project and the system are
+     * used.  The most specific owner then wins per service, the context on a tie
+     * ({@link BundledCredentials#combineByOwner}).
      *
-     * @return the security context, unchanged if there are no local credentials to add
+     * @return the security context, unchanged if there is nothing to select in it or add to it
      */
     public static String addToSecurityContext(String securityContext, String project, String user) {
         BundledCredentials local = get(project, user, null);
-        if (local.isEmpty()) {
+        Map<String, Object> bundle = BundledCredentials.bundleOf(securityContext);
+        List<Entry> given = bundle != null ? toEntries(bundle) : List.of();
+        if (local.isEmpty() && given.stream().allMatch(Entry::isForEveryone)) {
             return securityContext;
         }
-        BundledCredentials own = BundledCredentials.fromSecurityContext(securityContext);
-        return BundledCredentials.mergeBundledCredentials(local.without(own.services()), own)
-                .replaceInSecurityContext(securityContext);
+        BundledCredentials own = select(given, e -> e.isFor(project, user, null));
+        return BundledCredentials.combineByOwner(own, local).replaceInSecurityContext(securityContext);
     }
 
     BundledCredentials select(String project, String user, String organizationId) {
+        return select(entries(), e -> e.isFor(project, user, organizationId));
+    }
+
+    private static BundledCredentials select(List<Entry> entries, Predicate<Entry> isMine) {
         // From the most specific owner to the least: the first entry of a lookup key, or default, is the one used.
-        List<Entry> mine = entries().stream()
-                .filter(e -> e.credentials.isValid() && e.isFor(project, user, organizationId))
+        List<Entry> mine = entries.stream()
+                .filter(e -> e.credentials.isValid() && isMine.test(e))
                 .sorted(Comparator.comparing(e -> e.credentials.ownerTypeOrSystem()))
                 .toList();
         if (mine.isEmpty()) {
@@ -218,8 +227,12 @@ public final class LocalCredentials {
                 case Organization -> organizationId;
                 case System -> null;
             };
-            return credentials.ownerTypeOrSystem() == Credentials.OwnerType.System
+            return isForEveryone()
                     || (!isBlank(owner) && owner.equals(credentials.getOwnerId()));
+        }
+
+        boolean isForEveryone() {
+            return credentials.ownerTypeOrSystem() == Credentials.OwnerType.System;
         }
 
         @Override
@@ -341,6 +354,10 @@ public final class LocalCredentials {
         }
         validate(bundle, "credentials");
         validate(bundle, "default_credentials");
+        return toEntries(bundle);
+    }
+
+    private static List<Entry> toEntries(Map<String, Object> bundle) {
         List<Entry> entries = new ArrayList<>();
         for (Credentials c : credentials(bundle, "credentials")) {
             entries.add(new Entry(c, c.isUserDefault() || c.getLookupKey() == null, false));

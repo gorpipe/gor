@@ -48,32 +48,45 @@ public class UTestCommandLineSecurityContext {
     @After
     public void tearDown() {
         LocalCredentialsTestSupport.reset();
+        System.clearProperty(CommandLineSecurityContext.PROPERTY);
     }
 
     @Test
     public void projectIsTheNameOfTheProjectRoot() {
         for (String root : new String[]{"/projects/some_project", "/projects/some_project/"}) {
-            Assert.assertEquals("project-bucket", bucket(CommandLineSecurityContext.withLocalCredentials(null, root)));
+            Assert.assertEquals("project-bucket", bucket(CommandLineSecurityContext.get(null, root)));
         }
-        Assert.assertNull(CommandLineSecurityContext.withLocalCredentials(null, "/projects/other_project"));
-        Assert.assertNull(CommandLineSecurityContext.withLocalCredentials(null, "/"));
+        Assert.assertEquals("", CommandLineSecurityContext.get(null, "/projects/other_project"));
+        Assert.assertEquals("", CommandLineSecurityContext.get(null, "/"));
     }
 
     @Test
     public void defaultProjectRootIsTheWorkingFolder() {
-        Assert.assertEquals("cwd-bucket", bucket(CommandLineSecurityContext.withLocalCredentials(null, "")));
+        Assert.assertEquals("cwd-bucket", bucket(CommandLineSecurityContext.get(null, "")));
     }
 
     @Test
     public void userIsTheOsUser() {
         LocalCredentialsTestSupport.install("{\"credentials\": ["
                 + entry("user-bucket", "User", System.getProperty("user.name")) + "]}");
-        Assert.assertEquals("user-bucket", bucket(CommandLineSecurityContext.withLocalCredentials("", "/projects/p")));
+        Assert.assertEquals("user-bucket", bucket(CommandLineSecurityContext.get("", "/projects/p")));
+    }
+
+    @Test
+    public void optionIsUsedBeforeTheSystemProperty() {
+        System.setProperty(CommandLineSecurityContext.PROPERTY, "from-property");
+        for (boolean local : new boolean[]{true, false}) {
+            if (!local) LocalCredentialsTestSupport.reset();
+            Assert.assertEquals("from-option", CommandLineSecurityContext.get("from-option", "/projects/other"));
+            Assert.assertEquals("from-property", CommandLineSecurityContext.get("", "/projects/other"));
+            Assert.assertEquals("from-property", CommandLineSecurityContext.get(null, "/projects/other"));
+        }
     }
 
     @Test
     public void commandRunWithinAQueryUsesOnlyTheQuerysContext() {
         // EXEC creates the CLI with the default constructor, in the services too.
+        System.setProperty(CommandLineSecurityContext.PROPERTY, "of-the-process");
         GorExecCLI cli = new GorExecCLI();
         new CommandLine(cli).parseArgs("-p", "/projects/some_project");
         Assert.assertEquals("", cli.getSecurityContext());

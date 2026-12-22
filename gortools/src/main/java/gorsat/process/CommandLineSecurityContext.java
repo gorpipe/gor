@@ -31,26 +31,30 @@ import java.nio.file.Path;
  */
 public final class CommandLineSecurityContext {
 
+    public static final String PROPERTY = "gor.security.context";
+
     private CommandLineSecurityContext() {
     }
 
     /**
-     * Add the {@link LocalCredentials} of the OS user in the project to a security context.  The project is the name of
-     * the project root folder, as the drivers that need one (e.g. s3data) take it.
+     * The security context to use: the one given by the user, combined with the {@link LocalCredentials} of the OS user
+     * in the project, see {@link LocalCredentials#addToSecurityContext}.  The project is the name of the project root folder, as the drivers that need one (e.g. s3data) take it.
      * <p>
      * Only for the main method of a command line program.  Code that a service also runs (e.g. CLIGorExecutionEngine or
      * the EXEC command) must use the security context of the request.
      *
-     * @param securityContext the context given by the user, null or empty for none; its credentials win
-     * @param projectRoot     the project root given by the user, null or empty for the default
-     * @return the security context, unchanged if there are no local credentials to add
+     * @param option      the value of the program's security context option, null or empty to use the system property
+     *                    {@value #PROPERTY}
+     * @param projectRoot the project root given by the user, null or empty for the default
+     * @return the security context, empty if there is none
      */
-    public static String withLocalCredentials(String securityContext, String projectRoot) {
-        if (!LocalCredentials.isConfigured()) {
-            return securityContext;
+    public static String get(String option, String projectRoot) {
+        String given = option != null && !option.isEmpty() ? option : System.getProperty(PROPERTY, "");
+        if (given.isEmpty() && !LocalCredentials.isConfigured()) {
+            return given;
         }
         Path project = Path.of(GorSessionFactory.updateCommonRoot(projectRoot)).getFileName();
-        return LocalCredentials.addToSecurityContext(securityContext, project != null ? project.toString() : null,
+        return LocalCredentials.addToSecurityContext(given, project != null ? project.toString() : null,
                 System.getProperty("user.name"));
     }
 }

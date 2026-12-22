@@ -282,10 +282,11 @@ public class UTestLocalCredentials {
     }
 
     @Test
-    public void credentialsOfTheContextWinPerService() {
-        installLocal(owned("User", "joe", "s3data", "bucket-local", "key-local"),
+    public void contextIsCombinedByOwner() {
+        installLocal(owned("Project", "project_a", "s3data", "bucket-local", "key-local"),
                 cred("s3", "bucket-s3", "key-s3", "secret-s3"));
-        String context = " -Z 'dbscope=project_id#int#5" + contextWith(cred("s3data", "bucket-ctx", "key-ctx", "secret-ctx")) + "'";
+        String context = " -Z 'dbscope=project_id#int#5" + contextWith(
+                owned("Project", "project_a", "s3data", "bucket-ctx", "key-ctx")) + "'";
 
         String result = LocalCredentials.addToSecurityContext(context, "project_a", "joe");
 
@@ -294,6 +295,48 @@ public class UTestLocalCredentials {
         Assert.assertEquals("key-s3", only(creds, "s3").get(Credentials.Attr.KEY));
         Assert.assertTrue(result, result.startsWith(" -Z 'dbscope=project_id#int#5|||cred_bundle="));
         Assert.assertTrue("quote kept", result.endsWith("'"));
+    }
+
+    @Test
+    public void localCredentialsOfAMoreSpecificOwnerWinOverTheContext() {
+        installLocal(owned("Project", "project_a", "s3", "shared", "key-local"));
+        String context = contextWith(cred("s3", "shared", "key-ctx", "secret-ctx"));
+
+        Assert.assertEquals("key-local", key(BundledCredentials.fromSecurityContext(
+                LocalCredentials.addToSecurityContext(context, "project_a", "joe")), "s3", "shared"));
+        Assert.assertEquals("key-ctx", key(BundledCredentials.fromSecurityContext(
+                LocalCredentials.addToSecurityContext(context, "project_b", "joe")), "s3", "shared"));
+    }
+
+    @Test
+    public void credentialsOfTheContextAreSelectedByOwnerToo() {
+        LocalCredentials.install(LocalCredentials.none());
+        // In both orders: the entries have the same lookup key, and only one can be kept.
+        for (String context : new String[]{
+                rawContext(owned("Project", "project_a", "s3", "shared", "key-a"), owned("Project", "project_b", "s3", "shared", "key-b"), owned("User", "ann", "s3", "shared", "key-ann")),
+                rawContext(owned("User", "ann", "s3", "shared", "key-ann"), owned("Project", "project_b", "s3", "shared", "key-b"), owned("Project", "project_a", "s3", "shared", "key-a"))}) {
+            Assert.assertEquals("key-a", key(selected(context, "project_a", "joe"), "s3", "shared"));
+            Assert.assertEquals("key-b", key(selected(context, "project_b", "joe"), "s3", "shared"));
+            Assert.assertEquals("key-ann", key(selected(context, "project_a", "ann"), "s3", "shared"));
+            Assert.assertTrue(selected(context, "project_c", "joe").isEmpty());
+        }
+    }
+
+    @Test
+    public void systemCredentialsOfTheContextAreForEveryone() {
+        String context = rawContext(cred("s3data", "bucket-ctx", "key-ctx", "secret-ctx"));
+        LocalCredentials.install(LocalCredentials.none());
+
+        Assert.assertSame(context, LocalCredentials.addToSecurityContext(context, "project_a", "joe"));
+    }
+
+    private static BundledCredentials selected(String context, String project, String user) {
+        return BundledCredentials.fromSecurityContext(LocalCredentials.addToSecurityContext(context, project, user));
+    }
+
+    private static String rawContext(String... creds) {
+        String json = "{\"credentials\": [" + String.join(",", creds) + "]}";
+        return "cred_bundle=" + java.util.Base64.getUrlEncoder().encodeToString(json.getBytes());
     }
 
     @Test

@@ -402,11 +402,12 @@ public class GorOptions {
         }
 
         if (securityKey == null) {
-            securityKey = System.getProperty("gor.security.context");
-
-            if (securityKey == null && session != null && session.getProjectContext() != null
-                    && session.getProjectContext().getFileReader().getSecurityContext() != null) {
+            // The session's, which may combine the system property with other sources, before the property itself.
+            if (session != null && session.getProjectContext() != null) {
                 securityKey = session.getProjectContext().getFileReader().getSecurityContext();
+            }
+            if (securityKey == null || securityKey.isEmpty()) {
+                securityKey = System.getProperty("gor.security.context", securityKey);
             }
         }
         this.idxFile = tmpIdxFile;

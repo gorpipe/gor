@@ -80,7 +80,7 @@ public class GorExecCLI extends HelpOptions implements Runnable {
     @CommandLine.Option(defaultValue = "", names={"-p","--projectRoot"}, description = "Sets the project root for the current gor session.")
     private Path projectRoot;
 
-    @CommandLine.Option(defaultValue = "", names={"--securityContext"}, description = "Sets the security context for the current gor session.")
+    @CommandLine.Option(defaultValue = "", names={"--securityContext"}, description = "Sets the security context for the current gor session. Default is the system property gor.security.context.")
     private String securityContext;
 
     @Override
@@ -94,7 +94,7 @@ public class GorExecCLI extends HelpOptions implements Runnable {
 
     public String getSecurityContext() {
         return useLocalCredentials
-                ? CommandLineSecurityContext.withLocalCredentials(securityContext, getProjectRoot())
+                ? CommandLineSecurityContext.get(securityContext, getProjectRoot())
                 : securityContext;
     }
 }

@@ -23,6 +23,8 @@
 package org.gorpipe.s3.shared;
 
 import org.gorpipe.base.config.ConfigManager;
+import org.gorpipe.base.security.Credentials;
+import org.gorpipe.base.security.BundledCredentials;
 import org.gorpipe.base.security.LocalCredentials;
 import org.gorpipe.base.security.LocalCredentialsTestSupport;
 import org.gorpipe.gor.driver.DataSource;
@@ -89,11 +91,29 @@ public class UTestS3SharedLocalCredentials {
                 resolve("other_project").getFullPath());
     }
 
+    @Test
+    public void contextEntryWithoutOwnerTypeIsForTheSystem() throws IOException {
+        String context = new BundledCredentials.Builder().addCredentials(new Credentials.Builder().service("s3data")
+                .lookupKey("context_bucket").set(Credentials.Attr.KEY, "k").set(Credentials.Attr.SECRET, "s")
+                .build()).build().addToSecurityContext("");
+        LocalCredentialsTestSupport.install("{\"credentials\": ["
+                + entry("project_bucket", "\"Project\", \"owner_id\": \"some_project\"") + "]}");
+
+        Assert.assertEquals("s3://project_bucket/projects/some_project/user_data/a/a.gor",
+                resolve(context, "some_project").getFullPath());
+        Assert.assertEquals("s3://context_bucket/projects/other_project/user_data/a/a.gor",
+                resolve(context, "other_project").getFullPath());
+    }
+
     private static DataSource resolve(String project) throws IOException {
+        return resolve("", project);
+    }
+
+    private static DataSource resolve(String context, String project) throws IOException {
         S3SharedSourceProvider provider = new S3ProjectDataSourceProvider();
         SourceReference sourceReference = new SourceReferenceBuilder(provider.getSharedUrlPrefix() + "user_data/a.gor")
                 .commonRoot("projects/" + project)
-                .securityContext(LocalCredentials.addToSecurityContext("", project, "joe"))
+                .securityContext(LocalCredentials.addToSecurityContext(context, project, "joe"))
                 .build();
         return provider.resolveDataSource(sourceReference);
     }

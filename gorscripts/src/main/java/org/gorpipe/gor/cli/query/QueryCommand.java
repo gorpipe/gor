@@ -24,7 +24,6 @@ package org.gorpipe.gor.cli.query;
 
 import ch.qos.logback.classic.Level;
 import gorsat.process.CLIGorExecutionEngine;
-import gorsat.process.CommandLineSecurityContext;
 import gorsat.process.GorExecutionEngine;
 import gorsat.process.PipeOptions;
 import org.gorpipe.exceptions.ExceptionUtilities;
@@ -120,8 +119,7 @@ public class QueryCommand extends HelpOptions implements Runnable{
             // Initialize database connections
             DbConnection.initInConsoleApp();
 
-            var securityContext = CommandLineSecurityContext.withLocalCredentials(
-                    System.getProperty("gor.security.context"), commandlineOptions.gorRoot());
+            var securityContext = parentCommand.getSecurityContext();
 
             GorExecutionEngine executionEngine = new CLIGorExecutionEngine(commandlineOptions, null, securityContext);
             executionEngine.execute();
