@@ -23,24 +23,19 @@ public class CredentialsHandler {
 
     private static BundledCredentials getBundledCredentials(GorAuthFactory gorAuthFactory, GorAuthInfo info, CsaCredentialService csaSecurityService, String securityContext, BundledCredentials bundledCredentialsFromRequest) {
         BundledCredentials bundledCredentialsFromCredService = null;
-        boolean credServiceFailed = false;
         if (!gorAuthFactory.isNoneSecurityPolicy() && csaSecurityService != null) {
             try {
                 bundledCredentialsFromCredService = csaSecurityService.getCredentials(info);
             } catch (Exception e) {
-                credServiceFailed = true;
-                log.error("Error getting credentials from credentials service.  Will continue with credentials from security context.", e);
+                log.error("Error getting credentials from credentials service.  Will continue with the local credentials and those from the request.", e);
             }
         }
 
-        // Without the Credential Service's answer we do not know if it has more specific credentials than the local
-        // ones, and using the wrong ones could read from or write to the wrong bucket.
-        if (!credServiceFailed) {
-            bundledCredentialsFromCredService = withLocalCredentials(info, bundledCredentialsFromCredService);
-        }
+        // Also when the Credential Service failed: the local credentials do not depend on it.
+        BundledCredentials storedCredentials = withLocalCredentials(info, bundledCredentialsFromCredService);
 
         // The credentials from the request take precedence over the ones from the Credential Service and local ones
-        BundledCredentials bundledCredentials = BundledCredentials.mergeBundledCredentials(bundledCredentialsFromCredService, bundledCredentialsFromRequest);
+        BundledCredentials bundledCredentials = BundledCredentials.mergeBundledCredentials(storedCredentials, bundledCredentialsFromRequest);
 
         if (bundledCredentials == null) {
             bundledCredentials = BundledCredentials.fromSecurityContext(securityContext);

@@ -60,10 +60,12 @@ public class UTestCredentialsHandler {
     }
 
     @Test
-    public void localCredentialsAreNotUsedWhenTheCredentialServiceFails() {
+    public void localAndRequestCredentialsAreUsedWhenTheCredentialServiceFails() {
         when(csa.getCredentials(any(GorAuthInfo.class))).thenThrow(new IllegalStateException("down"));
 
-        Assert.assertNull("could be the wrong bucket", s3data(JOE_IN_A, csa, null));
+        Assert.assertEquals("local-a", s3data(JOE_IN_A, csa, null));
+        Assert.assertEquals("local-sys", s3data(JOE_IN_B, csa, null));
+        Assert.assertEquals("request", s3data(JOE_IN_A, csa, bundle(Credentials.OwnerType.System, "request")));
     }
 
     @Test
