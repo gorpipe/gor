@@ -213,6 +213,17 @@ public class UTestEmptyGord {
     }
 
     @Test
+    public void emptyWriteWithLinkKeepsTheColumns() throws IOException {
+        run("pgor a.gor | where 2=3 | write linked.gord -link thelink.gord");
+        Assert.assertEquals(List.of("## COLUMNS = Chrom,Pos,val"), columnsLines(dictionaryOf("linked.gord")));
+        Assert.assertEquals("Chrom\tPos\tval\n", run("gor thelink.gord"));
+
+        // The link nested with data: reads as the data.
+        write("parent.gord", "a.gor\nthelink.gord.link\n");
+        Assert.assertEquals(A_ROWS, run("gor parent.gord"));
+    }
+
+    @Test
     public void partlyEmptyWriteReadsAsItsRows() throws IOException {
         // chr2 has no rows: its part writes the columns of the folder, which makes no entry in the dictionary.
         run("pgor a.gor | where Chrom = 'chr1' | write part.gord");
