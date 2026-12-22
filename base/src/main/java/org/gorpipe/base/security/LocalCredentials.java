@@ -33,34 +33,52 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
+import java.util.stream.Collectors;
 
 /**
- * Credentials that belong to the deployment (the process) rather than to a request.
+ * Credentials configured locally, in a file or env var of the process, for any number of owners.
  * <p>
- * Loaded from a credentials bundle in the same JSON format as the CSA credentials service returns
- * (<code>{"credentials": [...], "default_credentials": [...]}</code>), from:
+ * A source of credentials like the CSA credentials service: it holds the credentials of every user, project, system and
+ * organization in the file, and {@link #get(String, String, String)} gives those available to one user in one project.
+ * The caller combines them with the other sources' ({@link BundledCredentials#combineByOwner}) and passes them on in the
+ * security context.  It needs no query: a service can ask with its own name as the user.
+ * <p>
+ * The format is the JSON the CSA credentials service returns
+ * (<code>{"credentials": [...], "default_credentials": [...]}</code>).  Who an entry is for:
+ * <ul>
+ * <li><code>owner_type</code> User: <code>owner_id</code> is the username.</li>
+ * <li><code>owner_type</code> Project: <code>owner_id</code> is the project name.</li>
+ * <li><code>owner_type</code> Organization: <code>owner_id</code> is the organization id.</li>
+ * <li><code>owner_type</code> System, or not set: everyone.</li>
+ * </ul>
+ * Ids are compared exactly, case included.  An entry with no <code>lookup_key</code> is a default for its service.
+ * <p>
+ * It is loaded from:
  * <ul>
  * <li>the file named by the GOR config {@value #FILE_PROPERTY} (system property or gor.props) or the env var
  * {@value #FILE_ENV}, typically a k8s secret mounted as a volume, and</li>
- * <li>the env var {@value #JSON_ENV}, holding the bundle itself.</li>
+ * <li>the env var {@value #JSON_ENV}, holding the JSON itself.</li>
  * </ul>
- * The file wins over the env var per service.
- * <p>
- * {@link BundledCredentials#fromSecurityContext(String)} falls back to these for every service the security context
- * has no credentials for, so they apply to every driver and the credentials from the security context
- * (e.g. the CSA credentials service) always win. They are never added to a security context string.
+ * The env var's entries are used only for services the file has no entries for.
  * <p>
  * Rotation: the file is re-read at most once per {@value #RELOAD_PROPERTY} seconds (default
  * {@value #DEFAULT_RELOAD_SECONDS}) and its credentials replaced when its content has changed. A file that can not be
  * read or parsed keeps the last good credentials. A k8s secret mounted as a volume (not with subPath) is updated in
  * place by the kubelet, so a rotated secret is picked up without a restart. The env var is read once, at startup.
+ * A security context already made keeps the credentials it was made with, so a replaced key must stay valid until the
+ * queries that started with it are done.
  * <p>
- * Nothing read from the file or the env var is ever logged, only the file path and the services found.
+ * Credential values are never logged by this class.
  */
 public final class LocalCredentials {
 
@@ -75,11 +93,11 @@ public final class LocalCredentials {
     // prometheus-metrics appends _total to counters on exposition.
     static final Counter LOADS = Counter.builder()
             .name("gor_local_credentials_loads")
-            .help("Deployment credentials loaded from the credentials file (at startup or after it changed)")
+            .help("Local credentials loaded from the credentials file (at startup or after it changed)")
             .register();
     static final Counter LOAD_FAILURES = Counter.builder()
             .name("gor_local_credentials_load_failures")
-            .help("Failed reads or parses of the deployment credentials file or env var; the last good credentials are kept")
+            .help("Failed reads or parses of the local credentials file or env var; the last good credentials are kept")
             .register();
 
     private static final LocalCredentials NONE = new LocalCredentials(null, null, Duration.ofSeconds(DEFAULT_RELOAD_SECONDS), System::nanoTime);
@@ -87,12 +105,12 @@ public final class LocalCredentials {
     private static volatile LocalCredentials instance;
 
     private final Path file;
-    private final BundledCredentials fromJson;
+    private final List<Entry> fromJson;
     private final long reloadNanos;
     private final LongSupplier nanoClock;
     private final AtomicLong nextCheck;
 
-    private volatile BundledCredentials current;
+    private volatile List<Entry> current;
     private byte[] lastFileContent;  // Guarded by the nextCheck CAS: only one thread reloads at a time.
 
     /**
@@ -116,16 +134,65 @@ public final class LocalCredentials {
     }
 
     /**
-     * @return the deployment credentials of this process, empty if none are configured
+     * The local credentials available to a user in a project.
+     *
+     * @param project        project name, null or empty for none
+     * @param user           username, or a service's own name; null or empty for none
+     * @param organizationId organization id, null or empty for none
+     * @return for each service the credentials of the most specific owner; empty if there are none
      */
-    public static BundledCredentials get() {
-        return instance().current();
+    public static BundledCredentials get(String project, String user, String organizationId) {
+        return instance().select(project, user, organizationId);
     }
 
     /**
-     * @return the deployment credentials, re-reading the file first if the reload interval has passed
+     * Whether this process has a local credentials file or env var.  True also when it holds no usable credentials.
      */
-    BundledCredentials current() {
+    public static boolean isConfigured() {
+        return instance() != NONE;
+    }
+
+    /**
+     * Add the local credentials available to a user in a project to a security context, for a caller that has no other
+     * source of credentials.  Credentials the context has for a service are kept, and no local ones added for it.
+     *
+     * @return the security context, unchanged if there are no local credentials to add
+     */
+    public static String addToSecurityContext(String securityContext, String project, String user) {
+        BundledCredentials local = get(project, user, null);
+        if (local.isEmpty()) {
+            return securityContext;
+        }
+        BundledCredentials own = BundledCredentials.fromSecurityContext(securityContext);
+        return BundledCredentials.mergeBundledCredentials(local.without(own.services()), own)
+                .replaceInSecurityContext(securityContext);
+    }
+
+    BundledCredentials select(String project, String user, String organizationId) {
+        // From the most specific owner to the least: the first entry of a lookup key, or default, is the one used.
+        List<Entry> mine = entries().stream()
+                .filter(e -> e.credentials.isValid() && e.isFor(project, user, organizationId))
+                .sorted(Comparator.comparing(e -> e.credentials.ownerTypeOrSystem()))
+                .toList();
+        if (mine.isEmpty()) {
+            return BundledCredentials.emptyCredentials();
+        }
+        BundledCredentials.Builder builder = new BundledCredentials.Builder();
+        mine.stream().filter(e -> e.isDefault).forEach(e -> builder.addDefaultCredentials(e.credentials));
+        Set<List<String>> seen = new HashSet<>();
+        for (Entry e : mine) {
+            Credentials c = e.credentials;
+            if (c.getLookupKey() != null && !e.defaultOnly && seen.add(List.of(c.getService(), c.getLookupKey()))) {
+                builder.addCredentials(c);
+            }
+        }
+        return builder.build();
+    }
+
+    /**
+     * @return all the entries, re-reading the file first if the reload interval has passed
+     */
+    private List<Entry> entries() {
         if (file != null) {
             long now = nanoClock.getAsLong();
             long next = nextCheck.get();
@@ -134,6 +201,34 @@ public final class LocalCredentials {
             }
         }
         return current;
+    }
+
+    /**
+     * An entry of the file or env var.
+     *
+     * @param isDefault   use for its service when no lookup key matches
+     * @param defaultOnly not to be found by its lookup key
+     */
+    record Entry(Credentials credentials, boolean isDefault, boolean defaultOnly) {
+        boolean isFor(String project, String user, String organizationId) {
+            String owner = switch (credentials.ownerTypeOrSystem()) {
+                case User -> user;
+                case Project -> project;
+                case Organization -> organizationId;
+                case System -> null;
+            };
+            return credentials.ownerTypeOrSystem() == Credentials.OwnerType.System
+                    || (!isBlank(owner) && owner.equals(credentials.getOwnerId()));
+        }
+
+        @Override
+        public String toString() {
+            return "Entry(" + credentials.getService() + ")";  // Never the credentials: they print their secrets.
+        }
+    }
+
+    private static Set<String> services(List<Entry> entries) {
+        return entries.stream().map(e -> e.credentials.getService()).collect(Collectors.toCollection(TreeSet::new));
     }
 
     static LocalCredentials none() {
@@ -175,9 +270,9 @@ public final class LocalCredentials {
         }
         LocalCredentials result = new LocalCredentials(fileName != null ? Path.of(fileName) : null, json,
                 Duration.ofSeconds(reloadSeconds), System::nanoTime);
-        log.info("Deployment credentials configured (file: {}, env {}: {}, reload every {}s), services: {}",
+        log.info("Local credentials configured (file: {}, env {}: {}, reload every {}s), services: {}",
                 fileName != null ? fileName : "none", JSON_ENV, isBlank(json) ? "not set" : "set", reloadSeconds,
-                result.current.services());
+                services(result.current));
         return result;
     }
 
@@ -187,41 +282,44 @@ public final class LocalCredentials {
             content = Files.readAllBytes(file);
         } catch (IOException e) {
             LOAD_FAILURES.inc();
-            log.error("Can not read the deployment credentials file {} ({}); keeping the last good credentials",
+            log.error("Can not read the local credentials file {} ({}); keeping the last good credentials",
                     file, e.getClass().getSimpleName());
             return;
         }
         if (Arrays.equals(content, lastFileContent)) {
             return;
         }
-        BundledCredentials fromFile;
+        List<Entry> fromFile;
         try {
             fromFile = parse(new String(content, java.nio.charset.StandardCharsets.UTF_8));
         } catch (RuntimeException e) {
             // The exception is not logged: parser messages quote the input, which holds secrets.
             LOAD_FAILURES.inc();
-            log.error("Can not parse the deployment credentials file {} ({}); keeping the last good credentials",
+            log.error("Can not parse the local credentials file {} ({}); keeping the last good credentials",
                     file, describe(e));
             return;
         }
         lastFileContent = content;
-        current = fromFile.withFallback(fromJson);
+        Set<String> inFile = services(fromFile);
+        List<Entry> all = new ArrayList<>(fromFile);
+        fromJson.stream().filter(e -> !inFile.contains(e.credentials.getService())).forEach(all::add);
+        current = List.copyOf(all);
         LOADS.inc();
-        log.info("Loaded deployment credentials from {}, services: {}", file, current.services());
+        log.info("Loaded local credentials from {}, services: {}", file, services(current));
     }
 
-    private static BundledCredentials parseEnvJson(String json) {
+    private static List<Entry> parseEnvJson(String json) {
         if (isBlank(json)) {
-            return BundledCredentials.emptyCredentials();
+            return List.of();
         }
         try {
             return parse(json);
         } catch (RuntimeException e) {
             // The exception is not logged: parser messages quote the input, which holds secrets.
             LOAD_FAILURES.inc();
-            log.error("Can not parse the deployment credentials in env var {} ({}); ignoring them",
+            log.error("Can not parse the local credentials in env var {} ({}); ignoring them",
                     JSON_ENV, describe(e));
-            return BundledCredentials.emptyCredentials();
+            return List.of();
         }
     }
 
@@ -230,7 +328,7 @@ public final class LocalCredentials {
      *
      * @throws RuntimeException if the bundle is not valid; its message may quote the input
      */
-    static BundledCredentials parse(String json) {
+    static List<Entry> parse(String json) {
         Map<String, Object> bundle;
         try {
             bundle = new ObjectMapper().readValue(json, new TypeReference<Map<String, Object>>() {});
@@ -242,7 +340,22 @@ public final class LocalCredentials {
         }
         validate(bundle, "credentials");
         validate(bundle, "default_credentials");
-        return new CredentialsParser().parseBundle(bundle);
+        List<Entry> entries = new ArrayList<>();
+        for (Credentials c : credentials(bundle, "credentials")) {
+            entries.add(new Entry(c, c.isUserDefault() || c.getLookupKey() == null, false));
+        }
+        for (Credentials c : credentials(bundle, "default_credentials")) {
+            entries.add(new Entry(c, true, true));
+        }
+        return List.copyOf(entries);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Credentials> credentials(Map<String, Object> bundle, String listName) {
+        List<Map<String, Object>> list = (List<Map<String, Object>>) bundle.get(listName);
+        CredentialsParser parser = new CredentialsParser();
+        // Expired entries are kept here and left out when selected: the entries live longer than a request.
+        return list == null ? List.of() : list.stream().map(parser::parseFromJson).toList();
     }
 
     /**
@@ -275,6 +388,11 @@ public final class LocalCredentials {
                 if (!known) {
                     throw new InvalidBundleException(where + ".owner_type must be one of "
                             + Arrays.toString(Credentials.OwnerType.values()), null);
+                }
+                Object ownerId = entry.get("owner_id");
+                if (!ownerType.equals(Credentials.OwnerType.System.name())
+                        && (ownerId == null || isBlank(ownerId.toString()))) {
+                    throw new InvalidBundleException(where + ".owner_id must be set for this owner_type", null);
                 }
             }
             Object expires = entry.get("expires");

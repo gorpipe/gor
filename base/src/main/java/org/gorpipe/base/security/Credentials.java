@@ -247,6 +247,13 @@ public class Credentials {
         return ownerType;
     }
 
+    /**
+     * The type of owner, System if it is not set.
+     */
+    OwnerType ownerTypeOrSystem() {
+        return ownerType != null ? ownerType : OwnerType.System;
+    }
+
     public String getOwnerId() {
         return ownerId;
     }

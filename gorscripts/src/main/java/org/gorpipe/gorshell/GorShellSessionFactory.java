@@ -66,7 +66,8 @@ public class GorShellSessionFactory extends GorSessionFactory {
 
         ProjectContext.Builder projectContextBuilder = new ProjectContext.Builder();
 
-        var fileReader = new DriverBackedFileReader("", updateCommonRoot(this.root));
+        var fileReader = new DriverBackedFileReader(
+                CommandLineSecurityContext.withLocalCredentials("", this.root), updateCommonRoot(this.root));
         FileCache fileCache;
         if(fileCacheEnabled) {
             fileCache = new LocalFileCacheClient(fileReader, this.cacheDir);

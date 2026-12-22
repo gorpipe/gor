@@ -23,8 +23,7 @@
 package org.gorpipe.s3.shared;
 
 import org.gorpipe.base.config.ConfigManager;
-import org.gorpipe.base.security.BundledCredentials;
-import org.gorpipe.base.security.Credentials;
+import org.gorpipe.base.security.LocalCredentials;
 import org.gorpipe.base.security.LocalCredentialsTestSupport;
 import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.meta.SourceReference;
@@ -59,58 +58,36 @@ public class UTestS3SharedLocalCredentials {
     }
 
     @Test
-    public void resolvesWithLocalCredentialsWhenTheContextHasNone() throws IOException {
-        LocalCredentialsTestSupport.install(bundle("s3data", "local_bucket"));
+    public void eachProjectResolvesToItsOwnBucket() throws IOException {
+        LocalCredentialsTestSupport.install("{\"credentials\": ["
+                + entry("system_bucket", "\"System\"") + ","
+                + entry("project_bucket", "\"Project\", \"owner_id\": \"some_project\"") + "]}");
 
-        DataSource source = resolve("");
-
-        Assert.assertNotNull("Source should be resolved", source);
-        Assert.assertEquals("s3://local_bucket/projects/some_project/user_data/a/a.gor", source.getFullPath());
+        Assert.assertEquals("s3://project_bucket/projects/some_project/user_data/a/a.gor",
+                resolve("some_project").getFullPath());
+        Assert.assertEquals("s3://system_bucket/projects/other_project/user_data/a/a.gor",
+                resolve("other_project").getFullPath());
     }
 
     @Test
-    public void contextCredentialsWinOverLocal() throws IOException {
-        LocalCredentialsTestSupport.install(bundle("s3data", "local_bucket"));
+    public void anotherProjectsCredentialsAreNotUsed() throws IOException {
+        LocalCredentialsTestSupport.install("{\"credentials\": ["
+                + entry("project_bucket", "\"Project\", \"owner_id\": \"some_project\"") + "]}");
 
-        DataSource source = resolve(contextWith("s3data", "context_bucket"));
-
-        Assert.assertNotNull("Source should be resolved", source);
-        Assert.assertEquals("s3://context_bucket/projects/some_project/user_data/a/a.gor", source.getFullPath());
+        Assert.assertNull("no credentials, no source", resolve("other_project"));
     }
 
-    @Test
-    public void localCredentialsForAnotherServiceAreNotUsed() throws IOException {
-        LocalCredentialsTestSupport.install(bundle("s3", "local_bucket"));
-
-        Assert.assertNull("No s3data credentials: no source, as before", resolve(""));
-    }
-
-    @Test
-    public void withoutAnyCredentialsNothingResolvesAsBefore() throws IOException {
-        Assert.assertNull(resolve(""));
-    }
-
-    private static DataSource resolve(String securityContext) throws IOException {
+    private static DataSource resolve(String project) throws IOException {
         S3SharedSourceProvider provider = new S3ProjectDataSourceProvider();
         SourceReference sourceReference = new SourceReferenceBuilder(provider.getSharedUrlPrefix() + "user_data/a.gor")
-                .commonRoot("projects/some_project")
-                .securityContext(securityContext)
+                .commonRoot("projects/" + project)
+                .securityContext(LocalCredentials.addToSecurityContext("", project, "joe"))
                 .build();
         return provider.resolveDataSource(sourceReference);
     }
 
-    private static String contextWith(String service, String bucket) {
-        Credentials creds = new Credentials.Builder().service(service).lookupKey(bucket)
-                .ownerType(Credentials.OwnerType.System).ownerId("some_env")
-                .set("key", "dummykey")
-                .set("secret", "dummysecret")
-                .build();
-        return new BundledCredentials.Builder().addCredentials(creds).build().addToSecurityContext("");
-    }
-
-    private static String bundle(String service, String bucket) {
-        return "{\"credentials\": [{\"service\": \"" + service + "\", \"lookup_key\": \"" + bucket + "\","
-                + " \"owner_type\": \"System\", \"owner_id\": \"some_env\","
-                + " \"credential_attributes\": {\"key\": \"localkey\", \"secret\": \"localsecret\"}}]}";
+    private static String entry(String bucket, String owner) {
+        return "{\"service\": \"s3data\", \"lookup_key\": \"" + bucket + "\", \"owner_type\": " + owner + ","
+                + " \"credential_attributes\": {\"key\": \"localkey\", \"secret\": \"localsecret\"}}";
     }
 }
