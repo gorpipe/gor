@@ -157,7 +157,11 @@ public class UTestLogRedaction {
         for (String attack : new String[] {"ba".repeat(200_000) + "://", "a://".repeat(100_000),
                 "a://b".repeat(50_000) + "@", "s3://x/".repeat(50_000) + "@h", "session key (".repeat(30_000),
                 ":thin:".repeat(50_000), "?password=".repeat(40_000), "a://b ".repeat(200_000),
-                ":thin:x ".repeat(100_000), "a://b:1/c ".repeat(100_000), "a://x,".repeat(100_000) + "@h"}) {
+                ":thin:x ".repeat(100_000), "a://b:1/c ".repeat(100_000), "a://x,".repeat(100_000) + "@h",
+                "\"" + "token".repeat(40_000), "\"token\":\"".repeat(30_000), "\"token\":\"" + "\\\"".repeat(100_000),
+                ";password={".repeat(40_000), ";password={" + "}}".repeat(100_000),
+                "a://b:1/c/".repeat(50_000), "a://b:1/c/".repeat(50_000) + "@h", "a://b:1/c,".repeat(50_000) + "@h",
+                "secret_".repeat(50_000), "a-token.".repeat(50_000)}) {
             // Each call on these 200-600 KB inputs takes well under 100 ms; a quadratic path takes seconds.
             for (java.util.function.UnaryOperator<String> f : java.util.List.<java.util.function.UnaryOperator<String>>of(
                     LogRedaction::withoutUserInfoOrQuery, LogRedaction::scrub, LogRedaction::safeConnectionUrl)) {
@@ -349,6 +353,8 @@ public class UTestLogRedaction {
         passwords.add("p://" + SECRET);
         passwords.add(SECRET + "://x");
         passwords.add("u:p://" + SECRET + "/y");
+        passwords.add(SECRET + "/p://x");
+        passwords.add("a/p://" + SECRET);
         for (String[] template : templates) {
             for (String password : passwords) {
                 if (password.chars().anyMatch(ch -> template[1].indexOf(ch) >= 0)) {
@@ -364,6 +370,35 @@ public class UTestLogRedaction {
                 }
             }
         }
+    }
+
+    @Test
+    public void secretAndTokenParametersWithPrefixAreRedacted() {
+        for (String name : new String[] {"client_secret", "clientSecret", "refresh_token", "id_token", "access_token",
+                "aws_secret_access_key", "api_key", "apikey", "api-key", "x-api-key", "private_key", "secret", "token"}) {
+            assertEquals(name + "=<redacted>&x=1", LogRedaction.scrub(name + "=" + SECRET + "&x=1"));
+            assertFalse(name, LogRedaction.safeConnectionUrl("jdbc:x://db/q?" + name + "=a;" + SECRET).contains(SECRET));
+        }
+    }
+
+    @Test
+    public void jsonSecretsWithEscapedQuotesAreRedacted() {
+        assertEquals("{\"password\":\"<redacted>\"}", LogRedaction.scrub("{\"password\":\"ab\\\"" + SECRET + "\"}"));
+        assertEquals("{\"key2_secret\":\"<redacted>\",\"a\":\"b\"}",
+                LogRedaction.scrub("{\"key2_secret\":\"x\\\\" + SECRET + "\",\"a\":\"b\"}"));
+        assertFalse("truncated json", LogRedaction.scrub("{\"token\":\"" + SECRET).contains(SECRET));
+    }
+
+    @Test
+    public void slashBeforeSchemeInPasswordIsRedacted() {
+        assertEquals("https://<redacted>@host/y", LogRedaction.scrub("https://u:" + SECRET + "/p://x@host/y"));
+        assertEquals("a://h1:1/x,https://<redacted>@h2/y", LogRedaction.scrub("a://h1:1/x,https://u:" + SECRET + "@h2/y"));
+    }
+
+    @Test
+    public void bracedPasswordWithEscapedBraceIsRedacted() {
+        assertEquals("jdbc:sqlserver://db;password=<redacted>;encrypt=true",
+                LogRedaction.safeConnectionUrl("jdbc:sqlserver://db;password={a}}" + SECRET + "};encrypt=true"));
     }
 
     @Test

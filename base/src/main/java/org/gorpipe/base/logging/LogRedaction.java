@@ -36,22 +36,29 @@ public final class LogRedaction {
 
     public static final String REDACTED = "<redacted>";
 
-    // password=..., pwd=..., secret=..., token=... parameters (JDBC and other connection strings). Names that contain
-    // password/passwd/pwd (sslpassword, trustStorePassword, password1) count too, with '.' or '-' in the name (oracle.net.wallet_password, ssl-password).
+    // Names of parameters that hold a secret: any name that contains one of these words (sslpassword, client_secret,
+    // refresh_token, aws_secret_access_key), also with '.' or '-' in it (oracle.net.wallet_password, x-api-key).
+    // Bounded on both sides, so a long run of name characters is not rescanned from every position.
+    private static final String SECRET_WORD =
+            "(?:password|passwd|pwd|secret|token|private[_\\-]?key|api[_\\-]?key|access[_\\-]?key)";
+    private static final String SECRET_NAME = "[a-z0-9_.\\-]{0,60}" + SECRET_WORD + "[a-z0-9_.\\-]{0,10}";
+    // name=value in free text and connection strings.
     private static final Pattern SECRET_PARAM = Pattern.compile(
-            "(?i)\\b((?:[a-z0-9_.\\-]{0,60}(?:password|passwd|pwd)[a-z0-9_.\\-]{0,10}|secret|token|access_token|accesstoken|sig|signature|x-amz-signature|x-amz-security-token)=)"
+            "(?i)\\b((?:" + SECRET_NAME + "|sig|signature|x-amz-signature)=)"
                     + "('[^']*+'|\"[^\"]*+\"|['\"][^\\s;&]*+|[^;&\\s'\"]++)");
-    // Passwords in connection URLs: up to '&' in a query string (so a ';' inside the password is covered), or a
-    // {braced} value or up to ';' in ';'-separated parameters (SQL Server style).
+    // Secrets in connection URLs: up to '&' in a query string (so a ';' inside the password is covered), or a
+    // {braced} value ('}}' is an escaped '}') or up to ';' in ';'-separated parameters (SQL Server style). An
+    // unclosed brace runs to the end, so a match never fails (which would make repeated openings quadratic).
     private static final Pattern QUERY_PASSWORD =
-            Pattern.compile("(?i)([?&][a-z0-9_.\\-]{0,60}(?:password|passwd|pwd)[a-z0-9_.\\-]{0,10}=)([^&\\s]*+)");
+            Pattern.compile("(?i)([?&]" + SECRET_NAME + "=)([^&\\s]*+)");
     private static final Pattern SEMICOLON_PASSWORD =
-            Pattern.compile("(?i)(;[a-z0-9_.\\-]{0,60}(?:password|passwd|pwd)[a-z0-9_.\\-]{0,10}=)(\\{[^}]*+}|[^;\\s]*+)");
+            Pattern.compile("(?i)(;" + SECRET_NAME + "=)(\\{(?:[^}]++|}})*+}?|[^;\\s]*+)");
     // cred_bundle=<base64>, up to the next ||| separator, whitespace or quote.
     private static final Pattern CRED_BUNDLE = Pattern.compile("(cred_bundle=)([^|\\s'\"]*+)");
-    // JSON fields holding tokens or secrets, e.g. "access-token": "...".
+    // JSON fields holding tokens or secrets, e.g. "access-token": "...". The value may hold escaped quotes, and one
+    // that is cut off runs to the end.
     private static final Pattern JSON_SECRET = Pattern.compile(
-            "(?i)(\"[a-z_\\-]*(?:token|secret|password|passwd|private[_\\-]?key|api[_\\-]?key|access[_\\-]?key)[a-z_\\-]*\"\\s*:\\s*\")([^\"]*+)(\")");
+            "(?i)(\"[a-z0-9_\\-]{0,40}" + SECRET_WORD + "[a-z0-9_\\-]{0,40}\"\\s*+:\\s*+\")((?:[^\"\\\\]++|\\\\[\\s\\S])*+)");
     // Session keys quoted by GorAuthFactory: "Session key (<key>)". An unclosed one runs to the end, so a match
     // never fails (which would make repeated openings quadratic).
     private static final Pattern SESSION_KEY_IN_PARENS = Pattern.compile("(?i)(session key \\()([^)]*+)(\\)?)");
@@ -179,11 +186,22 @@ public final class LogRedaction {
             }
             int end = currentTokenEnd;
             // Several URLs in one token (a://h/x,b://u:p@h): each ends where the next one starts. A scheme-like
-            // match with no '/', '?' or '#' before it is still in this authority (a password such as p://x).
+            // match with no '/', '?' or '#' before it is still in this authority (a password such as p://x). So is
+            // one after a '/' when a ':' comes before that '/' (u:pass/p://x@h, or host:port, which can not be told
+            // apart), unless a list separator precedes it.
             next.region(authority, end);
             int checked = authority;
+            boolean pastAuthority = false;
+            boolean mayHoldUserInfo = false;
             while (next.find()) {
-                if (indexOfAny(text, "/?#", checked, next.start()) >= 0) {
+                if (!pastAuthority) {
+                    int authorityEnd = indexOfAny(text, "/?#", checked, next.start());
+                    if (authorityEnd >= 0) {
+                        pastAuthority = true;
+                        mayHoldUserInfo = indexOfAny(text, ":", authority, authorityEnd) >= 0;
+                    }
+                }
+                if (pastAuthority && (!mayHoldUserInfo || ",;|()<>[]{}".indexOf(text.charAt(next.start() - 1)) >= 0)) {
                     end = next.start();
                     break;
                 }
