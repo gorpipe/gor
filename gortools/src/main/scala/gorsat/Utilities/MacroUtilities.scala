@@ -39,7 +39,9 @@ import org.gorpipe.gor.util.DataUtil
 import org.gorpipe.util.Strings
 import org.slf4j.{Logger, LoggerFactory}
 
+import java.nio.charset.StandardCharsets
 import java.nio.file.{Files, Paths}
+import java.util.Base64
 import scala.util.matching.Regex
 
 object MacroUtilities {
@@ -389,6 +391,44 @@ object MacroUtilities {
       extraCommands = " | " + querySteps.slice(1, 10000).mkString(" | ")
     }
     extraCommands
+  }
+
+  /**
+    * Option for a dictionary folder command, so that the dictionary knows its columns when no part has rows: empty
+    * parts write no file (ENGKNOW-3353), which leaves nothing in the folder to take the columns from (ENGKNOW-4540).
+    *
+    * @param partQuery the query of one part, expanded, ending in its write.
+    * @return the option with a leading space, or empty when the columns of the parts can not be taken from the query.
+    */
+  def columnsQueryOption(partQuery: String): String = {
+    val steps = CommandParseUtilities.quoteSafeSplit(partQuery.trim, '|').map(_.trim)
+    val lower = steps.head.toLowerCase
+    if (steps.length < 2 || !isCommandWrite(steps.last) || isCommandForkWrite(steps.last)
+      || !(lower.startsWith("gor ") || lower.startsWith("gorrow ") || lower.startsWith("gorrows "))
+      || partQuery.contains("#{") || partQuery.contains("${")) {
+      // A fork write can drop its fork column, and a part that is not a plain gor query can not be read for columns.
+      ""
+    } else {
+      val query = steps.slice(0, steps.length - 1).mkString(" | ")
+      " " + CommandParseUtilities.GOR_DICTIONARY_COLUMNS_QUERY +
+        Base64.getEncoder.encodeToString(query.getBytes(StandardCharsets.UTF_8))
+    }
+  }
+
+  /**
+    * @return the dictionary command without its columns query option, and the query of the option (null if none).
+    */
+  def extractColumnsQuery(dictionaryCommand: String): (String, String) = {
+    val words = dictionaryCommand.split(' ')
+    words.find(_.startsWith(CommandParseUtilities.GOR_DICTIONARY_COLUMNS_QUERY)) match {
+      case Some(option) =>
+        val encoded = option.substring(CommandParseUtilities.GOR_DICTIONARY_COLUMNS_QUERY.length)
+        val query = try new String(Base64.getDecoder.decode(encoded), StandardCharsets.UTF_8) catch {
+          case _: IllegalArgumentException => null
+        }
+        (words.filter(_ != option).mkString(" "), query)
+      case None => (dictionaryCommand, null)
+    }
   }
 
   def appendQuery(finalQuery: String, lastCmd: String, hasWrite: Boolean, cachefile: String = null, cacheFileExists: Boolean = false): String = {

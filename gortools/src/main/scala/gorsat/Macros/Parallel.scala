@@ -139,6 +139,9 @@ class Parallel extends MacroInfo("PARALLEL", CommandArguments("-gordfolder", "-p
     if (!Strings.isNullOrEmpty(linkMetaOptions)) {
       theCommand += String.format(" -linkMeta '%s'", linkMetaOptions)
     }
+    if (useGordFolders && theDependencies.nonEmpty) {
+      theCommand += MacroUtilities.columnsQueryOption(parGorCommands.get(theDependencies.head).query)
+    }
     parGorCommands.put(createKey, ExecutionBlock(create.groupName, theCommand, create.signature, theDependencies.toArray, create.batchGroupName, cachePath, isDictionary = true, hasForkWrite = hasForkWrite))
 
     MacroParsingResult(parGorCommands, null)

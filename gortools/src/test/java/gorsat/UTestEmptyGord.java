@@ -1,5 +1,6 @@
 package gorsat;
 
+import gorsat.Utilities.MacroUtilities;
 import gorsat.process.GorJavaUtilities;
 import org.gorpipe.gor.model.DriverBackedFileReader;
 import org.junit.Assert;
@@ -14,8 +15,9 @@ import java.nio.file.Path;
 import java.util.List;
 
 /**
- * ENGKNOW-4540: empty dictionaries.  A dictionary written with no rows never gets columns it does not have, and an
- * empty dictionary nested in another adds no source to it (as before nested dictionaries were opened on their own).
+ * ENGKNOW-4540: empty dictionaries.  A dictionary written with no rows has the columns of its query (never guessed
+ * ones), and an empty dictionary nested in another adds no source to it (as before nested dictionaries were opened on
+ * their own).
  */
 public class UTestEmptyGord {
 
@@ -164,14 +166,97 @@ public class UTestEmptyGord {
     }
 
     @Test
-    public void emptyPgorWriteHasNoGuessedColumns() throws IOException {
+    public void emptyPgorWriteKeepsTheColumnsOfTheQuery() throws IOException {
         run("pgor a.gor | where 2=3 | write out.gord");
-        Assert.assertEquals(List.of(), columnsLines(dictionaryOf("out.gord")));
-        Assert.assertEquals("chrom\tpos\n", run("gor out.gord"));
+        Assert.assertEquals(List.of("## COLUMNS = Chrom,Pos,val"), columnsLines(dictionaryOf("out.gord")));
+        Assert.assertEquals(0, Files.readAllLines(dictionaryOf("out.gord")).stream().filter(l -> !l.startsWith("#")).count());
+        Assert.assertEquals("Chrom\tPos\tval\n", run("gor out.gord"));
+
+        // Empty parts write no file (ENGKNOW-3353): the columns come from the query, not from the folder.
+        try (var files = Files.list(root.resolve("out.gord"))) {
+            Assert.assertEquals(List.of("thedict.gord"), files.map(p -> p.getFileName().toString()).toList());
+        }
 
         // Nested with data: reads as the data.
         write("parent.gord", "a.gor\nout.gord\n");
         Assert.assertEquals(A_ROWS, run("gor parent.gord"));
+    }
+
+    @Test
+    public void emptyWriteHasTheColumnsOfTheSameWriteWithRows() throws IOException {
+        write("b.gor", "Chrom\tPos\tval\nchr1\t2\tb\n");
+        write("d.gord", "a.gor\tA\nb.gor\tB\n");
+        // Each query writes rows as it is, and none with the filter added.
+        String[][] queries = {
+                {"pgor a.gor | calc x 1 %s| write %s", "Chrom,Pos,val,x"},
+                {"pgor <(gor a.gor | calc y 'a|b') %s| write %s", "Chrom,Pos,val,y"},
+                {"create #s = gor a.gor | calc z 1; pgor [#s] %s| write %s", "Chrom,Pos,val,z"},
+                {"partgor -dict d.gord <(gor d.gord -s PN -f #{tags} %s) | write %s", "Chrom,Pos,val,PN"},
+                {"parallel -parts <(norrows 2) <(gor a.gor | calc p #{col:RowNum} %s) | write %s", "Chrom,Pos,val,p"},
+        };
+        for (int i = 0; i < queries.length; i++) {
+            String query = queries[i][0];
+            List<String> expected = List.of("## COLUMNS = " + queries[i][1]);
+            run(String.format(query, "", "rows" + i + ".gord"));
+            Assert.assertEquals(query, expected, columnsLines(dictionaryOf("rows" + i + ".gord")));
+            run(String.format(query, "| where 2=3 ", "empty" + i + ".gord"));
+            Assert.assertEquals(query, expected, columnsLines(dictionaryOf("empty" + i + ".gord")));
+            Assert.assertEquals(query, queries[i][1].replace(',', '\t') + "\n", run("gor empty" + i + ".gord"));
+        }
+    }
+
+    @Test
+    public void emptyForkWriteHasNoGuessedColumns() throws IOException {
+        // A fork write can drop its fork column, so its columns are not taken from the query.
+        run("pgor a.gor | where 2=3 | write -f val fork.gord");
+        Assert.assertEquals(List.of(), columnsLines(dictionaryOf("fork.gord")));
+    }
+
+    @Test
+    public void columnsQueryOption() {
+        String option = MacroUtilities.columnsQueryOption("gor <(gor a.gor | calc y 'a|b') | where 2=3 | write out.gord/");
+        Assert.assertTrue(option, option.startsWith(" -columnsquery:"));
+        Assert.assertFalse("One word, as the dictionary commands are split on spaces", option.trim().contains(" "));
+        var extracted = MacroUtilities.extractColumnsQuery("GORDICTFOLDER [x_chr1] chr1:0-10" + option);
+        Assert.assertEquals("GORDICTFOLDER [x_chr1] chr1:0-10", extracted._1());
+        Assert.assertEquals("gor <(gor a.gor | calc y 'a|b') | where 2=3", extracted._2());
+
+        // Not known from the query: a fork write, a part that is not a plain gor query, a query without its write.
+        Assert.assertEquals("", MacroUtilities.columnsQueryOption("gor a.gor | write -f val out.gord/"));
+        Assert.assertEquals("", MacroUtilities.columnsQueryOption("pgor -gordfolder nodict a.gor | write out.gord/"));
+        Assert.assertEquals("", MacroUtilities.columnsQueryOption("gor a.gor | top 0"));
+
+        // No option, and one that can not be read.
+        Assert.assertNull(MacroUtilities.extractColumnsQuery("GORDICTFOLDER [x_chr1] chr1:0-10")._2());
+        Assert.assertNull(MacroUtilities.extractColumnsQuery("GORDICTFOLDER [x_chr1] chr1:0-10 -columnsquery:***")._2());
+    }
+
+    @Test
+    public void dictionaryWithoutPartsHasTheGivenColumnsOrNone() throws IOException {
+        var fileReader = new DriverBackedFileReader("", root.toString());
+        Path folder = Files.createDirectory(root.resolve("noparts.gord"));
+        Path dictionary = folder.resolve("thedict.gord");
+
+        // Nothing says what the columns are: none are written.
+        GorJavaUtilities.writeDictionaryFromMeta("GORDICTFOLDER", fileReader, folder.toString(), dictionary.toString());
+        Assert.assertEquals(List.of(), columnsLines(dictionary));
+        Assert.assertEquals("chrom\tpos\n", run("gor noparts.gord"));
+
+        GorJavaUtilities.writeDictionaryFromMeta("GORDICTFOLDER", fileReader, folder.toString(), dictionary.toString(),
+                () -> new String[]{"Chrom", "Pos", "val"});
+        Assert.assertEquals(List.of("## COLUMNS = Chrom,Pos,val"), columnsLines(dictionary));
+    }
+
+    @Test
+    public void partsHaveTheColumnsBeforeTheQuery() throws IOException {
+        Path folder = Files.createDirectory(root.resolve("parts2.gord"));
+        Files.writeString(folder.resolve("p1.gorz.meta"), "## SERIAL = 0\n## LINE_COUNT = 0\n## COLUMNS = Chrom,Pos,val\n");
+        Path dictionary = folder.resolve("thedict.gord");
+        GorJavaUtilities.writeDictionaryFromMeta("GORDICTFOLDER", new DriverBackedFileReader("", root.toString()),
+                folder.toString(), dictionary.toString(), () -> {
+                    throw new AssertionError("The query is not asked when a part has the columns");
+                });
+        Assert.assertEquals(List.of("## COLUMNS = Chrom,Pos,val"), columnsLines(dictionary));
     }
 
     @Test
