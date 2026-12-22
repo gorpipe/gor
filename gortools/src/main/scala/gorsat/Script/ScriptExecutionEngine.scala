@@ -22,7 +22,6 @@
 
 package gorsat.Script
 
-import org.gorpipe.base.logging.LogRedaction
 import gorsat.Commands.CommandParseUtilities
 import gorsat.Commands.CommandParseUtilities.{cleanupQuery, cleanupQueryAndSplit, quoteSafeSplit}
 import gorsat.Utilities.MacroUtilities._
@@ -316,7 +315,7 @@ class ScriptExecutionEngine(queryHandler: GorParallelQueryHandler,
 
       if (ScriptExecutionEngine.log.isDebugEnabled) {
         executionCommands.foreach { x =>
-          ScriptExecutionEngine.log.debug("runQueryHandler input: {} - {} - {} - {}", x.signature, LogRedaction.scrub(x.query), x.batchGroupName, x.createName)
+          ScriptExecutionEngine.log.debug("runQueryHandler input: {} - {} - {} - {}", x.signature, x.query, x.batchGroupName, x.createName)
         }
         getCreatedFiles.forEach((x,y) => {
           if (y != null) {

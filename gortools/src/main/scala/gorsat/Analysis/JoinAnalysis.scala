@@ -22,7 +22,6 @@
 
 package gorsat.Analysis
 
-import org.gorpipe.base.logging.LogRedaction
 import gorsat.Utilities.AnalysisUtilities._
 import gorsat.Commands.CommandParseUtilities._
 import gorsat.Commands.{Analysis, CommandParsingResult}
@@ -438,7 +437,7 @@ object  JoinAnalysis {
     }
 
     if ((iargs.length > 3 && !hasOption(args, "-stdin")) || (iargs.length > 2 && hasOption(args, "-stdin"))) {
-      logger.debug("iargs " + iargs.toList.map(a => LogRedaction.scrub(a)))
+      logger.debug("iargs " + iargs.toList)
       throw new GorParsingException(" Too many files specified for JOIN")
     }
 

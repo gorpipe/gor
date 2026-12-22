@@ -26,7 +26,6 @@
 
 package gorsat
 
-import org.gorpipe.base.logging.LogRedaction
 import gorsat.Commands.{CommandArguments, CommandParseUtilities}
 import org.gorpipe.exceptions.{GorDataException, GorParsingException, GorSystemException}
 import org.gorpipe.gor.function.FunctionSources
@@ -293,9 +292,9 @@ class DynamicRowSource(iteratorCommand : String, context: GorContext, fixHeader 
         header = headerFiles.getFormer
         setHeader(header)
         usedFiles = headerFiles.getLatter.toList
-        logger.debug(s"Header cache hit: ${LogRedaction.scrub(itCmd)} -> $header")
+        logger.debug(s"Header cache hit: $itCmd -> $header")
       } else {
-        logger.debug(s"Header cache miss: ${LogRedaction.scrub(itCmd)}")
+        logger.debug(s"Header cache miss: $itCmd")
 
         var headerItDyn: gorsatGorIterator = null
         headerItDyn = createGorIterator(context.createNestedContext(null, null, "getHeader"))
