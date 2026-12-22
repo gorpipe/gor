@@ -807,8 +807,6 @@ object CommandParseUtilities {
   val GOR_DICTIONARY_EXTENSION: String = DataType.GORD.suffix
   val GOR_DICTIONARY: String = "GORDICT"
   val GOR_DICTIONARY_FOLDER: String = "GORDICTFOLDER"
-  /** Option of the dictionary folder commands: a query, base64 encoded, that has the columns of the parts. */
-  val GOR_DICTIONARY_COLUMNS_QUERY: String = "-columnsquery:"
   val GOR_DICTIONARY_PART: String = "GORDICTPART"
   val GOR_DICTIONARY_FOLDER_PART: String = "GORDICTFOLDERPART"
   val NOR_DICTIONARY_EXTENSION: String = DataType.NORD.suffix

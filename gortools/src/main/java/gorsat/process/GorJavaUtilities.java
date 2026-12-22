@@ -452,17 +452,6 @@ public class GorJavaUtilities {
     }
 
     public static void writeDictionaryFromMeta(String commandToExecute, FileReader fileReader, String outfolderpath, String dictionarypath) throws IOException {
-        writeDictionaryFromMeta(commandToExecute, fileReader, outfolderpath, dictionarypath, () -> null);
-    }
-
-    /**
-     * Write the dictionary of a folder from the meta files of its parts.
-     *
-     * @param columnsWithoutParts gives the columns when no part has them, or null if they are not known.  Empty parts
-     *                            write no file, so this is asked when the result has no rows.
-     */
-    public static void writeDictionaryFromMeta(String commandToExecute, FileReader fileReader, String outfolderpath, String dictionarypath,
-                                               Supplier<String[]> columnsWithoutParts) throws IOException {
         FileReader localFileReader = fileReader;
 
         fileReader.updateFileSystemMetaData(outfolderpath);
@@ -471,9 +460,9 @@ public class GorJavaUtilities {
              Writer dictionarypathwriter = new OutputStreamWriter(localFileReader.getOutputStream(dictionarypath))) {
             var metaList = metapathstream.parallel().filter(p -> DataUtil.isMeta(p)).map(p -> GorMeta.createAndLoad(localFileReader, p)).collect(Collectors.toList());
             // One header.  The columns are those of the parts; with no parts (no rows written: empty parts write
-            // no file) they are those of the query, and left out when that is not known.  They are never guessed.
+            // no file) they are not known and left out, never guessed.
             var columns = metaList.stream().map(GorMeta::getColumns).filter(c -> c != null && c.length > 0)
-                    .findFirst().orElseGet(columnsWithoutParts);
+                    .findFirst().orElse(null);
             writeHeader(localFileReader, dictionarypathwriter, columns, false);
             var ai = new AtomicInteger();
             var entries = metaList.parallelStream()

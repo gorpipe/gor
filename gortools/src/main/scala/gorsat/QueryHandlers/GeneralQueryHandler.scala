@@ -49,7 +49,7 @@ import org.slf4j.LoggerFactory
 
 import java.util.Optional
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.function.{BooleanSupplier, Supplier}
+import java.util.function.BooleanSupplier
 import scala.jdk.CollectionConverters.IteratorHasAsScala
 
 class GeneralQueryHandler(context: GorContext, header: Boolean) extends GorParallelQueryHandler {
@@ -226,19 +226,15 @@ object GeneralQueryHandler {
   private def mustNotCommit(isCancelled: BooleanSupplier): Boolean =
     isCancelled.getAsBoolean || Thread.currentThread().isInterrupted
 
-  def runCommand(context: GorContext, givenCommand: String, outfile: String, useMd5: Boolean, theTheDict: Boolean,
+  def runCommand(context: GorContext, commandToExecute: String, outfile: String, useMd5: Boolean, theTheDict: Boolean,
                  isCancelled: BooleanSupplier = NotCancelled): String = {
     context.start(outfile)
     // We are using absolute paths here
     val fileReader = context.getSession.getProjectContext.getSystemFileReader
-    val (commandToExecute, columnsQuery) =
-      if (givenCommand.toUpperCase().startsWith(CommandParseUtilities.GOR_DICTIONARY_FOLDER)) MacroUtilities.extractColumnsQuery(givenCommand) else (givenCommand, null)
-    // Only asked when no part has columns, that is when no part has rows.
-    val columns: Supplier[Array[String]] = () => columnsOfQuery(context, columnsQuery)
     val result = if (commandToExecute.toUpperCase().startsWith(CommandParseUtilities.GOR_DICTIONARY_PART) || commandToExecute.toUpperCase().startsWith(CommandParseUtilities.GOR_DICTIONARY_FOLDER_PART)) {
-      checkDictionaryCommit(writeOutGorDictionaryPart(commandToExecute, fileReader, outfile, theTheDict, columns), fileReader, commandToExecute, isCancelled)
+      checkDictionaryCommit(writeOutGorDictionaryPart(commandToExecute, fileReader, outfile, theTheDict), fileReader, commandToExecute, isCancelled)
     } else if (commandToExecute.toUpperCase().startsWith(CommandParseUtilities.GOR_DICTIONARY)) {
-      checkDictionaryCommit(writeOutGorDictionary(commandToExecute, fileReader, outfile, theTheDict, columns), fileReader, commandToExecute, isCancelled)
+      checkDictionaryCommit(writeOutGorDictionary(commandToExecute, fileReader, outfile, theTheDict), fileReader, commandToExecute, isCancelled)
     } else if (commandToExecute.toUpperCase().startsWith(CommandParseUtilities.NOR_DICTIONARY)) {
       checkDictionaryCommit(writeOutNorDictionaryPart(commandToExecute, fileReader, outfile), fileReader, commandToExecute, isCancelled)
     } else {
@@ -246,29 +242,6 @@ object GeneralQueryHandler {
     }
     context.end()
     result
-  }
-
-  /**
-    * The columns of a query, without reading any of its rows.
-    *
-    * @return the columns, or null if there is no query or they can not be found: a dictionary is then written without
-    *         columns, which is not an error.
-    */
-  private def columnsOfQuery(context: GorContext, query: String): Array[String] = {
-    if (query == null) return null
-    var source: DynamicRowSource = null
-    try {
-      source = new DynamicRowSource(query, context)
-      val header = source.getHeader
-      if (header == null || header.isEmpty) null else header.split("\t")
-    } catch {
-      case e: Exception =>
-        // The query is not logged: it can name files.
-        logger.warn("Could not find the columns of an empty dictionary from its query", e)
-        null
-    } finally {
-      if (source != null) try source.close() catch { case _: Exception => /* do nothing */ }
-    }
   }
 
   /**
@@ -384,7 +357,7 @@ object GeneralQueryHandler {
     }
   }
 
-  private def writeOutGorDictionaryFolder(commandToExecute: String, fileReader: FileReader, outfolderpath: String, useTheDict: Boolean, columns: Supplier[Array[String]]): Unit = {
+  private def writeOutGorDictionaryFolder(commandToExecute: String, fileReader: FileReader, outfolderpath: String, useTheDict: Boolean): Unit = {
     val outpath = if(useTheDict) {
       if (outfolderpath.endsWith("/")) s"$outfolderpath${GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME}" else s"$outfolderpath/${GorOptions.DEFAULT_FOLDER_DICTIONARY_NAME}";
     } else {
@@ -398,7 +371,7 @@ object GeneralQueryHandler {
         s"$outfolderpath/${outfolderpath.substring(idx+1)}"
       }
     }
-    GorJavaUtilities.writeDictionaryFromMeta(commandToExecute, fileReader, outfolderpath, outpath, columns)
+    GorJavaUtilities.writeDictionaryFromMeta(commandToExecute, fileReader, outfolderpath, outpath)
   }
 
   def dictRangeFromSeekRange(inp: String, prefix: String): String = {
@@ -454,9 +427,9 @@ object GeneralQueryHandler {
     })
   }
 
-  private def writeOutGorDictionary(commandToExecute: String, fileReader: FileReader, outfile: String, useTheDict: Boolean, columns: Supplier[Array[String]]): String = {
+  private def writeOutGorDictionary(commandToExecute: String, fileReader: FileReader, outfile: String, useTheDict: Boolean): String = {
     if(fileReader.isDirectory(outfile)) {
-      if (!commandToExecute.toLowerCase.contains("-nodict")) writeOutGorDictionaryFolder(commandToExecute, fileReader, outfile, useTheDict, columns)
+      if (!commandToExecute.toLowerCase.contains("-nodict")) writeOutGorDictionaryFolder(commandToExecute, fileReader, outfile, useTheDict)
     } else {
       val w = commandToExecute.split(' ')
       var dictFiles: List[String] = Nil
@@ -513,9 +486,9 @@ object GeneralQueryHandler {
     outfile
   }
 
-  private def writeOutGorDictionaryPart(commandToExecute: String, fileReader: FileReader, outfile: String, useTheDict: Boolean, columns: Supplier[Array[String]]): String = {
+  private def writeOutGorDictionaryPart(commandToExecute: String, fileReader: FileReader, outfile: String, useTheDict: Boolean): String = {
     if(fileReader.isDirectory(outfile)) {
-      if (!commandToExecute.toLowerCase.contains("-nodict")) writeOutGorDictionaryFolder(commandToExecute, fileReader, outfile, useTheDict, columns)
+      if (!commandToExecute.toLowerCase.contains("-nodict")) writeOutGorDictionaryFolder(commandToExecute, fileReader, outfile, useTheDict)
     } else {
       val w = commandToExecute.split(' ')
       var dictFiles: List[String] = Nil

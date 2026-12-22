@@ -134,10 +134,8 @@ class PGor extends MacroInfo("PGOR", CommandArguments("-nowithin", "-gordfolder"
       gordict += String.format(" -linkMeta '%s'", linkMetaOptions)
     }
 
-    var cmd = splitManager.chromosomeSplits.keys.foldLeft(gordict)((x, y) => x + " [" + theKey + "_" + y + "] " +
+    val cmd = splitManager.chromosomeSplits.keys.foldLeft(gordict)((x, y) => x + " [" + theKey + "_" + y + "] " +
       splitManager.chromosomeSplits(y).getRange)
-    // The parts are this query on a range each, so it has their columns.
-    if (useGordFolder && !noDict) cmd += MacroUtilities.columnsQueryOption("gor" + queryAppend)
     (cmd, theDependencies, partitionedGorCommands)
   }
 
