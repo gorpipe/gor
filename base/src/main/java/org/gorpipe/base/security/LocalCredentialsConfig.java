@@ -26,7 +26,7 @@ import org.aeonbits.owner.Config;
 import org.gorpipe.base.config.annotations.Documentation;
 
 /**
- * Configuration of the deployment's own credentials, see {@link LocalCredentials}.
+ * Configuration of the local credentials, see {@link LocalCredentials}.
  */
 public interface LocalCredentialsConfig extends Config {
 
