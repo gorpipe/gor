@@ -269,7 +269,7 @@ public final class LocalCredentials {
                 throw new InvalidBundleException(where + ".credential_attributes must be an object", null);
             }
             Object ownerType = entry.get("owner_type");
-            if (ownerType != null && !"".equals(ownerType)) {
+            if (ownerType != null && !(ownerType instanceof String s && s.isEmpty())) {
                 boolean known = ownerType instanceof String
                         && Arrays.stream(Credentials.OwnerType.values()).anyMatch(t -> t.name().equals(ownerType));
                 if (!known) {
