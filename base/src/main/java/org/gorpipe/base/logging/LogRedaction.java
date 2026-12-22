@@ -42,9 +42,10 @@ public final class LogRedaction {
     private static final String SECRET_WORD =
             "(?:password|passwd|pwd|secret|token|private[_\\-]?key|api[_\\-]?key|access[_\\-]?key)";
     private static final String SECRET_NAME = "[a-z0-9_.\\-]{0,60}" + SECRET_WORD + "[a-z0-9_.\\-]{0,10}";
-    // name=value in free text and connection strings.
+    // name=value in free text and connection strings. A name is only tried from its first character: from every '.'
+    // and '-' in it, a long run of names took seconds.
     private static final Pattern SECRET_PARAM = Pattern.compile(
-            "(?i)\\b((?:" + SECRET_NAME + "|sig|signature|x-amz-signature)=)"
+            "(?i)((?:(?<![a-z0-9_.\\-])[a-z0-9_.\\-]*" + SECRET_WORD + "[a-z0-9_.\\-]{0,10}|\\b(?:sig|signature|x-amz-signature))=)"
                     + "('[^']*+'|\"[^\"]*+\"|['\"][^\\s;&]*+|[^;&\\s'\"]++)");
     // Secrets in connection URLs: up to '&' in a query string (so a ';' inside the password is covered), or a
     // {braced} value ('}}' is an escaped '}') or up to ';' in ';'-separated parameters (SQL Server style). An

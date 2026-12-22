@@ -161,7 +161,8 @@ public class UTestLogRedaction {
                 "\"" + "token".repeat(40_000), "\"token\":\"".repeat(30_000), "\"token\":\"" + "\\\"".repeat(100_000),
                 ";password={".repeat(40_000), ";password={" + "}}".repeat(100_000),
                 "a://b:1/c/".repeat(50_000), "a://b:1/c/".repeat(50_000) + "@h", "a://b:1/c,".repeat(50_000) + "@h",
-                "secret_".repeat(50_000), "a-token.".repeat(50_000)}) {
+                "secret_".repeat(50_000), "a-token.".repeat(50_000), "a-token".repeat(50_000) + "=",
+                "token ".repeat(60_000), "a.sig-".repeat(60_000)}) {
             // Each call on these 200-600 KB inputs takes well under 100 ms; a quadratic path takes seconds.
             for (java.util.function.UnaryOperator<String> f : java.util.List.<java.util.function.UnaryOperator<String>>of(
                     LogRedaction::withoutUserInfoOrQuery, LogRedaction::scrub, LogRedaction::safeConnectionUrl)) {
@@ -379,6 +380,13 @@ public class UTestLogRedaction {
             assertEquals(name + "=<redacted>&x=1", LogRedaction.scrub(name + "=" + SECRET + "&x=1"));
             assertFalse(name, LogRedaction.safeConnectionUrl("jdbc:x://db/q?" + name + "=a;" + SECRET).contains(SECRET));
         }
+    }
+
+    @Test
+    public void secretParametersAreFoundInsideLongNamesAndText() {
+        assertEquals("a".repeat(100) + ".token=<redacted>", LogRedaction.scrub("a".repeat(100) + ".token=" + SECRET));
+        assertEquals("x-sig=<redacted> a,token=<redacted>", LogRedaction.scrub("x-sig=" + SECRET + " a,token=" + SECRET));
+        assertEquals("(password=<redacted> url?sig=<redacted>", LogRedaction.scrub("(password=" + SECRET + " url?sig=" + SECRET));
     }
 
     @Test
