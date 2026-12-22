@@ -146,12 +146,20 @@ public class UTestEmptyGord {
     @Test
     public void emptyOnItsOwnReadsAsNoRows() throws IOException {
         Assert.assertEquals("chrom\tpos\n", run("gor nocols.gord"));
-        Assert.assertEquals("chrom\tpos\n", run("gor zerobytes.gord"));
         Assert.assertEquals("chrom\tpos\n", run("gor dummy.gord"));
         Assert.assertEquals("Chrom\tPos\tval\n", run("gor realcols.gord"));
         // Declared columns are returned as declared.
         write("twocols.gord", "## COLUMNS = Chrom,Pos\n");
         Assert.assertEquals("Chrom\tPos\n", run("gor twocols.gord"));
+    }
+
+    @Test
+    public void fileWithNoContentOnItsOwnIsAnError() {
+        // No write leaves a dictionary without a header: a file cut short is not read as no rows.
+        String error = error("gor zerobytes.gord");
+        Assert.assertTrue(error, error.matches("Dictionary .*zerobytes.gord has no active lines."));
+        error = error("gor a.gor | join -snpsnp zerobytes.gord");
+        Assert.assertTrue(error, error.contains("has no active lines."));
     }
 
     // ---- Writes ----

@@ -14,6 +14,7 @@ package org.gorpipe.gor.table;
 
 import gorsat.TestUtils;
 import org.apache.commons.io.FileUtils;
+import org.gorpipe.exceptions.GorDataException;
 import org.gorpipe.gor.session.ProjectContext;
 import org.gorpipe.gor.table.dictionary.DictionaryEntry;
 import org.gorpipe.gor.table.dictionary.gor.GorDictionaryEntry;
@@ -392,9 +393,14 @@ public class UTestDictionaryTableReads {
         dictWriter.write("");
         dictWriter.close();
 
-        // No entries and no columns, read on its own: no rows (ENGKNOW-4540).
         final String query = "gor " + dict.getAbsolutePath();
-        Assert.assertEquals("chrom\tpos\n", TestUtils.runGorPipe(query));
+        boolean success = false;
+        try {
+            TestUtils.runGorPipe(query);
+        } catch (GorDataException e) {
+            success = e.getMessage().matches("Dictionary .* has no active lines.");
+        }
+        Assert.assertTrue(success);
     }
 
     public static DictionaryTableReader getTable(String path) throws IOException {
