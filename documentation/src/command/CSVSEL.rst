@@ -43,7 +43,7 @@ Options
 | ``-vs size``        | Use a fixed character size for values, e.g. rather than variable length separated with comma.      |
 +---------------------+----------------------------------------------------------------------------------------------------+
 | ``-u undefsymbol``  | The symbol to use in case a bucket does not have the corresponding position and grouping columns.  |
-|                     | Default value is 4.  Typical values can be 3, 4 or NA.                                             |
+|                     | Default value is 3.  Typical values can be 3, 4 or NA.                                             |
 +---------------------+----------------------------------------------------------------------------------------------------+
 | ``-tag colname``    | This option causes the horizontal values representing the individual tags to be unpivoted into     |
 |                     | multiple rows and the column named as specified.                                                   |
@@ -60,7 +60,7 @@ Options
 |                     | Writes the results in separate columns.                                                            |
 +---------------------+----------------------------------------------------------------------------------------------------+
 | ``-dose``           | Only to be used together with the -vcf option. Instead of using 'chars2prprpr' the function        |
-|                     | 'chars2dose' is used.                                                                              |
+|                     | 'chars2dose' is used, written with the FORMAT ``DS``.                                              |
 +---------------------+----------------------------------------------------------------------------------------------------+
 
 

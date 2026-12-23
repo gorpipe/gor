@@ -23,9 +23,18 @@
 package gorsat;
 
 import org.junit.Assert;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 public class UTestGtTranspose {
+    @Rule
+    public TemporaryFolder workDir = new TemporaryFolder();
+
     String prologue = "def #pns# = 11;\n" +
             "def #p# = 0.3;\n" +
             "def #q# = 0.2;\n" +
@@ -93,5 +102,33 @@ public class UTestGtTranspose {
         // The query uses random so the best we can do is ensure the query runs without errors.
         String query = "gor [#gt#] | skip 1 | gttranspose [#buckets#] <(nor [#buckets#] | top 10 | select pn) <(nor [#markers_nor#]) -vs 1 | calc x len(values) | replace values 'x'+values+'x'";
         TestUtils.runGorPipe(prologue + query);
+    }
+
+    private String runSepQuery(String options) throws IOException {
+        Path dir = workDir.getRoot().toPath();
+        Files.writeString(dir.resolve("h.gor"), "Chrom\tPos\tRef\tAlt\tBucket\tValues\n" +
+                "chr1\t100\tA\tG\tb1\t0,1,2\n" +
+                "chr1\t200\tC\tT\tb1\t1,1,0\n" +
+                "chr2\t50\tG\tA\tb1\t2,0,1\n");
+        Files.writeString(dir.resolve("tb.tsv"), "#PN\tbucket\nPN001\tb1\nPN002\tb1\nPN003\tb1\n");
+        // The selection is not in bucket order: PN003 sits after PN001 in the bucket.
+        Files.writeString(dir.resolve("pn.tsv"), "#PN\nPN003\nPN001\n");
+        Files.writeString(dir.resolve("mk.gor"), "Chrom\tPos\tRef\tAlt\nchr2\t50\tG\tA\nchr1\t100\tA\tG\n");
+        return TestUtils.runGorPipe("gor " + dir.resolve("h.gor") + " | GTTRANSPOSE " + options + " "
+                + dir.resolve("tb.tsv") + " " + dir.resolve("pn.tsv") + " " + dir.resolve("mk.gor"));
+    }
+
+    @Test
+    public void sepWithTagsOutOfBucketOrder() throws IOException {
+        Assert.assertEquals("CHROM\tPOS\tPN\tVALUES\n" +
+                "chrA\t1\tPN003\t1,2\n" +
+                "chrA\t1\tPN001\t2,0\n", runSepQuery("-sep ,"));
+    }
+
+    @Test
+    public void sepColsWithTagsOutOfBucketOrder() throws IOException {
+        Assert.assertEquals("CHROM\tPOS\tPN\tchr2_50_G_A\tchr1_100_A_G\n" +
+                "chrA\t1\tPN003\t1\t2\n" +
+                "chrA\t1\tPN001\t2\t0\n", runSepQuery("-sep , -cols"));
     }
 }

@@ -53,10 +53,15 @@ case class AddFlankingSeqs(session: GorSession, l : Int, rCols : Array[Int], out
   def sequence4Col(r : Row, l  : Int, c : Int) : String = {
     val pos = r.colAsInt(c)
     val chr = r.chr
-    val seqStart = if (pos - l > 0) pos-l else 1
+    val seqStart = pos - l
     val seqEnd = if (pos + l < buildSize.get(chr)) pos + l else buildSize.get(chr)-1
     val theSeq = new StringBuilder(100)
     var i = seqStart
+    // Before the chromosome start the flank is padded with N, keeping its length 2*l+1.
+    while (i < 1 && i <= seqEnd) {
+      theSeq.append('N')
+      i += 1
+    }
     while (i <= seqEnd) {
       if (i == pos) {
         theSeq.append("(")
