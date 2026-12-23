@@ -22,6 +22,7 @@
 
 package org.gorpipe.util.db;
 
+import org.gorpipe.base.logging.LogRedaction;
 import com.zaxxer.hikari.HikariDataSource;
 import com.zaxxer.hikari.metrics.prometheus.PrometheusMetricsTrackerFactory;
 import org.gorpipe.exceptions.GorSystemException;
@@ -54,6 +55,10 @@ public class Db {
      * @param pwd  The password
      * @return The connection pool as a ConnectionPool object
      */
+    static String poolName(String url, String user) {
+        return LogRedaction.safeConnectionUrl(url).replace(":", "-") + "-" + user;
+    }
+
     public static ConnectionPool getPool(String url, String user, String pwd) {
         // If pool exists then return a reference to it.
         String poolKey = ConnectionPool.composePoolKey(url, user);
@@ -104,10 +109,11 @@ public class Db {
             // Prometheus Metrics integration
             ds.setMetricsTrackerFactory(promFactory);
 
-            ds.setPoolName(url.replace(":", "-") + "-" + user);
+            // Hikari logs the pool name and uses it in MBean names and metric labels: no password in it.
+            ds.setPoolName(poolName(url, user));
             ds.setRegisterMbeans(true);
 
-            log.debug("Created Hikari Pool: " + ds.getPoolName() + " url:" + url + " u:" + user);
+            log.debug("Created Hikari Pool: {} url: {} u: {}", ds.getPoolName(), LogRedaction.safeConnectionUrl(url), user);
         }
 
         /**
@@ -129,16 +135,16 @@ public class Db {
                         c = proxy.getProxy(Connection.class, connection);
                     } catch (SQLTransientException e) {
                         log.warn(String.format("Error getting connection for %s and user %s, retrying in %d ms",
-                                ds.getJdbcUrl(), ds.getUsername(), RETRY_PERIOD_MS), e);
+                                LogRedaction.safeConnectionUrl(ds.getJdbcUrl()), ds.getUsername(), RETRY_PERIOD_MS), LogRedaction.scrubbed(e));
                         Thread.sleep(RETRY_PERIOD_MS);
                     } catch (SQLException e) {
                         throw new GorSystemException(String.format("Could not get connection for %s and user %s",
-                                ds.getJdbcUrl(), ds.getUsername()), e);
+                                LogRedaction.safeConnectionUrl(ds.getJdbcUrl()), ds.getUsername()), e);
                     }
                 }
                 if (c == null) {
                     throw new GorSystemException(String.format("Timeout in %d ms getting connection for %s and user %s",
-                            retryTimeout, ds.getJdbcUrl(), ds.getUsername()) , null);
+                            retryTimeout, LogRedaction.safeConnectionUrl(ds.getJdbcUrl()), ds.getUsername()) , null);
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

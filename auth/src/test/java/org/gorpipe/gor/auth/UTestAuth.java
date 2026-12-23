@@ -483,7 +483,9 @@ public class UTestAuth {
             gorAuthFactory.getGorAuth("dummy");
             Assert.fail("Expected session key invalid security policy error");
         } catch (GorSystemException e) {
-            Assert.assertTrue(e.getMessage().contains("Error:  Session key (dummy) contains invalid security policy"));
+            Assert.assertTrue(e.getMessage().contains("contains invalid security policy"));
+            // The session key is a credential and must not be echoed in the message.
+            Assert.assertFalse(e.getMessage().contains("(dummy)"));
             // Expected
         }
 

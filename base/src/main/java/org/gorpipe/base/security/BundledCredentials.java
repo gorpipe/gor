@@ -201,7 +201,6 @@ public class BundledCredentials implements CredentialsProvider {
     }
 
     public static BundledCredentials fromSecurityContext(String securityContext) {
-        log.debug("Creating bundle from securityContext: {}", securityContext);
         if (securityContext != null && securityContext.contains("cred_bundle=")) {
             String credString = substring(securityContext, "cred_bundle=", "|||");
             // It looks like the 'securityContext' can include other options after it(e.g. -H1)
@@ -224,7 +223,8 @@ public class BundledCredentials implements CredentialsProvider {
         try {
             return new ObjectMapper().readValue(json.toString(), new TypeReference<HashMap<String, Object>>(){});
         } catch (IOException e) {
-            throw new IllegalArgumentException("Cannot parse json string: " + json, e);
+            // Do not include the json: it is the decoded credentials bundle.
+            throw new IllegalArgumentException("Cannot parse credentials bundle json (" + json.length() + " chars)", e);
         }
     }
 
@@ -233,7 +233,7 @@ public class BundledCredentials implements CredentialsProvider {
     }
 
     public String addToSecurityContext(String securityContext) {
-        log.debug("Adding {} to securityContext {}", this, securityContext);
+        log.debug("Adding {} to securityContext", this);
         Builder b = new Builder().addCredentials(fromSecurityContext(securityContext));
         b.addCredentials(this);
         String bundleCtx = "cred_bundle=" + b.build().toBase64String();
@@ -244,7 +244,6 @@ public class BundledCredentials implements CredentialsProvider {
         } else {
             result = securityContext + "|||" + bundleCtx;
         }
-        log.debug("Result: {}", result);
         return result;
     }
 

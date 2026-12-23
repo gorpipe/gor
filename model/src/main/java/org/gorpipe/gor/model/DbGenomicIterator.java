@@ -278,7 +278,7 @@ public class DbGenomicIterator extends GenomicIteratorBase {
             hasNext = rs.next();
             return RowObj.apply(stringBuilder);
         } catch (SQLException ex) {
-            throw new GorDataException("Error reading Db - " + DbScope.dbScopesToString(dbScopes) + " securityContext: " + securityContext + ex.getMessage(), ex);
+            throw new GorDataException("Error reading Db - " + DbScope.dbScopesToString(dbScopes) + " - " + ex.getMessage(), ex);
         }
     }
 

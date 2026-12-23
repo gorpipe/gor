@@ -22,6 +22,7 @@
 
 package org.gorpipe.gor.driver.providers.stream;
 
+import org.gorpipe.base.logging.LogRedaction;
 import org.gorpipe.exceptions.ExceptionUtilities;
 import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.GorDriverConfig;
@@ -338,8 +339,8 @@ public abstract class StreamSourceProvider implements SourceProvider {
                 // Log a one-line cause summary at WARN (this runs per candidate per file open, so full
                 // stack traces here flood the log during a storage brownout); keep the detail at DEBUG.
                 log.warn("Ignoring optional index candidate {} - could not determine existence after retries: {}",
-                        index, ExceptionUtilities.getFullCause(e));
-                log.debug("Index probe failure detail for {}", index, e);
+                        LogRedaction.withoutUserInfoOrQuery(String.valueOf(index)), LogRedaction.scrub(ExceptionUtilities.getFullCause(e)));
+                log.debug("Index probe failure detail for {}", LogRedaction.withoutUserInfoOrQuery(String.valueOf(index)), LogRedaction.scrubbed(e));
             }
         }
 

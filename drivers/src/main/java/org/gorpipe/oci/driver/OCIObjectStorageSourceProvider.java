@@ -260,6 +260,13 @@ public class OCIObjectStorageSourceProvider extends StreamSourceProvider {
     }
 
     private record APIKeyAuthData(Region region, String userId, String tenantId, String privateKey, String fingerprint, String endPoint) {
+        @Override
+        public String toString() {
+            // Never print the private key.
+            return "APIKeyAuthData[region=" + region + ", userId=" + userId + ", tenantId=" + tenantId
+                    + ", privateKey=<redacted>, fingerprint=" + fingerprint + ", endPoint=" + endPoint + "]";
+        }
+
         private static final Pattern REGION_PATTERN = Pattern.compile(".*?\\.objectstorage\\.(.*?)\\..*");
         public static APIKeyAuthData from(Credentials creds) {
             if (creds != null && !creds.isNull()) {

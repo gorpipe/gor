@@ -315,7 +315,8 @@ public class Credentials {
     public String toString() {
         StringBuilder result = new StringBuilder(super.toString());
         append(result, "(Service: ", service, ",LookupKey: ", lookupKey, ",OwnerType: ", ownerType, ",OwnerId: ", ownerId, ",Expires: ", expires);
-        append(result, ",Attributes: ", data, ")");
+        // Attribute names only: the values are secrets (keys, passwords, tokens).
+        append(result, ",Attributes: ", data == null ? null : new java.util.TreeSet<>(data.keySet()), ")");
         return result.toString();
     }
 

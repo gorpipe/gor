@@ -1,5 +1,6 @@
 package org.gorpipe.gor.auth;
 
+import org.gorpipe.base.logging.LogRedaction;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Strings;
 import org.gorpipe.gor.auth.utils.PlainGorAuthCache;
@@ -34,10 +35,10 @@ public class PlainAuth extends GorAuth {
             gorAuthInfo = gorAuthInfoCache.get(sessionKey);
             if (gorAuthInfo == null) {
                 try {
-                    log.debug("Parsing plain token {}", sessionKey);
+                    log.debug("Parsing plain token");
                     gorAuthInfo = updateGorAuthInfo(objectMapper.readValue(sessionKey, GeneralAuthInfo.class));
                 } catch (IOException e) {
-                    log.warn("Error parsing sessionKey {}", sessionKey);
+                    log.warn("Error parsing plain sessionKey ({}): {}", LogRedaction.describeSecret(sessionKey), e.getClass().getSimpleName());
                     // Ignoring, will default to empty GorAuthInfo.
                 }
                 if (gorAuthInfo != null) {
