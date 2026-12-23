@@ -155,7 +155,7 @@ class Granno extends CommandInfo("GRANNO",
       combinedHeader = validHeader(combinedHeader)
     }
 
-    if (hasOption(args, "-h")) combinedHeader = null
+    // -h is accepted for compatibility; the header always describes the output rows
 
     var pipeStep: Analysis = null
 

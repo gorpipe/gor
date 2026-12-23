@@ -41,6 +41,8 @@ case class CollectAnalysis(column: Int, columnName: String, windowSize: Int, cal
 
   override def process(r: Row): Unit = {
     val value = r.colAsDouble(column)
+    // Only a row arriving at a full window replaces a value; the row that fills the window adds one.
+    val sliding = isFull
 
     val (oldValue, width) = if (isFull) {
       index %= windowSize;
@@ -60,7 +62,7 @@ case class CollectAnalysis(column: Int, columnName: String, windowSize: Int, cal
     average = sum / (width)
 
     if ((calcStd || calcVar) && width > 1) {
-      if (isFull) {
+      if (sliding) {
         val diff = value - average
         val oldDiff = oldValue - oldAverage
         variance += (value - oldValue) * (diff + oldDiff)
@@ -82,12 +84,12 @@ case class CollectAnalysis(column: Int, columnName: String, windowSize: Int, cal
       builder.append(s"\t${average}")
     }
 
-    if (calcVar) {
-      builder.append(s"\t${varc}")
-    }
-
     if (calcStd) {
       builder.append(s"\t${stdc}")
+    }
+
+    if (calcVar) {
+      builder.append(s"\t${varc}")
     }
 
     super.process(new RowBase(builder.toString))
@@ -100,19 +102,19 @@ case class CollectAnalysis(column: Int, columnName: String, windowSize: Int, cal
     val newColumns = ArrayBuffer.empty[String]
 
     if (calcSum) {
-      newColumns.append(s"${header}_sum")
+      newColumns.append(s"${columnName}_sum")
     }
 
     if (calcAve) {
-      newColumns.append(s"${header}_average")
-    }
-
-    if (calcVar) {
-      newColumns.append(s"${header}_variance")
+      newColumns.append(s"${columnName}_average")
     }
 
     if (calcStd) {
-      newColumns.append(s"${header}_std")
+      newColumns.append(s"${columnName}_std")
+    }
+
+    if (calcVar) {
+      newColumns.append(s"${columnName}_variance")
     }
 
     // The header we pass on must include the columns we add

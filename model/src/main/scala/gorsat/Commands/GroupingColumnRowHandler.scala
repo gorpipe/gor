@@ -28,10 +28,11 @@ case class GroupingColumnRowHandler(binsize: Int, groupCols: Array[Int]) extends
   val binIDgen = RegularBinIDgen(binsize)
 
   def process(r: Row, BA: BinAggregator): Unit = {
-    val chr = r.selectedColumns(groupCols)
+    // The chromosome is part of the key: a group that ends one chromosome and starts the next is two groups.
+    val key = r.chr + "\t" + r.selectedColumns(groupCols)
     val pos = r.pos
     val binID = binIDgen.ID(pos)
     val (sta, sto) = binIDgen.StartAndStop(binID)
-    BA.update(r, binID, chr, sta, sto)
+    BA.update(r, binID, key, sta, sto)
   } // One ouput row per input row
 }

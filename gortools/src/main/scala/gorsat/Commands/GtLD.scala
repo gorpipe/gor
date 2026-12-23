@@ -69,8 +69,21 @@ class GtLD extends CommandInfo("GTLD",
       numNewCols = 9
 
     }
-    val gcCols = Range(2,headerLength - numNewCols).toList
-    val icCols = Range(headerLength - numNewCols, headerLength).toList
+    var gcCols = Range(2,headerLength - numNewCols).toList
+    var icCols = Range(headerLength - numNewCols, headerLength).toList
+
+    if (hasOption(args, "-calc") && !hasOption(args, "-sum")) {
+      // -calc on its own sums the nine LD_g count columns per variant pair (e.g. the -sum rows of several
+      // partitions) and groups on every other column.
+      val g00Col = allCols.indexWhere(x => x.toUpperCase == "LD_G00")
+      if (g00Col < 2 || g00Col + 9 > allCols.length) {
+        throw new GorParsingException("For the -calc option the input must have the columns LD_g00, g10, g20, g01, ..., and LD_g22.  You need to apply -sum as well.")
+      }
+      icCols = Range(g00Col, g00Col + 9).toList
+      gcCols = Range(2, allCols.length).toList filterNot icCols.contains
+      // The group step outputs the grouping columns before the summed counts
+      combinedHeader = (List(0, 1) ::: gcCols ::: icCols).map(allCols(_)).mkString("\t")
+    }
 
     val missingSEG = "" // not used here
 
