@@ -19,5 +19,5 @@ The following example adds a column ``x`` with the value 3.
 
 .. code-block:: gor
 
-   ... | CALC x daydiff('dd/MM/yyyy', '16/06/2014', '18/06/2017') | ...
+   ... | CALC x yeardiff('dd/MM/yyyy', '16/06/2014', '18/06/2017') | ...
 

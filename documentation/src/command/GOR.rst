@@ -25,7 +25,7 @@ Usage
 
 .. code-block:: gor
 
-	gor -p -f -ff -fs -nf -s -w -ref -idx file1 file2 file3 ... fileN
+	gor -p -f -ff -fs -nf -s -ref -idx file1 file2 file3 ... fileN
 
 Options
 =======

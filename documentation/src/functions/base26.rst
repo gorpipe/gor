@@ -4,7 +4,7 @@
 BASE26
 ======
 
-The **BASE26** function can be used to convert an integer into the hexavigesimal numeral system, or Base 26. The symbols used in this system are 0-9 and A-P.
+The **BASE26** function can be used to convert an integer into the hexavigesimal numeral system, or Base 26. The symbols used in this system are 0-9 and a-p (lower case).
 
 Usage
 =====

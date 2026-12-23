@@ -85,6 +85,8 @@ public class UTestNorif {
                 {"Invalid file path missing -dh", "norif not_exists.tsv", null, GorParsingException.class},
                 {"Empty file missing -dh", "norif " + testEmptyFile, null, GorParsingException.class},
                 {"Invalid file path with invalid -dh value", "norif not_exists.tsv -dh  ", null, GorParsingException.class},
+                {"Missing file before -dh", "norif not_exists.tsv -dh col1,col2 " + testTsvFile1,
+                    expectedHeader + "chrN\t0\tA\t1\tA\n", null},
                 {"Both invalid and valid file path", "norif " + testTsvFile1 + " not_exists.tsv",
                     expectedHeader + "chrN\t0\tA\t1\tA\n", null},
         });

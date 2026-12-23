@@ -9,7 +9,7 @@ The :ref:`GOR` command is the primary :term:`Source commands` in the GOR query l
 Genomic Order
 =============
 
-There are two main types of relations that can be used in the GOR Query Language: :term:`genomic-ordered<genomic ordered data>` and :ref:`non-ordered<NOR>`. Genomic-ordered relations have the chromosome and position in the first two columns.  They should be sorted in order of the chromosome (1 through to 22, followed by X and Y - and in some cases "M", for mitochrondrial DNA) and then, within each chromosome, numerically on the position.
+There are two main types of relations that can be used in the GOR Query Language: :term:`genomic-ordered<genomic ordered data>` and :ref:`non-ordered<NOR>`. Genomic-ordered relations have the chromosome and position in the first two columns.  They should be sorted lexicographically on the chromosome name (so chr1, chr10, chr11, ..., chr19, chr2, chr20, ..., chr9, chrM, chrX, chrY) and then, within each chromosome, numerically on the position.
 
 .. image:: images/genomic_order.png
 

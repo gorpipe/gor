@@ -10,7 +10,7 @@ The **COS** function calculates the cosine (in radians) of the given value.
 Usage
 =====
 
-``sin(num) : num``
+``cos(num) : num``
 
 Examples
 ========

@@ -153,6 +153,8 @@ class NorInputSource(fileName: String, fileReader: FileReader, readStdin: Boolea
       myHeaderLength = myHeader.split("\t").length
       return myHeader
     }
+    // A UTF-8 byte order mark is an encoding signature, not content
+    if (myHeader.startsWith("\uFEFF")) myHeader = myHeader.substring(1)
     if (useCSV) myHeader = myHeader.replace(',', '\t')
     if (myHeader.startsWith("#") || myHeader.startsWith("ChromNOR") || forceReadHeader) {
       mustReCheck = true
