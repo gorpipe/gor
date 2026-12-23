@@ -22,6 +22,33 @@ public class GorAuthRoleMatcher {
     public static final String WILDCARD = "*";
     public static final String SYSTEM_ADMIN_ROLE = "system_admin";
 
+    /**
+     * Prefix of environment scoped project roles: env:&lt;env&gt;:prj:&lt;project&gt;:&lt;access&gt; gives access only in
+     * environment &lt;env&gt;.  A project role without it (prj:&lt;project&gt;:&lt;access&gt;) gives access in every environment,
+     * as does env:*:prj:&lt;project&gt;:&lt;access&gt;.
+     */
+    public static final String ENVIRONMENT_PREFIX = "env:";
+
+    /** System property, or else environment variable, naming the environment this service runs in. */
+    public static final String ENVIRONMENT_NAME_KEY = "ENVIRONMENT_NAME";
+
+    private static final String environment = readEnvironment();
+
+    static String readEnvironment() {
+        String env = System.getProperty(ENVIRONMENT_NAME_KEY);
+        if (Strings.isNullOrEmpty(env) || env.isBlank()) {
+            env = System.getenv(ENVIRONMENT_NAME_KEY);
+        }
+        return Strings.isNullOrEmpty(env) || env.isBlank() ? null : env.trim();
+    }
+
+    /**
+     * @return the environment this service runs in, or null if it is not known.
+     */
+    public static String getEnvironment() {
+        return environment;
+    }
+
     public static boolean hasRolebasedSystemAdminAccess(GorAuthInfo authInfo) {
         return matchRolePatterns(authInfo.getUserRoles(), List.of(SYSTEM_ADMIN_ROLE));
     }
@@ -80,7 +107,33 @@ public class GorAuthRoleMatcher {
     }
 
     public static boolean hasRolebasedAccess(List<String> userRoles, String project, String subject, String... authorizationActions) {
-        return matchRolePatterns(userRoles, getRolesThatGiveAccess(project, subject, authorizationActions));
+        return hasRolebasedAccess(environment, userRoles, project, subject, authorizationActions);
+    }
+
+    static boolean hasRolebasedAccess(String environment, List<String> userRoles, String project, String subject, String... authorizationActions) {
+        return matchRolePatterns(userRoles,
+                withEnvironmentScopedRoles(getRolesThatGiveAccess(project, subject, authorizationActions), environment));
+    }
+
+    /**
+     * Adds the environment scoped form, env:&lt;environment&gt;:prj:..., of each project role.  The user's roles are
+     * patterns matched against these, so a user role env:&lt;environment&gt;:..., env:*:... or one without environment
+     * gives access, and a user role for another environment does not.  If the environment is not known only roles
+     * for all environments give access.
+     *
+     * @param roles         roles that give access
+     * @param environment   the environment we are in, or null if not known.
+     * @return roles that give access, with their environment scoped forms.
+     */
+    static List<String> withEnvironmentScopedRoles(List<String> roles, String environment) {
+        String env = Strings.isNullOrEmpty(environment) || environment.isBlank() ? WILDCARD : environment.trim();
+        List<String> result = new ArrayList<>(roles);
+        for (String role : roles) {
+            if (role != null && role.startsWith(PROJECT_REGEX)) {
+                result.add(ENVIRONMENT_PREFIX + env + DELIMITER + role);
+            }
+        }
+        return result;
     }
 
     static List<String> getRolesThatGiveAccess(String project, String subject, AuthorizationAction... actions) {
