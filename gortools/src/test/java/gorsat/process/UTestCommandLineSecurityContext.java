@@ -66,6 +66,14 @@ public class UTestCommandLineSecurityContext {
     }
 
     @Test
+    public void relativeProjectRootGivesTheNameOfTheFolder() {
+        String cwd = Path.of("").toAbsolutePath().getFileName().toString();
+        for (String root : new String[]{".", "./", "../" + cwd, "src/.."}) {
+            Assert.assertEquals(root, "cwd-bucket", bucket(CommandLineSecurityContext.get(null, root)));
+        }
+    }
+
+    @Test
     public void userIsTheOsUser() {
         LocalCredentialsTestSupport.install("{\"credentials\": ["
                 + entry("user-bucket", "User", System.getProperty("user.name")) + "]}");

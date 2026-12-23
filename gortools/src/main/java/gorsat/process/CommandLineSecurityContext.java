@@ -53,7 +53,8 @@ public final class CommandLineSecurityContext {
         if (given.isEmpty() && !LocalCredentials.isConfigured()) {
             return given;
         }
-        Path project = Path.of(GorSessionFactory.updateCommonRoot(projectRoot)).getFileName();
+        // Normalized, so that e.g. "." gives the name of the folder.
+        Path project = Path.of(GorSessionFactory.updateCommonRoot(projectRoot)).toAbsolutePath().normalize().getFileName();
         return LocalCredentials.addToSecurityContext(given, project != null ? project.toString() : null,
                 System.getProperty("user.name"));
     }
