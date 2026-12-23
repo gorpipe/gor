@@ -57,9 +57,28 @@ public class UTestPrFunctions {
         TestUtils.assertCalculated("chars2prhet('  ')", 0.0);
         TestUtils.assertCalculated("chars2dose('  ')", 0.0);
 
-        TestUtils.assertCalculated("chars2prhom('!~')", 1.0);
-        TestUtils.assertCalculated("chars2prhet('!~')", 0.0);
+        // The doublet is (Pr(gt=1),Pr(gt=2)): '!~' is certainly heterozygous.
+        TestUtils.assertCalculated("chars2prhom('!~')", 0.0);
+        TestUtils.assertCalculated("chars2prhet('!~')", 1.0);
         TestUtils.assertCalculated("chars2dose('!~')", 1.0);
+    }
+
+    @Test
+    public void testChars2PrHomReadsTheSecondCharacter() {
+        TestUtils.assertCalculated("chars2prhom('~~')", 0.0);
+        TestUtils.assertCalculated("chars2prhom('~!')", 1.0);
+        TestUtils.assertCalculated("chars2prhom('_@')", 2.0 / 3.0);
+        TestUtils.assertCalculated("chars2prhom('__')", 1.0 / 3.0);
+        TestUtils.assertCalculated("chars2gt('~!', 0.9)", "2");
+    }
+
+    @Test
+    public void testChars2PrHetReadsTheFirstCharacter() {
+        TestUtils.assertCalculated("chars2prhet('~~')", 0.0);
+        TestUtils.assertCalculated("chars2prhet('~!')", 0.0);
+        TestUtils.assertCalculated("chars2prhet('_@')", 1.0 / 3.0);
+        TestUtils.assertCalculated("chars2prhet('__')", 1.0 / 3.0);
+        TestUtils.assertCalculated("chars2gt('!~', 0.9)", "1");
     }
 
     @Ignore

@@ -23,8 +23,9 @@
 package gorsat.parser
 
 import java.text.SimpleDateFormat
-import java.time.{Duration, LocalDate, LocalDateTime}
-import java.util.Date
+import java.time.{LocalDate, LocalDateTime, ZoneOffset}
+import java.time.temporal.ChronoUnit
+import java.util.{Date, TimeZone}
 import gorsat.parser.FunctionSignature._
 import gorsat.parser.FunctionTypes.{iFun, lFun, sFun}
 
@@ -54,30 +55,26 @@ object TimeAndDateFunctions {
   }
 
   def yeardiff(format: sFun, date1: sFun, date2: sFun): iFun = {
-    cvp => {
-      val dateFormat = new SimpleDateFormat(format(cvp))
-      val parsedDate1 = dateFormat.parse(date1(cvp)).toInstant
-      val parsedDate2 = dateFormat.parse(date2(cvp)).toInstant
-      Duration.between(parsedDate1, parsedDate2).toDays.intValue() / 365
-    }
+    cvp => ChronoUnit.YEARS.between(parseDateTime(format(cvp), date1(cvp)), parseDateTime(format(cvp), date2(cvp))).toInt
   }
 
   def monthdiff(format: sFun, date1: sFun, date2: sFun): iFun = {
-    cvp => {
-      val dateFormat = new SimpleDateFormat(format(cvp))
-      val parsedDate1 = dateFormat.parse(date1(cvp)).toInstant
-      val parsedDate2 = dateFormat.parse(date2(cvp)).toInstant
-      Duration.between(parsedDate1, parsedDate2).toDays.intValue() / 30
-    }
+    cvp => ChronoUnit.MONTHS.between(parseDateTime(format(cvp), date1(cvp)), parseDateTime(format(cvp), date2(cvp))).toInt
   }
 
   def daydiff(format: sFun, date1: sFun, date2: sFun): iFun = {
-    cvp => {
-      val dateFormat = new SimpleDateFormat(format(cvp))
-      val parsedDate1 = dateFormat.parse(date1(cvp)).toInstant
-      val parsedDate2 = dateFormat.parse(date2(cvp)).toInstant
-      Duration.between(parsedDate1, parsedDate2).toDays.intValue()
-    }
+    cvp => ChronoUnit.DAYS.between(parseDateTime(format(cvp), date1(cvp)), parseDateTime(format(cvp), date2(cvp))).toInt
+  }
+
+  /**
+    * Parses a date with a SimpleDateFormat pattern into the date and time as written, without
+    * reference to the machine's time zone, so that differences are counted on the calendar
+    * (no daylight saving time changes). A zone given in the date itself is still honoured.
+    */
+  private def parseDateTime(format: String, date: String): LocalDateTime = {
+    val dateFormat = new SimpleDateFormat(format)
+    dateFormat.setTimeZone(TimeZone.getTimeZone(ZoneOffset.UTC))
+    LocalDateTime.ofInstant(dateFormat.parse(date).toInstant, ZoneOffset.UTC)
   }
 
   def epoch(): lFun = _ => new Date().getTime

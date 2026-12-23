@@ -147,6 +147,42 @@ public class UTestDateFunctions {
     }
 
     @Test
+    public void testMonthdiffCountsCalendarMonths() {
+        // January and February 2017 are 59 days, but two calendar months.
+        Assert.assertEquals("2", TestUtils.getCalculated("monthdiff('dd/MM/yyyy', '01/01/2017', '01/03/2017')"));
+        Assert.assertEquals("-2", TestUtils.getCalculated("monthdiff('dd/MM/yyyy', '01/03/2017', '01/01/2017')"));
+        Assert.assertEquals("0", TestUtils.getCalculated("monthdiff('dd/MM/yyyy', '31/01/2017', '28/02/2017')"));
+    }
+
+    @Test
+    public void testYeardiffCountsWholeYears() {
+        // One day short of four years, 1460 days because 2000 is a leap year.
+        Assert.assertEquals("3", TestUtils.getCalculated("yeardiff('dd/MM/yyyy', '01/01/2000', '31/12/2003')"));
+        Assert.assertEquals("4", TestUtils.getCalculated("yeardiff('dd/MM/yyyy', '01/01/2000', '01/01/2004')"));
+    }
+
+    @Test
+    public void testDaydiffCountsWholeDaysOfADateTime() {
+        Assert.assertEquals("1", TestUtils.getCalculated("daydiff('yyyy-MM-dd HH:mm', '2017-06-16 12:00', '2017-06-18 11:00')"));
+        Assert.assertEquals("2", TestUtils.getCalculated("daydiff('yyyy-MM-dd HH:mm', '2017-06-16 12:00', '2017-06-18 12:00')"));
+    }
+
+    @Test
+    public void testDateDiffsDoNotDependOnTheTimeZone() {
+        TimeZone original = TimeZone.getDefault();
+        try {
+            // Daylight saving time starts in New York on 12 March 2017.
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"));
+            Assert.assertEquals("31", TestUtils.getCalculated("daydiff('dd/MM/yyyy', '01/03/2017', '01/04/2017')"));
+            Assert.assertEquals("1", TestUtils.getCalculated("monthdiff('dd/MM/yyyy', '01/03/2017', '01/04/2017')"));
+            Assert.assertEquals("-31", TestUtils.getCalculated("daydiff('dd/MM/yyyy', '01/04/2017', '01/03/2017')"));
+            Assert.assertEquals("1", TestUtils.getCalculated("yeardiff('dd/MM/yyyy', '01/04/2016', '01/04/2017')"));
+        } finally {
+            TimeZone.setDefault(original);
+        }
+    }
+
+    @Test
     public void testAddYears() {
         String result = TestUtils.getCalculated("addyears('dd/MM/yyyy', '18/06/2017', 5)");
         Assert.assertEquals("18/06/2022", result);
