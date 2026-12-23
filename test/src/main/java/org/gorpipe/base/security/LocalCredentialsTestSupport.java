@@ -22,8 +22,6 @@
 
 package org.gorpipe.base.security;
 
-import java.time.Duration;
-
 /**
  * Lets tests of other modules set the process' local credentials ({@link LocalCredentials}).
  */
@@ -36,13 +34,13 @@ public final class LocalCredentialsTestSupport {
      * Use the given credentials bundle JSON as the local credentials.
      */
     public static void install(String bundleJson) {
-        LocalCredentials.install(new LocalCredentials(null, bundleJson, Duration.ofSeconds(60), System::nanoTime));
+        LocalCredentials.install(new LocalCredentials(null, bundleJson, LocalCredentials.RELOAD_MILLIS));
     }
 
     /**
      * No local credentials.
      */
     public static void reset() {
-        LocalCredentials.install(LocalCredentials.none());
+        LocalCredentials.install(new LocalCredentials(null, null, LocalCredentials.RELOAD_MILLIS));
     }
 }

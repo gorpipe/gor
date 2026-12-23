@@ -34,7 +34,6 @@ project(':base') {
         implementation('net.logstash.logback:logstash-logback-encoder:_')
         implementation 'org.fusesource.jansi:jansi:_' // Needs to be included for Windows
         implementation "com.google.guava:guava:_"
-        implementation "io.prometheus:prometheus-metrics-core:_"
 
         testImplementation project(':test')
     }

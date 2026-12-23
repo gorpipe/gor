@@ -226,7 +226,7 @@ public class BundledCredentials implements CredentialsProvider {
         return parseJson(new String(Base64.getUrlDecoder().decode(credString)));
     }
 
-    private static Map<String, Object> parseJson(CharSequence json) throws IllegalArgumentException {
+    static Map<String, Object> parseJson(CharSequence json) throws IllegalArgumentException {
         try {
             return new ObjectMapper().readValue(json.toString(), new TypeReference<HashMap<String, Object>>(){});
         } catch (IOException e) {

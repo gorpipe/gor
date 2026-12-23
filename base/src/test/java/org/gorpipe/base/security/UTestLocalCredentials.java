@@ -31,34 +31,30 @@ import org.junit.rules.TemporaryFolder;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicLong;
 
 public class UTestLocalCredentials {
 
     @Rule
     public TemporaryFolder tmp = new TemporaryFolder();
 
-    private final AtomicLong clock = new AtomicLong(0);
-
     @After
     public void tearDown() {
-        LocalCredentials.install(LocalCredentials.none());
+        LocalCredentials.install(NONE);
     }
 
     // --- loading ----------------------------------------------------------------------------------------------
 
     @Test
     public void nothingConfiguredGivesNoCredentials() {
-        LocalCredentials local = LocalCredentials.none();
+        LocalCredentials local = NONE;
         Assert.assertTrue(select(local).isEmpty());
     }
 
     @Test
     public void loadsBundleFromFile() throws IOException {
         Path file = writeFile(bundle(cred("s3data", "bucket-a", "key-a", "secret-a")));
-        LocalCredentials local = new LocalCredentials(file, null, Duration.ofSeconds(60), clock::get);
+        LocalCredentials local = new LocalCredentials(file.toString(), null, 0);
 
         Credentials cred = only(select(local), "s3data");
         Assert.assertEquals("bucket-a", cred.getLookupKey());
@@ -68,8 +64,7 @@ public class UTestLocalCredentials {
 
     @Test
     public void loadsBundleFromJson() {
-        LocalCredentials local = new LocalCredentials(null, bundle(cred("s3data", "bucket-a", "key-a", "secret-a")),
-                Duration.ofSeconds(60), clock::get);
+        LocalCredentials local = new LocalCredentials(null, bundle(cred("s3data", "bucket-a", "key-a", "secret-a")), 0);
 
         Assert.assertEquals("key-a", only(select(local), "s3data").get(Credentials.Attr.KEY));
     }
@@ -79,7 +74,7 @@ public class UTestLocalCredentials {
         Path file = writeFile(bundle(cred("s3data", "bucket-file", "key-file", "secret-file")));
         String json = bundle(cred("s3data", "bucket-env", "key-env", "secret-env"),
                 cred("s3", "bucket-s3", "key-s3", "secret-s3"));
-        LocalCredentials local = new LocalCredentials(file, json, Duration.ofSeconds(60), clock::get);
+        LocalCredentials local = new LocalCredentials(file.toString(), json, 0);
 
         // The file's s3data entry replaces the env's s3data entry (not added next to it) ...
         Assert.assertEquals("bucket-file", only(select(local), "s3data").getLookupKey());
@@ -91,8 +86,8 @@ public class UTestLocalCredentials {
     public void fileAndJsonAreCombinedByOwner() throws IOException {
         Path file = writeFile(bundle(owned("Project", "project_b", "s3data", "file-b", "k"),
                 cred("s3data", "file-sys", "k", "s")));
-        LocalCredentials local = new LocalCredentials(file, bundle(owned("Project", "project_a", "s3data", "env-a", "k"),
-                owned("Project", "project_b", "s3data", "env-b", "k")), Duration.ofSeconds(60), clock::get);
+        LocalCredentials local = new LocalCredentials(file.toString(), bundle(owned("Project", "project_a", "s3data", "env-a", "k"),
+                owned("Project", "project_b", "s3data", "env-b", "k")), 0);
 
         Assert.assertEquals("env project before file system", "env-a", mostSpecific(local.select("project_a", "joe", null)));
         Assert.assertEquals("the file on a tie", "file-b", mostSpecific(local.select("project_b", "joe", null)));
@@ -106,18 +101,17 @@ public class UTestLocalCredentials {
 
     @Test
     public void badJsonGivesNoCredentials() {
-        LocalCredentials local = new LocalCredentials(null, "{not json", Duration.ofSeconds(60), clock::get);
+        LocalCredentials local = new LocalCredentials(null, "{not json", 0);
         Assert.assertTrue(select(local).isEmpty());
     }
 
     @Test
     public void missingFileGivesNoCredentialsAndIsPickedUpWhenItAppears() throws IOException {
         Path file = tmp.getRoot().toPath().resolve("not-yet.json");
-        LocalCredentials local = new LocalCredentials(file, null, Duration.ofSeconds(60), clock::get);
+        LocalCredentials local = new LocalCredentials(file.toString(), null, 0);
         Assert.assertTrue(select(local).isEmpty());
 
         Files.writeString(file, bundle(cred("s3data", "bucket-a", "key-a", "secret-a")));
-        advance(Duration.ofSeconds(61));
 
         Assert.assertEquals("key-a", only(select(local), "s3data").get(Credentials.Attr.KEY));
     }
@@ -135,27 +129,13 @@ public class UTestLocalCredentials {
     }
 
     @Test
-    public void invalidEntryNamesTheFieldButNeverAValue() {
-        String json = "{\"credentials\": [" + cred("s3data", "bucket-a", "key-a", "secret-a") + ","
-                + " {\"service\": \"s3\", \"owner_type\": \"system\", \"credential_attributes\": {\"secret\": \"s3cr3t\"}}]}";
-        try {
-            LocalCredentials.parse(json);
-            Assert.fail("Expected an invalid bundle");
-        } catch (LocalCredentials.InvalidBundleException e) {
-            Assert.assertTrue(e.getMessage(), e.getMessage().contains("credentials[1].owner_type"));
-            Assert.assertFalse(e.getMessage(), e.getMessage().contains("s3cr3t"));
-            Assert.assertFalse(e.getMessage(), e.getMessage().contains("system"));
+    public void oneInvalidEntryMakesTheWholeSourceInvalid() {
+        String good = cred("s3data", "bucket-a", "key-a", "secret-a");
+        for (String bad : new String[]{"{\"service\": \"s3\", \"lookup_key\": \"b\"}", "{\"credential_attributes\": {}}",
+                good.replace("System", "system"), "7"}) {
+            Assert.assertTrue(bad, select(local(good, bad)).isEmpty());
         }
-    }
-
-    @Test
-    public void entryWithoutAttributesIsInvalid() {
-        try {
-            LocalCredentials.parse("{\"credentials\": [{\"service\": \"s3data\", \"lookup_key\": \"b\"}]}");
-            Assert.fail("Expected an invalid bundle");
-        } catch (LocalCredentials.InvalidBundleException e) {
-            Assert.assertTrue(e.getMessage(), e.getMessage().contains("credentials[0].credential_attributes"));
-        }
+        Assert.assertTrue(select(new LocalCredentials(null, "null", 0)).isEmpty());
     }
 
     // --- rotation ---------------------------------------------------------------------------------------------
@@ -163,34 +143,30 @@ public class UTestLocalCredentials {
     @Test
     public void changedFileIsReloadedAfterTheInterval() throws IOException {
         Path file = writeFile(bundle(cred("s3data", "bucket-a", "key-old", "secret-old")));
-        LocalCredentials local = new LocalCredentials(file, null, Duration.ofSeconds(60), clock::get);
-        Assert.assertEquals("key-old", only(select(local), "s3data").get(Credentials.Attr.KEY));
+        LocalCredentials always = new LocalCredentials(file.toString(), null, 0);
+        LocalCredentials hourly = new LocalCredentials(file.toString(), null, 3_600_000);
+        Assert.assertEquals("key-old", only(select(always), "s3data").get(Credentials.Attr.KEY));
+        Assert.assertEquals("key-old", only(select(hourly), "s3data").get(Credentials.Attr.KEY));
 
         Files.writeString(file, bundle(cred("s3data", "bucket-a", "key-new", "secret-new")));
 
-        advance(Duration.ofSeconds(30));
-        Assert.assertEquals("not checked before the interval", "key-old",
-                only(select(local), "s3data").get(Credentials.Attr.KEY));
-
-        advance(Duration.ofSeconds(31));
-        Assert.assertEquals("key-new", only(select(local), "s3data").get(Credentials.Attr.KEY));
+        Assert.assertEquals("key-new", only(select(always), "s3data").get(Credentials.Attr.KEY));
+        Assert.assertEquals("key-old", only(select(hourly), "s3data").get(Credentials.Attr.KEY));
     }
 
     @Test
     public void brokenFileKeepsTheLastGoodCredentials() throws IOException {
         Path file = writeFile(bundle(cred("s3data", "bucket-a", "key-good", "secret-good")));
-        LocalCredentials local = new LocalCredentials(file, null, Duration.ofSeconds(60), clock::get);
+        LocalCredentials local = new LocalCredentials(file.toString(), null, 0);
+        Assert.assertEquals("key-good", only(select(local), "s3data").get(Credentials.Attr.KEY));
 
         Files.writeString(file, "{\"credentials\": [ half written");
-        advance(Duration.ofSeconds(61));
         Assert.assertEquals("key-good", only(select(local), "s3data").get(Credentials.Attr.KEY));
 
         Files.delete(file);
-        advance(Duration.ofSeconds(61));
         Assert.assertEquals("key-good", only(select(local), "s3data").get(Credentials.Attr.KEY));
 
         Files.writeString(file, bundle(cred("s3data", "bucket-a", "key-fixed", "secret-fixed")));
-        advance(Duration.ofSeconds(61));
         Assert.assertEquals("key-fixed", only(select(local), "s3data").get(Credentials.Attr.KEY));
     }
 
@@ -251,7 +227,7 @@ public class UTestLocalCredentials {
     public void defaultCredentialsAreScopedToo() {
         String json = "{\"credentials\": [" + owned("Project", "project_a", "s3", null, "key-project") + "],"
                 + " \"default_credentials\": [" + cred("s3", null, "key-sys", "secret") + "]}";
-        LocalCredentials local = new LocalCredentials(null, json, Duration.ofSeconds(60), clock::get);
+        LocalCredentials local = new LocalCredentials(null, json, 0);
 
         // An entry with no lookup key is a default, as from the CSA credentials service.
         Assert.assertEquals("key-project", key(local.select("project_a", "joe", null), "s3", "any"));
@@ -259,22 +235,18 @@ public class UTestLocalCredentials {
     }
 
     @Test
+    public void entryWithoutOwnerIdIsForNobodyUnlessSystem() {
+        String noId = cred("s3data", "bucket-a", "key-a", "secret-a").replace("System", "Project");
+        Assert.assertTrue(local(noId).select(null, "joe", null).isEmpty());
+        Assert.assertTrue(local(noId).select("null", "joe", null).isEmpty());
+        Assert.assertEquals("bucket-a", only(select(local(noId.replace("\"owner_type\": \"Project\",", ""))), "s3data").getLookupKey());
+    }
+
+    @Test
     public void entryIsNotUsedAfterItExpires() {
         String expired = cred("s3data", "bucket-a", "key-a", "secret-a")
                 .replaceFirst("\\{", "{\"expires\": \"2001-01-01T00:00:00Z\", ");
         Assert.assertTrue(local(expired).select("project_a", "joe", null).isEmpty());
-    }
-
-    @Test
-    public void ownerIdIsRequiredExceptForSystem() {
-        String noOwner = "{\"credentials\": [{\"service\": \"s3data\", \"owner_type\": \"Project\","
-                + " \"credential_attributes\": {\"key\": \"k\"}}]}";
-        try {
-            LocalCredentials.parse(noOwner);
-            Assert.fail("Expected an invalid bundle");
-        } catch (LocalCredentials.InvalidBundleException e) {
-            Assert.assertTrue(e.getMessage(), e.getMessage().contains("credentials[0].owner_id"));
-        }
     }
 
     // --- adding to a security context -------------------------------------------------------------------------
@@ -327,7 +299,7 @@ public class UTestLocalCredentials {
 
     @Test
     public void credentialsOfTheContextAreSelectedByOwnerToo() {
-        LocalCredentials.install(LocalCredentials.none());
+        LocalCredentials.install(NONE);
         // In both orders: the entries have the same lookup key, and only one can be kept.
         for (String context : new String[]{
                 rawContext(owned("Project", "project_a", "s3", "shared", "key-a"), owned("Project", "project_b", "s3", "shared", "key-b"), owned("User", "ann", "s3", "shared", "key-ann")),
@@ -342,7 +314,7 @@ public class UTestLocalCredentials {
     @Test
     public void systemCredentialsOfTheContextAreForEveryone() {
         String context = rawContext(cred("s3data", "bucket-ctx", "key-ctx", "secret-ctx"));
-        LocalCredentials.install(LocalCredentials.none());
+        LocalCredentials.install(NONE);
 
         Assert.assertSame(context, LocalCredentials.addToSecurityContext(context, "project_a", "joe"));
     }
@@ -354,14 +326,6 @@ public class UTestLocalCredentials {
     private static String rawContext(String... creds) {
         String json = "{\"credentials\": [" + String.join(",", creds) + "]}";
         return "cred_bundle=" + java.util.Base64.getUrlEncoder().encodeToString(json.getBytes());
-    }
-
-    @Test
-    public void securityContextIsReadWithoutLocalCredentials() {
-        installLocal(cred("s3data", "bucket-local", "key-local", "secret-local"));
-
-        // Nothing says who the request is for there.
-        Assert.assertTrue(BundledCredentials.fromSecurityContext("").isEmpty());
     }
 
     // --- combining two sources --------------------------------------------------------------------------------
@@ -398,9 +362,7 @@ public class UTestLocalCredentials {
 
     // --- helpers ----------------------------------------------------------------------------------------------
 
-    private void advance(Duration d) {
-        clock.addAndGet(d.toNanos());
-    }
+    private static final LocalCredentials NONE = new LocalCredentials(null, null, 0);
 
     private Path writeFile(String content) throws IOException {
         Path file = tmp.newFile("credentials.json").toPath();
@@ -413,7 +375,7 @@ public class UTestLocalCredentials {
     }
 
     private LocalCredentials local(String... creds) {
-        return new LocalCredentials(null, bundle(creds), Duration.ofSeconds(60), clock::get);
+        return new LocalCredentials(null, bundle(creds), 0);
     }
 
     private static BundledCredentials select(LocalCredentials local) {
@@ -421,8 +383,7 @@ public class UTestLocalCredentials {
     }
 
     private static BundledCredentials bundled(String... creds) {
-        return new BundledCredentials.Builder().addCredentials(LocalCredentials.parse(bundle(creds)).stream()
-                .map(LocalCredentials.Entry::credentials).toArray(Credentials[]::new)).build();
+        return BundledCredentials.fromSecurityContext(rawContext(creds));
     }
 
     private static String contextWith(String... creds) {

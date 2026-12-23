@@ -35,9 +35,4 @@ public interface LocalCredentialsConfig extends Config {
     @Key(LocalCredentials.FILE_PROPERTY)
     @DefaultValue("")
     String file();
-
-    @Documentation("How often (seconds) the credentials file is checked for changes")
-    @Key(LocalCredentials.RELOAD_PROPERTY)
-    @DefaultValue("" + LocalCredentials.DEFAULT_RELOAD_SECONDS)
-    long reloadSeconds();
 }
