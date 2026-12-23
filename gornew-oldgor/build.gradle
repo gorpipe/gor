@@ -1,0 +1,23 @@
+plugins {
+    id 'gor.java-library'
+}
+
+project(':gornew-oldgor') {
+    dependencies {
+        implementation project(':gornew')
+        implementation project(':gortools')
+        implementation project(':model')
+        implementation project(':base')
+
+        testImplementation project(':test')
+        testImplementation "junit:junit:_"
+    }
+}
+
+// gornew is built and run on the Java the project is moving to, ahead of the rest of the build.
+// Nothing older depends on it, so it can be on a newer Java than the modules it uses.
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}

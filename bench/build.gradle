@@ -1,0 +1,114 @@
+plugins {
+    id 'gor.java-common'
+}
+
+project(':bench') {
+    dependencies {
+        // The engine under measurement, and nothing else from the build: a benchmark that
+        // depended on ':test' would be measuring the test harness as much as the engine.
+        implementation project(':gornew')
+
+        // The old engine is one of the models being compared, so it is driven directly the way
+        // the command line drives it — PipeOptions, CLISessionFactory, PipeInstance.
+        implementation project(':gortools')
+        // ':gortools' declares ':model' as `implementation`, so the model types it exposes
+        // through its own API (GorContext, GenomicIterator, Row) are not on our compile classpath
+        // transitively. Declared here rather than flipping ':gortools' to `api project(':model')`,
+        // which would change the published engine POM.
+        implementation project(':model')
+
+        // Old gorpipe's commands, found by gornew through ServiceLoader, as the command line has.
+        runtimeOnly project(':gornew-oldgor')
+
+        implementation "org.yaml:snakeyaml:_"
+        implementation "com.fasterxml.jackson.core:jackson-databind:_"
+
+        testImplementation "junit:junit:_"
+    }
+
+    // Arrow reaches into java.nio to manage its off-heap buffers, and gornew reads those buffers
+    // through memory segments, which needs native access.
+    def arrowJvmArgs = ['--add-opens=java.base/java.nio=ALL-UNNAMED', '--enable-native-access=ALL-UNNAMED',
+                        '-Darrow.enable_unsafe_memory_access=true']
+
+    tasks.withType(Test).configureEach {
+        jvmArgs arrowJvmArgs
+        // The shared build config excludes JUnit categories whose marker interfaces live in
+        // ':test'. This module deliberately does not depend on that module, so the exclusions are
+        // dropped rather than the dependency added — there are no categorised tests here.
+        options {
+            excludeCategories = [] as Set
+            includeCategories = [] as Set
+        }
+    }
+
+    tasks.register('generate', JavaExec) {
+        group = 'bench'
+        description = 'Generate the benchmark datasets under build/data'
+        mainClass = 'org.gorpipe.gornew.bench.suite.GenerateMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
+    }
+
+    tasks.register('run', JavaExec) {
+        group = 'bench'
+        description = 'Run every case and print the measurements'
+        mainClass = 'org.gorpipe.gornew.bench.suite.RunMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
+    }
+
+    tasks.register('accept', JavaExec) {
+        group = 'bench'
+        description = 'Re-record the committed baseline measurements'
+        mainClass = 'org.gorpipe.gornew.bench.suite.AcceptMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
+    }
+
+    tasks.register('timing', JavaExec) {
+        group = 'bench'
+        description = 'Run the timing cases at a million rows and compare allocation and CPU time against their baselines'
+        mainClass = 'org.gorpipe.gornew.bench.suite.ReportMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
+        systemProperty 'bench.tier', 'timing'
+    }
+
+    tasks.register('acceptTiming', JavaExec) {
+        group = 'bench'
+        description = 'Re-record the timing tier baselines'
+        mainClass = 'org.gorpipe.gornew.bench.suite.AcceptMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
+        systemProperty 'bench.tier', 'timing'
+    }
+
+    tasks.register('report', JavaExec) {
+        group = 'bench'
+        description = 'Compare the last run against the committed baselines'
+        mainClass = 'org.gorpipe.gornew.bench.suite.ReportMain'
+        classpath = sourceSets.main.runtimeClasspath
+        jvmArgs arrowJvmArgs
+        workingDir = projectDir
+        systemProperties System.properties.findAll { k, v -> k.toString().startsWith('bench.') || k.toString().startsWith('gornew.') }
+    }
+}
+
+// gornew is built and run on the Java the project is moving to, ahead of the rest of the build.
+// Nothing older depends on it, so it can be on a newer Java than the modules it uses.
+java {
+    toolchain {
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
