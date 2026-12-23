@@ -50,7 +50,8 @@ Options
 | ``-n colnames`` | Select which columns in the map file are used in the output (based on the header in the map file).            |
 |                 | Override the default value output column names (comma separated and no space).                                |
 +-----------------+---------------------------------------------------------------------------------------------------------------+
-| ``-not``        | Negate condition, i.e. NOTINSET.                                                                              |
+| ``-not``        | Negate condition, i.e. NOTINSET. Only rows whose lookup fails are kept; their map columns are empty           |
+|                 | (or hold the ``-m`` value).                                                                                   |
 +-----------------+---------------------------------------------------------------------------------------------------------------+
 | ``-b``          | For single column inset, add column with true (1) or false (0).                                               |
 +-----------------+---------------------------------------------------------------------------------------------------------------+

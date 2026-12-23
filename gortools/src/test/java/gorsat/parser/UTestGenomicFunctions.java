@@ -209,6 +209,11 @@ public class UTestGenomicFunctions {
     @Test
     public void testGtShare() {
         TestUtils.assertCalculated("gtshare('', 0, '', '', 0, '', '')", "1");
+        // Both alleles shared, whichever order they are listed in
+        TestUtils.assertCalculated("gtshare('chr1', 10, 'C', 'G,T', 10, 'C', 'T,G')", "2");
+        TestUtils.assertCalculated("gtshare('chr1', 10, 'C', 'G,T', 10, 'C', 'G,T')", "2");
+        TestUtils.assertCalculated("gtshare('chr1', 10, 'C', 'G,T', 10, 'C', 'G,A')", "1");
+        TestUtils.assertCalculated("gtshare('chr1', 10, 'C', 'G', 10, 'C', 'G')", "1");
         // todo test with meaningful input
     }
 

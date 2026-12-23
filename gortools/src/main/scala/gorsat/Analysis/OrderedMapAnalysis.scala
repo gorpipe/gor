@@ -75,13 +75,13 @@ case class OrderedMapAnalysis(session: GorSession,
         } else if (!negate) {
           super.process(r)
         }
-      } else {
+      } else if (!(negate && !inSetCol)) {
         fillRightValuesIfNeeded()
         rightValues.foreach(right => {
           val fromRight = right.selectedColumns(adjustedOutCols)
           super.process(r.rowWithAddedColumns(fromRight))
         })
-      }
+      } // else -not: a row found in the map is dropped
     } else {
       if (inSet) {
         if (inSetCol) {
@@ -91,7 +91,7 @@ case class OrderedMapAnalysis(session: GorSession,
         } else if (negate) {
           super.process(r)
         }
-      } else if (returnMissing) {
+      } else if (returnMissing || (negate && !inSetCol)) {
         super.process(r.rowWithAddedColumn(missingVal))
       }
     }

@@ -590,6 +590,10 @@ object ParseUtilities {
     seps
   }
 
+  private def hasAlleleSeparator(alleles: String): Boolean = {
+    alleles.indexOf(',') >= 0 || alleles.indexOf('/') >= 0 || alleles.indexOf('|') >= 0
+  }
+
   def compareVCFgt(pos1: Int, ref1: String, alleles1: String, pos2: Int, ref2: String, alleles2: String, refSeq: RefSeq, theChrom: String): Int = {
     /* Make reference comparison true only if the exact same representation.  This works only for single allele notation, i.e. no comma-sep. list of alleles */
     if (ref1 == alleles1) {
@@ -598,7 +602,8 @@ object ParseUtilities {
     if (ref1.length == 1 && alleles1.length == 1 && ref2.length == 1 && alleles2.length == 1) {
       if (pos1 == pos2 && alleles1 == alleles2) return 1 else return 0
     }
-    if (pos1 == pos2 && alleles1 == alleles2 && ref1 == ref2) return 1
+    // Identical single alleles share one; identical multi-allelic lists are counted below like any other pair
+    if (pos1 == pos2 && alleles1 == alleles2 && ref1 == ref2 && !hasAlleleSeparator(alleles1)) return 1
     val allIndex1 = cvsSplitArray(alleles1)
     val allIndex2 = cvsSplitArray(alleles2)
     val mergePos = pos1.min(pos2)

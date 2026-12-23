@@ -169,7 +169,7 @@ object MapCommand {
       }
       else if (multipleRows && !(cartesian && actualOutCols.length == 1) || (cartesian && actualOutCols.length > 1)) {
         pipeStep = MultiMapLookup(context.getSession, iteratorCommand, dsource, mapFileName, mCols.toArray,
-          caseInsensitive, actualOutCols.toArray, missingVal, returnMissing, cartesian)
+          caseInsensitive, actualOutCols.toArray, missingVal, returnMissing, cartesian, negate && !inSetCol)
       }
       else {
         pipeStep = MapLookup(context.getSession, iteratorCommand, dsource, mapFileName, mCols.toArray, negate,
