@@ -372,6 +372,12 @@ public class BamIterator extends GenomicIteratorBase {
             assembly = (tb.length() == 0 ? "RB=" : " RB=") + assemblyBasedOnChrOneLength();
             tb.append(assembly.getBytes(Util.utf8Charset));
         }
+        // Add the sequencing platform (e.g. ILLUMINA, ONT, PACBIO) from the read group of the record, if it has one.
+        SAMReadGroupRecord readGroup = record.getReadGroup();
+        if (readGroup != null && readGroup.getPlatform() != null) {
+            String platform = (tb.length() == 0 ? "PL=" : " PL=") + readGroup.getPlatform().replace(' ', '-');
+            tb.append(platform.getBytes(Util.utf8Charset));
+        }
     }
 
     public class SAMRecordRow extends Row {
