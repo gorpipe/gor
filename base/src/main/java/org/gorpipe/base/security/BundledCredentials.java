@@ -41,11 +41,12 @@ import java.util.concurrent.ConcurrentMap;
 public class BundledCredentials implements CredentialsProvider {
     private final static Logger log = LoggerFactory.getLogger(BundledCredentials.class);
 
-    private final ConcurrentMap<String, ConcurrentMap<String, Credentials>> svcToLookupMap;
+    // The credentials of a service are in the order they were added: s3data uses the first of the most specific owner.
+    private final ConcurrentMap<String, Map<String, Credentials>> svcToLookupMap;
     private final ConcurrentMap<String, Credentials> serviceToDefaultMap;
     private static final BundledCredentials emptyCredentials = new BundledCredentials();
 
-    private BundledCredentials(ConcurrentMap<String, ConcurrentMap<String, Credentials>> svcMap, ConcurrentMap<String, Credentials> defMap) {
+    private BundledCredentials(ConcurrentMap<String, Map<String, Credentials>> svcMap, ConcurrentMap<String, Credentials> defMap) {
         this.svcToLookupMap = svcMap;
         this.serviceToDefaultMap = defMap;
     }
@@ -153,7 +154,7 @@ public class BundledCredentials implements CredentialsProvider {
         for (String service : svcToLookupMap.keySet()) {
             b.append(service);
             b.append(":(");
-            ConcurrentMap<String, Credentials> map = svcToLookupMap.get(service);
+            Map<String, Credentials> map = svcToLookupMap.get(service);
             if (map != null) {
                 b.append(StringUtils.join(map.keySet(), ","));
             }
@@ -202,12 +203,9 @@ public class BundledCredentials implements CredentialsProvider {
 
     public static BundledCredentials fromSecurityContext(String securityContext) {
         log.debug("Creating bundle from securityContext: {}", securityContext);
-        if (securityContext != null && securityContext.contains("cred_bundle=")) {
-            String credString = substring(securityContext, "cred_bundle=", "|||");
-            // It looks like the 'securityContext' can include other options after it(e.g. -H1)
-            // We need to assume that context is enclosed in quotes (trailing ')
-            credString = credString.replaceAll(" .*|'", "");
-            BundledCredentials result = fromBase64String(credString);
+        Map<String, Object> bundle = bundleOf(securityContext);
+        if (bundle != null) {
+            BundledCredentials result = new CredentialsParser().parseBundle(bundle);
             log.debug("Got credentials {}", result);
             return result;
         }
@@ -215,12 +213,21 @@ public class BundledCredentials implements CredentialsProvider {
         return emptyCredentials();
     }
 
-    private static BundledCredentials fromBase64String(String base64) {
-        byte[] decoded = Base64.getUrlDecoder().decode(base64);
-        return new CredentialsParser().parseBundle(parseJson(new String(decoded)));
+    /**
+     * @return the credentials bundle of a security context as it was given, null if the context has none
+     */
+    static Map<String, Object> bundleOf(String securityContext) {
+        if (securityContext == null || !securityContext.contains("cred_bundle=")) {
+            return null;
+        }
+        String credString = substring(securityContext, "cred_bundle=", "|||");
+        // It looks like the 'securityContext' can include other options after it(e.g. -H1)
+        // We need to assume that context is enclosed in quotes (trailing ')
+        credString = credString.replaceAll(" .*|'", "");
+        return parseJson(new String(Base64.getUrlDecoder().decode(credString)));
     }
 
-    private static Map<String, Object> parseJson(CharSequence json) throws IllegalArgumentException {
+    static Map<String, Object> parseJson(CharSequence json) throws IllegalArgumentException {
         try {
             return new ObjectMapper().readValue(json.toString(), new TypeReference<HashMap<String, Object>>(){});
         } catch (IOException e) {
@@ -263,7 +270,7 @@ public class BundledCredentials implements CredentialsProvider {
             return credentials1;
         }
 
-        ConcurrentMap<String, ConcurrentMap<String, Credentials>> svcToLookupMapMerged = new ConcurrentHashMap<>();
+        ConcurrentMap<String, Map<String, Credentials>> svcToLookupMapMerged = new ConcurrentHashMap<>();
         svcToLookupMapMerged.putAll(credentials1.svcToLookupMap);
         svcToLookupMapMerged.putAll(credentials2.svcToLookupMap);
 
@@ -274,8 +281,66 @@ public class BundledCredentials implements CredentialsProvider {
         return new BundledCredentials(svcToLookupMapMerged, serviceToDefaultMapMerged);
     }
 
+    /**
+     * @return true if this bundle holds no credentials
+     */
+    public boolean isEmpty() {
+        return serviceToDefaultMap.isEmpty() && svcToLookupMap.values().stream().allMatch(Map::isEmpty);
+    }
+
+    /**
+     * Combine the credentials two sources have for the same user and project, by owner.
+     * <p>
+     * All lookup keys (e.g. buckets) of both sources are kept.  For the same lookup key, and for a service's default,
+     * the most specific owner wins (User, Project, System, Organization), and the first source on a tie.  The first
+     * source's credentials come first, so they are preferred by a service that picks one of its credentials (s3data).
+     *
+     * @param first  the preferred source, may be null
+     * @param second the other source, may be null
+     * @return the combined bundle; one of the sources itself if the other is null or empty (null if both are null)
+     */
+    public static BundledCredentials combineByOwner(BundledCredentials first, BundledCredentials second) {
+        if (second == null || second.isEmpty()) {
+            return first != null ? first : second;
+        }
+        if (first == null || first.isEmpty()) {
+            return second;
+        }
+        ConcurrentMap<String, Map<String, Credentials>> lookups = new ConcurrentHashMap<>();
+        ConcurrentMap<String, Credentials> defaults = new ConcurrentHashMap<>();
+        for (BundledCredentials source : List.of(first, second)) {
+            source.svcToLookupMap.forEach((service, creds) -> creds.forEach((lookupKey, cred) ->
+                    lookups.computeIfAbsent(service, k -> new LinkedHashMap<>())
+                            .merge(lookupKey, cred, BundledCredentials::mostSpecific)));
+            source.serviceToDefaultMap.forEach((service, cred) ->
+                    defaults.merge(service, cred, BundledCredentials::mostSpecific));
+        }
+        return new BundledCredentials(lookups, defaults);
+    }
+
+    private static Credentials mostSpecific(Credentials a, Credentials b) {
+        return b.ownerTypeOrSystem().compareTo(a.ownerTypeOrSystem()) < 0 ? b : a;
+    }
+
+    /**
+     * Set the credentials of a security context to this bundle.  Unlike {@link #addToSecurityContext}, a bundle the
+     * context already has is replaced: only the first bundle of a context is read.
+     */
+    public String replaceInSecurityContext(String securityContext) {
+        String key = "cred_bundle=";
+        int start = securityContext == null ? -1 : securityContext.indexOf(key);
+        if (start < 0) {
+            return addToSecurityContext(securityContext);
+        }
+        int end = start + key.length();
+        while (end < securityContext.length() && " '|".indexOf(securityContext.charAt(end)) < 0) {
+            end++;
+        }
+        return securityContext.substring(0, start) + key + toBase64String() + securityContext.substring(end);
+    }
+
     public static class Builder {
-        private ConcurrentMap<String, ConcurrentMap<String, Credentials>> svcToLookupMap = new ConcurrentHashMap<>();
+        private ConcurrentMap<String, Map<String, Credentials>> svcToLookupMap = new ConcurrentHashMap<>();
         private ConcurrentMap<String, Credentials> serviceToDefaultMap = new ConcurrentHashMap<>();
 
         /**
@@ -310,7 +375,7 @@ public class BundledCredentials implements CredentialsProvider {
          * Same effect as calling addCredentials/addDefaultCredentials for each of the credentials in the source bundle.
          */
         public Builder addCredentials(BundledCredentials creds) {
-            for (ConcurrentMap<String, Credentials> credMap : creds.svcToLookupMap.values()) {
+            for (Map<String, Credentials> credMap : creds.svcToLookupMap.values()) {
                 for (Credentials cred : credMap.values()) {
                     addCredentials(cred);
                 }
@@ -321,8 +386,8 @@ public class BundledCredentials implements CredentialsProvider {
             return this;
         }
 
-        private ConcurrentMap<String, Credentials> getServiceMap(String service) {
-            return svcToLookupMap.computeIfAbsent(service, (String s) -> new ConcurrentHashMap<>());
+        private Map<String, Credentials> getServiceMap(String service) {
+            return svcToLookupMap.computeIfAbsent(service, (String s) -> new LinkedHashMap<>());
         }
 
         /**

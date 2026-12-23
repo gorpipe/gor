@@ -119,7 +119,7 @@ public class QueryCommand extends HelpOptions implements Runnable{
             // Initialize database connections
             DbConnection.initInConsoleApp();
 
-            var securityContext = System.getProperty("gor.security.context");
+            var securityContext = parentCommand.getSecurityContext();
 
             GorExecutionEngine executionEngine = new CLIGorExecutionEngine(commandlineOptions, null, securityContext);
             executionEngine.execute();

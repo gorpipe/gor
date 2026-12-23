@@ -259,6 +259,10 @@ public class SourceRef {
         this.referenceFile = reference;
     }
 
+    String getSecurityContext() {
+        return securityContext;
+    }
+
     @Override
     public String toString() {
         return alias != null ? file + '(' + alias + ')' : file;
