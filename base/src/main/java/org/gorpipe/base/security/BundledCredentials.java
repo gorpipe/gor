@@ -41,11 +41,12 @@ import java.util.concurrent.ConcurrentMap;
 public class BundledCredentials implements CredentialsProvider {
     private final static Logger log = LoggerFactory.getLogger(BundledCredentials.class);
 
-    private final ConcurrentMap<String, ConcurrentMap<String, Credentials>> svcToLookupMap;
+    // The credentials of a service are in the order they were added: s3data uses the first of the most specific owner.
+    private final ConcurrentMap<String, Map<String, Credentials>> svcToLookupMap;
     private final ConcurrentMap<String, Credentials> serviceToDefaultMap;
     private static final BundledCredentials emptyCredentials = new BundledCredentials();
 
-    private BundledCredentials(ConcurrentMap<String, ConcurrentMap<String, Credentials>> svcMap, ConcurrentMap<String, Credentials> defMap) {
+    private BundledCredentials(ConcurrentMap<String, Map<String, Credentials>> svcMap, ConcurrentMap<String, Credentials> defMap) {
         this.svcToLookupMap = svcMap;
         this.serviceToDefaultMap = defMap;
     }
@@ -153,7 +154,7 @@ public class BundledCredentials implements CredentialsProvider {
         for (String service : svcToLookupMap.keySet()) {
             b.append(service);
             b.append(":(");
-            ConcurrentMap<String, Credentials> map = svcToLookupMap.get(service);
+            Map<String, Credentials> map = svcToLookupMap.get(service);
             if (map != null) {
                 b.append(StringUtils.join(map.keySet(), ","));
             }
@@ -269,7 +270,7 @@ public class BundledCredentials implements CredentialsProvider {
             return credentials1;
         }
 
-        ConcurrentMap<String, ConcurrentMap<String, Credentials>> svcToLookupMapMerged = new ConcurrentHashMap<>();
+        ConcurrentMap<String, Map<String, Credentials>> svcToLookupMapMerged = new ConcurrentHashMap<>();
         svcToLookupMapMerged.putAll(credentials1.svcToLookupMap);
         svcToLookupMapMerged.putAll(credentials2.svcToLookupMap);
 
@@ -290,10 +291,9 @@ public class BundledCredentials implements CredentialsProvider {
     /**
      * Combine the credentials two sources have for the same user and project, by owner.
      * <p>
-     * For each service the most specific owner wins (User, Project, System, Organization), whichever source it is from.
-     * When both sources have credentials for a service with the same type of owner, only those of the first source are
-     * used, also if the lookup keys differ: a service that picks one credential per service (e.g. s3data, which uses
-     * the credential's lookup key as the bucket) could not tell them apart.
+     * All lookup keys (e.g. buckets) of both sources are kept.  For the same lookup key, and for a service's default,
+     * the most specific owner wins (User, Project, System, Organization), and the first source on a tie.  The first
+     * source's credentials come first, so they are preferred by a service that picks one of its credentials (s3data).
      *
      * @param first  the preferred source, may be null
      * @param second the other source, may be null
@@ -306,31 +306,16 @@ public class BundledCredentials implements CredentialsProvider {
         if (first == null || first.isEmpty()) {
             return second;
         }
-        ConcurrentMap<String, ConcurrentMap<String, Credentials>> lookups = new ConcurrentHashMap<>();
-        first.svcToLookupMap.forEach((service, creds) -> lookups.put(service, new ConcurrentHashMap<>(creds)));
-        ConcurrentMap<String, Credentials> defaults = new ConcurrentHashMap<>(first.serviceToDefaultMap);
-
-        second.svcToLookupMap.forEach((service, creds) -> creds.forEach((lookupKey, cred) -> {
-            if (!first.hasOwnerType(service, cred.ownerTypeOrSystem())) {
-                lookups.computeIfAbsent(service, k -> new ConcurrentHashMap<>())
-                        .merge(lookupKey, cred, BundledCredentials::mostSpecific);
-            }
-        }));
-        second.serviceToDefaultMap.forEach((service, cred) -> {
-            if (!first.hasOwnerType(service, cred.ownerTypeOrSystem())) {
-                defaults.merge(service, cred, BundledCredentials::mostSpecific);
-            }
-        });
-        return new BundledCredentials(lookups, defaults);
-    }
-
-    private boolean hasOwnerType(String service, Credentials.OwnerType ownerType) {
-        Credentials defaultCred = serviceToDefaultMap.get(service);
-        if (defaultCred != null && defaultCred.ownerTypeOrSystem() == ownerType) {
-            return true;
+        ConcurrentMap<String, Map<String, Credentials>> lookups = new ConcurrentHashMap<>();
+        ConcurrentMap<String, Credentials> defaults = new ConcurrentHashMap<>();
+        for (BundledCredentials source : List.of(first, second)) {
+            source.svcToLookupMap.forEach((service, creds) -> creds.forEach((lookupKey, cred) ->
+                    lookups.computeIfAbsent(service, k -> new LinkedHashMap<>())
+                            .merge(lookupKey, cred, BundledCredentials::mostSpecific)));
+            source.serviceToDefaultMap.forEach((service, cred) ->
+                    defaults.merge(service, cred, BundledCredentials::mostSpecific));
         }
-        Map<String, Credentials> lookup = svcToLookupMap.get(service);
-        return lookup != null && lookup.values().stream().anyMatch(c -> c.ownerTypeOrSystem() == ownerType);
+        return new BundledCredentials(lookups, defaults);
     }
 
     private static Credentials mostSpecific(Credentials a, Credentials b) {
@@ -355,7 +340,7 @@ public class BundledCredentials implements CredentialsProvider {
     }
 
     public static class Builder {
-        private ConcurrentMap<String, ConcurrentMap<String, Credentials>> svcToLookupMap = new ConcurrentHashMap<>();
+        private ConcurrentMap<String, Map<String, Credentials>> svcToLookupMap = new ConcurrentHashMap<>();
         private ConcurrentMap<String, Credentials> serviceToDefaultMap = new ConcurrentHashMap<>();
 
         /**
@@ -390,7 +375,7 @@ public class BundledCredentials implements CredentialsProvider {
          * Same effect as calling addCredentials/addDefaultCredentials for each of the credentials in the source bundle.
          */
         public Builder addCredentials(BundledCredentials creds) {
-            for (ConcurrentMap<String, Credentials> credMap : creds.svcToLookupMap.values()) {
+            for (Map<String, Credentials> credMap : creds.svcToLookupMap.values()) {
                 for (Credentials cred : credMap.values()) {
                     addCredentials(cred);
                 }
@@ -401,8 +386,8 @@ public class BundledCredentials implements CredentialsProvider {
             return this;
         }
 
-        private ConcurrentMap<String, Credentials> getServiceMap(String service) {
-            return svcToLookupMap.computeIfAbsent(service, (String s) -> new ConcurrentHashMap<>());
+        private Map<String, Credentials> getServiceMap(String service) {
+            return svcToLookupMap.computeIfAbsent(service, (String s) -> new LinkedHashMap<>());
         }
 
         /**

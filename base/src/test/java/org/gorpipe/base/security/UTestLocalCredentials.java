@@ -76,8 +76,9 @@ public class UTestLocalCredentials {
                 cred("s3", "bucket-s3", "key-s3", "secret-s3"));
         LocalCredentials local = new LocalCredentials(file.toString(), json, 0);
 
-        // The file's s3data entry replaces the env's s3data entry (not added next to it) ...
-        Assert.assertEquals("bucket-file", only(select(local), "s3data").getLookupKey());
+        // Both buckets are there, s3data uses the file's ...
+        Assert.assertEquals("bucket-file", mostSpecific(select(local)));
+        Assert.assertEquals("key-env", key(select(local), "s3data", "bucket-env"));
         // ... and services the file does not have still come from the env.
         Assert.assertEquals("key-s3", only(select(local), "s3").get(Credentials.Attr.KEY));
     }
@@ -280,7 +281,8 @@ public class UTestLocalCredentials {
         String result = LocalCredentials.addToSecurityContext(context, "project_a", "joe");
 
         BundledCredentials creds = BundledCredentials.fromSecurityContext(result);
-        Assert.assertEquals("bucket-ctx", only(creds, "s3data").getLookupKey());
+        Assert.assertEquals("bucket-ctx", mostSpecific(creds));
+        Assert.assertEquals("key-local", key(creds, "s3data", "bucket-local"));
         Assert.assertEquals("key-s3", only(creds, "s3").get(Credentials.Attr.KEY));
         Assert.assertTrue(result, result.startsWith(" -Z 'dbscope=project_id#int#5|||cred_bundle="));
         Assert.assertTrue("quote kept", result.endsWith("'"));
@@ -340,16 +342,33 @@ public class UTestLocalCredentials {
     }
 
     @Test
-    public void firstSourceWinsForTheSameTypeOfOwner() {
-        BundledCredentials csa = bundled(cred("s3data", "bucket-csa", "key-csa", "secret"));
-        BundledCredentials local = bundled(cred("s3data", "bucket-local", "key-local", "secret"),
-                cred("s3", "bucket-s3", "key-s3", "secret"));
+    public void differentBucketsOfTheSameTypeOfOwnerAreAllKept() {
+        for (String service : new String[]{"s3", "s3data"}) {
+            BundledCredentials x = bundled(owned("Project", "project_a", service, "bucket-x", "key-x"));
+            BundledCredentials y = bundled(owned("Project", "project_a", service, "bucket-y", "key-y"));
 
-        BundledCredentials combined = BundledCredentials.combineByOwner(csa, local);
+            BundledCredentials combined = BundledCredentials.combineByOwner(x, y);
+            Assert.assertEquals("key-x", key(combined, service, "bucket-x"));
+            Assert.assertEquals("key-y", key(combined, service, "bucket-y"));
 
-        // Not both: s3data picks one per service and could not tell them apart.
-        Assert.assertEquals("bucket-csa", only(combined, "s3data").getLookupKey());
-        Assert.assertEquals("bucket-s3", only(combined, "s3").getLookupKey());
+            // In the order of the sources, also once in a security context.
+            Assert.assertEquals(List.of("bucket-x", "bucket-y"), buckets(combined, service));
+            Assert.assertEquals(List.of("bucket-y", "bucket-x"), buckets(BundledCredentials.combineByOwner(y, x), service));
+        }
+    }
+
+    @Test
+    public void firstSourceWinsForTheSameBucketAndTypeOfOwner() {
+        BundledCredentials csa = bundled(cred("s3", "shared", "key-csa", "secret"));
+        BundledCredentials local = bundled(cred("s3", "shared", "key-local", "secret"));
+
+        Assert.assertEquals("key-csa", key(BundledCredentials.combineByOwner(csa, local), "s3", "shared"));
+        Assert.assertEquals("key-local", key(BundledCredentials.combineByOwner(local, csa), "s3", "shared"));
+    }
+
+    private static List<String> buckets(BundledCredentials bundle, String service) {
+        return BundledCredentials.fromSecurityContext(bundle.addToSecurityContext("")).getCredentialsForService(service)
+                .stream().map(Credentials::getLookupKey).toList();
     }
 
     @Test

@@ -105,6 +105,21 @@ public class UTestS3SharedLocalCredentials {
                 resolve(context, "other_project").getFullPath());
     }
 
+    @Test
+    public void theContextsBucketIsUsedWhenBothHaveOneForTheProject() throws IOException {
+        // Several names: the order must not depend on them.
+        for (String name : new String[]{"a", "b", "c", "d", "e", "f"}) {
+            String context = new BundledCredentials.Builder().addCredentials(new Credentials.Builder().service("s3data")
+                    .lookupKey("context_" + name).ownerType(Credentials.OwnerType.Project).ownerId("some_project")
+                    .set(Credentials.Attr.KEY, "k").set(Credentials.Attr.SECRET, "s").build()).build().addToSecurityContext("");
+            LocalCredentialsTestSupport.install("{\"credentials\": ["
+                    + entry("local_" + name, "\"Project\", \"owner_id\": \"some_project\"") + "]}");
+
+            Assert.assertEquals("s3://context_" + name + "/projects/some_project/user_data/a/a.gor",
+                    resolve(context, "some_project").getFullPath());
+        }
+    }
+
     private static DataSource resolve(String project) throws IOException {
         return resolve("", project);
     }
