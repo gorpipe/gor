@@ -22,17 +22,32 @@
 
 package gorsat;
 
+import htsjdk.samtools.SAMFileWriter;
+import htsjdk.samtools.SAMFileWriterFactory;
+import htsjdk.samtools.SamInputResource;
+import htsjdk.samtools.SamReader;
+import htsjdk.samtools.SamReaderFactory;
 import org.gorpipe.gor.driver.providers.stream.datatypes.bam.BamIterator;
 import org.gorpipe.gor.model.*;
 import org.gorpipe.model.gor.RowObj;
 import org.junit.Assert;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.ByteArrayInputStream;
+import java.io.File;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 
 /**
  * Created by sigmar on 23/12/15.
  */
 public class UTestBamTagParsing {
+
+    @Rule
+    public TemporaryFolder workDir = new TemporaryFolder();
 
     @Test
     public void testBamTagParse() {
@@ -78,5 +93,40 @@ public class UTestBamTagParsing {
 
         var data = TestUtils.runGorPipe(args);
         Assert.assertTrue("We dont get an exception and have an ML tag", data.contains("ML=["));
+    }
+
+    @Test
+    public void testPlatformIsFromTheReadGroupOfEachRead() throws IOException {
+        File bam = writeBam(
+                "@HD\tVN:1.6\tSO:coordinate",
+                "@SQ\tSN:chr1\tLN:248956422",
+                "@RG\tID:short\tSM:s\tPL:ILLUMINA",
+                "@RG\tID:long\tSM:s\tPL:ONT",
+                "@RG\tID:space\tSM:s\tPL:Oxford Nanopore",
+                "@RG\tID:noplatform\tSM:s",
+                "r1\t0\tchr1\t101\t60\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:short",
+                "r2\t0\tchr1\t102\t60\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:long",
+                "r3\t0\tchr1\t103\t60\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:space",
+                "r4\t0\tchr1\t104\t60\t4M\t*\t0\t0\tACGT\tIIII\tRG:Z:noplatform",
+                "r5\t0\tchr1\t105\t60\t4M\t*\t0\t0\tACGT\tIIII");
+
+        String result = TestUtils.runGorPipe("gor " + bam + " | select 1,2,tag_values");
+
+        Assert.assertEquals("Chromo\tPos\tTAG_VALUES\n" +
+                "chr1\t101\tRG=short RB=hg38 PL=ILLUMINA\n" +
+                "chr1\t102\tRG=long RB=hg38 PL=ONT\n" +
+                "chr1\t103\tRG=space RB=hg38 PL=Oxford-Nanopore\n" +
+                "chr1\t104\tRG=noplatform RB=hg38\n" +
+                "chr1\t105\tRB=hg38\n", result);
+    }
+
+    private File writeBam(String... samLines) throws IOException {
+        File bam = workDir.newFile("test.bam");
+        byte[] sam = (String.join("\n", samLines) + "\n").getBytes(StandardCharsets.UTF_8);
+        try (SamReader reader = SamReaderFactory.makeDefault().open(SamInputResource.of(new ByteArrayInputStream(sam)));
+             SAMFileWriter writer = new SAMFileWriterFactory().setCreateIndex(true).makeBAMWriter(reader.getFileHeader(), true, bam)) {
+            reader.forEach(writer::addAlignment);
+        }
+        return bam;
     }
 }
