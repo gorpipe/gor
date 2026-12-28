@@ -1,5 +1,6 @@
 package org.gorpipe.gor.model;
 
+import org.gorpipe.base.logging.LogRedaction;
 import org.gorpipe.exceptions.GorResourceException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -106,18 +107,17 @@ public class DbConnectionCache {
             log.debug("Fixing up credentials data, since its in one line form with \\n and \\t");
             List<String> newLines = Arrays.asList(lines.get(0).split("\\\\n"));
             partsSplitRegex = "\\\\t";
-            log.debug("New lines is {}", newLines);
             lines.clear();
             lines.addAll(newLines);
         }
 
-        log.debug("Credentials data is {}, line count is {}", lines, lines.size());
+        // Never log the lines: they hold database passwords.
+        log.debug("Credentials data line count is {}", lines.size());
 
         List<String[]> partsList = new ArrayList<>();
         for (int i = 1; i < lines.size(); i++) { // Name, Driver, URL, User [, Password]
-            log.debug("Working with line {} of credentials data containing data {}", i, lines.get(i));
             if (lines.get(i).trim().startsWith("#")) {
-                log.debug("Ignoring line {}", lines.get(i));
+                log.debug("Ignoring comment line {}", i);
                 continue;
             }
 
@@ -230,12 +230,12 @@ public class DbConnectionCache {
      * @param source The source to install as available
      */
     public void install(final DbConnection source) {
-        log.info("Installing DbSource with name: {}, url: {} and user: {}", source.name, source.url, source.user);
+        log.info("Installing DbSource with name: {}, url: {} and user: {}", source.name, LogRedaction.safeConnectionUrl(source.url), source.user);
         String key = source.name.toLowerCase();
         if (mapSources.containsKey(key)) {
             DbConnection existingSource = mapSources.get(key);
             log.warn("Installing over an existing source with name: {}, url: {} and user: {}",
-                    existingSource.name, existingSource.url, existingSource.user);
+                    existingSource.name, LogRedaction.safeConnectionUrl(existingSource.url), existingSource.user);
         }
         mapSources.put(key, source);
     }

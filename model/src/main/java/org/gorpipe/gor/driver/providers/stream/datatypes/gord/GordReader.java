@@ -1,5 +1,6 @@
 package org.gorpipe.gor.driver.providers.stream.datatypes.gord;
 
+import org.gorpipe.exceptions.GorDataException;
 import org.gorpipe.exceptions.GorResourceException;
 import org.gorpipe.exceptions.GorSystemException;
 import org.gorpipe.gor.driver.meta.DictionarySourceReference;
@@ -10,6 +11,7 @@ import org.gorpipe.gor.model.FileReader;
 import org.gorpipe.gor.model.GenomicIterator;
 import org.gorpipe.gor.model.GenomicIteratorAdapterBase;
 import org.gorpipe.gor.model.GorOptions;
+import org.gorpipe.gor.model.NoSourceIterator;
 import org.gorpipe.gor.model.Row;
 import org.gorpipe.gor.model.SourceRef;
 import org.gorpipe.gor.session.GorSession;
@@ -22,6 +24,8 @@ import org.gorpipe.gor.table.provider.TableProviders;
 import org.gorpipe.gor.table.provider.TableSelection;
 import org.gorpipe.gor.table.util.PathUtils;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.util.AbstractSet;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -100,6 +104,10 @@ public final class GordReader {
             }
         }
         GenomicIterator iterator = entryOptions.getIterator();
+        if (iterator instanceof NoSourceIterator) {
+            // Nested, no entries and no columns: no source for the dictionary this one is nested in.
+            return iterator;
+        }
         // The merge may have inserted a source column without this dictionary asking for one (a tagged nested
         // dictionary): keep that.
         iterator.setSourceAlreadyInserted(insertSource || iterator.isSourceAlreadyInserted());
@@ -125,6 +133,11 @@ public final class GordReader {
         if (!DictionaryReloadMetrics.inQueryCache(session, table.getPath()) && DictionaryReloadMetrics.firstUse(table)) {
             DictionaryReloadMetrics.reload(session, DictionaryReloadMetrics.GORD, System.nanoTime() - start);
         }
+        if (!options.nestedDictionary() && selection.sources().isEmpty() && isEmptyFile(fileReader, table.getPath())) {
+            // Not a dictionary a write leaves (that always has a header), more likely a file cut short: reading it
+            // as no rows would hide that.  Nested, it adds no source (as before nested dictionaries were opened).
+            throw new GorDataException("Dictionary " + path + " has no active lines.");
+        }
         if (isRemote(table.getPath())) {
             // Remote as read (a link's target).
             for (SelectedSource source : selection.sources()) {
@@ -132,6 +145,15 @@ public final class GordReader {
             }
         }
         return selection;
+    }
+
+    /** The file has no content at all (no header and no entries). */
+    private static boolean isEmptyFile(FileReader fileReader, String path) {
+        try (InputStream in = fileReader.getInputStream(path)) {
+            return in.read() == -1;
+        } catch (IOException e) {
+            throw new GorResourceException("Could not read dictionary " + path, path, e);
+        }
     }
 
     /** The header (and source column state) of the entries, no rows. */

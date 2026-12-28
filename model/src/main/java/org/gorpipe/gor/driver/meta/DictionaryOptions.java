@@ -17,6 +17,7 @@ import java.util.Set;
  * @param indexFile             -idx index file for the entries, or null.
  * @param referenceFile         -ref reference file for the entries, or null.
  * @param readEntryHeaders      nor -h: read the first line of each entry as its header.
+ * @param nestedDictionary      the dictionary is an entry of another dictionary.
  */
 public record DictionaryOptions(Set<String> tags,
                          boolean silentTagFilter,
@@ -29,7 +30,17 @@ public record DictionaryOptions(Set<String> tags,
                          boolean enforceRelativeToRoot,
                          String indexFile,
                          String referenceFile,
-                         boolean readEntryHeaders) {
+                         boolean readEntryHeaders,
+                         boolean nestedDictionary) {
+
+    /** Options of a dictionary read on its own (not nested). */
+    public DictionaryOptions(Set<String> tags, boolean silentTagFilter, boolean noLineFilter, boolean allowBucketAccess,
+                             String sourceColumnName, String chromosome, int begin, int end,
+                             boolean enforceRelativeToRoot, String indexFile, String referenceFile,
+                             boolean readEntryHeaders) {
+        this(tags, silentTagFilter, noLineFilter, allowBucketAccess, sourceColumnName, chromosome, begin, end,
+                enforceRelativeToRoot, indexFile, referenceFile, readEntryHeaders, false);
+    }
 
     /** No tags, no range: read the whole table. */
     public static final DictionaryOptions DEFAULT = new DictionaryOptions(null, false, false, true, null, null, 0, Integer.MAX_VALUE, false, null, null, false);
@@ -40,6 +51,6 @@ public record DictionaryOptions(Set<String> tags,
      */
     public DictionaryOptions nested() {
         return new DictionaryOptions(tags, true, noLineFilter, allowBucketAccess, sourceColumnName, chromosome, begin, end,
-                enforceRelativeToRoot, indexFile, referenceFile, readEntryHeaders);
+                enforceRelativeToRoot, indexFile, referenceFile, readEntryHeaders, true);
     }
 }

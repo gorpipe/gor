@@ -99,7 +99,8 @@ public class CsaAuth extends GorAuth {
 
         RemovalListener<String, GorAuthInfo> removalNotifier;
         removalNotifier = (k,v,c) -> {
-            log.debug("Removing gor auth info from cache, key: {}, cause: {}", k, c);
+            // The key is the app session key, a credential: do not log it.
+            log.debug("Removing gor auth info from cache, cause: {}", c);
         };
 
         // expireAfterWrite caps how long a session in steady use goes without a CSA re-check (a revoked session or

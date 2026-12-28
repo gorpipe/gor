@@ -24,6 +24,7 @@ package gorsat;
 
 import org.gorpipe.gor.driver.providers.stream.datatypes.bam.BamIterator;
 import org.gorpipe.gor.model.*;
+import org.gorpipe.model.gor.RowObj;
 import org.junit.Assert;
 import org.junit.Test;
 
@@ -42,6 +43,22 @@ public class UTestBamTagParsing {
             Row row = bamit.next();
             String tag = row.colAsString(13).toString();
             Assert.assertFalse(tag.startsWith(" "));
+        }
+    }
+
+    @Test
+    public void testColsSliceIsTabSeparated() {
+        ChromoLookup lookup = new DefaultChromoLookup();
+        BamIterator bamit = new BamIterator(lookup, "../tests/data/external/samtools/serialization_test.bam");
+
+        Assert.assertTrue(bamit.hasNext());
+        Row row = bamit.next();
+        Row expected = RowObj.apply(row.toString());
+        for (int start = 0; start < row.numCols(); start++) {
+            for (int stop = start; stop <= row.numCols(); stop++) {
+                Assert.assertEquals("colsSlice(" + start + ", " + stop + ")",
+                        expected.colsSlice(start, stop).toString(), row.colsSlice(start, stop).toString());
+            }
         }
     }
 

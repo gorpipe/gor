@@ -46,7 +46,8 @@ public class PlatformGorAuthCache {
         RemovalListener<String, GorAuthInfo> removalNotifier;
         removalNotifier = notification -> {
             notification.getValue();
-            log.debug("Removing gor auth info from cache, key: {}, cause: {}", notification.getKey(), notification.getCause());
+            // The key is the session key, which holds the access token: do not log it.
+            log.debug("Removing gor auth info from cache, cause: {}", notification.getCause());
         };
 
         return CacheBuilder.newBuilder().removalListener(removalNotifier)

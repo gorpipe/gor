@@ -129,14 +129,14 @@ public final class ExceptionUtilities {
             if (!isNullOrEmpty(exception.getUri())) {
                 builder.append("\n");
                 builder.append("URI: ");
-                builder.append(exception.getUri());
+                builder.append(org.gorpipe.base.logging.LogRedaction.withoutUserInfoOrQuery(exception.getUri()));
             }
         } else {
             builder.append(String.format("Command %1$S in pipe step #%2$s has a missing resource:%n%3$s", command, commandIndex, exception.getMessage()));
             if (!isNullOrEmpty(exception.getUri())) {
                 builder.append("\n");
                 builder.append("URI: ");
-                builder.append(exception.getUri());
+                builder.append(org.gorpipe.base.logging.LogRedaction.withoutUserInfoOrQuery(exception.getUri()));
             }
             builder.append("\n\n");
             if (commandIndex > 1) {
@@ -270,7 +270,7 @@ public final class ExceptionUtilities {
     }
 
     private static void gorResourceExceptionToJson(GorResourceException exception, JSONObject obj) {
-        addJsonEntry(URI, exception.getUri(), obj);
+        addJsonEntry(URI, org.gorpipe.base.logging.LogRedaction.withoutUserInfoOrQuery(exception.getUri()), obj);
     }
 
     private static void gorDataExceptionToJson(GorDataException exception, JSONObject obj) {

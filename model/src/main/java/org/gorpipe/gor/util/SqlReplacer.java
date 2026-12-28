@@ -85,7 +85,7 @@ public class SqlReplacer {
      */
     public static Map<String, Object> updateMapFromSecurityContext(String securityContext, Map<String, Object> map) {
         if (map == null) return map;
-        log.info("Parsing security context for DB scopes: {}", securityContext);
+        // Never log the security context itself: it carries the credentials bundle and session tokens.
         var scopes = DbScope.parse(securityContext);
         log.info("Extracted DB scopes from security context: {}", scopes.stream().map(s -> s.toString()).collect(Collectors.joining(", ")));
         for (var s : scopes) {

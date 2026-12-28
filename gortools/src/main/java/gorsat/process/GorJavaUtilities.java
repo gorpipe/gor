@@ -392,14 +392,6 @@ public class GorJavaUtilities {
         else if(Files.exists(g) && !Files.isSameFile(g,d)) Files.delete(g);
     }
 
-    private static void writeDummyHeader(Writer dictionarypathwriter) throws IOException {
-        var defheader = new String[] {"chrom","pos"};
-        var tableheader = new DictionaryTableMeta();
-        tableheader.setColumns(defheader);
-        var header = tableheader.formatHeader();
-        dictionarypathwriter.write(header);
-    }
-
     private static void writeHeader(FileReader fileReader, Writer dictionarypath, String[] columns, boolean lineFilter) throws IOException {
         // TODO: handle nord
         var tableheader = new GorDictionaryTableMeta();
@@ -459,6 +451,17 @@ public class GorJavaUtilities {
         return cacheFile;
     }
 
+    /** Meta file in a gord folder with the columns of its parts, written by a part that has no rows. */
+    public static final String FOLDER_COLUMNS_META = "thecolumns.meta";
+
+    private static boolean isFolderColumnsMeta(GorMeta meta) {
+        return FOLDER_COLUMNS_META.equals(PathUtils.getFileName(meta.getMetaPath()));
+    }
+
+    private static boolean hasRows(GorMeta meta) {
+        return !meta.containsProperty(GorMeta.HEADER_LINE_COUNT_KEY) || meta.getLineCount() > 0L;
+    }
+
     public static void writeDictionaryFromMeta(String commandToExecute, FileReader fileReader, String outfolderpath, String dictionarypath) throws IOException {
         FileReader localFileReader = fileReader;
 
@@ -467,12 +470,18 @@ public class GorJavaUtilities {
         try (Stream<String> metapathstream = localFileReader.list(outfolderpath);
              Writer dictionarypathwriter = new OutputStreamWriter(localFileReader.getOutputStream(dictionarypath))) {
             var metaList = metapathstream.parallel().filter(p -> DataUtil.isMeta(p)).map(p -> GorMeta.createAndLoad(localFileReader, p)).collect(Collectors.toList());
-            if (metaList.size() > 0) {
-                writeHeader(localFileReader, dictionarypathwriter, metaList.get(0).getColumns(), false);
-            }
+            // The columns file of the folder is no part: it never makes an entry, whatever is in it.
+            var partMetas = metaList.stream().filter(meta -> !isFolderColumnsMeta(meta)).collect(Collectors.toList());
+            var partsWithRows = partMetas.stream().filter(GorJavaUtilities::hasRows).collect(Collectors.toList());
+            // One header.  The columns are those of the parts with rows, then of the empty ones, and last those of the
+            // columns file (it may be from an earlier write to the folder).  With none of these (no rows written:
+            // empty parts write no file) they are not known and left out, never guessed.
+            var columns = Stream.of(partsWithRows, partMetas, metaList).flatMap(List::stream)
+                    .map(GorMeta::getColumns).filter(c -> c != null && c.length > 0)
+                    .findFirst().orElse(null);
+            writeHeader(localFileReader, dictionarypathwriter, columns, false);
             var ai = new AtomicInteger();
-            var entries = metaList.parallelStream()
-                .filter(meta -> !meta.containsProperty(GorMeta.HEADER_LINE_COUNT_KEY) || meta.getLineCount() > 0L)
+            var entries = partsWithRows.parallelStream()
                 .map(meta -> {
                     var p = meta.getMetaPath();
                     // Assume we have all data in the root folder (note relatives does not work here for S3Shared).
@@ -491,11 +500,9 @@ public class GorJavaUtilities {
                     return builder.build().formatEntry();
                 }).collect(Collectors.toList());
 
-            if (entries.size() > 0) {
-                for (var entry : entries) {
-                    dictionarypathwriter.write(entry);
-                }
-            } else writeDummyHeader(dictionarypathwriter);
+            for (var entry : entries) {
+                dictionarypathwriter.write(entry);
+            }
         }
 
         var linkOptions = LinkFileUtil.extractLinkOptionData(commandToExecute);
@@ -513,7 +520,8 @@ public class GorJavaUtilities {
             if (DataUtil.isDictionary(df.toLowerCase())) {
                 var dt = TableFactory.getTable(df, fileReader);
                 var cols = dt.getColumns();
-                if (cols!=null) consumer.accept(cols);
+                // An empty dictionary may have no columns: the next one decides.
+                if (cols != null && cols.length > 0) consumer.accept(cols);
             } else {
                 try {
                     consumer.accept(fileReader.readHeaderLine(df).split("\t"));

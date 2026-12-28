@@ -166,6 +166,17 @@ public class UTestCsaSystemAuth {
     }
 
     @Test
+    public void appSessionKeyIsRedactedFromPathsAndFailures() {
+        Assert.assertEquals("api/app_sessions/...", HttpJsonServiceClient.redactPath("api/app_sessions/SESSION_SENTINEL"));
+        Assert.assertEquals("api/projects/p", HttpJsonServiceClient.redactPath("api/projects/p"));
+
+        IOException clean = HttpJsonServiceClient.withoutQueryString(
+                new IOException("Server returned HTTP response code: 500 for URL: http://h/csa/api/app_sessions/SESSION_SENTINEL"));
+        Assert.assertFalse("app session key in failure message", clean.getMessage().contains("SESSION_SENTINEL"));
+        Assert.assertTrue(clean.getMessage(), clean.getMessage().contains("http://h/csa/api/app_sessions/"));
+    }
+
+    @Test
     public void userWithoutPasswordCountsAsUnset() {
         CsaApiService service = serviceWithSystemSession(config("svcUser", "", null));
 

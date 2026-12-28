@@ -30,13 +30,14 @@ import org.gorpipe.exceptions.GorResourceException
 import org.gorpipe.gor.binsearch.GorIndexType
 import org.gorpipe.gor.driver.linkfile.LinkFileUtil
 import org.gorpipe.gor.driver.meta.DataType
-import org.gorpipe.gor.model.Row
+import org.gorpipe.gor.model.{BaseMeta, GorMeta, Row}
 import org.gorpipe.gor.session.{GorSession, ProjectContext}
 import org.gorpipe.gor.table.util.PathUtils
 import org.gorpipe.gor.util.DataUtil
 import org.gorpipe.model.gor.RowObj
 import org.slf4j.{Logger, LoggerFactory}
 
+import gorsat.process.GorJavaUtilities
 import java.util.UUID
 import scala.collection.mutable
 import scala.collection.mutable.ArrayBuffer
@@ -96,6 +97,9 @@ Modes that do not work:
  */
 
 object ForkWrite {
+  /** Meta file in a gord folder with the columns of its parts, written by a part that has no rows. */
+  val FOLDER_COLUMNS_META: String = GorJavaUtilities.FOLDER_COLUMNS_META
+
   /** True when a folder write (-d) names its own files, rather than using the given file name. */
   def namesFilesInFolder(fileName: String, folder: String): Boolean = fileName.isEmpty || DataUtil.isGord(folder)
 
@@ -339,6 +343,28 @@ case class ForkWrite(forkCol: Int,
     setupRan = true
   }
 
+  /**
+    * Write the columns of this (empty) part as a meta file of the gord folder, unless another part already has.  It
+    * reads as a part with no rows: the dictionary takes its columns and makes no entry for it.  Parts finishing at the
+    * same time may each write it; they write the same content.
+    */
+  private def writeFolderColumns(folder: String): Unit = {
+    val fileReader = session.getProjectContext.getFileReader
+    val path = PathUtils.resolve(folder, ForkWrite.FOLDER_COLUMNS_META)
+    try {
+      if (!fileReader.exists(path)) {
+        val meta = new GorMeta()
+        meta.setColumns(header.split("\t"))
+        meta.setProperty(BaseMeta.HEADER_LINE_COUNT_KEY, "0")
+        val out = fileReader.getOutputStream(path)
+        try out.write(meta.formatHeader().getBytes()) finally out.close()
+      }
+    } catch {
+      // The columns are an extra: without them the dictionary of an all empty write has no columns.
+      case e: Exception => log.warn("Could not write the columns of a gord folder", e)
+    }
+  }
+
   override def finish(): Unit = {
     forkMap.values.foreach(sh => {
       if (sh.fileOpen) {
@@ -363,6 +389,12 @@ case class ForkWrite(forkCol: Int,
       val out = createOutFile(fullFileName, false)
       out.setup()
       out.finish()
+    }
+
+    // An empty part inside a gord folder writes no file (ENGKNOW-3353), so the dictionary would not know the columns
+    // when all the parts are empty.  One small file for the whole folder carries them (ENGKNOW-4540).
+    if (!isInErrorState && options.useFolder.isEmpty && !somethingToWrite && !useFork && isInsideGordFolder) {
+      writeFolderColumns(PathUtils.getParent(fullFileName))
     }
 
     // Test the tag files and create them if we are not in error

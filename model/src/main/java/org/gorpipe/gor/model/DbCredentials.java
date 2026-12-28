@@ -22,6 +22,8 @@
 
 package org.gorpipe.gor.model;
 
+import org.gorpipe.base.logging.LogRedaction;
+
 /**
  * Credentials for a single database source, supplied programmatically rather than through the
  * credentials file.
@@ -41,6 +43,14 @@ package org.gorpipe.gor.model;
  * @param driver the jdbc driver class. May be null, in which case it is derived from the url prefix.
  */
 public record DbCredentials(String name, String url, String user, String pwd, String driver) {
+
+    @Override
+    public String toString() {
+        // Never print the password.
+        return "DbCredentials[name=" + name + ", url=" + LogRedaction.safeConnectionUrl(url) + ", user=" + user
+                + ", pwd=" + LogRedaction.REDACTED + ", driver=" + driver + "]";
+    }
+
 
     /**
      * Credentials with the driver derived from the url prefix.

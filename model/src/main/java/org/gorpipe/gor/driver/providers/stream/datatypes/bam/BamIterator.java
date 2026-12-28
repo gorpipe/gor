@@ -454,6 +454,7 @@ public class BamIterator extends GenomicIteratorBase {
         public CharSequence colsSlice(int startCol, int stopCol) {
             StringBuilder sb = new StringBuilder();
             for (int i = startCol; i < stopCol; i++) {
+                if (i > startCol) sb.append('\t');
                 appendColumn(sb, i);
             }
             return sb.toString();

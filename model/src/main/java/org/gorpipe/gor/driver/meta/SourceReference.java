@@ -22,6 +22,7 @@
 
 package org.gorpipe.gor.driver.meta;
 
+import org.gorpipe.base.logging.LogRedaction;
 import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.fasterxml.jackson.annotation.JsonProperty;
@@ -221,8 +222,9 @@ public class SourceReference {
     @Override
     public String toString() {
         return "SourceContext{" +
-                "url='" + url + '\'' +
-                ", securityContext='" + securityContext + '\'' +
+                "url='" + LogRedaction.withoutUserInfoOrQuery(url) + '\'' +
+                // Never print the security context: it carries the credentials bundle and session tokens.
+                ", securityContext=" + (securityContext == null ? "null" : LogRedaction.describeSecret(securityContext)) +
                 ", commonRoot='" + commonRoot + '\'' +
                 ", lookup=" + lookup +
                 '}';
@@ -242,7 +244,7 @@ public class SourceReference {
         try {
             return mapper.readValue(json, SourceReference.class);
         } catch (IOException e) {
-            throw new GorSystemException("Unable to convert JSON to SourceReference. Content:\n" + json, e);
+            throw new GorSystemException("Unable to convert JSON to SourceReference (" + (json == null ? 0 : json.length()) + " chars)", e);
         }
     }
 }

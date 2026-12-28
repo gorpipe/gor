@@ -61,7 +61,7 @@ public class HttpJsonServiceClient {
     }
 
     public Map<String, Object> jsonGet(String path) throws IOException {
-        log.debug("jsonGet on path {}", path);
+        log.debug("jsonGet on path {}", redactPath(path));
         return readJsonInput(createUrlConnection(path));
     }
 
@@ -70,7 +70,7 @@ public class HttpJsonServiceClient {
     }
 
     public Map<String, Object> jsonPost(String path, String json) throws IOException {
-        log.debug("jsonPost on path {}", path);
+        log.debug("jsonPost on path {}", redactPath(path));
         HttpURLConnection conn = createUrlConnection(path);
         try {
             conn.setDoOutput(true);
@@ -136,15 +136,26 @@ public class HttpJsonServiceClient {
     }
 
     /**
-     * The same failure with the query string cut from its message: HttpURLConnection puts the url there, and the
-     * query string can hold the authentication parameter. A failure without one is returned as is, and a
-     * FileNotFoundException (a 404) stays one, as callers tell failures apart by type.
+     * The path with credentials removed: the app session key is a path segment (api/app_sessions/&lt;key&gt;) and
+     * the query string can hold the authentication parameter.
+     */
+    static String redactPath(String path) {
+        if (path == null) {
+            return null;
+        }
+        return path.replaceAll("(app_sessions/)[^/?\\s]+", "$1...").replaceAll("\\?\\S*", "?...");
+    }
+
+    /**
+     * The same failure with the query string and app session key cut from its message: HttpURLConnection puts the
+     * url there, and the query string can hold the authentication parameter. A failure without either is returned
+     * as is, and a FileNotFoundException (a 404) stays one, as callers tell failures apart by type.
      */
     static IOException withoutQueryString(IOException e) {
-        if (e.getMessage() == null || !e.getMessage().contains("?")) {
+        if (e.getMessage() == null || !(e.getMessage().contains("?") || e.getMessage().contains("app_sessions/"))) {
             return e;
         }
-        String message = e.getMessage().replaceAll("\\?\\S*", "?...");
+        String message = redactPath(e.getMessage());
         IOException clean = e instanceof FileNotFoundException
                 ? new FileNotFoundException(message)
                 : new IOException(e.getClass().getName() + ": " + message);

@@ -1,5 +1,6 @@
 package org.gorpipe.gor.auth;
 
+import org.gorpipe.base.logging.LogRedaction;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.common.base.Strings;
@@ -158,7 +159,7 @@ public class GorAuthFactory {
         // Validate that we can use the candPolicy.
         if (Strings.isNullOrEmpty(candPolicy) || !validPolices.contains(candPolicy)) {
             throw new GorSystemException(
-                    "Error:  Session key (" + sessionKey + ") contains invalid security policy (" + candPolicy + ").", null);
+                    "Error:  Session key (" + LogRedaction.describeSecret(sessionKey) + ") contains invalid security policy (" + candPolicy + ").", null);
         }
 
         return candPolicy;
@@ -236,7 +237,7 @@ public class GorAuthFactory {
     public String getSystemAppSession(String project) {
         try (Connection conn = Db.getPool(config.sessioncheckerDbUrl(), config.sessioncheckerUsername(), config.sessioncheckerPassword()).getConnection()) {
             if (conn == null) {
-                throw new SQLException("Unable to get a proper connection to database at " + config.sessioncheckerDbUrl() + " with user " + config.sessioncheckerUsername());
+                throw new SQLException("Unable to get a proper connection to database at " + LogRedaction.safeConnectionUrl(config.sessioncheckerDbUrl()) + " with user " + config.sessioncheckerUsername());
             }
             return getSystemAppSession(conn, project);
         } catch (SQLException e) {

@@ -68,7 +68,7 @@ public class CsaCredentialService extends CsaBaseService {
                 }
             });
         } catch (UncheckedExecutionException | ExecutionError e ) {
-            throw new GorSystemException("Error getting credentials for user: " + userName + " in project: " + projectName, e.getCause());
+            throw new GorSystemException("Error getting credentials in project: " + projectName, e.getCause());
         }
     }
 
@@ -97,6 +97,10 @@ public class CsaCredentialService extends CsaBaseService {
             parms = parms + String.format("&find[lookup_key]=%s", lookupKey);
         }
 
+        // The user name and id identify a person: keep them out of the log.
+        String parmsForLog = String.format("project_key=%s service=%s lookup_key=%s user set=%s",
+                projectName, service, lookupKey, !Strings.isNullOrEmpty(userName) || !Strings.isNullOrEmpty(userId));
+
         Map<String, Object> result = jsonGetWithRetry("auth/v1/credentials.json?" + parms);
 
         @SuppressWarnings("unchecked")
@@ -105,7 +109,7 @@ public class CsaCredentialService extends CsaBaseService {
         if (list != null) {
             List<Credentials> credList = parser.parseFromJson(list);
             if (credList.isEmpty()) {
-                log.warn("No credentials found for {}", parms);
+                log.warn("No credentials found for {}", parmsForLog);
             }
             Collections.sort(credList, (Credentials c1, Credentials c2) -> c2.getOwnerType().compareTo(c1.getOwnerType()));
             for (Credentials cred : credList) {
@@ -116,7 +120,7 @@ public class CsaCredentialService extends CsaBaseService {
                 }
             }
         } else {
-            log.warn("No credentials found for {}", parms);
+            log.warn("No credentials found for {}", parmsForLog);
         }
         return builder.build();
     }
