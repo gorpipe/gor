@@ -202,9 +202,12 @@ public class BundledCredentials implements CredentialsProvider {
     }
 
     public static BundledCredentials fromSecurityContext(String securityContext) {
-        Map<String, Object> bundle = bundleOf(securityContext);
-        if (bundle != null) {
-            BundledCredentials result = new CredentialsParser().parseBundle(bundle);
+        if (securityContext != null && securityContext.contains("cred_bundle=")) {
+            String credString = substring(securityContext, "cred_bundle=", "|||");
+            // It looks like the 'securityContext' can include other options after it(e.g. -H1)
+            // We need to assume that context is enclosed in quotes (trailing ')
+            credString = credString.replaceAll(" .*|'", "");
+            BundledCredentials result = fromBase64String(credString);
             log.debug("Got credentials {}", result);
             return result;
         }
@@ -212,18 +215,9 @@ public class BundledCredentials implements CredentialsProvider {
         return emptyCredentials();
     }
 
-    /**
-     * @return the credentials bundle of a security context as it was given, null if the context has none
-     */
-    static Map<String, Object> bundleOf(String securityContext) {
-        if (securityContext == null || !securityContext.contains("cred_bundle=")) {
-            return null;
-        }
-        String credString = substring(securityContext, "cred_bundle=", "|||");
-        // It looks like the 'securityContext' can include other options after it(e.g. -H1)
-        // We need to assume that context is enclosed in quotes (trailing ')
-        credString = credString.replaceAll(" .*|'", "");
-        return parseJson(new String(Base64.getUrlDecoder().decode(credString)));
+    private static BundledCredentials fromBase64String(String base64) {
+        byte[] decoded = Base64.getUrlDecoder().decode(base64);
+        return new CredentialsParser().parseBundle(parseJson(new String(decoded)));
     }
 
     static Map<String, Object> parseJson(CharSequence json) throws IllegalArgumentException {
@@ -308,9 +302,16 @@ public class BundledCredentials implements CredentialsProvider {
         ConcurrentMap<String, Map<String, Credentials>> lookups = new ConcurrentHashMap<>();
         ConcurrentMap<String, Credentials> defaults = new ConcurrentHashMap<>();
         for (BundledCredentials source : List.of(first, second)) {
-            source.svcToLookupMap.forEach((service, creds) -> creds.forEach((lookupKey, cred) ->
-                    lookups.computeIfAbsent(service, k -> new LinkedHashMap<>())
-                            .merge(lookupKey, cred, BundledCredentials::mostSpecific)));
+            source.svcToLookupMap.forEach((service, creds) -> {
+                Map<String, Credentials> combined = lookups.computeIfAbsent(service, k -> new LinkedHashMap<>());
+                creds.forEach((lookupKey, cred) -> {
+                    Credentials current = combined.get(lookupKey);
+                    if (current == null || mostSpecific(current, cred) != current) {
+                        combined.remove(lookupKey);  // To come after those of the first source, not in the replaced one's place.
+                        combined.put(lookupKey, cred);
+                    }
+                });
+            });
             source.serviceToDefaultMap.forEach((service, cred) ->
                     defaults.merge(service, cred, BundledCredentials::mostSpecific));
         }

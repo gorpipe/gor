@@ -300,29 +300,22 @@ public class UTestLocalCredentials {
     }
 
     @Test
-    public void credentialsOfTheContextAreSelectedByOwnerToo() {
-        LocalCredentials.install(NONE);
-        // In both orders: the entries have the same lookup key, and only one can be kept.
-        for (String context : new String[]{
-                rawContext(owned("Project", "project_a", "s3", "shared", "key-a"), owned("Project", "project_b", "s3", "shared", "key-b"), owned("User", "ann", "s3", "shared", "key-ann")),
-                rawContext(owned("User", "ann", "s3", "shared", "key-ann"), owned("Project", "project_b", "s3", "shared", "key-b"), owned("Project", "project_a", "s3", "shared", "key-a"))}) {
-            Assert.assertEquals("key-a", key(selected(context, "project_a", "joe"), "s3", "shared"));
-            Assert.assertEquals("key-b", key(selected(context, "project_b", "joe"), "s3", "shared"));
-            Assert.assertEquals("key-ann", key(selected(context, "project_a", "ann"), "s3", "shared"));
-            Assert.assertTrue(selected(context, "project_c", "joe").isEmpty());
-        }
-    }
+    public void credentialsOfTheContextAreNotSelectedByName() {
+        // As from the CSA credentials service, which has selected them: the owner ids are database ids.
+        String context = rawContext(owned("Project", "123", "s3", "bucket-project", "key-project"),
+                owned("User", "45", "s3", "bucket-user", "key-user"),
+                owned("Organization", "6", "s3", "bucket-org", "key-org"));
 
-    @Test
-    public void systemCredentialsOfTheContextAreForEveryone() {
-        String context = rawContext(cred("s3data", "bucket-ctx", "key-ctx", "secret-ctx"));
         LocalCredentials.install(NONE);
-
         Assert.assertSame(context, LocalCredentials.addToSecurityContext(context, "project_a", "joe"));
-    }
 
-    private static BundledCredentials selected(String context, String project, String user) {
-        return BundledCredentials.fromSecurityContext(LocalCredentials.addToSecurityContext(context, project, user));
+        installLocal(owned("Project", "project_a", "s3", "bucket-local", "key-local"));
+        BundledCredentials creds = BundledCredentials.fromSecurityContext(
+                LocalCredentials.addToSecurityContext(context, "project_a", "joe"));
+        Assert.assertEquals("key-project", key(creds, "s3", "bucket-project"));
+        Assert.assertEquals("key-user", key(creds, "s3", "bucket-user"));
+        Assert.assertEquals("key-org", key(creds, "s3", "bucket-org"));
+        Assert.assertEquals("key-local", key(creds, "s3", "bucket-local"));
     }
 
     private static String rawContext(String... creds) {
@@ -364,6 +357,19 @@ public class UTestLocalCredentials {
 
         Assert.assertEquals("key-csa", key(BundledCredentials.combineByOwner(csa, local), "s3", "shared"));
         Assert.assertEquals("key-local", key(BundledCredentials.combineByOwner(local, csa), "s3", "shared"));
+    }
+
+    @Test
+    public void firstSourceWinsATieAlsoWhenTheSecondReplacedItsLessSpecificBucket() {
+        BundledCredentials csa = bundled(cred("s3data", "bucket-x", "key-csa-x", "secret"),
+                owned("Project", "123", "s3data", "bucket-y", "key-csa-y"));
+        BundledCredentials local = bundled(owned("Project", "project_a", "s3data", "bucket-x", "key-local-x"));
+
+        BundledCredentials combined = BundledCredentials.combineByOwner(csa, local);
+        Assert.assertEquals("key-local-x", key(combined, "s3data", "bucket-x"));
+        // Both are now the project's: s3data takes the first, which must be CSA's.
+        Assert.assertEquals(List.of("bucket-y", "bucket-x"), buckets(combined, "s3data"));
+        Assert.assertEquals("bucket-y", mostSpecific(combined));
     }
 
     private static List<String> buckets(BundledCredentials bundle, String service) {

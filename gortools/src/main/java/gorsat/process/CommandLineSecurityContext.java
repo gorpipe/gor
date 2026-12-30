@@ -50,7 +50,7 @@ public final class CommandLineSecurityContext {
      */
     public static String get(String option, String projectRoot) {
         String given = option != null && !option.isEmpty() ? option : System.getProperty(PROPERTY, "");
-        if (given.isEmpty() && !LocalCredentials.isConfigured()) {
+        if (!LocalCredentials.isConfigured()) {
             return given;
         }
         // Normalized, so that e.g. "." gives the name of the folder.

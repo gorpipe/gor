@@ -80,17 +80,16 @@ public final class LocalCredentials {
     }
 
     /**
-     * Combine the credentials of a security context given to this process with the local ones, for a user in a project.
-     * Those of the context are selected by owner like the local ones, and win on a tie.
+     * Combine the credentials of a security context given to this process with the local ones of a user in a project.
+     * Those of the context are all used, and win on a tie: whoever made it has selected them, and those from the CSA
+     * credentials service have database ids as owner ids, not names.
      */
     public static String addToSecurityContext(String securityContext, String project, String user) {
         BundledCredentials local = get(project, user, null);
-        Map<String, Object> bundle = BundledCredentials.bundleOf(securityContext);
-        Map<String, Object> given = bundle != null ? bundle : Map.of();
-        if (local.isEmpty() && isForEveryone(given)) {
+        if (local.isEmpty()) {
             return securityContext;
         }
-        return BundledCredentials.combineByOwner(select(given, project, user, null), local)
+        return BundledCredentials.combineByOwner(BundledCredentials.fromSecurityContext(securityContext), local)
                 .replaceInSecurityContext(securityContext);
     }
 
@@ -124,11 +123,6 @@ public final class LocalCredentials {
         }
         // Leaves out the expired ones.
         return new CredentialsParser().parseBundle(Map.of("credentials", credentials, "default_credentials", defaults));
-    }
-
-    private static boolean isForEveryone(Map<String, Object> bundle) {
-        return entries(bundle, "credentials").stream().allMatch(e -> ownerType(e) == OwnerType.System)
-                && entries(bundle, "default_credentials").stream().allMatch(e -> ownerType(e) == OwnerType.System);
     }
 
     @SuppressWarnings("unchecked")
