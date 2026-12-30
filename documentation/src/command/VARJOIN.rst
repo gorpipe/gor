@@ -87,7 +87,7 @@ Options
 +--------------------+---------------------------------------------------------------------------------------+
 | ``-p``             | Specifies the start and stop position                                                 |
 +--------------------+---------------------------------------------------------------------------------------+
-| ``-span``          | Fuzz factor on the position, e.g. InDel variant normalization.  Def. 1000bp, max 1Mb. |
+| ``-span``          | Fuzz factor on the position, e.g. InDel variant normalization.  Def. 100bp, max 1Mb.  |
 +--------------------+---------------------------------------------------------------------------------------+
 | ``-norm``          | Assume left or right normalised variants, i.e. -span is zero.                         |
 |                    | Skip dynamic normalization on indels. Equivalent to VARNORM, but faster.              |
