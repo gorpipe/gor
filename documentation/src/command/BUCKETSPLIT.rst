@@ -34,7 +34,7 @@ Options
 |                     | If colLength != x * size, where x is an integer an error is thrown.                    |
 |                     | If size > length(splitCol > 0 then an error is thrown.                                 |
 +---------------------+----------------------------------------------------------------------------------------+
-| ``-b bucketPrefix`` | Prefix to use for the bucket names.  Defaults to 'b/_'.                                |
+| ``-b bucketPrefix`` | Prefix to use for the bucket names.  Defaults to ``b_``.                               |
 +---------------------+----------------------------------------------------------------------------------------+
 | ``-cs``             | If set then validation checks are skipped. These include checks for that all lines     |
 |                     | should have same number of values in splitCol and checks to disallow empty splitCol    |

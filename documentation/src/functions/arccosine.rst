@@ -19,4 +19,4 @@ The following example creates a single NOR row with a column x that calculates t
 
 .. code-block:: gor
 
-   NORROWS 1 | CALC x asin(0.5)
+   NORROWS 1 | CALC x acos(0.5)

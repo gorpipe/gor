@@ -44,9 +44,13 @@ Options
 | ``-s [name]``   | Write source name into output (alias if present in dictionary table, else filename).               |
 |                 | Column name will be ``name`` but ``Source`` if no name is specified.                               |
 +-----------------+----------------------------------------------------------------------------------------------------+
-| ``-d``          | Maximum depth when using nor to list the content of a folder. Defaults to infinite                 |
+| ``-r``          | List the content of a folder recursively. Without it only the top level of the folder is listed.   |
 +-----------------+----------------------------------------------------------------------------------------------------+
-| ``-m``          | Show modification date when using nor to list the content of a folder.                             |
+| ``-d``          | Maximum depth when using nor -r to list the content of a folder. Defaults to infinite. Only        |
+|                 | applies with ``-r``.                                                                               |
++-----------------+----------------------------------------------------------------------------------------------------+
+| ``-m``          | Hide the modification date when using nor to list the content of a folder (it is shown by          |
+|                 | default).                                                                                          |
 +-----------------+----------------------------------------------------------------------------------------------------+
 | ``-nl``         | Don't follow links when using nor to list the content of a folder.                                 |
 +-----------------+----------------------------------------------------------------------------------------------------+

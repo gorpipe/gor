@@ -4,8 +4,8 @@
 DUNQUOTE
 ========
 
-The **DUNQUOTE** function removes single quotes surrounding a given string. If the string does not start and end
-with a single quote, it is returned unchanged.
+The **DUNQUOTE** function removes double quotes surrounding a given string. If the string does not start and end
+with a double quote, it is returned unchanged.
 
 Usage
 =====

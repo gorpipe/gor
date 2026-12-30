@@ -9,7 +9,7 @@ GORROWS
 =======
 **GORROWS** is a :term:`Source commands` that generates a number of genomic ordered rows based on the input parameters.
 
-To use GORROWS, you define the chromosome, start position and stop position to generate genomic ordered rows where first row has position equal to the start position and the last row has position equal to the stop position.
+To use GORROWS, you define the chromosome, start position and stop position to generate genomic ordered rows where the first row has position equal to the start position and the rows stop before the stop position, i.e. the last row has position stop_position - 1 (with the default step).
 
 It is useful when you need to perform a calculation and you want to test the calculation out on multiple rows before applying the calculation as a pipe step in a larger query with an actual source.
 
@@ -27,7 +27,8 @@ Options
 =======
 
 +---------------------------------------------------+---------------------------------------------------------------------------------------------------+
-| ``-p [chromosome:start_position-stop_position]``  | Generate rows for chromosome with a position value ranging from start_position to stop_position.  |
+| ``-p [chromosome:start_position-stop_position]``  | Generate rows for chromosome with a position value from start_position up to, but not including,  |
+|                                                   | stop_position.                                                                                    |
 +---------------------------------------------------+---------------------------------------------------------------------------------------------------+
 | ``-segment [value > 0]``                          | Segment length between start and stop positions for each generated row.                           |
 +---------------------------------------------------+---------------------------------------------------------------------------------------------------+

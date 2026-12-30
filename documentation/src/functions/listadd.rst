@@ -33,10 +33,10 @@ An example of using the **LISTADD** function with an explicitly stated list is s
 
 The result is the list 'a,b,c,d,e'.
 
-If the list is not separated by commas, as in the following example, the separator must be included (in quotation marks - single or double) as a second parameter.
+If the list is not separated by commas, as in the following example, the separator must be included (in quotation marks - single or double) as a third parameter.
 
 .. code-block:: gor
 
-	gor example.vcf | CALC listresult LISTREVERSE('a:b:c:d', 'e', ':')
+	gor example.vcf | CALC listresult LISTADD('a:b:c:d', 'e', ':')
 
 Here the result is the list 'a:b:c:d:e'.

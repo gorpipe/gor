@@ -53,10 +53,10 @@ Certain functions in GOR can be used to return a Boolean result (i.e. 0 for fals
      - Case-sensitive version of :ref:`CONTAINS`.
      - :ref:`contains`
    * - ``CSCONTAINSALL(str,lit-list) : bool``
-     - Returns true if the string contains all the string literals in the list. Not case-sensitive. Same as :ref:`contains`.
+     - Returns true if the string contains all the string literals in the list. Case-sensitive version of CONTAINSALL.
      - :ref:`contains`
    * - ``CSCONTAINSANY(str,lit-list) : bool``
-     - Returns true if the string contains any of the string literals in the list. Not case-sensitive. Same as :ref:`contains`.
+     - Returns true if the string contains any of the string literals in the list. Case-sensitive version of CONTAINSANY.
      - :ref:`contains`
 
 Type and String Conversion
@@ -489,7 +489,7 @@ Genomic-Specific Functions
    * - ``IUPAC2GT(str) : str``
      - Converts IUPAC genotype to 'A1/A2' genotype.
      - :ref:`iupac2gt`
-   * - ``IUPACGTSTAT(str,str) : str``
+   * - ``IUPACGTSTAT(str,str,str) : str``
      - Input IUPAC genotypes for subject, father and mother. Returns '0' if IHE, '1' if OK, and '2' if OK and phase-able.
      - :ref:`iupacgtstat`
    * - ``IUPACFA(str,str,str) : str``
@@ -503,13 +503,13 @@ Genomic-Specific Functions
        Returns the number of identical allels based on all pairwise comparisons between Alleles1 and Alleles2. First
        parameter is chr.
      - :ref:`gtshare`
-   * - ``GTSTAT(int,str,str,int,str,str,int,str,str) : str``
-     - Input (pos,Ref,Alt) genotypes for subject, father and mother. Returns '0' if IHE, '1' if OK, and '2' if OK and phase-able.
+   * - ``GTSTAT(str,int,str,str,int,str,str,int,str,str) : str``
+     - Input (pos,Ref,Alt) genotypes for subject, father and mother. Returns '0' if IHE, '1' if OK, and '2' if OK and phase-able. First parameter is chr.
      - :ref:`gtstat`
-   * - ``GTFA(int,str,str,int,str,str,int,str,str) : str``
+   * - ``GTFA(str,int,str,str,int,str,str,int,str,str) : str``
      - Returns the Alt allele of the father.  Only valid if GTSTAT returns '2'.
      - :ref:`gtfa`
-   * - ``GTMA(int,str,str,int,str,str,int,str,str) : str``
+   * - ``GTMA(str,int,str,str,int,str,str,int,str,str) : str``
      - Returns the Alt allele of the mother.  Only valid if GTSTAT returns '2'.
      - :ref:`gtma`
    * - ``INDAG(dag file,str-cont) : bool``
@@ -555,13 +555,13 @@ Genotype-quality Functions
      - Turn probability pair to chars, e.g. PRPR2CHAR('1.0;0.0') = '!~'
      - :ref:`prpr2chars`
    * - ``PRPRPR2CHARS(str) : str``
-     - Turn probability triplet to chars, e.g. PRPR2CHAR('1.0;0.0;0.0') = '!~'
+     - Turn probability triplet to chars, e.g. PRPRPR2CHARS('0.0;1.0;0.0') = '!~'
      - :ref:`prprpr2chars`
    * - ``PRPR2CHARS(str,sep) : str``
      - Turn probability pair to chars, e.g. PRPR2CHAR('1.0;0.0') = '!~' with custom separator
      - :ref:`prpr2chars`
    * - ``PRPRPR2CHARS(str,sep) : str``
-     - Turn probability triplet to chars, e.g. PRPRPR2CHAR('1.0;0.0') = '!~' with custom separator
+     - Turn probability triplet to chars with custom separator, e.g. PRPRPR2CHARS('0.0,1.0,0.0',',') = '!~'
      - :ref:`prprpr2chars`
    * - ``CHARS2GT(str,float) : str``
      - Turn 2 chars, round((1.0-pr)*93.0)+33 , into genotype 0,1,2 if prob >= thresh else 3.
