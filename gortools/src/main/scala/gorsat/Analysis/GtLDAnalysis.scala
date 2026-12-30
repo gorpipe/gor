@@ -459,7 +459,7 @@ object GtLDAnalysis {
       val p1 = (h00+h01)/Nh
       val q1 = (h00+h10)/Nh
       val D = h00*h11-h10*h01
-      val d = if (D<0.0) (p1*q1).max((1.0-p1)*(1.0-q1)) else (p1*(1-q1)).min((1.0-p1)*q1)
+      val d = if (D<0.0) (p1*q1).min((1.0-p1)*(1.0-q1)) else (p1*(1-q1)).min((1.0-p1)*q1)
       val rd = Math.sqrt(p1*(1.0-p1)*q1*(1.0-q1))
       val Dm = D/d
       val rcoeff = D/rd

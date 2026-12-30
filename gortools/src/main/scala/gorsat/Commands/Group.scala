@@ -173,7 +173,7 @@ class Group extends CommandInfo("GROUP",
     val header = RowHeader(columns.toList)
     var combinedHeader = validHeader(header.toString)
 
-    if (hasOption(args, "-h")) combinedHeader = null
+    // -h is accepted for compatibility; the header always describes the output rows
 
     var pipeStep: Analysis = null
     var overwriteValidtion = false

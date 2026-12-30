@@ -83,9 +83,7 @@ Annotation modifier options
 These options adjust how annotation results are produced.
 
 +-------------------+-----------------------------------------------------------------------------------------------------+
-| ``-len number``   | Specify the maximum column length of a set.  Defaults to 200 chars.                                 |
-+-------------------+-----------------------------------------------------------------------------------------------------+
-| ``-steps number`` | The number of sliding steps per group window.                                                       |
+| ``-len number``   | Specify the maximum column length of a set.  Defaults to 10000 chars.                               |
 +-------------------+-----------------------------------------------------------------------------------------------------+
 | ``-s 'sep'``      | The separator for elements in lists and sets.                                                       |
 +-------------------+-----------------------------------------------------------------------------------------------------+
