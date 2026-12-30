@@ -43,12 +43,20 @@ import picocli.CommandLine;
 public class GorCLI extends GorExecCLI implements Runnable {
     public static void main(String[] args) {
         GorLogbackUtil.initLog("gor");
-        CommandLine cmd = new CommandLine(new GorCLI());
+        CommandLine cmd = new CommandLine(new GorCLI(true));
         cmd.parseWithHandlers(
                 new CommandLine.RunLast(),
                 CommandLine.defaultExceptionHandler().andExit(-1),
                 args);
 
+    }
+
+    public GorCLI() {
+        this(false);
+    }
+
+    private GorCLI(boolean useLocalCredentials) {
+        super(useLocalCredentials);
     }
 
     @Override

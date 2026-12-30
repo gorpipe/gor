@@ -83,7 +83,8 @@ object GorPipe extends GorPipeFirstOrderCommands {
     var exitCode = 0
     //todo find a better way to construct
 
-    val executionEngine = new CLIGorExecutionEngine(commandlineOptions, null, null)
+    val securityContext = CommandLineSecurityContext.get(null, commandlineOptions.gorRoot)
+    val executionEngine = new CLIGorExecutionEngine(commandlineOptions, null, securityContext)
 
     try {
       executionEngine.execute()

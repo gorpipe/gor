@@ -151,7 +151,7 @@ public abstract class S3SharedSourceProvider extends S3SourceProvider {
         Credentials bestMatch = credsList.get(0);
         for (int i = 1; i < credsList.size(); i++) {
             Credentials candidate = credsList.get(i);
-            if (bestMatch.getOwnerType().ordinal() > candidate.getOwnerType().ordinal()) {
+            if (bestMatch.ownerTypeOrSystem().ordinal() > candidate.ownerTypeOrSystem().ordinal()) {
                 bestMatch = candidate;
             }
         }

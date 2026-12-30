@@ -27,6 +27,7 @@ import java.nio.file.Path;
 import org.gorpipe.gor.cli.cache.CacheCommand;
 import org.gorpipe.gor.cli.files.FilesCommand;
 import org.gorpipe.gor.cli.git.GitCommand;
+import gorsat.process.CommandLineSecurityContext;
 import org.gorpipe.gor.cli.help.HelpCommand;
 import org.gorpipe.gor.cli.index.IndexCommand;
 import org.gorpipe.gor.cli.info.InfoCommand;
@@ -47,12 +48,28 @@ import picocli.CommandLine;
 public class GorExecCLI extends HelpOptions implements Runnable {
     public static void main(String[] args) {
         GorLogbackUtil.initLog("gor");
-        CommandLine cmd = new CommandLine(new GorExecCLI());
+        CommandLine cmd = new CommandLine(new GorExecCLI(true));
         cmd.parseWithHandlers(
                 new CommandLine.RunLast(),
                 CommandLine.defaultExceptionHandler().andExit(-1),
                 args);
 
+    }
+
+    private final boolean useLocalCredentials;
+
+    /**
+     * For commands run within a query (EXEC): only the query's security context is used.
+     */
+    public GorExecCLI() {
+        this(false);
+    }
+
+    /**
+     * @param useLocalCredentials add the local credentials to the security context, only for a command line program
+     */
+    protected GorExecCLI(boolean useLocalCredentials) {
+        this.useLocalCredentials = useLocalCredentials;
     }
 
     @CommandLine.Option(names = {"-v", "--version"},
@@ -63,7 +80,7 @@ public class GorExecCLI extends HelpOptions implements Runnable {
     @CommandLine.Option(defaultValue = "", names={"-p","--projectRoot"}, description = "Sets the project root for the current gor session.")
     private Path projectRoot;
 
-    @CommandLine.Option(defaultValue = "", names={"--securityContext"}, description = "Sets the security context for the current gor session.")
+    @CommandLine.Option(defaultValue = "", names={"--securityContext"}, description = "Sets the security context for the current gor session. Default is the system property gor.security.context.")
     private String securityContext;
 
     @Override
@@ -76,6 +93,8 @@ public class GorExecCLI extends HelpOptions implements Runnable {
     }
 
     public String getSecurityContext() {
-        return securityContext;
+        return useLocalCredentials
+                ? CommandLineSecurityContext.get(securityContext, getProjectRoot())
+                : securityContext;
     }
 }

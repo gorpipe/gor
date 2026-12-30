@@ -74,6 +74,26 @@ public class UTestGorOptions {
         }
     }
 
+    @Test
+    public void securityContextOfTheSessionIsUsedBeforeTheSystemProperty() {
+        String old = System.getProperty("gor.security.context");
+        System.setProperty("gor.security.context", "of-the-process");
+        try {
+            Assert.assertEquals("of-the-session", securityContext("1.mem", "of-the-session"));
+            Assert.assertEquals("of-the-process", securityContext("1.mem", ""));
+            Assert.assertEquals("of-the-process", securityContext("1.mem", null));
+            Assert.assertEquals("of-the-query", securityContext("-Z of-the-query 1.mem", "of-the-session"));
+        } finally {
+            if (old == null) System.clearProperty("gor.security.context");
+            else System.setProperty("gor.security.context", old);
+        }
+    }
+
+    private static String securityContext(String query, String sessionContext) {
+        return GorOptions.createGorOptions(query, new DriverBackedFileReader(sessionContext, "."))
+                .files.get(0).getSecurityContext();
+    }
+
     /**
      * Test that quoted file names can be used
      */
