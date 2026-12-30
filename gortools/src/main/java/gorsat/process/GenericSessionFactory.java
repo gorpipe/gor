@@ -41,6 +41,7 @@ public class GenericSessionFactory extends GorSessionFactory {
     private String root = "";
     private final String cacheDir;
     private String configFile = "";
+    private String securityContext = "";
 
     public GenericSessionFactory() {
         cacheDir = ProjectContext.DEFAULT_CACHE_DIR;
@@ -55,13 +56,18 @@ public class GenericSessionFactory extends GorSessionFactory {
         this.configFile = configFile;
     }
 
+    /** The security context the session's file reader hands the storage drivers. */
+    public void setSecurityContext(String securityContext) {
+        this.securityContext = securityContext == null ? "" : securityContext;
+    }
+
     @Override
     public GorSession create() {
         String requestId = UUID.randomUUID().toString();
 
         GorSession session = new GorSession(requestId);
 
-        var fileReader = new DriverBackedFileReader("", this.root);
+        var fileReader = new DriverBackedFileReader(this.securityContext, this.root);
         ProjectContext.Builder projectContextBuilder = new ProjectContext.Builder();
         projectContextBuilder
                 .setRoot(this.root)

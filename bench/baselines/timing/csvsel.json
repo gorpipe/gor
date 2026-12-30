@@ -1,0 +1,58 @@
+{
+  "case" : "csvsel",
+  "rows" : 1000000,
+  "variants" : {
+    "buckets.gor" : {
+      "rows" : {
+        "arrow" : 100502,
+        "heap" : 100502,
+        "line" : 100502,
+        "oldgor" : 100502
+      },
+      "heapBytesPerRun" : {
+        "arrow" : 709828648,
+        "heap" : 714011472,
+        "line" : 877942616,
+        "oldgor" : 1105138616
+      },
+      "wallMillisAdvisory" : {
+        "arrow" : 374.2,
+        "heap" : 361.5,
+        "line" : 353.9,
+        "oldgor" : 2500.0
+      },
+      "cpuMillisAdvisory" : {
+        "arrow" : 480.7,
+        "heap" : 464.7,
+        "line" : 465.4,
+        "oldgor" : 9292.6
+      }
+    },
+    "buckets.gorz" : {
+      "rows" : {
+        "arrow" : 100502,
+        "heap" : 100502,
+        "line" : 100502,
+        "oldgor" : 100502
+      },
+      "heapBytesPerRun" : {
+        "arrow" : 711593648,
+        "heap" : 715807632,
+        "line" : 879739816,
+        "oldgor" : 1105174536
+      },
+      "wallMillisAdvisory" : {
+        "arrow" : 399.5,
+        "heap" : 395.4,
+        "line" : 391.5,
+        "oldgor" : 2459.9
+      },
+      "cpuMillisAdvisory" : {
+        "arrow" : 1053.7,
+        "heap" : 1057.2,
+        "line" : 1059.2,
+        "oldgor" : 9668.8
+      }
+    }
+  }
+}

@@ -1,0 +1,110 @@
+{
+  "case" : "roundtrip-copy",
+  "rows" : 100000,
+  "variants" : {
+    "longstrings.native" : {
+      "rows" : {
+        "arrow" : 100000,
+        "heap" : 100000,
+        "line" : 100000,
+        "oldgor" : 100000
+      },
+      "heapBytesPerRun" : {
+        "arrow" : 2032136,
+        "heap" : 27068448,
+        "line" : 124783288,
+        "oldgor" : 69416472
+      },
+      "wallMillisAdvisory" : {
+        "arrow" : 25.9,
+        "heap" : 39.1,
+        "line" : 72.9,
+        "oldgor" : 107.1
+      },
+      "cpuMillisAdvisory" : {
+        "arrow" : 21.4,
+        "heap" : 32.9,
+        "line" : 279.1,
+        "oldgor" : 249.4
+      }
+    },
+    "skewed.native" : {
+      "rows" : {
+        "arrow" : 100000,
+        "heap" : 100000,
+        "line" : 100000,
+        "oldgor" : 100000
+      },
+      "heapBytesPerRun" : {
+        "arrow" : 1826848,
+        "heap" : 6199504,
+        "line" : 38121568,
+        "oldgor" : 27653088
+      },
+      "wallMillisAdvisory" : {
+        "arrow" : 13.5,
+        "heap" : 19.5,
+        "line" : 34.1,
+        "oldgor" : 37.4
+      },
+      "cpuMillisAdvisory" : {
+        "arrow" : 13.6,
+        "heap" : 21.2,
+        "line" : 75.8,
+        "oldgor" : 63.5
+      }
+    },
+    "uniform.native" : {
+      "rows" : {
+        "arrow" : 100000,
+        "heap" : 100000,
+        "line" : 100000,
+        "oldgor" : 100000
+      },
+      "heapBytesPerRun" : {
+        "arrow" : 1860776,
+        "heap" : 6485056,
+        "line" : 39556568,
+        "oldgor" : 29094144
+      },
+      "wallMillisAdvisory" : {
+        "arrow" : 25.9,
+        "heap" : 23.3,
+        "line" : 34.7,
+        "oldgor" : 38.4
+      },
+      "cpuMillisAdvisory" : {
+        "arrow" : 22.5,
+        "heap" : 25.2,
+        "line" : 84.6,
+        "oldgor" : 69.2
+      }
+    },
+    "wide.native" : {
+      "rows" : {
+        "arrow" : 100000,
+        "heap" : 100000,
+        "line" : 100000,
+        "oldgor" : 100000
+      },
+      "heapBytesPerRun" : {
+        "arrow" : 8032424,
+        "heap" : 36024776,
+        "line" : 166062032,
+        "oldgor" : 80691888
+      },
+      "wallMillisAdvisory" : {
+        "arrow" : 53.7,
+        "heap" : 74.2,
+        "line" : 142.1,
+        "oldgor" : 156.6
+      },
+      "cpuMillisAdvisory" : {
+        "arrow" : 56.3,
+        "heap" : 86.5,
+        "line" : 491.8,
+        "oldgor" : 413.4
+      }
+    }
+  }
+}
