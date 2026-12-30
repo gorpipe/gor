@@ -161,6 +161,13 @@ public class UTestAlgebraicFunctions {
     }
 
     @Test
+    public void testLogOfAPowerOfTenIsExact() {
+        TestUtils.assertCalculated("log(1000)", "3.0");
+        TestUtils.assertCalculated("log(0.01)", "-2.0");
+        TestUtils.assertCalculated("if(log(1000) = 3, 1, 0)", "1");
+    }
+
+    @Test
     public void testLn() {
         TestUtils.assertCalculated("ln(" + Math.E + ")", 1.0);
         TestUtils.assertCalculated("ln(10)", 2.302585092994046);

@@ -30,12 +30,21 @@ import gorsat.process.GorPipeCommands;
 import gorsat.process.GorSessionFactory;
 import org.junit.Assert;
 import org.junit.Before;
+import org.junit.Rule;
 import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.File;
+import java.io.IOException;
+import java.nio.file.Files;
 
 /**
  * Created by sigmar on 12/06/2017.
  */
 public class UTestGava {
+
+    @Rule
+    public TemporaryFolder workDir = new TemporaryFolder();
 
     @Before
     public void registerCommands() {
@@ -84,5 +93,29 @@ public class UTestGava {
 
         int[] expectedResult3 = {7 ,8, 10, 9};
         Assert.assertArrayEquals( expectedResult3,  vaarStep.varSelArray());
+    }
+
+    /**
+     * 4 cases, 4 controls and one variant with 6 case alleles and 1 control allele. The C(8,4) = 70
+     * labellings are all tried once. Only the 3 labellings that also put 6 alleles in cases are at least
+     * as extreme; a labelling in which no variant qualifies (pA <= pU) is an empty test with p = 1 and
+     * must not count as a hit.
+     */
+    @Test
+    public void testExhaustivePermutationPValueDoesNotCountEmptyTests() throws IOException {
+        File gava = workDir.newFile("gava.gor");
+        Files.writeString(gava.toPath(),
+                "Chrom\tgene_start\tgene_end\tgene_symbol\tPos\tRef\tAlt\tPN\tCallCopies\tPhase\tScore\n" +
+                "chr1\t100\t200\tGA\t150\tA\tG\tCASE1\t2\t0\t1\n" +
+                "chr1\t100\t200\tGA\t150\tA\tG\tCASE2\t2\t0\t1\n" +
+                "chr1\t100\t200\tGA\t150\tA\tG\tCASE3\t1\t0\t1\n" +
+                "chr1\t100\t200\tGA\t150\tA\tG\tCASE4\t1\t0\t1\n" +
+                "chr1\t100\t200\tGA\t150\tA\tG\tCTRL1\t1\t0\t1\n");
+        String query = "gor " + gava.getAbsolutePath() +
+                " | GAVA 1000 -caselist CASE1,CASE2,CASE3,CASE4 -ctrllist CTRL1,CTRL2,CTRL3,CTRL4 -maxAf 0.9" +
+                " | calc chi6 form(chiPVal,1,6) | calc p6 form(pVal,1,6) | hide chiPVal,pVal";
+        String result = TestUtils.runGorPipe(query);
+        Assert.assertEquals("Chrom\tgene_start\tgene_end\tgene_symbol\tIterations\tchi6\tp6\n" +
+                "chr1\t100\t200\tGA\t70\t0.008599\t0.042857\n", result);
     }
 }

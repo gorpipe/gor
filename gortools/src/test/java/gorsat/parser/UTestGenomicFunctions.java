@@ -268,4 +268,18 @@ public class UTestGenomicFunctions {
         TestUtils.assertCalculated("vcfgtitem('0|1', '1,2,3,4')", "2");
         TestUtils.assertCalculated("vcfgtitem('1|1', '1,2,3,4')", "3");
     }
+
+    @Test
+    public void VcfGtItemTriallelicFollowsVcfOrder() {
+        // VCF Number=G order for three alleles: 0/0, 0/1, 1/1, 0/2, 1/2, 2/2
+        TestUtils.assertCalculated("vcfgtitem('0/0', 'a,b,c,d,e,f')", "a");
+        TestUtils.assertCalculated("vcfgtitem('0/1', 'a,b,c,d,e,f')", "b");
+        TestUtils.assertCalculated("vcfgtitem('1/0', 'a,b,c,d,e,f')", "b");
+        TestUtils.assertCalculated("vcfgtitem('1/1', 'a,b,c,d,e,f')", "c");
+        TestUtils.assertCalculated("vcfgtitem('0/2', 'a,b,c,d,e,f')", "d");
+        TestUtils.assertCalculated("vcfgtitem('2/0', 'a,b,c,d,e,f')", "d");
+        TestUtils.assertCalculated("vcfgtitem('0|2', 'a,b,c,d,e,f')", "d");
+        TestUtils.assertCalculated("vcfgtitem('1/2', 'a,b,c,d,e,f')", "e");
+        TestUtils.assertCalculated("vcfgtitem('2/2', 'a,b,c,d,e,f')", "f");
+    }
 }

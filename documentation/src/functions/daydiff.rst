@@ -4,7 +4,9 @@
 DAYDIFF
 =======
 
-The **DAYDIFF** function calculates the difference, in days, between two given dates.
+The **DAYDIFF** function calculates the difference, in whole days, between two given dates. The result is
+negative when the second date is earlier and does not depend on the time zone of the machine (a change to
+or from daylight saving time does not shorten or lengthen a day).
 
 
 Usage

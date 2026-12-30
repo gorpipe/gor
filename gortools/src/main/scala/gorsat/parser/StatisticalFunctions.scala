@@ -167,7 +167,9 @@ object StatisticalFunctions {
 
   def betaComplemented(ex1: dFun, ex2: dFun, ex3: dFun): dFun = {
     cvp => {
-      Probability.betaComplemented(ex1(cvp), ex2(cvp), ex3(cvp))
+      // The upper tail 1 - I_x(a,b) = I_(1-x)(b,a). Colt's Probability.betaComplemented
+      // returns I_x(b,a) instead.
+      Probability.beta(ex2(cvp), ex1(cvp), 1.0 - ex3(cvp))
     }
   }
 

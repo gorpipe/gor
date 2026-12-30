@@ -137,7 +137,7 @@ object AlgebraicFunctions {
 
   def log(ex: dFun): dFun = {
     cvp => {
-      scala.math.log(ex(cvp)) / scala.math.log(10)
+      scala.math.log10(ex(cvp))
     }
   }
 
