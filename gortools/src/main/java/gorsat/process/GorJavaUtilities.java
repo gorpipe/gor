@@ -167,9 +167,10 @@ public class GorJavaUtilities {
             double p0 = Math.abs(1.0 - p1 - p2);
 
             String gp = prprprFunction.get(c1, c2);
-            if (p0 > threshold) return "\t0/0:" + gp;
-            else if (p1 > threshold) return "\t0/1:" + gp;
-            else if (p2 > threshold) return "\t1/1:" + gp;
+            // As CHARS2GT: a genotype is called if its probability is at least the threshold.
+            if (p0 >= threshold) return "\t0/0:" + gp;
+            else if (p1 >= threshold) return "\t0/1:" + gp;
+            else if (p2 >= threshold) return "\t1/1:" + gp;
             else return "\t./.:" + gp;
         }
 

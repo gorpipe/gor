@@ -369,8 +369,12 @@ public class BamIterator extends GenomicIteratorBase {
             assembly = (tb.length() == 0 ? "RB=" : " RB=") + assembly;
             tb.append(assembly.getBytes(Util.utf8Charset));
         } else if (chrOneLength > -1) {
-            assembly = (tb.length() == 0 ? "RB=" : " RB=") + assemblyBasedOnChrOneLength();
-            tb.append(assembly.getBytes(Util.utf8Charset));
+            // No RB tag when the build is not recognised from the length of the first chromosome.
+            String guess = assemblyBasedOnChrOneLength();
+            if (!guess.isEmpty()) {
+                assembly = (tb.length() == 0 ? "RB=" : " RB=") + guess;
+                tb.append(assembly.getBytes(Util.utf8Charset));
+            }
         }
     }
 

@@ -129,6 +129,18 @@ object GorCsvSel {
       (vals, idx) => vcfValue.get(vals.charAt(idx), vals.charAt(idx + 1))
     }
 
+    // The FORMAT of the -vcf output: dosage for -dose with separated values, else the genotype (and its probabilities).
+    lazy val vcfFormat: String = if (valSize == -1 && doseOption) "DS" else if (vcfThreshold == -1) "GT" else "GT:GP"
+
+    // The -vcf value of a tag whose bucket has no row: the -u symbol decoded as a genotype, else missing.
+    lazy val vcfUnknownValue: String = if (vcfFormat == "DS") {
+      "\t."
+    } else if (valSize == 1 && vcfThreshold == -1 && unknownVal.nonEmpty) {
+      GenotypeLookupUtilities.numchar2Genotype.getOrDefault(unknownVal.charAt(0), "\t./.")
+    } else {
+      "\t./."
+    }
+
     val useGroup: Boolean = if (grCols.nonEmpty) true else false
     val sepSize: Int = if (valSize > 0) 0 else if (valSize == -1) 1 else sepVals.length.min(1)
     val sepval: Char = if (sepSize == 1 && valSize == -1) sepVals(0) else ','
@@ -351,8 +363,7 @@ object GorCsvSel {
               i += 1
 
               ladd.append('\t')
-              if (vcfThreshold == -1) ladd.append("GT")
-              else ladd.append("GT:GP")
+              ladd.append(vcfFormat)
               sa(i) = ladd.length()
               i += 1
 
@@ -361,12 +372,11 @@ object GorCsvSel {
                 val buckPos = pbt.getBucketPos(outCol)
                 r = sh.buckRows(buckNo)
                 if (r == null) {
-                  ladd.append('\t')
-                  ladd.append(pbt.getPnNameFromIdx(outCol))
-                  ladd.append(unknownVal)
+                  ladd.append(vcfUnknownValue)
                 } else if(valSize == -1) {
                   val offset = sh.offsetArray(buckNo)
                   val cs = colString(buckPos, r, offset, sh.splitArr(buckNo))
+                  ladd.append('\t')
                   addToBuilder(ladd, getProbs(cs))
                 } else if(valSize == 1) {
                   val offset = sh.offsetArray(buckNo)

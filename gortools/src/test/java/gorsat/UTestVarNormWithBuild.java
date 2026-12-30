@@ -111,10 +111,11 @@ public class UTestVarNormWithBuild {
 
     @Test
     public void testSegmentForm() {
-        String seg = "gorrows -p chr1:10005-10006 | calc stop 10006 | calc ref 'CC' | calc alt 'C' | select 1,2,stop,ref,alt";
+        // A segment start is zero-based: 10004-10006 is the one-based CC at 10005-10006.
+        String seg = "gorrows -p chr1:10004-10005 | calc stop 10006 | calc ref 'CC' | calc alt 'C' | select 1,2,stop,ref,alt";
         String expected = TestUtils.runGorPipe(seg + " | varnorm ref alt -seg", "-config", CONFIG);
         String result = TestUtils.runGorPipe(seg + " | varnorm_with_build " + BUILD + " ref alt -seg");
-        Assert.assertEquals("chrom\tpos\tstop\tref\talt\nchr1\t10003\t10005\tAC\tA\n", result);
+        Assert.assertEquals("chrom\tpos\tstop\tref\talt\nchr1\t10002\t10004\tAC\tA\n", result);
         Assert.assertEquals(expected, result);
     }
 
