@@ -26,6 +26,10 @@ public class GorAuthRoleMatcher {
      * Prefix of environment scoped project roles: env:&lt;env&gt;:prj:&lt;project&gt;:&lt;access&gt; gives access only in
      * environment &lt;env&gt;.  A project role without it (prj:&lt;project&gt;:&lt;access&gt;) gives access in every environment,
      * as does env:*:prj:&lt;project&gt;:&lt;access&gt;.
+     * <p>
+     * Keycloak expands composite roles into the token, and only the expanded roles are seen here.  An environment
+     * scoped composite role must therefore consist of environment scoped roles only: a child role without
+     * environment gives access in every environment.
      */
     public static final String ENVIRONMENT_PREFIX = "env:";
 
@@ -160,11 +164,11 @@ public class GorAuthRoleMatcher {
                 if (!Strings.isNullOrEmpty(subject)) {
                     allowedRoles.add(PROJECT_REGEX + project + DELIMITER + action + DELIMITER + subject);
                 }
-            }
 
-            // User data special
-            if (AuthorizationAction.WRITE.value.equals(action) && subject != null && subject.startsWith("user_data/")) {
-                allowedRoles.add(PROJECT_REGEX + project + DELIMITER + AuthorizationAction.WRITE_TO_USER_DATA.value);
+                // User data special
+                if (AuthorizationAction.WRITE.value.equals(action) && subject != null && subject.startsWith("user_data/")) {
+                    allowedRoles.add(PROJECT_REGEX + project + DELIMITER + AuthorizationAction.WRITE_TO_USER_DATA.value);
+                }
             }
         }
 

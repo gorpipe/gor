@@ -185,6 +185,19 @@ public class UTestGorAuthRoleMatcher {
     }
 
     @Test
+    public void testNoProjectGivesNoUserDataAccess() {
+        for (String project : new String[]{null, ""}) {
+            Assert.assertEquals(List.of(SYSTEM_ADMIN_ROLE),
+                    GorAuthRoleMatcher.getRolesThatGiveAccess(project, "user_data/u1/f1", AuthorizationAction.WRITE));
+            for (String role : List.of("prj:*:file:write:user_data", "env:*:prj:*:file:write:user_data",
+                    "env:clinops-stg:prj:*:file:write:user_data")) {
+                Assert.assertFalse(role, GorAuthRoleMatcher.hasRolebasedAccess("clinops-stg", List.of(role), project,
+                        "user_data/u1/f1", AuthorizationAction.WRITE.value));
+            }
+        }
+    }
+
+    @Test
     public void testReadEnvironment() {
         String key = GorAuthRoleMatcher.ENVIRONMENT_NAME_KEY;
         String old = System.getProperty(key);
