@@ -55,4 +55,42 @@ public class UTestParallelExecutor {
         Assert.assertTrue("Sibling must see cancel flag after its interrupt flag is cleared", siblingSawCancel.get());
         Assert.assertFalse("Queued command must not start after a failure", queuedRan.get());
     }
+
+    /**
+     * The run must not return while a sibling is still working, also when the failed worker is joined first.
+     */
+    @Test
+    @SuppressWarnings("unchecked")
+    public void failedRunWaitsForSiblingOnLaterThread() {
+        var siblingStarted = new CountDownLatch(1);
+        var siblingFinished = new AtomicBoolean(false);
+
+        // Workers are joined in order, so the first thread fails and the second one is the slow sibling.
+        Function0<Unit> command = () -> {
+            if (Thread.currentThread().getName().endsWith("-0")) {
+                awaitOrInterrupt(siblingStarted, 10000);
+                throw new IllegalStateException("part failed");
+            }
+            siblingStarted.countDown();
+            awaitOrInterrupt(new CountDownLatch(1), 10000); // until interrupted
+            awaitOrInterrupt(new CountDownLatch(1), 200);   // cleanup takes time
+            siblingFinished.set(true);
+            return null;
+        };
+
+        var pe = new ParallelExecutor(2, new Function0[]{command, command});
+
+        var ex = Assert.assertThrows(IllegalStateException.class, pe::parallelExecute);
+        Assert.assertEquals("part failed", ex.getMessage());
+        Assert.assertTrue("Run must wait for the sibling to finish", siblingFinished.get());
+    }
+
+    /** Waits for the latch, an interrupt or the timeout. Clears the interrupt flag. */
+    private static void awaitOrInterrupt(CountDownLatch latch, long timeoutMillis) {
+        try {
+            latch.await(timeoutMillis, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            // The interrupt only ends the wait
+        }
+    }
 }

@@ -55,6 +55,10 @@ public class ParallelExecutor {
         this.cancelled = cancelled;
     }
 
+    /**
+     * Runs all the commands and returns when every worker has stopped, also when a command fails. A failure cancels
+     * the run and interrupts the other workers, so the first exception is thrown once they have finished.
+     */
     @SuppressWarnings("squid:S00112") // We need to handle Throwable here, sorry
     public void parallelExecute() throws Throwable {
         ConcurrentLinkedQueue<Function0<Unit>> clq = new ConcurrentLinkedQueue<>(Arrays.asList(commands));
@@ -67,14 +71,17 @@ public class ParallelExecutor {
                 }
             }, "ParallelExecutorThread-" + i);
             t.setUncaughtExceptionHandler(this::parallelExcecuteUncaughtExceptionHandler);
-            t.start();
             threads[i] = t;
+        }
+        // Start only after all threads are created, the exception handler goes through all of them.
+        for( Thread t : threads ) {
+            t.start();
         }
         for( Thread t : threads ) {
             t.join();
-            if (firstException != null) {
-                throw firstException;
-            }
+        }
+        if (firstException != null) {
+            throw firstException;
         }
     }
 
