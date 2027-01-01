@@ -24,50 +24,10 @@ plugins {
     id 'gor.java-library'
 }
 
-project(':drivers') {
-    dependencies {
-        implementation project(':model')
-        implementation project(':base')
-
-        annotationProcessor 'com.google.auto.service:auto-service:_'
-
-        compileOnly 'com.google.auto.service:auto-service-annotations:_'
-        implementation 'com.google.guava:guava:_'
-        implementation "org.aeonbits.owner:owner:_"
-        implementation "com.fasterxml.jackson.core:jackson-databind:_"
-        implementation "com.google.cloud:google-cloud-storage:_"
-        implementation 'com.azure:azure-storage-blob:_'
-        implementation "software.amazon.awssdk:s3:_"
-        implementation "software.amazon.awssdk:aws-crt-client:_"
-        implementation "software.amazon.awssdk:netty-nio-client:_"
-        implementation "software.amazon.awssdk.crt:aws-crt:_"
-        implementation "software.amazon.awssdk:apache-client:_"
-        implementation 'org.carlspring.cloud.aws:s3fs-nio:_'
-        // s3fs-nio pulls in tika-core for content type detection, but asks for a version with an
-        // open XXE advisory. Declared here so the version is managed in versions.properties.
-        implementation 'org.apache.tika:tika-core:_'
-        implementation "software.amazon.nio.s3:aws-java-nio-spi-for-s3:_"
-        // The Azure and AWS SDKs each drag in their own netty version. Align them all on one
-        // version we control, rather than whatever the oldest transitive requirement happens to be.
-        implementation(platform('io.netty:netty-bom:_'))
-        implementation(platform('com.oracle.oci.sdk:oci-java-sdk-bom:_'))
-        implementation 'com.oracle.oci.sdk:oci-java-sdk-common-httpclient-jersey3'
-        implementation 'com.oracle.oci.sdk:oci-java-sdk-objectstorage'
-        implementation 'com.oracle.oci.sdk:oci-java-sdk-identity'
-        implementation 'org.apache.commons:commons-lang3:_'
-        implementation 'io.prometheus:prometheus-metrics-core:_'
-        implementation 'com.lmax:disruptor:_'
-
-        testImplementation project(':testing:base')
-        testImplementation project(':test')
-        testImplementation project(':util')
-
-        testImplementation 'com.github.stefanbirkner:system-rules:_'
-        testImplementation "com.amazonaws:aws-java-sdk-sts:_"
-        testImplementation "com.amazonaws:aws-java-sdk-s3:_"
-        testImplementation Testing.mockito.core
-
-        testRuntimeOnly 'org.apache.derby:derby:_'
-        testRuntimeOnly 'org.apache.derby:derbytools:_'
-    }
+// All cloud drivers together.  Depend on a single one, like gor-drivers-s3, to get only that cloud's SDK.
+dependencies {
+    api project(':drivers:s3')
+    api project(':drivers:oci')
+    api project(':drivers:gcs')
+    api project(':drivers:azure')
 }
