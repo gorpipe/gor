@@ -8,8 +8,9 @@ import java.util.List;
 import java.util.ServiceLoader;
 
 /**
- * Pins what is found through ServiceLoader in a full GOR.  A provider that goes missing is otherwise only
- * noticed when someone opens an address or a file that needs it.
+ * Pins what ServiceLoader finds when all modules are present.  A provider that goes missing is otherwise only
+ * noticed when someone opens an address or a file that needs it.  That the distribution has all the driver modules
+ * is checked by the Gradle task checkModuleBoundaries, since the test classpath always has them.
  */
 public class UTestInstalledProviders {
 
