@@ -22,7 +22,6 @@
 
 plugins {
     id 'gor.java-library'
-    id "java-test-fixtures"
 }
 
 project(':drivers') {
@@ -59,12 +58,7 @@ project(':drivers') {
         implementation 'io.prometheus:prometheus-metrics-core:_'
         implementation 'com.lmax:disruptor:_'
 
-        testFixturesImplementation project(':base')
-        testFixturesImplementation project(':model')
-        testFixturesImplementation "org.slf4j:slf4j-api:_"
-
-        testImplementation(testFixtures(project(":drivers")))
-
+        testImplementation project(':testing:base')
         testImplementation project(':test')
         testImplementation project(':util')
 

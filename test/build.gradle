@@ -31,6 +31,7 @@ project(':test') {
         implementation project(':model')
         implementation project(':drivers')
         api project(':gortools')
+        api project(':testing:base')
 
         implementation 'junit:junit:_'
         implementation "org.apache.commons:commons-lang3:_"

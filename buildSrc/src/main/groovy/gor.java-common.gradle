@@ -149,6 +149,9 @@ tasks.withType(JavaCompile) {
 // -----------------------------------------------------
 
 tasks.withType(Test) {
+    // Tests read ../tests/..., so nested modules run from their top-level folder.
+    workingDir = rootProject.file(project.path.split(':')[1])
+
     // Read properties from config file.
     Properties props = new Properties()
     props.load(new FileInputStream("${project.rootDir}/tests/config/unittest.sysproperties"))
