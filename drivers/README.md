@@ -1,6 +1,19 @@
 # Drivers README 
 
-This is the read me file for the drivers module.
+Each cloud has its own module, so a project only gets the SDKs it needs:
+
+| Module | Artifact | Reads |
+|---|---|---|
+| `drivers:s3` | `gor-drivers-s3` | `s3:`, and the shared `s3data:`, `s3datafile:`, `s3region:`, `s3regionfile:`, `s3global:` and `s3globalfile:` |
+| `drivers:oci` | `gor-drivers-oci` | `oci:`, `oc:`, and the `https:` addresses of OCI object storage |
+| `drivers:gcs` | `gor-drivers-gcs` | `gs:` |
+| `drivers:azure` | `gor-drivers-azure` | `az:` |
+
+`gor-drivers` has no code of its own and brings all four. Drivers are found at runtime, so having the module on the
+classpath is enough.
+
+Without `gor-drivers-oci`, the plain HTTP driver reads the `https:` addresses of OCI object storage. That works for
+public objects, and fails with an HTTP error for the rest.
 
 ## Setup
 
