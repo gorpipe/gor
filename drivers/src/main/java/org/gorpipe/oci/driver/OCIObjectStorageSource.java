@@ -24,7 +24,6 @@ import org.gorpipe.gor.driver.providers.stream.sources.StreamSourceMetadata;
 import org.gorpipe.gor.table.util.PathUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 
 import java.io.*;
 import java.net.MalformedURLException;
@@ -247,8 +246,7 @@ public class OCIObjectStorageSource implements StreamSource {
             return true;
         } catch (GorResourceException e) {
             var cause = ExceptionUtilities.getUnderlyingCause(e);
-            if (cause instanceof NoSuchKeyException
-                || (cause instanceof BmcException be && be.getStatusCode() == 404)) {
+            if (cause instanceof BmcException be && be.getStatusCode() == 404) {
                 return false;
             }
             throw e;
