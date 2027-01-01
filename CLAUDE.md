@@ -131,7 +131,7 @@ Key files:
 1. Create a module `drivers/<provider>`, modelled on `drivers/gcs`. Add it to `settings.gradle` and `drivers/build.gradle`
 2. Create a class in `drivers/<provider>/src/main/java/org/gorpipe/<provider>/` implementing `SourceProvider`
 3. Annotate with `@AutoService(SourceProvider.class)`, which also generates the `META-INF/services` entry — drivers are auto-discovered at runtime
-4. Add the provider to `UTestInstalledProviders` in `gortools`, and its URL schemes to `MissingDriverHint` in `model`
+4. Add the provider to `UTestInstalledProviders` in `gortools`, its URL schemes to `MissingDriverHint` in `model`, and its SDK to `cloudSdks` in `buildSrc/src/main/groovy/gor.module-boundaries.gradle`
 
 **Adding a new macro:**
 1. Create in `gortools/src/main/scala/gorsat/Macros/` extending `MacroInfo`

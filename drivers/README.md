@@ -1,6 +1,6 @@
 # Drivers README 
 
-Each cloud has its own module, so a project only gets the SDKs it needs:
+Each cloud has its own module, so a project can take only the SDKs it needs:
 
 | Module | Artifact | Reads |
 |---|---|---|
@@ -11,6 +11,14 @@ Each cloud has its own module, so a project only gets the SDKs it needs:
 
 `gor-drivers` has no code of its own and brings all four. Drivers are found at runtime, so having the module on the
 classpath is enough.
+
+`gor-gortools` and `gor-gorscripts` bring `gor-drivers`, so GOR reads from every cloud by default. To get only some,
+leave it out and add the ones you need:
+
+```groovy
+implementation('org.gorpipe:gor-gortools:<version>') { exclude group: 'org.gorpipe', module: 'gor-drivers' }
+runtimeOnly 'org.gorpipe:gor-drivers-s3:<version>'
+```
 
 Without `gor-drivers-oci`, the plain HTTP driver reads the `https:` addresses of OCI object storage. That works for
 public objects, and fails with an HTTP error for the rest.
