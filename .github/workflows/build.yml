@@ -22,7 +22,7 @@ jobs:
           cache: 'gradle'
       - name: Build with Gradle
         run: |
-          ./gradlew --no-daemon assemble
+          ./gradlew --no-daemon assemble checkModuleBoundaries
 
   test:
     runs-on: ubuntu-latest

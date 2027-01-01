@@ -81,6 +81,11 @@ public class UTestNor {
     }
 
     @Test
+    public void norzReadsAsNor() {
+        TestUtils.assertTwoGorpipeResults("nor ../tests/data/nor/simple_result.nor | select 3-", "nor ../tests/data/nor/simple.norz");
+    }
+
+    @Test
     public void testNorWriteGord() {
         var tmpgord = projectDir.getRoot().toPath().resolve("my.gord");
         var currentPath = Path.of(".").toAbsolutePath().normalize();

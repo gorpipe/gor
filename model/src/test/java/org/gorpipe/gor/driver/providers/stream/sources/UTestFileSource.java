@@ -24,7 +24,7 @@ import java.nio.file.Path;
 /**
  * Created by villi on 25/08/15.
  */
-public class UTestFileSource extends CommonStreamTests {
+public class UTestFileSource extends LocalStreamTests {
 
     private static final Logger log = LoggerFactory.getLogger(UTestFileSource.class);
 

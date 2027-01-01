@@ -215,7 +215,8 @@ public class PluggableGorDriver implements GorDriver {
     private SourceProvider providerFromFileName(String file) {
         SourceType type = typeFromFilename(file);
         if (type == null) {
-            throw new GorResourceException(String.format("No driver found for file %s", file), file);
+            throw new GorResourceException(String.format("No driver found for file %s%s", file,
+                    MissingDriverHint.forFile(file, sourceTypeToSourceProvider.keySet())), file);
         }
         return sourceTypeToSourceProvider.get(type);
     }

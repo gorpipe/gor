@@ -49,7 +49,7 @@ project(':gorscripts') {
         runtimeOnly "org.scala-lang:scala-reflect:_"
 
 
-        testImplementation(testFixtures(project(":drivers")))
+        testImplementation project(':testing:base')
         testImplementation project(':test')
         testImplementation project(':util')
 

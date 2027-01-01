@@ -73,19 +73,19 @@ base → util
   ↓      ↓
   └→ model (Scala+Java, genomic data structures)
        ↓
-    drivers (S3, GCS, Azure, OCI storage drivers)
+    drivers (brings drivers:s3, drivers:oci, drivers:gcs and drivers:azure)
        ↓
     gortools (main query engine — ANTLR4 grammar, gorsat package)
        ↓
    gorscripts (CLI and command-line tools)
 ```
 
-The `test` module provides shared test infrastructure and depends on all main modules. The `external` module contains vendored/third-party code.
+The `test` module provides shared test infrastructure and depends on all main modules. `testing:base` has the shared driver tests and only depends on `base` and `model`. The `external` module contains vendored/third-party code.
 
 **Key modules:**
 - **`model`** — Core genomic data abstractions; mixed Java/Scala, uses Parquet, SQLite, PostgreSQL, Caffeine caching. Defines the `Row`, `GenomicIterator`, `Analysis`, `CommandInfo`, and `SourceProvider` interfaces.
 - **`gortools`** — Query engine entry point; contains the ANTLR4 grammar in `src/main/antlr`, and the `gorsat` package with all GOR commands/functions written primarily in Scala. Command/macro registries live here.
-- **`drivers`** — Pluggable storage drivers (auto-discovered via `@AutoService`); each cloud provider (S3, GCS, Azure, OCI) is a separate driver.
+- **`drivers`** — Pluggable storage drivers (auto-discovered via `@AutoService`); each cloud provider has its own module under `drivers/` (`s3`, `oci`, `gcs`, `azure`) and `drivers` itself only brings them all. A cloud SDK may only be used in its own module.
 - **`gorscripts`** — CLI entry points using picocli; main class is `GorCLI` (`gorscripts/src/main/java/org/gorpipe/gor/cli/GorCLI.java`).
 
 ## Technology Stack
@@ -128,9 +128,10 @@ Key files:
 4. Register in `GorPipeCommands.register()` in `GorPipeCommands.scala`
 
 **Adding a new storage driver:**
-1. Create a class in `drivers/src/main/java/org/gorpipe/<provider>/` implementing `SourceProvider`
-2. Annotate with `@AutoService(SourceProvider.class)` — drivers are auto-discovered at runtime
-3. Add the provider entry under `META-INF/services/`
+1. Create a module `drivers/<provider>`, modelled on `drivers/gcs`. Add it to `settings.gradle` and `drivers/build.gradle`
+2. Create a class in `drivers/<provider>/src/main/java/org/gorpipe/<provider>/` implementing `SourceProvider`
+3. Annotate with `@AutoService(SourceProvider.class)`, which also generates the `META-INF/services` entry — drivers are auto-discovered at runtime
+4. Add the provider to `UTestInstalledProviders` in `gortools`, its URL schemes to `MissingDriverHint` in `model`, and its SDK to `cloudSdks` in `buildSrc/src/main/groovy/gor.module-boundaries.gradle`
 
 **Adding a new macro:**
 1. Create in `gortools/src/main/scala/gorsat/Macros/` extending `MacroInfo`
