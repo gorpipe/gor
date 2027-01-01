@@ -22,17 +22,10 @@
 plugins {
     id 'gor.java-library'
     id 'gor.java-application'
-    id 'antlr'
     id 'gor.scala-common'
 }
 
 project(':gorscripts') {
-
-    generateGrammarSource {
-        arguments += ["-visitor"]
-    }
-
-    sourceSets.main.scala.srcDirs file("${projectDir}/build/generated-src/antlr/main")
 
     dependencies {
         implementation project(':gortools')
@@ -71,8 +64,6 @@ project(':gorscripts') {
 
         testRuntimeOnly "org.apache.derby:derby:_"
         testRuntimeOnly "org.apache.derby:derbytools:_"
-
-        antlr("org.antlr:antlr4:_")
     }
 
     // Tests

@@ -28,6 +28,10 @@ plugins {
 
 project(':gortools') {
 
+    // The antlr plugin puts the whole ANTLR tool on 'api'.  Callers only need the runtime.
+    // Filter by name: subtracting configurations.antlr would resolve it too early.
+    configurations.api.extendsFrom = configurations.api.extendsFrom.findAll { it.name != 'antlr' }
+
     generateGrammarSource {
         arguments += ["-visitor"]
     }
@@ -45,6 +49,8 @@ project(':gortools') {
 
         // scala-parser-combinators must be present at compile time for callers so it's defined as an api dependency
         api "org.scala-lang.modules:scala-parser-combinators_${scalaVersion}:_"
+        // The generated parser classes are public and extend ANTLR runtime types.
+        api "org.antlr:antlr4-runtime:_"
 
         implementation "org.freemarker:freemarker:_"
         implementation "com.github.ben-manes.caffeine:caffeine:_"
