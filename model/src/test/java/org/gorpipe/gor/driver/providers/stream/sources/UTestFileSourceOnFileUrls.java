@@ -14,7 +14,7 @@ import java.io.IOException;
 /**
  * Created by villi on 25/08/15.
  */
-public class UTestFileSourceOnFileUrls extends CommonStreamTests {
+public class UTestFileSourceOnFileUrls extends LocalStreamTests {
 
     @Override
     protected String getDataName(File file) throws IOException {

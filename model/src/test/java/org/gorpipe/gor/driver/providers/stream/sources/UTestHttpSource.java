@@ -24,7 +24,7 @@ import java.util.Set;
 /**
  * Created by villi on 25/08/15.
  */
-public class UTestHttpSource extends CommonStreamTests {
+public class UTestHttpSource extends LocalStreamTests {
 
     private static int port = -1;
     private static TestFileHttpServer server;

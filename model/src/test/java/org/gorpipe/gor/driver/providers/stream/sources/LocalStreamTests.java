@@ -28,9 +28,9 @@ import static org.gorpipe.gor.driver.utils.TestUtils.md5;
 /**
  * Created by villi on 25/08/15.
  */
-public abstract class CommonStreamTests {
+public abstract class LocalStreamTests {
 
-    private static final Logger log = LoggerFactory.getLogger(CommonStreamTests.class);
+    private static final Logger log = LoggerFactory.getLogger(LocalStreamTests.class);
 
     protected abstract String getDataName(File file) throws IOException;
 

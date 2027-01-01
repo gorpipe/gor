@@ -77,6 +77,7 @@ project(':gortools') {
 
         runtimeOnly "org.apache.hadoop:hadoop-mapreduce-client-core:_"
 
+        testImplementation(testFixtures(project(':drivers')))
         testImplementation project(':test')
         testImplementation "org.scalanlp:breeze_${scalaVersion}:_"
         testImplementation project(':util')

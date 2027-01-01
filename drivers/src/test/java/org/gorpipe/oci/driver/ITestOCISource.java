@@ -5,13 +5,8 @@ import org.gorpipe.exceptions.GorException;
 import org.gorpipe.gor.driver.DataSource;
 import org.gorpipe.gor.driver.meta.SourceReference;
 import org.gorpipe.gor.driver.meta.SourceReferenceBuilder;
-import org.gorpipe.gor.driver.meta.SourceType;
 import org.gorpipe.gor.driver.providers.stream.sources.StreamSource;
-import org.gorpipe.gor.driver.providers.stream.sources.wrappers.ExtendedRangeWrapper;
-import org.gorpipe.gor.driver.providers.stream.sources.wrappers.RetryStreamSourceWrapper;
 import org.gorpipe.gor.model.GenomicIterator;
-import org.gorpipe.s3.driver.S3Source;
-import org.gorpipe.s3.driver.S3SourceType;
 import org.gorpipe.test.IntegrationTests;
 import org.gorpipe.utils.DriverUtils;
 import org.junit.*;
@@ -57,7 +52,7 @@ public class ITestOCISource {
     }
 
     protected String securityContext()  {
-        return DriverUtils.ociSecurityContext(OCI_TENANT, OCI_USER, OCI_SIMPLE_PRIVATE_KEY, OCI_SIMPLE_FINGERPRINT);
+        return OCITestUtils.securityContext(OCI_TENANT, OCI_USER, OCI_SIMPLE_PRIVATE_KEY, OCI_SIMPLE_FINGERPRINT);
     }
 
     protected StreamSource createSource(String name) throws IOException {
@@ -67,18 +62,6 @@ public class ITestOCISource {
 
     protected String expectCanonical(StreamSource source, String name) {
         return name;
-    }
-
-    protected void verifyDriverDataSource(String name, DataSource fs) {
-        Assert.assertEquals(ExtendedRangeWrapper.class, fs.getClass());
-        fs = ((ExtendedRangeWrapper) fs).getWrapped();
-        Assert.assertEquals(RetryStreamSourceWrapper.class, fs.getClass());
-        fs = ((RetryStreamSourceWrapper) fs).getWrapped();
-        Assert.assertEquals(S3Source.class, fs.getClass());
-    }
-
-    protected SourceType expectedSourcetype(StreamSource fs) {
-        return S3SourceType.S3;
     }
 
 //    @Test

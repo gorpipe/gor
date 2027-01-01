@@ -101,6 +101,6 @@ public class UTestOCIObjectStorageSourceType {
     }
 
     protected String securityContext()  {
-        return DriverUtils.ociSecurityContext(OCI_TENANT, OCI_USER, OCI_SIMPLE_PRIVATE_KEY, OCI_SIMPLE_FINGERPRINT);
+        return OCITestUtils.securityContext(OCI_TENANT, OCI_USER, OCI_SIMPLE_PRIVATE_KEY, OCI_SIMPLE_FINGERPRINT);
     }
 }

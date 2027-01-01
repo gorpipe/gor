@@ -14,7 +14,7 @@ import static org.junit.Assert.assertTrue;
 /**
  * Tests for how {@link OCIObjectStorageRetryHandler} classifies object store status codes.
  *
- * <p>The S3 counterpart of this, {@link org.gorpipe.s3.driver.UTestS3RetryHandler}, covers the same
+ * <p>The S3 counterpart of this, {@code org.gorpipe.s3.driver.UTestS3RetryHandler}, covers the same
  * ground for ENGKNOW-3722: a stale cached object length produces a deterministic
  * {@code 416 Range Not Satisfiable}, which must not be run through the retry ladder.
  */
