@@ -28,6 +28,10 @@ plugins {
 
 project(':gortools') {
 
+    // The antlr plugin puts the whole ANTLR tool on 'api'.  Callers only need the runtime.
+    // Filter by name: subtracting configurations.antlr would resolve it too early.
+    configurations.api.extendsFrom = configurations.api.extendsFrom.findAll { it.name != 'antlr' }
+
     generateGrammarSource {
         arguments += ["-visitor"]
     }
@@ -45,6 +49,8 @@ project(':gortools') {
 
         // scala-parser-combinators must be present at compile time for callers so it's defined as an api dependency
         api "org.scala-lang.modules:scala-parser-combinators_${scalaVersion}:_"
+        // The generated parser classes are public and extend ANTLR runtime types.
+        api "org.antlr:antlr4-runtime:_"
 
         implementation "org.freemarker:freemarker:_"
         implementation "com.github.ben-manes.caffeine:caffeine:_"
@@ -53,12 +59,11 @@ project(':gortools') {
         implementation "org.apache.commons:commons-lang3:_"
 
         implementation "com.fasterxml.jackson.core:jackson-databind:_"
-        implementation "org.scalanlp:breeze_${scalaVersion}:_"
+        implementation "org.apache.commons:commons-math3:_"
         implementation "colt:colt:_"
         implementation "com.github.samtools:htsjdk:_"
         implementation "org.aeonbits.owner:owner:_"
         implementation "ch.qos.logback:logback-classic:_"
-        implementation "io.prometheus:simpleclient:_"
         implementation 'org.apache.parquet:parquet-common:_'
         implementation 'org.apache.parquet:parquet-column:_'
         implementation 'org.apache.parquet:parquet-hadoop:_'
@@ -66,13 +71,14 @@ project(':gortools') {
         implementation "info.picocli:picocli:_"
         implementation "info.picocli:picocli-shell-jline3:_"
         implementation "org.reflections:reflections:_"
+        implementation "org.scala-lang:scala-reflect:_"
 
         runtimeOnly project(':drivers')
 
-        runtimeOnly "org.scala-lang:scala-reflect:_"
         runtimeOnly "org.apache.hadoop:hadoop-mapreduce-client-core:_"
 
         testImplementation project(':test')
+        testImplementation "org.scalanlp:breeze_${scalaVersion}:_"
         testImplementation project(':util')
 
         testImplementation Testing.mockito.core

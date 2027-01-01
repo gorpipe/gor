@@ -31,12 +31,13 @@ project(':model') {
         implementation project(':base')
         implementation project(':util')
 
-        // scala-parser-combinators must be present at compile time for callers so it's defined as an api dependency
-        api "org.scala-lang.modules:scala-parser-combinators_${scalaVersion}:_"
+        // Callers compile against Scala classes in this module.
+        api 'org.scala-lang:scala-library:_'
 
         annotationProcessor 'com.google.auto.service:auto-service:_'
         
-        implementation 'com.google.auto.service:auto-service:_'
+        compileOnly 'com.google.auto.service:auto-service-annotations:_'
+        implementation 'com.google.guava:guava:_'
         // TableCache exposes CacheStats (com.github.benmanes.caffeine.cache.stats) on its public API,
         // so callers need caffeine at compile time too.
         api 'com.github.ben-manes.caffeine:caffeine:_'
@@ -52,8 +53,6 @@ project(':model') {
         implementation 'org.apache.commons:commons-compress:_'
         implementation "com.zaxxer:HikariCP:_"
         implementation 'io.prometheus:prometheus-metrics-core:_'
-
-        implementation "org.scala-lang.modules:scala-collection-compat_${scalaVersion}:_"
 
         runtimeOnly "org.xerial:sqlite-jdbc:_"
         runtimeOnly ("org.postgresql:postgresql:_")

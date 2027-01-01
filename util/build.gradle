@@ -33,6 +33,7 @@ project(':util') {
         implementation "commons-configuration:commons-configuration:_"
         implementation "org.apache.commons:commons-lang3:_"
         implementation "com.zaxxer:HikariCP:_"
+        implementation "io.prometheus:simpleclient:_"
 
         testImplementation project(':test')
     }
