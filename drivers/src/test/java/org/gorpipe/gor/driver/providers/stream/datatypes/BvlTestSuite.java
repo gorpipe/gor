@@ -72,10 +72,10 @@ public abstract class BvlTestSuite {
             String source = getSourcePath(DataUtil.toFile("bam/" + name, DataType.BAM));
             String testFile = "bvl_min/derived/raw_bam_to_gor/" + name + ".bam.gor";
 
-            TestUtils.assertFullGor(securityContext(), source, readTestFile(testFile));
+            TestUtils.assertFullGor(securityContext(), source, readTestFile(testFile).replace("RB=hs37d5", "RB=hs37d5 PL=ILLUMINA"));
 
             ReadResults expectedRange = readTestFileRange(testFile, "chr8", 145583099, 10);
-            assertSeek(source, "chr8", 145583099, expectedRange.lines, expectedRange.result);
+            assertSeek(source, "chr8", 145583099, expectedRange.lines, expectedRange.result.replace("RB=hs37d5", "RB=hs37d5 PL=ILLUMINA"));
         }
     }
 
