@@ -24,6 +24,7 @@
 
 plugins {
     id 'gor.common'
+    id 'gor.module-boundaries'
     id 'java-library'
 
     id "org.sonarqube"

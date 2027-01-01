@@ -1,0 +1,35 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+
+// Which module may bring in which cloud SDK (dependency group prefix).
+def cloudSdks = [
+        ':drivers:s3'   : 'software.amazon',
+        ':drivers:oci'  : 'com.oracle.oci',
+        ':drivers:gcs'  : 'com.google.cloud',
+        ':drivers:azure': 'com.azure'
+]
+// These carry every driver at runtime.  They must still not compile against a cloud SDK.
+def carriesAllDrivers = [':drivers', ':gortools', ':gorscripts', ':test']
+// Build or test only, never on a main classpath.
+def neverOnMain = ['org.antlr:antlr4:', 'com.ibm.icu:icu4j:', 'org.scalanlp:']
+
+tasks.register('checkModuleBoundaries') {
+    group = 'verification'
+    description = 'Fails if this module resolves a dependency that belongs in another module.'
+    doLast {
+        def problems = []
+        ['compileClasspath', 'runtimeClasspath'].each { name ->
+            def forbidden = neverOnMain.collect()
+            if (name == 'compileClasspath' || !(project.path in carriesAllDrivers)) {
+                forbidden.addAll(cloudSdks.findAll { it.key != project.path }.values())
+            }
+            configurations[name].incoming.resolutionResult.allComponents.each {
+                if (it.id instanceof ModuleComponentIdentifier && forbidden.any { f -> it.id.displayName.startsWith(f) }) {
+                    problems << "${project.path} ${name}: ${it.id.displayName}"
+                }
+            }
+        }
+        if (problems) {
+            throw new GradleException("Dependencies in the wrong module:\n  " + problems.toSorted().join("\n  "))
+        }
+    }
+}
