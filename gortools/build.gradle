@@ -53,7 +53,7 @@ project(':gortools') {
         implementation "org.apache.commons:commons-lang3:_"
 
         implementation "com.fasterxml.jackson.core:jackson-databind:_"
-        implementation "org.scalanlp:breeze_${scalaVersion}:_"
+        implementation "org.apache.commons:commons-math3:_"
         implementation "colt:colt:_"
         implementation "com.github.samtools:htsjdk:_"
         implementation "org.aeonbits.owner:owner:_"
@@ -66,13 +66,14 @@ project(':gortools') {
         implementation "info.picocli:picocli:_"
         implementation "info.picocli:picocli-shell-jline3:_"
         implementation "org.reflections:reflections:_"
+        implementation "org.scala-lang:scala-reflect:_"
 
         runtimeOnly project(':drivers')
 
-        runtimeOnly "org.scala-lang:scala-reflect:_"
         runtimeOnly "org.apache.hadoop:hadoop-mapreduce-client-core:_"
 
         testImplementation project(':test')
+        testImplementation "org.scalanlp:breeze_${scalaVersion}:_"
         testImplementation project(':util')
 
         testImplementation Testing.mockito.core
