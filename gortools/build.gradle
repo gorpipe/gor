@@ -64,7 +64,6 @@ project(':gortools') {
         implementation "com.github.samtools:htsjdk:_"
         implementation "org.aeonbits.owner:owner:_"
         implementation "ch.qos.logback:logback-classic:_"
-        implementation "io.prometheus:simpleclient:_"
         implementation 'org.apache.parquet:parquet-common:_'
         implementation 'org.apache.parquet:parquet-column:_'
         implementation 'org.apache.parquet:parquet-hadoop:_'

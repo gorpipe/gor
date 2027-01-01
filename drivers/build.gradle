@@ -32,9 +32,9 @@ project(':drivers') {
 
         annotationProcessor 'com.google.auto.service:auto-service:_'
 
-        implementation 'com.google.auto.service:auto-service:_'
+        compileOnly 'com.google.auto.service:auto-service-annotations:_'
+        implementation 'com.google.guava:guava:_'
         implementation "org.aeonbits.owner:owner:_"
-        implementation "com.github.samtools:htsjdk:_"
         implementation "com.fasterxml.jackson.core:jackson-databind:_"
         implementation "com.google.cloud:google-cloud-storage:_"
         implementation 'com.azure:azure-storage-blob:_'
@@ -56,7 +56,6 @@ project(':drivers') {
         implementation 'com.oracle.oci.sdk:oci-java-sdk-objectstorage'
         implementation 'com.oracle.oci.sdk:oci-java-sdk-identity'
         implementation 'org.apache.commons:commons-lang3:_'
-        implementation 'org.apache.commons:commons-io:_'
         implementation 'io.prometheus:prometheus-metrics-core:_'
         implementation 'com.lmax:disruptor:_'
 
